@@ -16,16 +16,20 @@ Using the public ABI removes this project's need to maintain a custom Ghostty AP
 
 | Area | ghostty-vt-js | coder/ghostty-web | xterm.js |
 |---|---|---|---|
-| Headless surface | Included; text, HTML, ANSI | Browser-focused public API | Separate `@xterm/headless`; serialize addon |
-| Session integration | Included React adapter, protocol, PTY host, geometry arbitration | Terminal API and demo integration | Terminal API and addons; application supplies session integration |
-| API approach | Familiar `Terminal`, `write`, `onData`; explicit geometry protocol | Targets xterm.js API compatibility | Established xterm.js API and addon ecosystem |
+| Engine and its source | libghostty-vt 1.0.2, Ghostty's signed release module, recorded in `wasm/release.json` | Ghostty `5714ed07a`, built from source with Zig and [a patch](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/patches/ghostty-wasm-api.patch); its README says it "will eventually consume a native Ghostty WASM distribution once available" | Its own TypeScript engine |
+| Engine upgrades | `mise run wasm:update` verifies the release's minisign signatures and checksum, moves the Ghostty pin to its tag and regenerates the bindings; `test/release.test.mts` checks the result | Rebuild with Zig and carry the patch | — |
+| Renderer | WebGL2 and Canvas 2D | Canvas 2D ([`lib/renderer.ts`](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/lib/renderer.ts)) | DOM, WebGL2 addon |
+| Headless surface | Included; text, HTML, ANSI, and a replay with modes and cursor | Browser-focused public API, one entry point | Separate `@xterm/headless`; serialize addon |
+| Session integration | Included React adapter, protocol, PTY host, geometry arbitration, watchers | Terminal API and a demo server | Terminal API and addons; application supplies session integration |
+| API approach | Familiar `Terminal`, `write`, `onData`; explicit geometry protocol | xterm.js API compatibility: "change your import" | Established xterm.js API and addon ecosystem |
 | Screen-reader support | No equivalent screen-reader mode implemented | No equivalent mode documented in reviewed API | Documented screen-reader mode |
 
 | Claim about this library | Implementation evidence |
 |---|---|
-| WebGL2 with Canvas compatibility path | [Backend selection](../packages/ghostty-vt-js/src/browser-terminal/gpu/create-renderer.ts), [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts) |
+| Ghostty's own release, unpatched, and verified upgrades | [Release record](../packages/ghostty-vt-js/wasm/release.json), [update script](../packages/ghostty-vt-js/scripts/update-wasm.ts), [generated ABI](../packages/ghostty-vt-js/src/wasm/abi.ts), [release test](../packages/ghostty-vt-js/test/release.test.mts), [ADR-029](adr/029-track-libghostty-vt-stable-releases.md) |
+| WebGL2 with Canvas compatibility path | [Backend selection](../packages/ghostty-vt-js/src/browser-terminal/gpu/create-renderer.ts), [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts), [row reader](../packages/ghostty-vt-js/src/browser-terminal/vt/row-cells.ts) |
 | Headless text, HTML, and ANSI | [Headless API](../packages/ghostty-vt-js/src/terminal-screen-emulator/index.ts), [tests](../packages/ghostty-vt-js/test/terminal-screen-emulator.test.mjs) |
-| Shared geometry and session integration | [Protocol](../packages/ghostty-vt-js/src/protocol/index.ts), [PTY host](../packages/ghostty-vt-js/src/server/index.ts), [React adapter](../packages/ghostty-vt-js/src/react/index.tsx) |
+| Shared geometry and session integration | [Protocol](../packages/ghostty-vt-js/src/protocol/index.ts), [PTY host](../packages/ghostty-vt-js/src/server/index.ts), [React adapter](../packages/ghostty-vt-js/src/react/index.tsx), [replay tests](../packages/ghostty-vt-js/test/replay.test.mts), [watcher tests](../packages/ghostty-vt-js/test/watchers-and-links.test.mts) |
 | Ordered writes and engine effects | [Write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts), [callback integration](../packages/ghostty-vt-js/src/browser-terminal/vt/effects.ts), [tests](../packages/ghostty-vt-js/test/browser-terminal-effects.test.mts) |
 | Remaining feature gaps | [Capability map](../packages/ghostty-vt-js/src/browser-terminal/AGENTS.md#capability-map--where-to-look-when-building-further), [work queue](../packages/ghostty-vt-js/NEXT.md) |
 

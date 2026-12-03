@@ -31,18 +31,21 @@ Prebuilt WASM and TypeScript declarations included. No Zig or Ghostty desktop in
 
 **[Browser quickstart →](docs/getting-started.md#browser-quickstart)** · [React + sessions](docs/getting-started.md#react-and-pty-sessions) · [Headless](docs/getting-started.md#headless-terminal)
 
-## How it fits
+## How it compares
 
 | | ghostty-vt-js | coder/ghostty-web | xterm.js |
 |---|---|---|---|
-| Engine integration | Ghostty's public C ABI → WASM | Ghostty + custom WASM API patch | Independent TypeScript engine |
-| Ghostty engine version | [libghostty-vt 1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2) (2026-11-24), the latest stable release | Ghostty [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (2025-12-01), before libghostty-vt 1.0 | — |
-| Browser renderer | Built-in WebGL2 + Canvas 2D | Canvas 2D | DOM + optional WebGL2 addon |
-| Beyond the browser | Headless, React adapter, PTY session host | Browser-focused API | Headless package and addon ecosystem |
+| Terminal engine | Ghostty's [libghostty-vt 1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2) (2026-11-24), the latest stable release | Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (2025-12-01), from before libghostty-vt 1.0 | Its own, in TypeScript |
+| Where the engine comes from | Ghostty's signed WebAssembly release, unpatched, checked against its signature and checksum | Built from Ghostty's source with Zig and a custom API patch | — |
+| A new engine release | `mise run wasm:update`: verify it, regenerate the bindings from it, run the tests | Rebuild from source and carry the patch forward | — |
+| Rendering | WebGL2 with a glyph atlas and instanced drawing; Canvas 2D fallback | Canvas 2D | DOM; WebGL2 addon |
+| The same engine on a server | Headless screens as text, HTML or ANSI, and a replay that restores the screen, its modes and its cursor | Browser only | `@xterm/headless` and the serialize addon |
+| Sessions | PTY host that decides the size by tmux's rules, several clients and read-only watchers, reconnect with replay; React component | Demo server | Attach addon; the rest is yours |
+| API | xterm.js-shaped (`Terminal`, `write`, `onData`) with explicit geometry | An xterm.js drop-in: change the import | The reference API, a large addon ecosystem, a screen-reader mode |
 
 [Full comparison, sources, and migration tradeoffs →](docs/comparison.md)
 
-Inspired by [Coder's ghostty-web](https://github.com/coder/ghostty-web), with derived browser code and xterm.js write-queue attribution preserved. Choose this library for its Ghostty C-ABI integration and shared browser/server foundation; evaluate xterm.js when its existing addons or screen-reader support are essential.
+Pick ghostty-vt-js for Ghostty's engine at its latest stable release, a GPU renderer, and one engine and session protocol from the browser to the server. Pick ghostty-web if you need a drop-in replacement for xterm.js's API, and xterm.js if its addons or screen-reader mode are essential. [ghostty-web](https://github.com/coder/ghostty-web) inspired this project; the browser code derived from it keeps its attribution, as does xterm.js's write queue.
 
 ## Know the scope
 
