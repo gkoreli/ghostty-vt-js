@@ -44,6 +44,8 @@ A throwaway workflow ran CI's steps, plus the publish job's Node and npm setup, 
 
 Arm64 finishes CI first. Publishing stays on x64 because `actions/setup-node`, which only the publish job runs, took 4 to 7 seconds on arm64 against 1 second or less in five of six x64 runs, and x64 got a runner sooner. A release therefore runs the checks on x64 after its pull request ran them on arm64.
 
+CI also checks `src/wasm/abi.ts` against Ghostty's headers at the submodule's pin, checking out only those 35 files (about 3 s). Dependabot (`.github/dependabot.yml`) opens one pull request a week per ecosystem for the pinned actions and the workspace's dependencies, each release at least 7 days old.
+
 ## Public playground
 
 [Try the live GitHub Pages playground](https://gkoreli.github.io/ghostty-vt-js/), or open `/playground` on the local demo server. Its demo commands, ANSI editor, color samples, scrollback corpus, and alternate-screen dashboard run entirely in the browser. It does not connect to a PTY or execute shell commands.
