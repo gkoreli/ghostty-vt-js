@@ -23,14 +23,14 @@ An interactive TypeScript terminal built on Ghostty's **public C ABI**, compiled
 
 ## The numbers
 
-ghostty-vt-js parses terminal output 1.7× to 4.2× faster than xterm.js, on the same bytes, to the same screen:
+ghostty-vt-js parses terminal output 1.7× to 4.5× faster than xterm.js, on the same bytes, to the same screen:
 
-| Parsing, MB/s | ghostty-vt-js | xterm.js 6.0 | |
+| Time to parse 8 MiB of output, ms (lower is better) | ghostty-vt-js | xterm.js 6.0 | Faster by |
 |---|---|---|---|
-| Plain lines (a build log) | 317 | 75 | 4.2× |
-| A color per word | 103 | 62 | 1.7× |
-| CJK, emoji and combining marks | 178 | 84 | 2.1× |
-| Full-screen TUI redraws | 144 | 77 | 1.9× |
+| Plain lines (a build log) | 27 | 123 | 4.5× |
+| A color per word | 82 | 141 | 1.7× |
+| CJK, emoji and combining marks | 47 | 116 | 2.5× |
+| Full-screen TUI redraws | 59 | 113 | 1.9× |
 
 - A full 200×50 frame reaches the GPU renderer in 0.13 ms (plain text) to 0.70 ms (a style per word).
 - The engine is 233 KB with brotli (297 KB gzip). Chrome 156 compiles it in 15 ms as it streams in from a local server, and instantiates it in 0.6 ms.

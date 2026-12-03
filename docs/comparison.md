@@ -60,7 +60,7 @@ Before publishing a competitive performance table, record:
 4. Warm-up, repeated trials in isolated pages, randomized library order, and median/p95 plus variation. Separate transport/PTY cost from the emulator and renderer.
 5. The runnable harness, raw results, and exact reproduction commands. Measure without video capture or developer tools attached.
 
-The supported cross-library claim is parser throughput against `@xterm/headless`, as measured there: 1.7× to 4.2× in Node (V8). Drawing, input-to-pixel latency and memory have no comparative evidence yet, so there is no claim about them. The case for this library rests on that measured parser, its upstream C-ABI integration, and the browser, headless and session surfaces built around it.
+The supported cross-library claim is parsing time against `@xterm/headless`, as measured there: 1.7× to 4.5× faster in Node (V8). Drawing, input-to-pixel latency and memory have no comparative evidence yet, so there is no claim about them. The case for this library rests on that measured parser, its upstream C-ABI integration, and the browser, headless and session surfaces built around it.
 
 ## Provenance and maintenance
 

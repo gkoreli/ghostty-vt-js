@@ -1,6 +1,7 @@
 /**
- * How fast terminal output is parsed, MB/s: ghostty-vt-js (libghostty-vt in WebAssembly) and @xterm/headless (xterm.js's
- * engine), on the same output, the same grid and the same chunks, each in a fresh process.
+ * How long terminal output takes to parse, in milliseconds (lower is better): ghostty-vt-js (libghostty-vt in
+ * WebAssembly) and @xterm/headless (xterm.js's engine), on the same output, the same grid and the same chunks, each in a
+ * fresh process.
  *
  *   bun scripts/bench-parse.ts     rounds of both engines under Bun (JavaScriptCore) and, when `node` is on PATH, under
  *                                  Node (V8, running dist/: build first), alternating which engine goes first; prints the
@@ -32,7 +33,7 @@ const UNDER_BUN = typeof Bun !== "undefined";
 /** Bun runs the TypeScript sources; Node runs the build, which is the same code compiled. */
 const SOURCES = UNDER_BUN ? "../src" : "../dist";
 
-/** Four kinds of output, each about TARGET_BYTES, built the same way every time. */
+/** Four kinds of output, each TARGET_BYTES of UTF-8 rounded up to a whole line, built the same way every time. */
 function corpora(): Record<string, Uint8Array> {
   const words = "the quick brown fox jumps over a lazy dog while terminals render frames of output".split(" ");
   const encoder = new TextEncoder();
@@ -42,7 +43,7 @@ function corpora(): Record<string, Uint8Array> {
     for (let i = 0; size < TARGET_BYTES; i++) {
       const text = line(i);
       parts.push(text);
-      size += text.length;
+      size += encoder.encode(text).length;
     }
     return encoder.encode(parts.join(""));
   };
@@ -132,17 +133,20 @@ async function engineTerminals(engine: string): Promise<{ version: string; creat
 
 interface EngineResult {
   version: string;
-  /** Bytes over wall-clock time: what a user waits. A busy machine lowers it. */
-  mbPerSecond: Record<string, number>;
-  /** Bytes over this process's CPU time (user + system, JIT and GC threads included): what a busy machine does not lower. */
-  cpuMBPerSecond: Record<string, number>;
+  /** Each corpus's size in bytes. */
+  bytes: Record<string, number>;
+  /** Wall-clock milliseconds to parse a corpus: what a user waits. A busy machine raises it. */
+  wallMs: Record<string, number>;
+  /** This process's CPU milliseconds (user + system, JIT and GC threads included): what a busy machine does not raise. */
+  cpuMs: Record<string, number>;
   screens: Record<string, string[]>;
 }
 
+const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+
 async function runEngine(engine: string): Promise<EngineResult> {
   const { version, create } = await engineTerminals(engine);
-  const result: EngineResult = { version, mbPerSecond: {}, cpuMBPerSecond: {}, screens: {} };
-  const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+  const result: EngineResult = { version, bytes: {}, wallMs: {}, cpuMs: {}, screens: {} };
   for (const [name, data] of Object.entries(corpora())) {
     const wall: number[] = [];
     const cpu: number[] = [];
@@ -160,8 +164,9 @@ async function runEngine(engine: string): Promise<EngineResult> {
       if (run === RUNS) result.screens[name] = terminal.screen();
       terminal.dispose();
     }
-    result.mbPerSecond[name] = data.length / 1e6 / (median(wall) / 1000);
-    result.cpuMBPerSecond[name] = data.length / 1e6 / (median(cpu) / 1000);
+    result.bytes[name] = data.length;
+    result.wallMs[name] = median(wall);
+    result.cpuMs[name] = median(cpu);
   }
   return result;
 }
@@ -170,7 +175,6 @@ const engineArgument = process.argv.indexOf("--engine");
 if (engineArgument !== -1) {
   console.log(JSON.stringify({ ...(await runEngine(process.argv[engineArgument + 1])), runtime: UNDER_BUN ? `Bun ${Bun.version}` : `Node ${process.version}` }));
 } else {
-  const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
   const loadAtStart = loadavg()[0];
   const runtimes: [string, string][] = [["bun", process.execPath]];
   if (spawnSync("node", ["--version"]).status === 0) {
@@ -190,7 +194,7 @@ if (engineArgument !== -1) {
         rounds[engine].push(JSON.parse(child.stdout));
       }
     }
-    const names = Object.keys(rounds.ghostty[0].mbPerSecond);
+    const names = Object.keys(rounds.ghostty[0].wallMs);
     for (const name of names) {
       const differing = rounds.ghostty[0].screens[name].filter((row, y) => row !== rounds.xterm[0].screens[name][y]).length;
       if (differing > 0) throw new Error(`${name}: the engines' final screens differ in ${differing} rows; speeds of different output are not compared.`);
@@ -199,27 +203,45 @@ if (engineArgument !== -1) {
     results.push({
       runtime: rounds.ghostty[0].runtime,
       summary: names.map((name) => {
-        const of = (engine: string, key: "mbPerSecond" | "cpuMBPerSecond") => rounds[engine].map((r) => r[key][name]);
-        const stats = (values: number[]) => ({ median: median(values), range: [Math.min(...values), Math.max(...values)] });
-        return { output: name, ghostty: { wall: stats(of("ghostty", "mbPerSecond")), cpu: stats(of("ghostty", "cpuMBPerSecond")) }, xterm: { wall: stats(of("xterm", "mbPerSecond")), cpu: stats(of("xterm", "cpuMBPerSecond")) } };
+        const bytes = rounds.ghostty[0].bytes[name];
+        const side = (engine: string) => {
+          const wall = rounds[engine].map((r) => r.wallMs[name]);
+          const cpu = rounds[engine].map((r) => r.cpuMs[name]);
+          return {
+            wallMs: { median: median(wall), range: [Math.min(...wall), Math.max(...wall)] },
+            cpuMs: { median: median(cpu), range: [Math.min(...cpu), Math.max(...cpu)] },
+            mbPerSecond: bytes / 1e6 / (median(wall) / 1000),
+          };
+        };
+        const ghostty = side("ghostty");
+        const xterm = side("xterm");
+        return {
+          output: name,
+          bytes,
+          ghostty,
+          xterm,
+          fasterBy: { wall: xterm.wallMs.median / ghostty.wallMs.median, cpu: xterm.cpuMs.median / ghostty.cpuMs.median },
+        };
       }),
-      rounds: Object.fromEntries(Object.entries(rounds).map(([engine, list]) => [engine, list.map((r) => ({ wall: r.mbPerSecond, cpu: r.cpuMBPerSecond }))])),
+      rounds: Object.fromEntries(Object.entries(rounds).map(([engine, list]) => [engine, list.map((r) => ({ wallMs: r.wallMs, cpuMs: r.cpuMs }))])),
     });
   }
   const record = {
     measuredAt: new Date().toISOString(),
     machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length, loadAverageAtStart: loadAtStart, loadAverageAtEnd: loadavg()[0] },
     engines,
-    method: { grid: `${COLUMNS}x${ROWS}`, scrollback: SCROLLBACK, chunkBytes: CHUNK, corpusBytes: TARGET_BYTES, runsPerProcess: RUNS, warmUpRuns: 1, rounds: ROUNDS, order: "alternating, a fresh process per engine per round", correctness: "final screens equal, cell by cell, on every corpus" },
+    method: { grid: `${COLUMNS}x${ROWS}`, scrollback: SCROLLBACK, chunkBytes: CHUNK, corpusBytes: TARGET_BYTES, runsPerProcess: RUNS, warmUpRuns: 1, rounds: ROUNDS, order: "alternating, a fresh process per engine per round", correctness: "final screens equal, cell by cell, on every corpus", times: "milliseconds, lower is better: the median of a process's runs, then the median and range over rounds" },
     results,
   };
   writeFileSync(join(PACKAGE, "../../docs/benchmarks/parse.json"), `${JSON.stringify(record, null, 2)}\n`);
   console.log(`${engines.ghostty} vs ${engines.xterm}; ${record.machine.platform}, ${record.machine.cpu}`);
+  const range = (stats: { range: number[] }) => `${stats.range[0].toFixed(0)}–${stats.range[1].toFixed(0)}`;
   for (const result of results) {
-    console.log(`\n${result.runtime} (MB/s over wall-clock time; over CPU time in brackets)\n| Output | ghostty-vt-js | xterm.js | |\n|---|---|---|---|`);
+    console.log(`\n${result.runtime}: milliseconds to parse, lower is better (median, range over rounds; CPU time in brackets)`);
+    console.log("| Output | ghostty-vt-js | xterm.js | Faster by |\n|---|---|---|---|");
     for (const row of result.summary) {
-      const cell = (side: (typeof row)["ghostty"]) => `${side.wall.median.toFixed(0)} (${side.cpu.median.toFixed(0)})`;
-      console.log(`| ${row.output} | ${cell(row.ghostty)} | ${cell(row.xterm)} | ${(row.ghostty.wall.median / row.xterm.wall.median).toFixed(1)}× (${(row.ghostty.cpu.median / row.xterm.cpu.median).toFixed(1)}×) |`);
+      const cell = (side: (typeof row)["ghostty"]) => `${side.wallMs.median.toFixed(0)} (${range(side.wallMs)}) [${side.cpuMs.median.toFixed(0)}]`;
+      console.log(`| ${row.output}, ${(row.bytes / 2 ** 20).toFixed(2)} MiB | ${cell(row.ghostty)} | ${cell(row.xterm)} | ${row.fasterBy.wall.toFixed(1)}× [${row.fasterBy.cpu.toFixed(1)}×] |`);
     }
   }
 }

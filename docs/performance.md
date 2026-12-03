@@ -12,16 +12,16 @@ Measured on one machine: Linux x64, Intel Xeon Platinum 8488C, 32 cores. Every f
 
 ### Parsing, against xterm.js's engine
 
-| Output, MB/s (median; range over 3 rounds) | ghostty-vt-js (libghostty-vt 1.0.2) | xterm.js (`@xterm/headless` 6.0.0) | |
+| Time to parse 8 MiB, ms, lower is better (median; range over 3 rounds) | ghostty-vt-js (libghostty-vt 1.0.2) | xterm.js (`@xterm/headless` 6.0.0) | Faster by |
 |---|---|---|---|
-| Plain lines (a build log) | 317 (312–319) | 75 (74–75) | 4.2× |
-| A color per word (SGR-heavy) | 103 (103–104) | 62 (61–62) | 1.7× |
-| CJK, emoji and combining marks | 178 (178–180) | 84 (83–85) | 2.1× |
-| Full-screen redraws (a TUI's frames) | 144 (143–145) | 77 (74–78) | 1.9× |
+| Plain lines (a build log) | 27 (27–29) | 123 (120–124) | 4.5× |
+| A color per word (SGR-heavy) | 82 (81–84) | 141 (138–146) | 1.7× |
+| CJK, emoji and combining marks | 47 (47–52) | 116 (107–129) | 2.5× |
+| Full-screen redraws (a TUI's frames) | 59 (58–60) | 113 (111–139) | 1.9× |
 
-Node 24.22.1, V8, the JavaScript engine Chrome and Edge run. Under Bun 1.4.5 (JavaScriptCore, Safari's engine) ghostty-vt-js parses at the same speed and xterm.js at 59 to 99 MB/s: 1.7× to 3.2×.
+Node 24.22.1, V8, the JavaScript engine Chrome and Edge run. Under Bun 1.4.5 (JavaScriptCore, Safari's engine) ghostty-vt-js takes about the same time, 28 to 85 ms, and xterm.js 94 to 164 ms: 1.9× to 3.4× faster. As throughput (higher is better), ghostty-vt-js parses 102 to 308 MB/s in Node and xterm.js 60 to 74 MB/s.
 
-How: `bun scripts/bench-parse.ts` in `packages/ghostty-vt-js` (with `node` on PATH, after `bun run build`). Each corpus is 8 MiB of the same bytes for both engines, written in 64 KiB chunks as a PTY delivers them into a 200×50 terminal with 10,000 lines of scrollback. A run is timed from the first write until the engine has parsed the last byte. Each engine runs in a fresh process, which does one warm-up and then takes the median of 7 runs. That is repeated over 3 rounds, alternating which engine goes first. Before any speed is compared, both engines must end on the same screen, cell by cell; the script refuses to report otherwise. Each run also records the process's CPU time, which a busy machine does not lower, and the record keeps the load average. Raw results: [`benchmarks/parse.json`](benchmarks/parse.json).
+How: `bun scripts/bench-parse.ts` in `packages/ghostty-vt-js` (with `node` on PATH, after `bun run build`). Each corpus is 8 MiB of UTF-8, rounded up to a whole line, the same bytes for both engines, written in 64 KiB chunks as a PTY delivers them into a 200×50 terminal with 10,000 lines of scrollback. A run is timed from the first write until the engine has parsed the last byte. Each engine runs in a fresh process, which does one warm-up and then takes the median of 7 runs. That is repeated over 3 rounds, alternating which engine goes first. Before any speed is compared, both engines must end on the same screen, cell by cell; the script refuses to report otherwise. Each run also records the process's CPU time, which a busy machine does not raise, and the record keeps the load average. Raw results: [`benchmarks/parse.json`](benchmarks/parse.json).
 
 This measures parsing, the engine's work. It does not measure drawing, input latency or memory.
 
