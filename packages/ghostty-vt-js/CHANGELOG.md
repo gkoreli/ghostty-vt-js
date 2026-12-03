@@ -2,14 +2,17 @@
 
 All notable changes to `@gkoreli/ghostty-vt-js` are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
-versioning follows [SemVer](https://semver.org/) (pre-1.0: minor = features,
-patch = fixes).
+versioning follows [SemVer](https://semver.org/): since 1.0.0 a breaking change to the public API takes a major
+version, a feature a minor one and a fix a patch (before 1.0: minor = features and breaking changes, patch = fixes).
 
 > Lineage: this package was extracted from `@gkoreli/ghostty-mcp` on
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-03
+
+The first stable release, on the first stable libghostty-vt. From here a breaking change to this package's public API
+takes a major version.
 
 ### Changed
 
