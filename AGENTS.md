@@ -11,7 +11,7 @@ Do not move application authentication, authorization, process policy, or produc
 
 ## Toolchain
 
-- Bun 1.4.2 owns installation, workspaces, scripts, and `bun.lock`.
+- Bun 1.4.5 owns installation, workspaces, scripts, and `bun.lock`.
 - Mise pins Bun and minisign and exposes repository commands. No Zig: the engine is libghostty-vt's signed release module (ADR-029).
 - Do not use npm, pnpm, or Yarn to mutate dependencies or generate lockfiles.
 
