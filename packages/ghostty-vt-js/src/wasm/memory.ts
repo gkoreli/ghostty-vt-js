@@ -47,6 +47,11 @@ export function readU64(memory: WebAssembly.Memory, ptr: number): bigint {
 // Primitive writes
 // =============================================================================
 
+/** Write a u16 at `ptr`. */
+export function writeU16(memory: WebAssembly.Memory, ptr: number, value: number): void {
+  new DataView(memory.buffer).setUint16(ptr, value, true);
+}
+
 /** Write a u32 at `ptr`. */
 export function writeU32(memory: WebAssembly.Memory, ptr: number, value: number): void {
   new DataView(memory.buffer).setUint32(ptr, value, true);

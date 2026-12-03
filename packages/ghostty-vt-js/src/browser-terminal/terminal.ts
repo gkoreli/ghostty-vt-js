@@ -60,6 +60,7 @@ import {
   type GridSize,
 } from './geometry.ts';
 import { installEffects, type InstalledEffects } from './vt/effects.ts';
+import { colorSchemeOf, type TerminalSizeReport } from './vt/reports.ts';
 import { pasteEncode, pasteIsSafe } from './vt/paste.ts';
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
@@ -312,6 +313,9 @@ export class Terminal implements ITerminalCore {
       this.proposalEmitter.fire(this.geometry.proposal);
     }
     if (!this.renderer || !this.wasmTerm || !this.canvas) return;
+
+    // The cell changed size in pixels: the engine's size reports follow (mode 2048 hears it).
+    this.wasmTerm.resize(this.cols, this.rows, this.cellPixels());
 
     // Clear any active selection since pixel positions have changed
     if (this.selectionManager) {
@@ -577,6 +581,8 @@ export class Terminal implements ITerminalCore {
       // explicitly. Hosted terminals (see ./react) overwrite this the moment
       // the server's decision arrives — `applyGeometry`.
       this.geometry.applyDecision({ cols: this.cols, rows: this.rows });
+      // The engine keeps one cell's pixels for size reports (XTWINOPS, mode 2048).
+      this.wasmTerm!.resize(this.cols, this.rows, this.cellPixels());
 
       // Create the requested backend behind the renderer seam. Auto is
       // GPU-first with synchronous Canvas fallback before the canvas is
@@ -854,7 +860,23 @@ export class Terminal implements ITerminalCore {
           this.pwdChangeEmitter.fire(pwd);
         }
       },
+      // XTWINOPS size queries (CSI 14/16/18/19 t) and mode 2048's first report: the grid, and one cell in pixels.
+      reportSize: (): TerminalSizeReport => {
+        const cell = this.cellPixels();
+        return { rows: this.rows, columns: this.cols, cellWidth: cell.width, cellHeight: cell.height };
+      },
+      // CSI ? 996 n: dark or light, from the background the theme resolves to.
+      reportColorScheme: () =>
+        colorSchemeOf(this.parseColorToRgb({ ...DEFAULT_THEME, ...this.options.theme }.background) ?? this.parseColorToRgb(DEFAULT_THEME.background)!),
     });
+  }
+
+  /** One cell in device pixels, as the engine's size reports give it (0 before the cell is measured). */
+  private cellPixels(): { width: number; height: number } {
+    if (!this.geometry) return { width: 0, height: 0 };
+    const { width, height } = this.geometry.metrics;
+    const ratio = this.geometry.devicePixelRatio;
+    return { width: Math.round(width * ratio), height: Math.round(height * ratio) };
   }
 
   /**
@@ -1023,7 +1045,9 @@ export class Terminal implements ITerminalCore {
       this.rows = rows;
 
       // Resize WASM terminal (may reallocate buffers, invalidating TypedArray views)
-      this.wasmTerm!.resize(cols, rows);
+      // With one cell's pixels: the engine answers size queries from them, and sends a program that set mode 2048
+      // the new size itself.
+      this.wasmTerm!.resize(cols, rows, this.cellPixels());
 
       // Adopt the new grid in the geometry owner FIRST — the renderer reads the
       // canvas box from it. (Previously this method re-derived canvas.width
@@ -1075,6 +1099,7 @@ export class Terminal implements ITerminalCore {
     });
     this.applyThemeToWasm();
     this.wasmTerm!.setTitleReport(this.options.titleReport);
+    this.wasmTerm!.resize(this.cols, this.rows, this.cellPixels());
     this.installTerminalEffects();
 
     // Clear renderer

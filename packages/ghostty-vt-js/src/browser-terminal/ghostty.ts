@@ -205,6 +205,8 @@ export class Terminal {
   /** Cached cols/rows. Re-read from the terminal after `resize()`. */
   private _cols: number;
   private _rows: number;
+  private _cellWidthPx = 0;
+  private _cellHeightPx = 0;
 
   /** Lazily created — see {@link renderState}. */
   private _renderState?: RenderState;
@@ -269,18 +271,22 @@ export class Terminal {
    * Resize the terminal. Mirrors `ghostty_terminal_resize(term, cols, rows, cell_w_px, cell_h_px)`
    * from `terminal.h`.
    *
-   * VT_NOTE: pixel sizing is ignored on the JS side (the canvas renderer owns
-   * font metrics) — we always pass `0` for cell width/height.
+   * `cellPixels` is one cell in device pixels. The engine keeps it for size reports: it answers XTWINOPS and sends
+   * the in-band size report itself when mode 2048 is set, on every call, also when only the pixels changed.
    */
-  resize(cols: number, rows: number): void {
+  resize(cols: number, rows: number, cellPixels: { width: number; height: number } = { width: 0, height: 0 }): void {
     this.assertAlive();
-    if (cols === this._cols && rows === this._rows) return;
+    if (cols === this._cols && rows === this._rows && cellPixels.width === this._cellWidthPx && cellPixels.height === this._cellHeightPx) return;
+    if (cols !== this._cols || rows !== this._rows) {
+      // Resize reflows history (rewrap changes what each row contains) and the
+      // cached rows carry the old width — drop the memo.
+      this.invalidateScrollbackCache();
+    }
     this._cols = cols;
     this._rows = rows;
-    // Resize reflows history (rewrap changes what each row contains) and the
-    // cached rows carry the old width — drop the memo.
-    this.invalidateScrollbackCache();
-    this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, 0, 0);
+    this._cellWidthPx = cellPixels.width;
+    this._cellHeightPx = cellPixels.height;
+    this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height);
   }
 
   /**
