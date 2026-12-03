@@ -39,6 +39,7 @@ import {
 } from "../wasm/abi.js";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.js";
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.js";
+import { newTerminal } from "../wasm/terminal.js";
 import { check } from "../wasm/result.js";
 import {
   CellWide,
@@ -224,14 +225,8 @@ export class Terminal {
       return;
     }
 
-    // ── ghostty_terminal_new(allocator, &handle, cols, rows) ─────────────
-    this.handle = createHandle(ghostty.exports, "ghostty_terminal_new", (slot) => ghostty.exports.ghostty_terminal_new(0, slot, opts.cols, opts.rows));
-
-    // Scrollback is an option (`size_t*`): there is no line limit by default, so set one only when asked.
-    if (opts.maxScrollback > 0) {
-      setScalar(ghostty.exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", opts.maxScrollback, (ptr) =>
-        ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.SCROLLBACK_MAX_LINES, ptr));
-    }
+    // ghostty_terminal_new with the scrollback in lines, the same rule as the headless emulator's (wasm/terminal.ts).
+    this.handle = newTerminal(ghostty.exports, opts.cols, opts.rows, opts.maxScrollback);
   }
 
   /**

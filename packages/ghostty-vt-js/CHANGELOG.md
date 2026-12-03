@@ -38,6 +38,13 @@ patch = fixes).
 - `mise run wasm:update` moves to a release (the latest stable, or `-- X.Y.Z`): it verifies the module, moves
   `vendor/ghostty` to the release's tag and regenerates the ABI. `mise run wasm:build` and the Zig toolchain are gone.
 
+### Fixed
+
+- Scrollback keeps the lines asked for. libghostty-vt's byte limit, 10,000 bytes by default and a single page in
+  practice, applied first, so a browser terminal with the default `scrollback: 10000` kept about 800 lines at 80
+  columns (in 0.9.0 too). A line count now lifts the byte limit and the lines decide; 0 keeps none, as
+  `maxScrollbackLines` and `mirrorScrollback` always said. One rule for both surfaces: `src/wasm/terminal.ts`.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

@@ -94,8 +94,9 @@ From the 2026-07-29 bump:
   clipboard.
 - `GhosttyTerminalOption.PROGRESS_REPORT` — ConEmu-style OSC 9;4. Agent TUIs emit it for
   progress bars, so this is visible in terminal UIs.
-- `GhosttyTerminalOption.SCROLLBACK_MAX_BYTES` alongside the lines limit — a byte cap
-  is the more honest bound for memory, worth switching to.
+- `GhosttyTerminalOption.SCROLLBACK_MAX_BYTES` as an option of its own beside the line count:
+  a byte cap is the more honest bound for memory. Today a line count lifts the byte limit so the
+  lines decide (`src/wasm/terminal.ts`).
 
 From libghostty-vt 1.0 (`release-notes.md`):
 

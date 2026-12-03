@@ -33,10 +33,10 @@ import {
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
   GhosttyFormatterOption,
   GhosttyTerminalData,
-  GhosttyTerminalOption,
 } from "../wasm/abi.js";
 import { createHandle, getScalar, setScalar, takeAllocated, withMemory } from "../wasm/conventions.js";
 import { check } from "../wasm/result.js";
+import { newTerminal } from "../wasm/terminal.js";
 
 // ─── Formatter extras ────────────────────────────────────────────────────────
 
@@ -136,11 +136,7 @@ export async function createTerminalScreen(
   } = config;
 
   const { exports } = await instantiateEmulator();
-  const terminal = createHandle(exports, "ghostty_terminal_new", (slot) => exports.ghostty_terminal_new(0, slot, columns, rows));
-  if (maxScrollbackLines > 0) {
-    setScalar(exports, "ghostty_terminal_set", "u32", maxScrollbackLines, (pointer) =>
-      exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
-  }
+  const terminal = newTerminal(exports, columns, rows, maxScrollbackLines);
 
   let isDisposed = false;
 
