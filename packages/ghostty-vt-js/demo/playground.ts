@@ -1,4 +1,4 @@
-import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.js";
+import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.ts";
 
 const esc = "\x1b[";
 const reset = `${esc}0m`;

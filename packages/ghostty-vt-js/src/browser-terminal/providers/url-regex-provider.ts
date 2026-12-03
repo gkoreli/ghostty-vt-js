@@ -13,7 +13,7 @@
  * take precedence over regex-detected URLs.
  */
 
-import type { IBufferRange, ILink, ILinkProvider } from '../types.js';
+import type { IBufferRange, ILink, ILinkProvider } from '../types.ts';
 
 /**
  * URL Regex Provider
@@ -43,7 +43,11 @@ export class UrlRegexProvider implements ILinkProvider {
    */
   private static readonly TRAILING_PUNCTUATION = /[.,;!?)\]]+$/;
 
-  constructor(private terminal: ITerminalForUrlProvider) {}
+  private terminal: ITerminalForUrlProvider;
+
+  constructor(terminal: ITerminalForUrlProvider) {
+    this.terminal = terminal;
+  }
 
   /**
    * Provide all regex-detected URLs on the given row

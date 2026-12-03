@@ -28,7 +28,11 @@ export class ScrollbarOverlay {
   private _dragging = false;
   private disposed = false;
 
-  constructor(private readonly deps: ScrollbarOverlayDeps) {}
+  private readonly deps: ScrollbarOverlayDeps;
+
+  constructor(deps: ScrollbarOverlayDeps) {
+    this.deps = deps;
+  }
 
   /** Current opacity in [0, 1] — pass to the renderer every frame. */
   get opacity(): number {

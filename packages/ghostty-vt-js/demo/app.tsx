@@ -5,19 +5,19 @@
 
 import { createRoot } from "react-dom/client";
 
-import { measureCellWithCanvas } from "../src/browser-terminal/geometry.js";
+import { measureCellWithCanvas } from "../src/browser-terminal/geometry.ts";
 import type {
   ITheme,
   RendererFrameTiming,
   TerminalRendererPreference,
-} from "../src/browser-terminal/interfaces.js";
-import { GhosttyTerminal } from "../src/react/index.js";
-import { ggTheme, ggThemeLight } from "../src/themes/index.js";
-import type { ResolvedGhosttyConfig } from "./ghostty-config.js";
+} from "../src/browser-terminal/interfaces.ts";
+import { GhosttyTerminal } from "../src/react/index.tsx";
+import { ggTheme, ggThemeLight } from "../src/themes/index.ts";
+import type { ResolvedGhosttyConfig } from "./ghostty-config.ts";
 import {
   summarizePerformanceStats,
   type PerformanceSummary,
-} from "./perf-stats.js";
+} from "./perf-stats.ts";
 
 type PaneId = "left" | "right";
 

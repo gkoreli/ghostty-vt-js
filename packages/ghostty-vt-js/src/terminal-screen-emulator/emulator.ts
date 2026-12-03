@@ -23,9 +23,9 @@ import {
   type TerminalScreen,
   type TerminalScreenConfig,
   type RenderOptions,
-} from "./types.js";
+} from "./types.ts";
 
-import { instantiateEmulator, type GhosttyExports } from "./wasm-loader.js";
+import { instantiateEmulator, type GhosttyExports } from "./wasm-loader.ts";
 import {
   GHOSTTY_FORMATTER_EXTRAS_ALL,
   GHOSTTY_FORMATTER_EXTRAS_NONE,
@@ -33,10 +33,10 @@ import {
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
   GhosttyFormatterOption,
   GhosttyTerminalData,
-} from "../wasm/abi.js";
-import { createHandle, getScalar, setScalar, takeAllocated, withMemory } from "../wasm/conventions.js";
-import { check } from "../wasm/result.js";
-import { newTerminal } from "../wasm/terminal.js";
+} from "../wasm/abi.ts";
+import { createHandle, getScalar, setScalar, takeAllocated, withMemory } from "../wasm/conventions.ts";
+import { check } from "../wasm/result.ts";
+import { newTerminal } from "../wasm/terminal.ts";
 
 // ─── Formatter extras ────────────────────────────────────────────────────────
 
@@ -117,7 +117,7 @@ function formatScreen(exports: GhosttyExports, terminal: number, request: Format
  *
  * @example
  * ```typescript
- * import { createTerminalScreen, OutputFormat } from "./index.js";
+ * import { createTerminalScreen, OutputFormat } from "@gkoreli/ghostty-vt-js/terminal-screen-emulator";
  *
  * const screen = await createTerminalScreen({ columns: 120, rows: 40 });
  * screen.write("\x1b[1;31mERROR\x1b[0m: connection refused\r\n");

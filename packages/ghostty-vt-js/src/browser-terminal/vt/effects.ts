@@ -56,9 +56,9 @@
  * arrive fully-encoded through `WRITE_PTY`.
  */
 
-import { FnTable, type InstalledFn } from "../../wasm/fn-table.js";
-import { GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.js";
-import { resultName } from "../../wasm/result.js";
+import { FnTable, type InstalledFn } from "../../wasm/fn-table.ts";
+import { GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
+import { resultName } from "../../wasm/result.ts";
 
 /**
  * Handlers for the supported effects. All optional — only the effects you

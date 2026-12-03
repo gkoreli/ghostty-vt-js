@@ -17,8 +17,8 @@
  * @internal This module is not part of the public API.
  */
 
-import { GhosttyResult, type GhosttyExports } from "./abi.js";
-import { check, GhosttyError } from "./result.js";
+import { GhosttyResult, type GhosttyExports } from "./abi.ts";
+import { check, GhosttyError } from "./result.ts";
 
 /** A scalar's C type, as a keyed getter or setter takes it. */
 export type ScalarType = "bool" | "u8" | "u16" | "u32" | "i32" | "f32";

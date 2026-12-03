@@ -8,9 +8,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty } from "../src/browser-terminal/ghostty.js";
-import { GpuFrame } from "../src/browser-terminal/gpu/core/frame.js";
-import { compileFromBytes, instantiateModule } from "../src/wasm/compile.js";
+import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { GpuFrame } from "../src/browser-terminal/gpu/core/frame.ts";
+import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 
 const COLUMNS = 200;
 const ROWS = 50;

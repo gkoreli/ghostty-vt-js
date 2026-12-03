@@ -168,8 +168,8 @@ outranks all of them — it's the engine we ship.
 
 ## Tests
 
-`test/browser-terminal-effects.test.mts` (run by `mise run test`, or directly
-via `bun`) exercises the full loop headlessly: DSR probe answered,
+`test/browser-terminal-effects.test.mts` (run by `mise run check`, or directly
+with `bun test test/browser-terminal-effects.test.mts`) exercises the full loop headlessly: DSR probe answered,
 bell without byte-sniff false positives, title via effect, dispose/recycle,
 and WriteBuffer FIFO/re-entrancy/dispose semantics. Everything in this
 architecture is platform-agnostic by design — if a change needs a browser to

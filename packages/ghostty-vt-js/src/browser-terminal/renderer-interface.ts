@@ -18,10 +18,10 @@
  * - `render()` is called every animation frame. Implementations own their
  *   dirty tracking and must be cheap when nothing changed.
  */
-import type { TerminalRendererBackend } from './interfaces.js';
-import type { GhosttyCell } from './types.js';
-import type { FontMetrics, IRenderable, IScrollbackProvider } from './renderer.js';
-import type { SelectionManager } from './selection-manager.js';
+import type { TerminalRendererBackend } from './interfaces.ts';
+import type { GhosttyCell } from './types.ts';
+import type { FontMetrics, IRenderable, IScrollbackProvider } from './renderer.ts';
+import type { SelectionManager } from './selection-manager.ts';
 
 export interface ITerminalRenderer {
   /** Actual backend after preference resolution and fallback. */

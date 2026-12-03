@@ -1,21 +1,17 @@
 /**
  * Focused tests for engine-blind procedural terminal shapes.
- * Run: bun test/procedural-shapes.test.mts
+ * Run: bun test test/procedural-shapes.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from 'node:assert';
 
 import {
   classifyProceduralCodepoint,
   emitProceduralShape,
   type ProceduralShapeRect,
-} from '../src/browser-terminal/gpu/core/procedural-shapes.js';
+} from '../src/browser-terminal/gpu/core/procedural-shapes.ts';
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 function area(rectangles: readonly ProceduralShapeRect[]): number {
   return rectangles.reduce((total, rectangle) => total + rectangle.width * rectangle.height, 0);
@@ -30,7 +26,7 @@ function assertBounded(rectangles: readonly ProceduralShapeRect[], label: string
   }
 }
 
-function testClassifierBoundaries(): void {
+test('classifier uses exact architect-scoped boundaries', () => {
   const cases: Array<[number, ReturnType<typeof classifyProceduralCodepoint>]> = [
     [0x24ff, null],
     [0x2500, 'box-drawing'],
@@ -57,10 +53,9 @@ function testClassifierBoundaries(): void {
     assert.equal(classifyProceduralCodepoint(codepoint), expected);
   }
   assert.equal(emitProceduralShape(0xe0b4), null, 'unscoped symbols route to the atlas');
-  ok('classifier uses exact architect-scoped boundaries');
-}
+});
 
-function testEverySupportedShapeIsBounded(): void {
+test('every supported codepoint emits bounded normalized geometry', () => {
   const ranges: Array<[number, number]> = [
     [0x2500, 0x259f],
     [0x2800, 0x28ff],
@@ -78,10 +73,9 @@ function testEverySupportedShapeIsBounded(): void {
     }
   }
   assert.deepEqual(emitProceduralShape(0x2800), [], 'braille blank is supported but empty');
-  ok('every supported codepoint emits bounded normalized geometry');
-}
+});
 
-function testLightHeavyDoubleAndDashedBoxes(): void {
+test('light, heavy, double, and dashed box weights are rectangle geometry', () => {
   const light = emitProceduralShape(0x2500)!;
   const heavy = emitProceduralShape(0x2501)!;
   assert.equal(light.length, 1);
@@ -107,10 +101,9 @@ function testLightHeavyDoubleAndDashedBoxes(): void {
     3,
     'single-down/double-right corner keeps distinct stroke semantics',
   );
-  ok('light, heavy, double, and dashed box weights are rectangle geometry');
-}
+});
 
-function testCornersArcsAndDiagonals(): void {
+test('corners, arcs, and diagonals preserve crisp terminal connectivity', () => {
   const corner = emitProceduralShape(0x250c)!;
   assert.equal(corner.length, 2, 'light corner has two connected arms');
   assert.ok(corner.some((rectangle) => rectangle.x + rectangle.width === 1));
@@ -123,10 +116,9 @@ function testCornersArcsAndDiagonals(): void {
 
   const crossedDiagonal = emitProceduralShape(0x2573)!;
   assert.equal(crossedDiagonal.length, 16, 'cross diagonal uses two eight-step staircases');
-  ok('corners, arcs, and diagonals preserve crisp terminal connectivity');
-}
+});
 
-function testBlockElements(): void {
+test('fractional, quadrant, full, and shaded blocks', () => {
   assert.deepEqual(
     emitProceduralShape(0x2584),
     [{ x: 0, y: 0.5, width: 1, height: 0.5 }],
@@ -146,10 +138,9 @@ function testBlockElements(): void {
     area(emitProceduralShape(0x2591)!) < area(emitProceduralShape(0x2593)!),
     'shade density increases from light to dark',
   );
-  ok('fractional, quadrant, full, and shaded blocks');
-}
+});
 
-function testBrailleDotMapping(): void {
+test('braille bit order maps to a two-by-four dot grid', () => {
   assert.deepEqual(
     emitProceduralShape(0x2801),
     [{ x: 3 / 16, y: 1 / 16, width: 3 / 16, height: 1 / 8 }],
@@ -161,10 +152,9 @@ function testBrailleDotMapping(): void {
     'dot 8 is lower-right',
   );
   assert.equal(emitProceduralShape(0x28ff)!.length, 8, 'full braille pattern emits all dots');
-  ok('braille bit order maps to a two-by-four dot grid');
-}
+});
 
-function testPowerlineGeometry(): void {
+test('scoped Powerline separators and corner symbols use staircase rectangles', () => {
   const rightWedge = emitProceduralShape(0xe0b0)!;
   const leftWedge = emitProceduralShape(0xe0b2)!;
   assert.equal(rightWedge.length, 8);
@@ -179,15 +169,6 @@ function testPowerlineGeometry(): void {
     area(emitProceduralShape(0xe0b8)!) > area(emitProceduralShape(0xe0bc)!),
     'solid corner symbol fills more than its outline fallback',
   );
-  ok('scoped Powerline separators and corner symbols use staircase rectangles');
-}
+});
 
-testClassifierBoundaries();
-testEverySupportedShapeIsBounded();
-testLightHeavyDoubleAndDashedBoxes();
-testCornersArcsAndDiagonals();
-testBlockElements();
-testBrailleDotMapping();
-testPowerlineGeometry();
 
-console.log(`\n${passed} procedural-shape tests passed`);

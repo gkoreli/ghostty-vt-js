@@ -9,6 +9,17 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [Unreleased]
+
+### Changed
+
+- `OutputFormat` and `UnderlineStyle` (`terminal-screen-emulator`) and `CellFlags` (`browser-terminal`) are const
+  objects instead of TypeScript enums, as the other `browser-terminal` enums became in 1.0.0. The names and values are
+  the same, and `OutputFormat` is still the type of a format; a numeric enum's reverse lookup (`OutputFormat[0]`) is
+  gone.
+- Built with TypeScript 7.0.2. The sources run as written: Node 24 and Bun execute `src/` with no build step
+  (docs/adr/030).
+
 ## [1.0.0] - 2026-12-03
 
 The first stable release, on the first stable libghostty-vt. From here a breaking change to this package's public API

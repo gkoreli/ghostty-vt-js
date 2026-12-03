@@ -60,7 +60,7 @@
  * in browsers, Node, and Bun.
  */
 
-import { CALLBACKS } from "./abi.js";
+import { CALLBACKS } from "./abi.ts";
 /** WASM value type byte codes (binary format §5.3.1). */
 export const WasmValType = {
   I32: 0x7f,

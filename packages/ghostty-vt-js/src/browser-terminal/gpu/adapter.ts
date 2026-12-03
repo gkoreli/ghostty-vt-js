@@ -5,23 +5,23 @@
  * RenderState, SelectionManager, or the Ghostty terminal wrapper.
  */
 
-import type { TerminalGeometry } from '../geometry.js';
-import { Terminal as GhosttyTerminal } from '../ghostty.js';
-import type { ITheme, RendererFailure } from '../interfaces.js';
-import type { ITerminalRenderer } from '../renderer-interface.js';
+import type { TerminalGeometry } from '../geometry.ts';
+import { Terminal as GhosttyTerminal } from '../ghostty.ts';
+import type { ITheme, RendererFailure } from '../interfaces.ts';
+import type { ITerminalRenderer } from '../renderer-interface.ts';
 import {
   DEFAULT_THEME,
   type FontMetrics,
   type IRenderable,
   type IScrollbackProvider,
-} from '../renderer.js';
-import type { SelectionManager } from '../selection-manager.js';
-import type { RenderState } from '../vt/render-state.js';
-import { GpuFrame, packRgba } from './core/frame.js';
+} from '../renderer.ts';
+import type { SelectionManager } from '../selection-manager.ts';
+import type { RenderState } from '../vt/render-state.ts';
+import { GpuFrame, packRgba } from './core/frame.ts';
 import {
   WebGl2RendererCore,
   type GpuRenderGeometry,
-} from './core/webgl2-renderer.js';
+} from './core/webgl2-renderer.ts';
 
 export interface GpuRendererOptions {
   geometry: TerminalGeometry;

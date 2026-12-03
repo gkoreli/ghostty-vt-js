@@ -13,7 +13,7 @@
  * The raw value's bit positions are not frozen by the ABI, so they come from the loaded module's manifest
  * (`wasm/manifest.ts`), and every cell is placed by its column.
  */
-import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.js";
+import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
   GhosttyCellContentTag as CellContentTag,
   GhosttyCellWide as CellWide,
@@ -21,12 +21,12 @@ import {
   GhosttyRenderStateRowData as RowData,
   GhosttyResult,
   type GhosttyExports,
-} from "../../wasm/abi.js";
-import { createHandle } from "../../wasm/conventions.js";
-import { type BitField, packedField, readBits } from "../../wasm/manifest.js";
-import { offsetOf, sizeOf } from "../../wasm/memory.js";
-import { check } from "../../wasm/result.js";
-import { readStyleFlagsFromView } from "./style.js";
+} from "../../wasm/abi.ts";
+import { createHandle } from "../../wasm/conventions.ts";
+import { type BitField, packedField, readBits } from "../../wasm/manifest.ts";
+import { offsetOf, sizeOf } from "../../wasm/memory.ts";
+import { check } from "../../wasm/result.ts";
+import { readStyleFlagsFromView } from "./style.ts";
 
 /** `ownColors` bit: the cell has a foreground color of its own; otherwise draw the default foreground. */
 export const OWN_FOREGROUND = 1;

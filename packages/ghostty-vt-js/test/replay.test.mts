@@ -2,20 +2,16 @@
  * Tests for TerminalScreen.replay: a sequence that, written into another terminal of the same size, reconstructs this
  * one, its modes and cursor as well as its cells (Ghostty's formatter extras, formatter.h).
  *
- * Run: bun test/replay.test.mts
+ * Run: bun test test/replay.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
-import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.js";
-import type { TerminalServerFrame } from "../src/protocol/index.js";
-import { createTerminalScreen } from "../src/terminal-screen-emulator/index.js";
+import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
+import type { TerminalServerFrame } from "../src/protocol/index.ts";
+import { createTerminalScreen } from "../src/terminal-screen-emulator/index.ts";
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 /** What a full-screen agent TUI writes before it goes idle: the alternate screen, its own cursor drawn as an inverse
  * cell, the terminal's cursor hidden and parked at the caret, bracketed paste and application cursor keys on. */
@@ -31,7 +27,7 @@ const ROUND_TRIPS: Record<string, string> = {
 
 /** The replay reconstructs the terminal: written into a terminal that showed something else, it leaves one whose own
  * replay is the same (a round trip). */
-async function testRoundTrip(): Promise<void> {
+test("replay: a round trip through another terminal changes nothing", async () => {
   for (const [name, bytes] of Object.entries(ROUND_TRIPS)) {
     const source = await createTerminalScreen({ columns: 40, rows: 6 });
     source.write(bytes);
@@ -42,12 +38,11 @@ async function testRoundTrip(): Promise<void> {
     source.dispose();
     target.dispose();
   }
-  ok("replay: a round trip through another terminal changes nothing");
-}
+});
 
 /** The state of the case that showed two cursors: the hidden cursor stays hidden, at the caret, on the alternate
  * screen, with the program's input modes. */
-async function testIdleFullScreenPrompt(): Promise<void> {
+test("replay: an idle full-screen program's cursor stays hidden and at its caret", async () => {
   const screen = await createTerminalScreen({ columns: 40, rows: 6 });
   screen.write(IDLE_FULL_SCREEN_PROMPT);
   const replay = screen.replay();
@@ -60,20 +55,18 @@ async function testIdleFullScreenPrompt(): Promise<void> {
   assert.ok(replay.includes("\x1b[?2004h") && replay.includes("\x1b[?1h"), "bracketed paste and application cursor keys stay on");
   assert.ok(!replay.includes("\x1b]4;"), "no palette: the viewer's theme owns the colors");
   screen.dispose();
-  ok("replay: an idle full-screen program's cursor stays hidden and at its caret");
-}
+});
 
 /** A terminal nothing changed replays as before: RIS and its cells, with no modes. */
-async function testDefaultTerminal(): Promise<void> {
+test("replay: a terminal at its defaults carries no modes", async () => {
   const screen = await createTerminalScreen({ columns: 40, rows: 6 });
   screen.write("plain");
   assert.ok(!/\x1b\[\?\d+[hl]/.test(screen.replay()), "no mode at its default is emitted");
   screen.dispose();
-  ok("replay: a terminal at its defaults carries no modes");
-}
+});
 
 /** A client that attaches while the program is idle gets the program's cursor state in its replay. */
-async function testAttachToIdleProgram(): Promise<void> {
+test("replay: attaching to an idle program does not show a second cursor", async () => {
   const pty: PtyHandle = { write: () => {}, resize: () => {}, kill: () => {} };
   const host = await TerminalSessionHost.create({ sessionId: "s1", pty, initialGeometry: { cols: 40, rows: 6 } });
   host.ingest(IDLE_FULL_SCREEN_PROMPT);
@@ -84,11 +77,6 @@ async function testAttachToIdleProgram(): Promise<void> {
   assert.ok(attached?.kind === "attached");
   assert.ok(attached.replay.includes("\x1b[?25l") && attached.replay.endsWith("\x1b[1;3H"), "the attach replay hides the cursor and parks it at the caret");
   host.dispose();
-  ok("replay: attaching to an idle program does not show a second cursor");
-}
+});
 
-await testRoundTrip();
-await testIdleFullScreenPrompt();
-await testDefaultTerminal();
-await testAttachToIdleProgram();
-console.log(`\n${passed} replay tests passed.`);
+

@@ -8,28 +8,23 @@
  *   struct and union layout, every size, and the parameter count of every function.
  * - With the headers checked out, scripts/generate-abi.ts --check: the whole file is what the generator makes of them.
  *
- * Run: bun test/release.test.mts
+ * Run: bun test test/release.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import * as abi from "../src/wasm/abi.js";
-import { compileFromBytes, instantiateModule } from "../src/wasm/compile.js";
-import type { ReleaseRecord } from "../scripts/update-wasm.js";
+import * as abi from "../src/wasm/abi.ts";
+import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
+import type { ReleaseRecord } from "../scripts/update-wasm.ts";
 
 const PACKAGE = join(import.meta.dir, "..");
 const ROOT = join(PACKAGE, "../..");
 const record = JSON.parse(readFileSync(join(PACKAGE, "wasm/release.json"), "utf8")) as ReleaseRecord;
 const bytes = readFileSync(join(PACKAGE, "wasm/ghostty-vt.wasm"));
-
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 function cString(memory: WebAssembly.Memory, pointer: number): string {
   const view = new Uint8Array(memory.buffer);
@@ -38,7 +33,7 @@ function cString(memory: WebAssembly.Memory, pointer: number): string {
   return new TextDecoder().decode(view.subarray(pointer, end));
 }
 
-async function testModuleIsTheRecordedRelease(): Promise<void> {
+test("wasm/ghostty-vt.wasm is the file wasm/release.json records: its sha256, its size, its ghostty_version()", async () => {
   assert.equal(record.library, "libghostty-vt");
   assert.equal(record.tag, `vt-${record.version}`);
   assert.equal(record.file, `ghostty-vt-${record.version}-small.wasm`);
@@ -47,10 +42,9 @@ async function testModuleIsTheRecordedRelease(): Promise<void> {
   const { exports, version } = await instantiateModule(await compileFromBytes(bytes));
   assert.equal(version, record.version, "the loader read the module's own ghostty_version()");
   assert.equal(cString(exports.memory, exports.ghostty_version()), record.version);
-  ok(`wasm/ghostty-vt.wasm is ${record.file}, sha256 ${record.sha256.slice(0, 12)}…, ghostty_version() ${record.version}`);
-}
+});
 
-function testHeadersArePinnedToTheReleaseTag(): void {
+test("vendor/ghostty is pinned to the commit the release's tag names", () => {
   const git = (cwd: string, ...args: string[]): string => {
     const result = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
     assert.equal(result.exitCode, 0, `git ${args.join(" ")}: ${result.stderr.toString()}`);
@@ -62,10 +56,9 @@ function testHeadersArePinnedToTheReleaseTag(): void {
   if (existsSync(join(ROOT, "vendor/ghostty/.git"))) {
     assert.equal(git(join(ROOT, "vendor/ghostty"), "rev-parse", "HEAD"), record.commit, `vendor/ghostty is checked out at ${record.tag}`);
   }
-  ok(`vendor/ghostty is pinned to ${record.tag}`);
-}
+});
 
-async function testAbiIsTheModulesManifest(): Promise<void> {
+test("src/wasm/abi.ts agrees with the module's manifest: every type, layout, size and function", async () => {
   const { exports } = await instantiateModule(await compileFromBytes(bytes));
   const manifest = JSON.parse(cString(exports.memory, exports.ghostty_type_json())) as {
     library_version: string;
@@ -97,21 +90,12 @@ async function testAbiIsTheModulesManifest(): Promise<void> {
   for (const [name, fn] of exported) {
     assert.equal((abi.FUNCTION_ARITY as Record<string, number>)[name], (fn as (...args: unknown[]) => unknown).length, `${name}'s arity`);
   }
-  ok(`src/wasm/abi.ts agrees with the module's manifest: ${Object.keys(manifest.types).length} types, ${exported.length} functions`);
-}
+});
 
-function testAbiIsWhatTheGeneratorMakes(): void {
-  if (!existsSync(join(ROOT, "vendor/ghostty/include/ghostty/vt.h"))) {
-    console.log("⏭️  generate-abi --check: vendor/ghostty is not checked out (git submodule update --init vendor/ghostty)");
-    return;
-  }
+// Needs the headers at the tag: the whole submodule, or only include/ghostty/vt as CI checks out.
+const HEADERS_CHECKED_OUT = existsSync(join(ROOT, "vendor/ghostty/include/ghostty/vt.h"));
+
+test.skipIf(!HEADERS_CHECKED_OUT)("src/wasm/abi.ts is what scripts/generate-abi.ts makes of the module and the headers at the tag", () => {
   const result = Bun.spawnSync(["bun", "scripts/generate-abi.ts", "--check"], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
   assert.equal(result.exitCode, 0, result.stderr.toString());
-  ok("src/wasm/abi.ts is what scripts/generate-abi.ts makes of the module and the headers at the tag");
-}
-
-await testModuleIsTheRecordedRelease();
-testHeadersArePinnedToTheReleaseTag();
-await testAbiIsTheModulesManifest();
-testAbiIsWhatTheGeneratorMakes();
-console.log(`\n${passed} release tests passed.`);
+});

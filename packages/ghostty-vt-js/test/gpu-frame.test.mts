@@ -1,27 +1,23 @@
 /**
  * Headless tests for the engine-blind GPU frame and color helpers.
- * Run: bun test/gpu-frame.test.mts
+ * Run: bun test test/gpu-frame.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from 'node:assert';
 
 import {
   GpuFrame,
   packRgba,
   unpackRgba,
-} from '../src/browser-terminal/gpu/core/frame.js';
+} from '../src/browser-terminal/gpu/core/frame.ts';
 import {
   deviceCellRect,
   ensureMinimumContrast,
-} from '../src/browser-terminal/gpu/core/webgl2-renderer.js';
+} from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
-function testSizingAndDirtyRows(): void {
+test('frame sizing + default widths + dirty rows', () => {
   const frame = new GpuFrame();
 
   assert.equal(frame.ensureSize(4, 3), true, 'new dimensions allocate frame storage');
@@ -40,19 +36,17 @@ function testSizingAndDirtyRows(): void {
   frame.beginWrite(true);
   assert.deepEqual([...frame.dirtyRows], [1, 1, 1], 'full write dirties every row');
   assert.throws(() => frame.ensureSize(-1, 2), /non-negative integers/);
-  ok('frame sizing + default widths + dirty rows');
-}
+});
 
-function testPackedRgbaRoundTrip(): void {
+test('packed RGBA round-trip', () => {
   const packed = packRgba(0x12, 0x34, 0x56, 0x78);
 
   assert.equal(packed, 0x78563412, 'RGBA bytes use the documented little-endian layout');
   assert.deepEqual(unpackRgba(packed), [0x12, 0x34, 0x56, 0x78]);
   assert.deepEqual(unpackRgba(packRgba(1, 2, 3)), [1, 2, 3, 255]);
-  ok('packed RGBA round-trip');
-}
+});
 
-function testGraphemeSidecarAndCellText(): void {
+test('grapheme sidecar + cell text', () => {
   const frame = new GpuFrame();
   frame.ensureSize(3, 1);
   frame.codepoints.set([0x41, 0x65, 0]);
@@ -86,10 +80,9 @@ function testGraphemeSidecarAndCellText(): void {
   assert.equal(frame.graphemeCount, 5, 'production-order compaction retains only current clusters');
   assert.equal(frame.cellText(0), 'A\u0301');
   assert.equal(frame.cellText(1), 'e\u0302\u0303');
-  ok('grapheme sidecar + cell text');
-}
+});
 
-function testSelectionGeometry(): void {
+test('inclusive single-line and multiline selection geometry', () => {
   const frame = new GpuFrame();
 
   frame.selection = { startCol: 2, startRow: 1, endCol: 4, endRow: 1 };
@@ -108,10 +101,9 @@ function testSelectionGeometry(): void {
 
   frame.selection = null;
   assert.equal(frame.isSelected(3, 1), false);
-  ok('inclusive single-line and multiline selection geometry');
-}
+});
 
-function testMinimumContrast(): void {
+test('minimum contrast preservation + correction', () => {
   const black = packRgba(0, 0, 0);
   const white = packRgba(255, 255, 255);
   const highContrast = packRgba(240, 180, 20, 137);
@@ -131,10 +123,9 @@ function testMinimumContrast(): void {
     black,
     'low contrast on a light background is corrected toward black',
   );
-  ok('minimum contrast preservation + correction');
-}
+});
 
-function testFractionalCellBoundaries(): void {
+test('fractional device advances snap to seam-free shared cell boundaries', () => {
   const cssOriginX = 4.625;
   const cssOriginY = 5.375;
   const cssCellWidth = 8.4375;
@@ -164,14 +155,6 @@ function testFractionalCellBoundaries(): void {
     const afterWide = deviceCellRect(originX, originY, cellWidth, cellHeight, 5, 2);
     assert.equal(wide.x + wide.width, afterWide.x, `DPR ${dpr} wide cell edge is shared`);
   }
-  ok('fractional device advances snap to seam-free shared cell boundaries');
-}
+});
 
-testSizingAndDirtyRows();
-testPackedRgbaRoundTrip();
-testGraphemeSidecarAndCellText();
-testSelectionGeometry();
-testMinimumContrast();
-testFractionalCellBoundaries();
 
-console.log(`\n✅ All ${passed} GPU frame tests passed!`);

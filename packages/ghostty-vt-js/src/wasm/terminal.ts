@@ -4,8 +4,8 @@
  * The one way a libghostty-vt terminal is made, shared by the headless screen emulator and the browser terminal, so a
  * scrollback setting means the same lines in both.
  */
-import { GhosttyTerminalOption, type GhosttyExports } from "./abi.js";
-import { createHandle, setScalar } from "./conventions.js";
+import { GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
+import { createHandle, setScalar } from "./conventions.ts";
 
 /** `SIZE_MAX` on wasm32, where `size_t` is 32 bits: "Pass SIZE_MAX for no byte limit" (`terminal.h`). */
 const NO_BYTE_LIMIT = 0xffff_ffff;

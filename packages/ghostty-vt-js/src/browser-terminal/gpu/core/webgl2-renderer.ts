@@ -8,11 +8,11 @@
  * to this package's SoA frame and geometry-authority contract.
  */
 
-import { CanvasGlyphRasterizer } from './canvas-glyph-rasterizer.js';
-import { ContextLossWatchdog } from './context-loss-watchdog.js';
-import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.js';
-import { GlyphAtlas, type GlyphAtlasUpdate } from './glyph-atlas.js';
-import { emitProceduralShape } from './procedural-shapes.js';
+import { CanvasGlyphRasterizer } from './canvas-glyph-rasterizer.ts';
+import { ContextLossWatchdog } from './context-loss-watchdog.ts';
+import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
+import { GlyphAtlas, type GlyphAtlasUpdate } from './glyph-atlas.ts';
+import { emitProceduralShape } from './procedural-shapes.ts';
 
 const GLYPH_STRIDE = 40;
 const RECT_STRIDE = 20;

@@ -4,7 +4,7 @@
  * resize where it belongs among the bytes around it.
  */
 
-import type { TerminalGrid, TerminalServerFrame } from '../protocol/index.js';
+import type { TerminalGrid, TerminalServerFrame } from '../protocol/index.ts';
 
 /** The part of a terminal a frame acts on. */
 export interface ServerFrameTarget {

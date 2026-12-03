@@ -55,7 +55,7 @@ import {
   GhosttyPointTag,
   GhosttyRenderStateDirty,
   GhosttyStyleColorTag,
-} from "../wasm/abi.js";
+} from "../wasm/abi.ts";
 
 // =============================================================================
 // Result codes — types.h
@@ -66,7 +66,7 @@ import {
  *
  * Mirrors `GhosttyResult` from `vendor/ghostty/include/ghostty/vt/types.h`.
  */
-export { GhosttyResult } from "../wasm/abi.js";
+export { GhosttyResult } from "../wasm/abi.ts";
 
 // =============================================================================
 // Color — color.h
@@ -218,16 +218,17 @@ export interface Style {
  * VT_NOTE: this is a renderer-side convenience; it is not part of the C ABI.
  * Build it from {@link Style} via {@link styleToFlags}.
  */
-export enum CellFlags {
-  BOLD = 1 << 0,
-  ITALIC = 1 << 1,
-  UNDERLINE = 1 << 2,
-  STRIKETHROUGH = 1 << 3,
-  INVERSE = 1 << 4,
-  INVISIBLE = 1 << 5,
-  BLINK = 1 << 6,
-  FAINT = 1 << 7,
-}
+export const CellFlags = {
+  BOLD: 1 << 0,
+  ITALIC: 1 << 1,
+  UNDERLINE: 1 << 2,
+  STRIKETHROUGH: 1 << 3,
+  INVERSE: 1 << 4,
+  INVISIBLE: 1 << 5,
+  BLINK: 1 << 6,
+  FAINT: 1 << 7,
+} as const;
+export type CellFlags = number;
 
 export function styleToFlags(style: Style): number {
   let flags = 0;

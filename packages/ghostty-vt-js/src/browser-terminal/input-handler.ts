@@ -17,12 +17,12 @@
  * - Captures all keyboard input (preventDefault on everything)
  */
 
-import type { Ghostty } from './ghostty.js';
-import type { KeyEncoder } from './ghostty.js';
-import { decodeLatin1 } from './encoding.js';
-import type { IKeyEvent } from './interfaces.js';
-import { Key, KeyAction, KeyEncoderOption, Mods } from './types.js';
-import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from './vt/mouse.js';
+import type { Ghostty } from './ghostty.ts';
+import type { KeyEncoder } from './ghostty.ts';
+import { decodeLatin1 } from './encoding.ts';
+import type { IKeyEvent } from './interfaces.ts';
+import { Key, KeyAction, KeyEncoderOption, Mods } from './types.ts';
+import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from './vt/mouse.ts';
 
 /**
  * Map KeyboardEvent.code values to USB HID Key enum values

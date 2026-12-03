@@ -1,8 +1,9 @@
 /**
  * Headless tests for the backend-neutral glyph atlas.
- * Run: bun test/glyph-atlas.test.mts
+ * Run: bun test test/glyph-atlas.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from 'node:assert';
 
 import {
@@ -11,14 +12,9 @@ import {
   type GlyphRasterizer,
   type GlyphRequest,
   type RasterizedGlyph,
-} from '../src/browser-terminal/gpu/core/glyph-atlas.js';
-import { CanvasGlyphRasterizer } from '../src/browser-terminal/gpu/core/canvas-glyph-rasterizer.js';
+} from '../src/browser-terminal/gpu/core/glyph-atlas.ts';
+import { CanvasGlyphRasterizer } from '../src/browser-terminal/gpu/core/canvas-glyph-rasterizer.ts';
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 function bitmap(width: number, height: number, value = 255): RasterizedGlyph {
   const pixels = new Uint8Array(width * height * 4);
@@ -42,7 +38,11 @@ class FakeRasterizer implements GlyphRasterizer {
   calls: GlyphRequest[] = [];
   disposed = 0;
 
-  constructor(private readonly makeBitmap: (request: GlyphRequest) => RasterizedGlyph | null) {}
+  private readonly makeBitmap: (request: GlyphRequest) => RasterizedGlyph | null;
+
+  constructor(makeBitmap: (request: GlyphRequest) => RasterizedGlyph | null) {
+    this.makeBitmap = makeBitmap;
+  }
 
   rasterize(request: GlyphRequest): RasterizedGlyph | null {
     this.calls.push({ ...request });
@@ -65,7 +65,7 @@ const request = (
   ...overrides,
 });
 
-function testIdentityAndUpdates(): void {
+test('identity + ordered reset/write updates + normalized UVs', () => {
   const rasterizer = new FakeRasterizer(() => bitmap(2, 3, 77));
   const atlas = new GlyphAtlas({ rasterizer, pageSize: 16, maxPages: 2, padding: 1 });
 
@@ -100,10 +100,9 @@ function testIdentityAndUpdates(): void {
     'placement preserves bearings and normalizes UVs by page size',
   );
   assert.deepEqual(atlas.drainUpdates(), [], 'updates drain exactly once');
-  ok('identity + ordered reset/write updates + normalized UVs');
-}
+});
 
-function testKeyDimensions(): void {
+test('cache key: full grapheme + bold + italic + cell span', () => {
   const rasterizer = new FakeRasterizer(() => bitmap(1, 1));
   const atlas = new GlyphAtlas({ rasterizer, pageSize: 32, maxPages: 1 });
   atlas.get(request('e\u0301'));
@@ -113,10 +112,9 @@ function testKeyDimensions(): void {
   atlas.get(request('é'));
   assert.equal(rasterizer.calls.length, 5, 'text/style/span each participate in identity');
   assert.equal(rasterizer.calls[0].text, 'e\u0301', 'full grapheme reaches the rasterizer');
-  ok('cache key: full grapheme + bold + italic + cell span');
-}
+});
 
-function testPackingAndPages(): void {
+test('bounded shelf packing + deterministic multipage allocation', () => {
   const rasterizer = new FakeRasterizer(() => bitmap(2, 2));
   const atlas = new GlyphAtlas({ rasterizer, pageSize: 8, maxPages: 2, padding: 1 });
   const a = atlas.get(request('a'))!;
@@ -138,10 +136,9 @@ function testPackingAndPages(): void {
   assert.deepEqual([e.page, e.x, e.y], [1, 1, 1], 'overflow allocates the next page');
   assert.equal(atlas.pageCount, 2);
   assert.equal(atlas.entryCount, 5);
-  ok('bounded shelf packing + deterministic multipage allocation');
-}
+});
 
-function testLruRecycling(): void {
+test('page-granular LRU recycling + generation invalidation', () => {
   const rasterizer = new FakeRasterizer(() => bitmap(4, 4));
   const atlas = new GlyphAtlas({ rasterizer, pageSize: 6, maxPages: 2, padding: 1 });
   const a = atlas.get(request('a'))!;
@@ -163,10 +160,9 @@ function testLruRecycling(): void {
   );
   assert.strictEqual(atlas.get(request('a')), a, 'entry on the retained page remains cached');
   assert.equal(atlas.entryCount, 2, 'recycled page keys are evicted');
-  ok('page-granular LRU recycling + generation invalidation');
-}
+});
 
-function testFramePinning(): void {
+test('frame pinning prevents same-frame placement invalidation', () => {
   const rasterizer = new FakeRasterizer(() => bitmap(4, 4));
   const atlas = new GlyphAtlas({ rasterizer, pageSize: 6, maxPages: 2, padding: 1 });
   atlas.get(request('a'));
@@ -182,10 +178,9 @@ function testFramePinning(): void {
   atlas.endFrame();
 
   assert.ok(atlas.get(request('c')), 'page recycling resumes after the frame ends');
-  ok('frame pinning prevents same-frame placement invalidation');
-}
+});
 
-function testTransparentOversizedAndInvalid(): void {
+test('transparent/empty/oversized/malformed glyphs do not corrupt packing', () => {
   const rasterizer = new FakeRasterizer((glyph) => {
     if (glyph.text === ' ') return null;
     if (glyph.text === 'huge') return bitmap(8, 1);
@@ -210,10 +205,9 @@ function testTransparentOversizedAndInvalid(): void {
     maxPages: 1,
   });
   assert.throws(() => malformed.get(request('x')), /RGBA length/, 'malformed bitmap rejected');
-  ok('transparent/empty/oversized/malformed glyphs do not corrupt packing');
-}
+});
 
-function testCanvasRasterizerCropping(): void {
+test('canvas rasterizer: geometry-bounded alpha crop + device-pixel bearings', () => {
   const fillCalls: Array<{ text: string; x: number; y: number; font: string; fillStyle: string }> = [];
   const canvas = {
     width: 0,
@@ -313,10 +307,9 @@ function testCanvasRasterizerCropping(): void {
   rasterizer.dispose();
   assert.deepEqual([canvas.width, canvas.height], [0, 0], 'dispose releases the scratch canvas');
   assert.throws(() => rasterizer.rasterize(request('x')), /after dispose/);
-  ok('canvas rasterizer: geometry-bounded alpha crop + device-pixel bearings');
-}
+});
 
-function testLimitsClearAndDispose(): void {
+test('texture cap + clear generation + idempotent disposal', () => {
   const rasterizer = new FakeRasterizer(() => bitmap(1, 1));
   const atlas = new GlyphAtlas({
     rasterizer,
@@ -342,16 +335,6 @@ function testLimitsClearAndDispose(): void {
   assert.equal(rasterizer.disposed, 1, 'rasterizer disposed exactly once');
   assert.deepEqual(atlas.drainUpdates(), []);
   assert.throws(() => atlas.get(request('b')), /after dispose/);
-  ok('texture cap + clear generation + idempotent disposal');
-}
+});
 
-testIdentityAndUpdates();
-testKeyDimensions();
-testPackingAndPages();
-testLruRecycling();
-testFramePinning();
-testTransparentOversizedAndInvalid();
-testCanvasRasterizerCropping();
-testLimitsClearAndDispose();
 
-console.log(`\n✅ All ${passed} glyph atlas tests passed!`);

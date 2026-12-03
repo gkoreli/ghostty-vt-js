@@ -32,9 +32,9 @@ import {
   type TerminalClientFrame,
   type TerminalGrid,
   type TerminalServerFrame,
-} from "../protocol/index.js";
-import { createTerminalScreen } from "../terminal-screen-emulator/index.js";
-import type { TerminalScreen } from "../terminal-screen-emulator/types.js";
+} from "../protocol/index.ts";
+import { createTerminalScreen } from "../terminal-screen-emulator/index.ts";
+import type { TerminalScreen } from "../terminal-screen-emulator/types.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
 export interface PtyHandle {

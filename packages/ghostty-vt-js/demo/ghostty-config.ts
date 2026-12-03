@@ -1,4 +1,4 @@
-import type { ITheme } from '../src/browser-terminal/interfaces.js';
+import type { ITheme } from '../src/browser-terminal/interfaces.ts';
 
 export interface ResolvedGhosttyConfig {
   fontFamily?: string;

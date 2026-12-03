@@ -2,7 +2,7 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 
-import type { CellMetrics, TerminalGeometry } from './geometry.js';
+import type { CellMetrics, TerminalGeometry } from './geometry.ts';
 /**
  * Canvas Renderer for Terminal Display
  *
@@ -15,11 +15,11 @@ import type { CellMetrics, TerminalGeometry } from './geometry.js';
  * - Dirty line optimization for 60 FPS
  */
 
-import type { ITheme, RendererFailure } from './interfaces.js';
-import type { ITerminalRenderer } from './renderer-interface.js';
-import type { SelectionManager } from './selection-manager.js';
-import type { GhosttyCell, ILink } from './types.js';
-import { CellFlags } from './types.js';
+import type { ITheme, RendererFailure } from './interfaces.ts';
+import type { ITerminalRenderer } from './renderer-interface.ts';
+import type { SelectionManager } from './selection-manager.ts';
+import type { GhosttyCell, ILink } from './types.ts';
+import { CellFlags } from './types.ts';
 
 // Interface for objects that can be rendered
 export interface IRenderable {
