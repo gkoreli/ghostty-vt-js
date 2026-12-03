@@ -53,7 +53,7 @@ The protocol carries attach, viewport proposal, input, output, geometry decision
 
 A host maintains a headless mirror terminal. New clients receive a self-contained rendered screen prefixed by a terminal reset rather than an arbitrary suffix of historical bytes. This prevents replay from starting inside an escape sequence or relying on discarded mode and style state.
 
-Current replay reconstructs screen content and styling. Exact cursor and application-mode restoration requires a complete upstream terminal-state serialization API.
+Replay is `TerminalScreen.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, the scrolling region, keyboard modes, the working directory, the cursor's style, hyperlink, protection, Kitty keyboard state and character sets), the cells, and the cursor's position last. It leaves out the palette, which the viewer's theme owns, the primary screen while the alternate one is active, and scrollback. ADR-027's amendment of 2026-12-03 has the reasons and the upstream fixes they wait on.
 
 ## Package boundaries
 

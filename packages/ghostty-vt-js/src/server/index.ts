@@ -34,7 +34,7 @@ import {
   type TerminalServerFrame,
 } from "../protocol/index.js";
 import { createTerminalScreen } from "../terminal-screen-emulator/index.js";
-import { OutputFormat, type TerminalScreen } from "../terminal-screen-emulator/types.js";
+import type { TerminalScreen } from "../terminal-screen-emulator/types.js";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
 export interface PtyHandle {
@@ -182,21 +182,15 @@ export class TerminalSessionHost {
   }
 
   /**
-   * Serialize the current screen as a self-contained sequence.
-   *
-   * `RIS` (`ESC c`) first so the client's engine starts from a known state
-   * regardless of what it had before — the property a raw scrollback slice can
-   * never offer.
-   *
-   * Known limitation: this restores screen content and styling, not cursor
-   * position or application modes (the emulator renders cells, and
-   * `libghostty-vt` has no state-dump API yet). After a replay the cursor sits
-   * after the restored content. For a shell session the following resize nudge
-   * (or any keystroke) makes the app redraw and the cursor snaps back to truth.
-   * Cursor-exact replay needs an upstream state-dump — tracked in NEXT.md.
+   * Serialize the current terminal as a self-contained sequence: the mirror's
+   * {@link TerminalScreen.replay}. It starts with `RIS` (`ESC c`), so the
+   * client's engine starts from a known state whatever it had before (the
+   * property a raw scrollback slice can never offer), and it carries the modes
+   * and the cursor as well as the cells, so a client attaching to an idle
+   * full-screen program sees the cursor where and as the program left it.
    */
   serialize(): string {
-    return `\x1bc${this.screen.render(OutputFormat.AnsiEscapes)}`;
+    return this.screen.replay();
   }
 
   /** Notify clients that the process exited. */

@@ -9,6 +9,21 @@ patch = fixes).
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [Unreleased]
+
+### Added
+
+- `TerminalScreen.replay()`: a self-contained VT sequence that reconstructs the terminal, its modes and cursor as well
+  as its cells. Written to any terminal of the same size, it leaves that terminal where this one is.
+
+### Fixed
+
+- A client that attaches to an idle full-screen program no longer shows a second cursor. The session host's replay
+  (`TerminalSessionHost.serialize()`, now `screen.replay()`) carried only the cells after RIS, which shows the cursor
+  again, so the cursor the program hid was drawn after the last cell. It now carries the modes that differ from their
+  defaults (cursor visibility, the alternate screen, mouse tracking, bracketed paste, application cursor keys), the
+  scrolling region and the cursor's position, so a reattached client also encodes keys and mouse as the program asked.
+
 ## [0.8.0] - 2026-11-28
 
 ### Added

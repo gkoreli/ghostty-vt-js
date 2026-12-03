@@ -255,6 +255,23 @@ export interface TerminalScreen {
   render(options?: RenderOptions | OutputFormat): string;
 
   /**
+   * A self-contained VT sequence that reconstructs this terminal: written to any terminal of the same size, whatever
+   * it showed before, it leaves that terminal showing what this one shows, in the state an application left it.
+   *
+   * It is RIS (`ESC c`), then Ghostty's VT formatter with the extras a reconstruction needs (`formatter.h`): the modes
+   * that differ from their defaults (cursor visibility, the alternate screen, mouse tracking, bracketed paste,
+   * application cursor keys), the active screen's cells, the scrolling region, the keyboard modes, the working
+   * directory, the cursor's style, open hyperlink, protection mode, Kitty keyboard state and character sets; and last
+   * the cursor's position.
+   *
+   * Not carried: the palette, which belongs to whoever draws the terminal; tab stops; the primary screen while the
+   * alternate one is active; and scrollback.
+   *
+   * @throws {Error} If the screen has been disposed.
+   */
+  replay(): string;
+
+  /**
    * Resize the terminal screen to new dimensions.
    *
    * This reflows content exactly as a real terminal would when you drag the

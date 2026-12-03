@@ -15,6 +15,7 @@
  *       → returns TerminalScreen interface
  *         → write() feeds bytes to WASM terminal
  *         → render() creates formatter, extracts output, frees formatter
+ *         → replay() the same, with the formatter's extras: RIS, modes, cells, cursor
  *         → dispose() frees terminal + WASM instance
  * ```
  *
@@ -22,11 +23,11 @@
  * Users interact only through the {@link TerminalScreen} interface.
  */
 
-import type {
-  TerminalScreen,
-  TerminalScreenConfig,
-  RenderOptions,
+import {
   OutputFormat,
+  type TerminalScreen,
+  type TerminalScreenConfig,
+  type RenderOptions,
 } from "./types.js";
 
 import {
@@ -34,6 +35,7 @@ import {
   type GhosttyWasmExports,
   type WasmTypeLayouts,
 } from "./wasm-loader.js";
+import { TerminalData } from "../browser-terminal/vt/enums.js";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -148,6 +150,59 @@ function allocateTerminal(
   return terminalPtr;
 }
 
+// ─── Formatter Extras ────────────────────────────────────────────────────────
+
+/**
+ * Which state Ghostty's VT formatter emits besides the cells: the `bool` fields of
+ * `GhosttyFormatterTerminalExtra` and of its nested `GhosttyFormatterScreenExtra`
+ * (`formatter.h`), by their C names. A field not named stays false.
+ */
+interface FormatterExtra {
+  readonly terminal: readonly string[];
+  readonly screen: readonly string[];
+}
+
+/** Cells and their styling only: what `render()` has always emitted. */
+const CELLS_ONLY: FormatterExtra = { terminal: [], screen: [] };
+
+/**
+ * The state a replay takes from Ghostty's formatter (`TerminalScreen.replay`).
+ * The formatter writes the modes before the cells, so the alternate screen is
+ * entered before its cells are drawn, and the rest after them
+ * (`TerminalFormatter.format` and `ScreenFormatter.format` in
+ * `src/terminal/formatter.zig`).
+ *
+ * Left out:
+ * - `palette`: the formatter emits all 256 entries, the defaults included, over
+ *   the viewer's theme.
+ * - `tabstops`: the formatter sets them by moving the cursor (CHA, then HTS) and
+ *   writes the cells from wherever the last one left it, so every row is drawn
+ *   shifted right.
+ * - `cursor`: the formatter writes the cursor's CUP before the scrolling region's
+ *   DECSTBM, which moves the cursor home; the replay places the cursor itself,
+ *   last (`cursorPosition`).
+ *
+ * `test/replay.test.mts`'s round trip catches each of these.
+ */
+const REPLAY: FormatterExtra = {
+  terminal: ["modes", "scrolling_region", "pwd", "keyboard"],
+  screen: ["style", "hyperlink", "protection", "kitty_keyboard", "charsets"],
+};
+
+/** The cursor's position as CUP (1-based), read with `ghostty_terminal_get` (`terminal.h`, `CURSOR_X`/`CURSOR_Y`). */
+function cursorPosition(exports: GhosttyWasmExports, terminalPtr: number): string {
+  const read = (kind: number): number => {
+    const outPtr = exports.ghostty_wasm_alloc_u8_array(2);
+    new DataView(exports.memory.buffer).setUint16(outPtr, 0, true);
+    const result = exports.ghostty_terminal_get(terminalPtr, kind, outPtr);
+    const value = new DataView(exports.memory.buffer).getUint16(outPtr, true);
+    exports.ghostty_wasm_free_u8_array(outPtr, 2);
+    if (result !== GHOSTTY_SUCCESS) throw new Error(`ghostty_terminal_get(${kind}) failed (error code: ${result}).`);
+    return value;
+  };
+  return `\x1b[${read(TerminalData.CURSOR_Y) + 1};${read(TerminalData.CURSOR_X) + 1}H`;
+}
+
 // ─── Screen Rendering ────────────────────────────────────────────────────────
 
 /**
@@ -167,6 +222,7 @@ function renderScreen(
   format: number,
   unwrapSoftWraps: boolean,
   trimTrailingWhitespace: boolean,
+  extra: FormatterExtra,
 ): string {
   // ─── Build formatter options struct ────────────────────────────────────
 
@@ -200,6 +256,13 @@ function renderScreen(
     screenStructSize,
     true,
   );
+
+  for (const field of extra.terminal) {
+    writeStructField(optionsView, layouts, "GhosttyFormatterTerminalExtra", field, 1, extraFieldOffset);
+  }
+  for (const field of extra.screen) {
+    writeStructField(optionsView, layouts, "GhosttyFormatterScreenExtra", field, 1, extraFieldOffset + screenFieldOffset);
+  }
 
   // ─── Create formatter ──────────────────────────────────────────────────
 
@@ -279,6 +342,7 @@ function renderScreen(
  * The returned {@link TerminalScreen} provides a high-level, declarative API:
  * - `write()` — feed raw terminal bytes (as if from a PTY)
  * - `render()` — get the screen content in any format
+ * - `replay()` — a sequence that reconstructs this terminal in another one
  * - `resize()` — change terminal dimensions
  * - `reset()` — clear everything and start fresh
  * - `dispose()` — free WASM memory when done
@@ -384,7 +448,14 @@ export async function createTerminalScreen(
         format,
         unwrapSoftWraps,
         trimTrailingWhitespace,
+        CELLS_ONLY,
       );
+    },
+
+    replay(): string {
+      assertAlive();
+      const state = renderScreen(exports, typeLayouts, terminalPtr, OutputFormat.AnsiEscapes, false, true, REPLAY);
+      return `\x1bc${state}${cursorPosition(exports, terminalPtr)}`;
     },
 
     resize(newColumns: number, newRows: number): void {
