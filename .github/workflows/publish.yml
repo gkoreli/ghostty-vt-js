@@ -24,8 +24,8 @@ permissions:
 jobs:
   release:
     if: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' }}
-    # macos-14 was retired on 2026-11-02. Stays on macOS because ghostty-mcp is darwin-only.
-    runs-on: macos-15
+    # npm Trusted Publishing accepts any GitHub-hosted runner; x64 for the reasons in docs/development.md#ci-runners.
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     environment: npm
     steps:
@@ -83,7 +83,7 @@ jobs:
 
       - name: Verify release toolchain
         run: |
-          test "$(bun --version)" = "1.4.5"
+          test "$(bun --version)" = "$(bun -p "require('./package.json').packageManager.split('@')[1]")"
           test "$(npm --version)" = "12.0.2"
 
       - name: Read and validate package versions

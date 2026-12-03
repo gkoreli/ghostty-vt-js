@@ -30,6 +30,20 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 
 An upgrade commits the module, `wasm/release.json`, the submodule pin and the generated ABI together, with the wrappers and tests the header diff calls for. CI validates both packages; stable version changes on `main` use npm Trusted Publishing. See [releasing](releasing.md), [ADR-029](adr/029-track-libghostty-vt-stable-releases.md) and the [ADR index](adr/README.md).
 
+## CI runners
+
+CI and the Pages build run on `ubuntu-26.04-arm`; publishing runs on `ubuntu-26.04`. Both use Ubuntu 26.04, the newest image GitHub hosts ([runner images](https://github.com/actions/runner-images#available-images)). Both are standard runners, which are free and unlimited for public repositories; larger runners need a GitHub Team or Enterprise Cloud organization ([GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)). No job needs macOS: every check passes on Linux, the darwin-only `ghostty-mcp` pack included, and npm Trusted Publishing accepts any GitHub-hosted runner ([npm docs](https://docs.npmjs.com/trusted-publishers)).
+
+A throwaway workflow ran CI's steps, plus the publish job's Node and npm setup, six times on each candidate on 2026-12-03. Times are in seconds, lower is better: medians, with the range where it is wide, in the whole seconds GitHub reports. The CI job's time leaves out the two publish-only steps.
+
+| Runner | CPUs it got | CI job | `mise run check` | Wait for a runner |
+|---|---|---|---|---|
+| `ubuntu-26.04-arm` | Arm Neoverse-N2, Neoverse-V3 | **18** | **7** (6–12) | 5–9 |
+| `ubuntu-26.04` | AMD EPYC 9V74 and 9V45, Intel Xeon 6975P-C | 22 | 11 (9–13) | 2–4 |
+| `ubuntu-24.04` (before) | AMD EPYC 7763 | 26 | 14 (10–16) | 2–3 |
+
+Arm64 finishes CI first. Publishing stays on x64 because `actions/setup-node`, which only the publish job runs, took 4 to 7 seconds on arm64 against 1 second or less in five of six x64 runs, and x64 got a runner sooner. A release therefore runs the checks on x64 after its pull request ran them on arm64.
+
 ## Public playground
 
 [Try the live GitHub Pages playground](https://gkoreli.github.io/ghostty-vt-js/), or open `/playground` on the local demo server. Its demo commands, ANSI editor, color samples, scrollback corpus, and alternate-screen dashboard run entirely in the browser. It does not connect to a PTY or execute shell commands.

@@ -19,7 +19,7 @@ Configure the same GitHub Actions trusted publisher on both npm packages:
 | Environment | `npm` |
 | Allowed action | `npm publish` |
 
-The GitHub repository has an `npm` environment restricted to the `main` branch. The workflow has `id-token: write`, runs on a GitHub-hosted runner, and uses npm 12.0.2. It requires no npm token and requests npm provenance for every automated release.
+The GitHub repository has an `npm` environment restricted to the `main` branch. The workflow has `id-token: write`, runs on a GitHub-hosted Linux runner (`ubuntu-26.04`, see [CI runners](development.md#ci-runners)), and uses npm 12.0.2. It requires no npm token and requests npm provenance for every automated release.
 
 After both trusted publishers work, set each package's publishing access to require 2FA and disallow traditional tokens.
 
@@ -55,6 +55,8 @@ gh workflow run publish.yml --ref main -f release_commit=<40-character-main-comm
 The workflow rejects a commit outside `main`, skips versions already published, and accepts existing tags whose tagged manifest records the expected version. If the reconciled commit changes that package version, its existing tag must also point to that exact commit; only an unchanged package's tag may remain on an older release commit. The workflow can therefore resume after a partial npm publication or tag failure without overwriting registry versions or Git history. If a newer package version has already been published, recovery of a missing older version stops at the monotonic-version check rather than moving npm's `latest` tag backward.
 
 A tag whose tagged manifest does not record the version in its name is a hard failure and must be corrected with a new package version. Never move or force-push a release tag.
+
+A run that never gets a runner (GitHub annotates it "The job was not acquired by Runner of type hosted") holds the `npm-publish` queue, so a dispatch waits behind it. Cancel that run, then dispatch with the commit that changed the version: a missing tag is only created for a version that changed between the release commit and its parent. The dispatched run uses the workflow from `main` and the toolchain pinned at the release commit, whose Bun version the workflow reads from `packageManager`.
 
 ## Initial package bootstrap
 
