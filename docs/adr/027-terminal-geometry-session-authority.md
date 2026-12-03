@@ -316,6 +316,48 @@ Prior art, read 2026-11-26:
   line is left with no owner ([Server API](https://www.superlogical.com/rex/docs/reference/api.md),
   `session.own_block`, `session.disown_block`).
 
+## Amendment (2026-12-03): the replay carries the terminal's state, not only its cells
+
+**Symptom.** A client that attached to an idle full-screen program (Kiro CLI's prompt) showed two cursors: the
+program's own, drawn as an inverse cell, and the engine's block after the last cell. The program had hidden the
+terminal's cursor (`CSI ? 25 l`); the replay began with RIS, which shows it again, and carried no modes and no cursor
+position. A busy program hides it again with its next frame. An idle one sends none.
+
+**Cause.** `TerminalSessionHost.serialize()` rendered the mirror with `ghostty_formatter_terminal_new` and every
+extra left false, so the output held the cells and their styles only. The code said "`libghostty-vt` has no
+state-dump API yet". That was not so when it was written (`40f9547`, 2026-09-19): the C formatter had taken
+`GhosttyFormatterTerminalExtra` and `GhosttyFormatterScreenExtra` since
+[`09d3ebd80`](https://github.com/ghostty-org/ghostty/commit/09d3ebd80) (2026-03-14), and the pin had them. The limitation was ours.
+
+**Decision.** The replay is the mirror's own operation, `TerminalScreen.replay()`, and the host's `serialize()` only
+calls it. The screen emulator knows which extras a reconstruction needs and why; the session protocol knows none of
+it. The replay is RIS, then the formatter with `modes`, `scrolling_region`, `pwd`, `keyboard`, `style`, `hyperlink`,
+`protection`, `kitty_keyboard` and `charsets`, then the cursor's position read with `ghostty_terminal_get`
+(`CURSOR_X`, `CURSOR_Y`). Modes come before the cells (`TerminalFormatter.format` in `src/terminal/formatter.zig`), so
+the alternate screen is entered before its cells are drawn.
+
+Left out, each caught by the round trip in `test/replay.test.mts` (a replay written into another terminal replays
+the same):
+
+- `palette`: the formatter writes all 256 entries, the defaults included, over the viewer's theme.
+- `tabstops`: at the pin (`09557e91d`) the formatter sets them by moving the cursor and writes the cells from where
+  the last one left it. Fixed upstream two days later, [`e523cf810`](https://github.com/ghostty-org/ghostty/commit/e523cf810) ("move cursor home after
+  formatting tabstops"), in `vt-1.0.0` and later.
+- `cursor`: the formatter writes the cursor's CUP and then the scrolling region's DECSTBM, which moves the cursor
+  home. Still so at `vt-1.0.2` and on `main` (2026-12-02), so the replay places the cursor itself, last.
+
+Not carried: the primary screen while the alternate one is active (the formatter formats the active screen), and
+scrollback.
+
+**Upstream since the pin.** libghostty-vt is stable: [`vt-1.0.0`](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.0) to `vt-1.0.2`
+(2026-11-24). Its formatter takes the extras as one bitmask, `GHOSTTY_FORMATTER_OPT_EXTRAS` with
+`GHOSTTY_FORMATTER_EXTRAS_ALL` ([`49fbdafd1`](https://github.com/ghostty-org/ghostty/commit/49fbdafd1)), and fixes what a replay meets: the tab stops
+above, a pending wrap ([`997a2aff2`](https://github.com/ghostty-org/ghostty/commit/997a2aff2), [`f761046d6`](https://github.com/ghostty-org/ghostty/commit/f761046d6)), the cursor in
+origin mode ([`23c7a3e5a`](https://github.com/ghostty-org/ghostty/commit/23c7a3e5a)), blank cells and erased backgrounds
+([`152bdbc68`](https://github.com/ghostty-org/ghostty/commit/152bdbc68)) and each cell's hyperlink ([`510b253db`](https://github.com/ghostty-org/ghostty/commit/510b253db)). Moving to it
+is a C ABI migration of the whole package (35 headers, Zig 0.17), a change of its own; `replay()` keeps its contract
+through it, and `tabstops` joins the extras then.
+
 ## Re-evaluation triggers
 
 - We host multiple simultaneous attachers routinely → revisit arbitration

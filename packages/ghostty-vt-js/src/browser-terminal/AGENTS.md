@@ -130,7 +130,7 @@ we're deliberately API-compatible.
 | Size reports | `size_report.h` | `c-vt-size-report` | XTWINOPS (ctlseqs §CSI Ps t) | ❌ unwired — pairs with the `SIZE` value-producing effect |
 | Selection (engine-side) | `selection.h` | `c-vt-selection`, `c-vt-selection-gesture` | — | ⚠ `selection-manager.ts` is JS-side; upstream gesture API (@f245cdc) could replace it |
 | Kitty graphics | `kitty_graphics.h` | `c-vt-kitty-graphics` | [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) | ❌ unwired — biggest visible capability gap (inline images) |
-| Formatter | `formatter.h` | `c-vt-formatter`, `zig-formatter` | — | ✅ wired in `terminal-screen-emulator/` only |
+| Formatter | `formatter.h` | `c-vt-formatter`, `zig-formatter` | — | ✅ wired in `terminal-screen-emulator/` only: `render()` with no extras, `replay()` with the extras a reconstruction needs |
 | Snapshot restore | `snapshot.h` | `c-vt-snapshot` | — | ✅ wired (`Ghostty.restoreTerminal()`: one-call decode to FINISH, reports bytes consumed; encode and incremental `ready`/`next` unwired). Tested against a recorded Rex `rex.data.terminal.v1` stream |
 | Unicode width | `unicode.h` | — | [UAX #11](https://www.unicode.org/reports/tr11/), grapheme: [UAX #29](https://www.unicode.org/reports/tr29/) | ❌ unwired — useful for JS-side reflow/measurement |
 | Compression | (terminal.h `compress`) | `c-vt-compression` | — | ❌ unwired — scrollback memory optimization |
