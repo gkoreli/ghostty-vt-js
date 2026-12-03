@@ -115,6 +115,8 @@ export type {
   IBufferCellPosition,
 } from './types.ts';
 
+export type { ProgressState, TerminalProgress } from './vt/progress.ts';
+
 // ─── Opt-in themes (library defaults remain engine-neutral) ──────────────────
 export { ggTheme, ggThemeLight } from '../themes/index.ts';
 

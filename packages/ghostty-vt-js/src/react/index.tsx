@@ -30,7 +30,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import { init, Terminal, type ITerminalOptions } from '../browser-terminal/index.ts';
+import { init, Terminal, type ITerminalOptions, type TerminalProgress } from '../browser-terminal/index.ts';
 import type { RendererFailure } from '../browser-terminal/interfaces.ts';
 import type {
   TerminalClientFrame,
@@ -85,6 +85,8 @@ export interface GhosttyTerminalProps {
   onExit?: (code: number | null) => void;
   /** OSC 0/2 title changes. */
   onTitleChange?: (title: string) => void;
+  /** The progress to show changed (OSC 9;4; see `Terminal.onProgress`). */
+  onProgress?: (progress: TerminalProgress) => void;
   /** Protocol/session errors, already rendered into the terminal as well. */
   onError?: (message: string) => void;
   /** Active renderer failed to recover; remount the component to fall back. */
@@ -101,6 +103,7 @@ export function GhosttyTerminal({
   style,
   onExit,
   onTitleChange,
+  onProgress,
   onError,
   onRendererFailure,
   shouldReconnect,
@@ -109,8 +112,8 @@ export function GhosttyTerminal({
 }: GhosttyTerminalProps): React.ReactElement {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // Callbacks live in refs so re-renders never tear down the session.
-  const callbacks = useRef({ onExit, onTitleChange, onError, onRendererFailure, shouldReconnect, onClose, onAttach });
-  callbacks.current = { onExit, onTitleChange, onError, onRendererFailure, shouldReconnect, onClose, onAttach };
+  const callbacks = useRef({ onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach });
+  callbacks.current = { onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach };
   const optionsRef = useRef(options);
 
   useEffect(() => {
@@ -187,6 +190,7 @@ export function GhosttyTerminal({
         terminal.onProposal((viewport: TerminalGrid) => send({ kind: 'viewport', viewport }));
       }
       terminal.onTitleChange((title) => callbacks.current.onTitleChange?.(title));
+      terminal.onProgress((progress) => callbacks.current.onProgress?.(progress));
       terminal.onRendererFailure((failure) => callbacks.current.onRendererFailure?.(failure));
 
       connect();
