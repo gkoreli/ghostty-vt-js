@@ -1,5 +1,7 @@
 # ghostty-vt-js
 
+[![npm](https://img.shields.io/npm/v/@gkoreli/ghostty-vt-js?label=npm&color=cb3837)](https://www.npmjs.com/package/@gkoreli/ghostty-vt-js)
+
 **Ghostty's VT engine. A fast, fluid web terminal.**
 
 An interactive TypeScript terminal built on Ghostty's **public C ABI**, compiled to WebAssembly. WebGL2 rendering, smooth scrollback, and the same engine on your backend—with React and PTY session integration included.
