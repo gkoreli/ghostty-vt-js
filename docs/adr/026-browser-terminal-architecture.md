@@ -12,6 +12,8 @@ tags: [ghostty-mcp, browser-terminal, wasm, vt, architecture]
 
 **Migration note:** Decision 1 supersedes polling with effect callbacks through function-table injection. Paths refer to `packages/ghostty-vt-js`.
 
+**Superseded in part (2026-12-03, [ADR-029](029-track-libghostty-vt-stable-releases.md)):** under libghostty-vt 1.0's stable ABI, Decision 4's run-time layout discovery (`type-layouts.ts`) and hand-copied enum values (`vt/enums.ts`) are replaced by `src/wasm/abi.ts`, generated from the release's own manifest and headers, and `RenderStateDeps` is `{ exports }`. The per-header split and the function-table effects stand.
+
 ## Context
 
 `packages/ghostty-vt-js/src/browser-terminal/` is the interactive xterm.js-shaped terminal for browser applications: process output travels through a PTY transport into libghostty-vt and is rendered to canvas. It was bootstrapped from [coder/ghostty-web@6a1a50d](https://github.com/coder/ghostty-web/tree/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0) (MIT), then reshaped to mirror Ghostty's canonical C ABI directly. The package sits downstream of `vendor/ghostty`, not another JavaScript wrapper.

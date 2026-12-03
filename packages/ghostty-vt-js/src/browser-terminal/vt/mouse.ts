@@ -24,6 +24,8 @@
  * 3. `encode()` returns `null` when the event should NOT be reported (e.g.
  *    tracking disabled, motion in normal mode) — callers just skip sending.
  *
+ * Every setter and the encoder check their `GhosttyResult` (1.0's "consistent setter names, results").
+ *
  * VT_NOTE: `GhosttyMousePosition` is **surface-space pixels** (f32), not
  * cells — the encoder maps pixels → cells itself using `OPT_SIZE` geometry
  * (and emits raw pixels for SGR-Pixels mode 1016, which a JS cell-based
@@ -44,63 +46,35 @@
  *   embedder usage this module mirrors.
  */
 
-import { withBytes } from "../../wasm/alloc.js";
-import type { GhosttyWasmExports } from "../../wasm/exports.js";
-import { fieldOffset, readU32, structSize, writeU32 } from "../../wasm/memory.js";
-import type { WasmTypeLayouts } from "../../wasm/type-layouts.js";
-import { GhosttyResult, type Mods } from "../types.js";
+import {
+  GhosttyMouseAction,
+  GhosttyMouseButton,
+  GhosttyMouseEncoderOption,
+  GhosttyMouseFormat,
+  GhosttyMouseTrackingMode,
+  type GhosttyExports,
+} from "../../wasm/abi.js";
+import { createHandle, readOutput, setScalar, withMemory } from "../../wasm/conventions.js";
+import { offsetOf, sizeOf } from "../../wasm/memory.js";
+import { check } from "../../wasm/result.js";
+import type { Mods } from "../types.js";
 
-/** `GhosttyMouseAction` — `mouse/event.h:28-39`. */
-export const MouseAction = {
-  PRESS: 0,
-  RELEASE: 1,
-  MOTION: 2,
-} as const;
-export type MouseAction = (typeof MouseAction)[keyof typeof MouseAction];
+/** `GhosttyMouseAction` (`mouse/event.h`): `PRESS`, `RELEASE`, `MOTION`. */
+export const MouseAction = GhosttyMouseAction;
+export type MouseAction = GhosttyMouseAction;
 
-/** `GhosttyMouseButton` — `mouse/event.h:44-60`. FOUR/FIVE are wheel up/down. */
-export const MouseButton = {
-  UNKNOWN: 0,
-  LEFT: 1,
-  RIGHT: 2,
-  MIDDLE: 3,
-  FOUR: 4,
-  FIVE: 5,
-  SIX: 6,
-  SEVEN: 7,
-  EIGHT: 8,
-  NINE: 9,
-  TEN: 10,
-  ELEVEN: 11,
-} as const;
-export type MouseButton = (typeof MouseButton)[keyof typeof MouseButton];
+/** `GhosttyMouseButton` (`mouse/event.h`). FOUR/FIVE are wheel up/down. */
+export const MouseButton = GhosttyMouseButton;
+export type MouseButton = GhosttyMouseButton;
 
-/** `GhosttyMouseTrackingMode` — `mouse/encoder.h:35-48` (modes 9/1000/1002/1003). */
-export const MouseTrackingMode = {
-  NONE: 0,
-  X10: 1,
-  NORMAL: 2,
-  BUTTON: 3,
-  ANY: 4,
-} as const;
+/** `GhosttyMouseTrackingMode` (`mouse/encoder.h`, modes 9/1000/1002/1003). */
+export const MouseTrackingMode = GhosttyMouseTrackingMode;
 
-/** `GhosttyMouseFormat` — `mouse/encoder.h:57-62` (modes 1005/1006/1015/1016). */
-export const MouseFormat = {
-  X10: 0,
-  UTF8: 1,
-  SGR: 2,
-  URXVT: 3,
-  SGR_PIXELS: 4,
-} as const;
+/** `GhosttyMouseFormat` (`mouse/encoder.h`, modes 1005/1006/1015/1016). */
+export const MouseFormat = GhosttyMouseFormat;
 
-/** `GhosttyMouseEncoderOption` — `mouse/encoder.h:112-125`. */
-export const MouseEncoderOption = {
-  EVENT: 0,
-  FORMAT: 1,
-  SIZE: 2,
-  ANY_BUTTON_PRESSED: 3,
-  TRACK_LAST_CELL: 4,
-} as const;
+/** `GhosttyMouseEncoderOption` (`mouse/encoder.h`). */
+export const MouseEncoderOption = GhosttyMouseEncoderOption;
 
 /** Surface geometry for pixel→cell mapping (`GhosttyMouseEncoderSize`). CSS px is fine as long as it's consistent. */
 export interface MouseEncoderSize {
@@ -124,80 +98,59 @@ export interface MouseEventInput {
 }
 
 /**
- * Wrapper around a `GhosttyMouseEncoder` handle. Mirrors the {@link KeyEncoder}
- * pattern: one long-lived encoder + one reusable event handle (mouse motion is
- * high-frequency; allocating per event would churn).
- *
- * The encoder is stateful (`last_cell` dedup, `any_button_pressed`) — use one
- * per terminal and call `reset()` when the terminal resets.
+ * A `GhosttyMouseEncoder` and the one `GhosttyMouseEvent` it encodes, both owned by this object. One per terminal:
+ * the encoder is stateful (the last cell, a button held).
  */
 export class MouseEncoder {
-  private readonly exports: GhosttyWasmExports;
-  private readonly layouts: WasmTypeLayouts;
-  private handle: number;
+  private readonly exports: GhosttyExports;
+  private readonly handle: number;
   /** Reusable `GhosttyMouseEvent` handle (created in ctor, freed on dispose). */
-  private eventHandle: number;
-  private encodeBuf?: { ptr: number; capacity: number };
-  private writtenScratch?: number;
+  private readonly eventHandle: number;
   private _disposed = false;
 
-  constructor(opts: { exports: GhosttyWasmExports; typeLayouts: WasmTypeLayouts }) {
+  constructor(opts: { exports: GhosttyExports }) {
     this.exports = opts.exports;
-    this.layouts = opts.typeLayouts;
-
-    const outPtr = this.exports.ghostty_wasm_alloc_opaque();
+    const ex = this.exports;
+    this.handle = createHandle(ex, "ghostty_mouse_encoder_new", (slot) => ex.ghostty_mouse_encoder_new(0, slot));
     try {
-      const result = this.exports.ghostty_mouse_encoder_new(0, outPtr);
-      if (result !== GhosttyResult.SUCCESS) throw new Error(`ghostty_mouse_encoder_new failed: ${result}`);
-      this.handle = readU32(this.exports.memory, outPtr);
-
-      const evtResult = this.exports.ghostty_mouse_event_new(0, outPtr);
-      if (evtResult !== GhosttyResult.SUCCESS) {
-        this.exports.ghostty_mouse_encoder_free(this.handle);
-        throw new Error(`ghostty_mouse_event_new failed: ${evtResult}`);
-      }
-      this.eventHandle = readU32(this.exports.memory, outPtr);
-    } finally {
-      this.exports.ghostty_wasm_free_opaque(outPtr);
+      this.eventHandle = createHandle(ex, "ghostty_mouse_event_new", (slot) => ex.ghostty_mouse_event_new(0, slot));
+    } catch (error) {
+      ex.ghostty_mouse_encoder_free(this.handle);
+      throw error;
     }
-
     // Cell-level motion dedup on by default — equivalent to the "don't spam
     // reports for sub-cell movement" throttling embedders otherwise hand-roll.
     this.setBoolOption(MouseEncoderOption.TRACK_LAST_CELL, true);
   }
 
   /**
-   * Pull tracking mode + format from live terminal state. Mirrors
-   * `ghostty_mouse_encoder_setopt_from_terminal(encoder, terminal)`
-   * (`mouse/encoder.h`). Call before each encode — applications toggle mouse
-   * modes at runtime and this is just two enum reads.
+   * Pull the tracking mode and format from the terminal's live state (`ghostty_mouse_encoder_set_from_terminal`).
+   * Since 1.0.2 this keeps the last cell, so syncing before every event no longer reports motion in the same cell.
    */
   syncFromTerminal(terminalHandle: number): void {
     this.assertAlive();
-    this.exports.ghostty_mouse_encoder_setopt_from_terminal(this.handle, terminalHandle);
+    check("ghostty_mouse_encoder_set_from_terminal", this.exports.ghostty_mouse_encoder_set_from_terminal(this.handle, terminalHandle));
   }
 
-  /** Set surface geometry (`OPT_SIZE`) for pixel→cell mapping. */
+  /** Set surface geometry (`OPT_SIZE`) for pixel→cell mapping. A sized struct, initialized by `ghostty_sized_init`. */
   setSize(size: MouseEncoderSize): void {
     this.assertAlive();
-    const structName = "GhosttyMouseEncoderSize";
-    const byteSize = structSize(this.layouts, structName);
-    withBytes(this.exports, byteSize, (ptr) => {
-      const memory = this.exports.memory;
-      // The struct's `size` field is the ABI-versioning discriminator — must
-      // be set to sizeof(struct) per encoder.h.
-      writeU32(memory, ptr + fieldOffset(this.layouts, structName, "size"), byteSize);
-      writeU32(memory, ptr + fieldOffset(this.layouts, structName, "screen_width"), size.screenWidth);
-      writeU32(memory, ptr + fieldOffset(this.layouts, structName, "screen_height"), size.screenHeight);
-      writeU32(memory, ptr + fieldOffset(this.layouts, structName, "cell_width"), size.cellWidth);
-      writeU32(memory, ptr + fieldOffset(this.layouts, structName, "cell_height"), size.cellHeight);
-      this.exports.ghostty_mouse_encoder_setopt(this.handle, MouseEncoderOption.SIZE, ptr);
+    const ex = this.exports;
+    const byteSize = sizeOf("GhosttyMouseEncoderSize");
+    withMemory(ex, byteSize, (ptr) => {
+      ex.ghostty_sized_init(ptr, byteSize);
+      const view = new DataView(ex.memory.buffer);
+      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "screen_width"), size.screenWidth, true);
+      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "screen_height"), size.screenHeight, true);
+      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "cell_width"), size.cellWidth, true);
+      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "cell_height"), size.cellHeight, true);
+      check("ghostty_mouse_encoder_set", ex.ghostty_mouse_encoder_set(this.handle, MouseEncoderOption.SIZE, ptr));
     });
   }
 
   /**
-   * Tell the encoder whether any button is currently held (`OPT_ANY_BUTTON_PRESSED`)
-   * — required for correct motion filtering in button-tracking mode (1002).
+   * Tell the encoder whether any button is down (`OPT_ANY_BUTTON_PRESSED`): button-event tracking (1002) reports
+   * motion only while one is.
    */
   setAnyButtonPressed(pressed: boolean): void {
     this.setBoolOption(MouseEncoderOption.ANY_BUTTON_PRESSED, pressed);
@@ -206,65 +159,43 @@ export class MouseEncoder {
   /** Clear encoder state (`ghostty_mouse_encoder_reset`) — e.g. on terminal reset. */
   reset(): void {
     this.assertAlive();
-    this.exports.ghostty_mouse_encoder_reset(this.handle);
+    check("ghostty_mouse_encoder_reset", this.exports.ghostty_mouse_encoder_reset(this.handle));
   }
 
   /**
-   * Encode one mouse event. Returns the report bytes, or `null` when the
-   * engine decides the event should not be reported (tracking off, motion in
-   * normal mode, same-cell motion with dedup, out-of-viewport, ...). "Not
-   * all events result in output" — `input/mouse_encode.zig:80`.
+   * Encode one event. Returns `null` when the event should not be reported (tracking off, motion in normal mode, the
+   * same cell again); callers send nothing then.
    */
   encode(event: MouseEventInput): Uint8Array | null {
     this.assertAlive();
-    const exports = this.exports;
-    const memory = exports.memory;
+    const ex = this.exports;
     const evt = this.eventHandle;
 
-    exports.ghostty_mouse_event_set_action(evt, event.action);
+    check("ghostty_mouse_event_set_action", ex.ghostty_mouse_event_set_action(evt, event.action));
     if (event.button === null) {
-      exports.ghostty_mouse_event_clear_button(evt);
+      check("ghostty_mouse_event_clear_button", ex.ghostty_mouse_event_clear_button(evt));
     } else {
-      exports.ghostty_mouse_event_set_button(evt, event.button);
+      check("ghostty_mouse_event_set_button", ex.ghostty_mouse_event_set_button(evt, event.button));
     }
-    exports.ghostty_mouse_event_set_mods(evt, event.mods);
+    check("ghostty_mouse_event_set_mods", ex.ghostty_mouse_event_set_mods(evt, event.mods));
 
-    // GhosttyMousePosition is an { f32 x, f32 y } struct passed by pointer on
-    // wasm32 (verified via type reflection: set_position is (i32, i32) -> ()).
-    const posStruct = "GhosttyMousePosition";
-    withBytes(exports, structSize(this.layouts, posStruct), (posPtr) => {
-      const dv = new DataView(memory.buffer);
-      dv.setFloat32(posPtr + fieldOffset(this.layouts, posStruct, "x"), event.x, true);
-      dv.setFloat32(posPtr + fieldOffset(this.layouts, posStruct, "y"), event.y, true);
-      exports.ghostty_mouse_event_set_position(evt, posPtr);
+    // GhosttyMousePosition ({ f32 x, f32 y }) is passed by pointer on wasm32: an aggregate by value (abi.ts).
+    withMemory(ex, sizeOf("GhosttyMousePosition"), (posPtr) => {
+      const view = new DataView(ex.memory.buffer);
+      view.setFloat32(posPtr + offsetOf("GhosttyMousePosition", "x"), event.x, true);
+      view.setFloat32(posPtr + offsetOf("GhosttyMousePosition", "y"), event.y, true);
+      check("ghostty_mouse_event_set_position", ex.ghostty_mouse_event_set_position(evt, posPtr));
     });
 
-    // Encode with OUT_OF_SPACE retry (KeyEncoder pattern). Reports are tiny
-    // (< 32 bytes) so the retry path is theoretical.
-    const writtenPtr = this.ensureWrittenScratch();
-    let cap = 64;
-    let buf = this.ensureEncodeBuf(cap);
-    writeU32(memory, writtenPtr, 0);
-    let result = exports.ghostty_mouse_encoder_encode(this.handle, evt, buf, cap, writtenPtr);
-    if (result === GhosttyResult.OUT_OF_SPACE) {
-      cap = readU32(memory, writtenPtr);
-      buf = this.ensureEncodeBuf(cap);
-      result = exports.ghostty_mouse_encoder_encode(this.handle, evt, buf, cap, writtenPtr);
-    }
-    if (result !== GhosttyResult.SUCCESS) {
-      throw new Error(`ghostty_mouse_encoder_encode failed: ${result}`);
-    }
-    const written = readU32(memory, writtenPtr);
-    if (written === 0) return null;
-    return new Uint8Array(memory.buffer, buf, written).slice();
+    // Reports are under 32 bytes; readOutput retries once if the library asks for more.
+    const bytes = readOutput(ex, "ghostty_mouse_encoder_encode", (buf, len, written) => ex.ghostty_mouse_encoder_encode(this.handle, evt, buf, len, written), 64);
+    return bytes.length === 0 ? null : bytes;
   }
 
-  /** Free the encoder, event handle, and scratch memory. */
+  /** Free the encoder and its event handle. */
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
-    if (this.encodeBuf) this.exports.ghostty_wasm_free_u8_array(this.encodeBuf.ptr, this.encodeBuf.capacity);
-    if (this.writtenScratch !== undefined) this.exports.ghostty_wasm_free_usize(this.writtenScratch);
     this.exports.ghostty_mouse_event_free(this.eventHandle);
     this.exports.ghostty_mouse_encoder_free(this.handle);
   }
@@ -275,23 +206,6 @@ export class MouseEncoder {
 
   private setBoolOption(option: number, value: boolean): void {
     this.assertAlive();
-    withBytes(this.exports, 1, (ptr) => {
-      new Uint8Array(this.exports.memory.buffer, ptr, 1)[0] = value ? 1 : 0;
-      this.exports.ghostty_mouse_encoder_setopt(this.handle, option, ptr);
-    });
-  }
-
-  private ensureWrittenScratch(): number {
-    if (this.writtenScratch === undefined) this.writtenScratch = this.exports.ghostty_wasm_alloc_usize();
-    return this.writtenScratch;
-  }
-
-  private ensureEncodeBuf(capacity: number): number {
-    if (!this.encodeBuf || this.encodeBuf.capacity < capacity) {
-      if (this.encodeBuf) this.exports.ghostty_wasm_free_u8_array(this.encodeBuf.ptr, this.encodeBuf.capacity);
-      const ptr = this.exports.ghostty_wasm_alloc_u8_array(capacity);
-      this.encodeBuf = { ptr, capacity };
-    }
-    return this.encodeBuf.ptr;
+    setScalar(this.exports, "ghostty_mouse_encoder_set", "bool", value, (ptr) => this.exports.ghostty_mouse_encoder_set(this.handle, option, ptr));
   }
 }

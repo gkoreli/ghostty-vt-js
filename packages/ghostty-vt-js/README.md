@@ -2,7 +2,7 @@
 
 **Ghostty's VT engine. A fast, fluid web terminal.**
 
-TypeScript bindings to Ghostty's public `libghostty-vt` C ABI, compiled to WebAssembly. WebGL2 rendering, smooth scrollback, headless screen capture, and optional React/PTY session integration.
+TypeScript bindings to Ghostty's public `libghostty-vt` C ABI, running the latest stable release ([1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2)) as Ghostty builds and signs it. WebGL2 rendering, smooth scrollback, headless screen capture, and optional React/PTY session integration.
 
 **[Try the live playground →](https://gkoreli.github.io/ghostty-vt-js/)** No install or sign-in required.
 
@@ -13,7 +13,7 @@ TypeScript bindings to Ghostty's public `libghostty-vt` C ABI, compiled to WebAs
 - **Less repeated rendering work:** packed frame data, cached GPU glyphs, instanced drawing, and dirty-frame checks.
 - **Continuous scrolling:** pixel wheel input steers the current animation; new output preserves your position in history.
 - **One engine across the stack:** interactive browser rendering or headless text/HTML/ANSI, plus a shared React/PTY session protocol.
-- **Direct upstream integration:** the public Ghostty C ABI, an unpatched build, and a pinned WASM artifact shipped with the package.
+- **The latest stable engine, unpatched:** libghostty-vt 1.0.2's own signed WebAssembly release (recorded in `wasm/release.json` with its SHA-256), called through its stable C ABI with bindings generated from the release's ABI manifest and headers.
 
 [Performance design and live metrics](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md) · [Comparison](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md)
 

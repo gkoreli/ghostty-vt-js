@@ -28,7 +28,7 @@ function ok(name: string): void {
 async function makeGhostty(): Promise<Ghostty> {
   const bytes = readFileSync(join(__dirname, '../wasm/ghostty-vt.wasm'));
   const instance = await instantiateModule(await compileFromBytes(bytes));
-  return Ghostty.fromInstance({ exports: instance.exports, typeLayouts: instance.typeLayouts });
+  return Ghostty.fromInstance({ exports: instance.exports });
 }
 
 function visibleText(term: Terminal): string {

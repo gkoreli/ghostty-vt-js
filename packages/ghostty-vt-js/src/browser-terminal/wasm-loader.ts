@@ -24,8 +24,7 @@ import {
 
 // ─── Re-exports ───────────────────────────────────────────────────────────────
 
-export type { GhosttyWasmExports } from "../wasm/exports.js";
-export type { WasmTypeLayouts } from "../wasm/type-layouts.js";
+export type { GhosttyExports } from "../wasm/abi.js";
 export type { WasmEmulatorInstance } from "../wasm/compile.js";
 
 // ─── Browser loader ──────────────────────────────────────────────────────────

@@ -60,6 +60,7 @@
  * in browsers, Node, and Bun.
  */
 
+import { CALLBACKS } from "./abi.js";
 /** WASM value type byte codes (binary format §5.3.1). */
 export const WasmValType = {
   I32: 0x7f,
@@ -195,4 +196,17 @@ export class FnTable {
       },
     };
   }
+
+  /**
+   * Install a JS function as one of libghostty-vt's callback typedefs, by its C name. Its WebAssembly signature is
+   * the one the release's manifest gives that typedef (`CALLBACKS` in wasm/abi.ts), so it cannot disagree with the
+   * C side.
+   */
+  installCallback(typedef: keyof typeof CALLBACKS, jsFn: (...args: number[]) => number | void): InstalledFn {
+    const { params, results } = CALLBACKS[typedef] as { params: readonly string[]; results: readonly string[] };
+    const code = (type: string): WasmValTypeCode => VALUE_TYPE_CODES[type as keyof typeof VALUE_TYPE_CODES];
+    return this.install(jsFn, params.map(code), results.map(code));
+  }
 }
+
+const VALUE_TYPE_CODES = { i32: WasmValType.I32, i64: WasmValType.I64, f32: WasmValType.F32, f64: WasmValType.F64 } as const;

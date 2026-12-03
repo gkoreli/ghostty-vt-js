@@ -1,5 +1,5 @@
 [submodule "ghostty"]
 	path = vendor/ghostty
 	url = https://github.com/ghostty-org/ghostty.git
-	branch = main
+	# Pinned to the libghostty-vt release tag (vt-X.Y.Z) of packages/ghostty-vt-js/wasm/release.json: mise run wasm:update
 	ignore = dirty

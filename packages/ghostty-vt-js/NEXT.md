@@ -13,7 +13,7 @@ answer, "host a real shell" (the de-facto-standard goal) stays partially
 broken. Plain DSR already works — this is the last hang class.
 
 - Entry: `vt/effects.ts` extension path (documented in its header) +
-  `type-layouts.ts` struct writes for the out-params.
+  struct writes at the generated `offsetOf()` offsets (`src/wasm/memory.ts`).
 - **Reference implementation now available:** ghostty-org/ghostling's `main.c`
   wires `write_pty` + the `SIZE` effect (out-struct filled from an
   `EffectsContext`). Mirror its semantics rather than deriving from the header.
@@ -24,17 +24,23 @@ broken. Plain DSR already works — this is the last hang class.
 - Test each against real tmux/vim probe sequences (terminalguide has the
   exact bytes).
 
-## 2. Kitty graphics protocol — inline images
+## 2. Kitty graphics protocol — inline images (blocked upstream for WebAssembly)
 
-**Why:** biggest visible capability gap (capability map: ❌); the engine
-side is already in our WASM (`kitty_graphics.h`, kitty image OPT_* options
-landed with the vendor bump). Agent TUIs increasingly render images/plots.
+**Why it is blocked:** "Kitty graphics need a clock, so builds for targets
+without an operating system, such as wasm32-freestanding, never include
+`%kitty_graphics`" (libghostty-vt `features.md`, at the `vt-X.Y.Z` tag in
+`wasm/release.json`). The `ghostty_kitty_graphics_*` functions are exported, but
+`ghostty_kitty_graphics_image()` returns NULL. Our own Zig builds were the same:
+`src/terminal/build_options.zig:64-71` at `09557e91d` turned `kitty_graphics` off
+for wasm32-freestanding. Agent TUIs increasingly render images, so this stays the
+biggest visible gap (capability map: ❌).
 
-- Entry: `kitty_graphics.h` + `example/c-vt-kitty-graphics` + renderer
-  compositing layer (canvas `drawImage` over the cell grid).
-- Spec: https://sw.kovidgoyal.net/kitty/graphics-protocol/
-- Scope control: transmit + display over the `direct` medium first; file
-  mediums are OPT-gated and can stay off.
+- Unblocks when: Ghostty takes a host-provided clock in WebAssembly builds,
+  or publishes a wasm32-wasi module with `%kitty_graphics`. Check each release's
+  `features.md` and `GHOSTTY_BUILD_INFO_KITTY_GRAPHICS`.
+- Then: `kitty_graphics.h` + `example/c-vt-kitty-graphics` + renderer
+  compositing layer (canvas `drawImage` over the cell grid). Spec:
+  https://sw.kovidgoyal.net/kitty/graphics-protocol/
 
 ## 3. Small-fidelity wins: focus reporting + OSC 52 clipboard
 
@@ -45,7 +51,7 @@ landed with the vendor bump). Agent TUIs increasingly render images/plots.
 
 - Focus: `focus.h` + `example/c-vt-encode-focus`; hook browser
   focus/blur in `input-handler.ts`, guard on mode 1004.
-- Clipboard: `CLIPBOARD_WRITE` effect (OPT 26, value-producing) →
+- Clipboard: `GhosttyTerminalOption.CLIPBOARD_WRITE` effect (value-producing) →
   `navigator.clipboard.writeText` behind a permission/consent gate.
 
 ## 4. Test the DOM half of browser-terminal
@@ -68,28 +74,39 @@ deps (no DOM needed for ViewportScroller).
 **Why:** adoption requires reproducible packages, clear compatibility, and a
 maintained release process.
 
-- Publish `@gkoreli/ghostty-vt-js` with compiled ESM, declarations, the pinned
-  WASM artifact, license, and third-party notices.
-- Keep a compatibility table mapping package versions to Ghostty commits, Zig
-  versions, and WASM hashes.
+- Published as `@gkoreli/ghostty-vt-js` with compiled ESM, declarations, the
+  release WASM module, license, and third-party notices.
+- Each package version ships `wasm/release.json`: the libghostty-vt release,
+  its tag and commit, and the module's SHA-256. The CHANGELOG names the
+  release each version moves to.
 - Maintain a demo that shows DSR responses, bell, title changes, renderer
   fallback, geometry, and reconnect behavior.
 - Share buffered-effect and function-table findings with the Ghostty community.
-- Advance the Ghostty pin deliberately; every update reviews the C headers and
-  new exports before rebuilding.
+- Follow libghostty-vt's stable releases with `mise run wasm:update`; every
+  update reviews the header diff and release notes (docs/adr/029).
 
-## Newly available upstream (as of vendor/ghostty@6ad1fe7d8)
+## Newly available upstream, unwired
 
-Two new effects arrived with the 2026-07-29 bump and are unwired:
+From the 2026-07-29 bump:
 
-- `OPT_DESKTOP_NOTIFICATION` (29) — OSC 9 / OSC 777. Needs a browser
+- `GhosttyTerminalOption.DESKTOP_NOTIFICATION` — OSC 9 / OSC 777. Needs a browser
   Notification-permission consent gate; same class of decision as OSC 52
   clipboard.
-- `OPT_PROGRESS_REPORT` (30) — ConEmu-style OSC 9;4. Agent TUIs emit it for
+- `GhosttyTerminalOption.PROGRESS_REPORT` — ConEmu-style OSC 9;4. Agent TUIs emit it for
   progress bars, so this is visible in terminal UIs.
+- `GhosttyTerminalOption.SCROLLBACK_MAX_BYTES` alongside the lines limit — a byte cap
+  is the more honest bound for memory, worth switching to.
 
-Also new: `OPT_SCROLLBACK_MAX_BYTES` (27) alongside the lines limit — a byte cap
-is the more honest bound for memory, worth switching to.
+From libghostty-vt 1.0 (`release-notes.md`):
+
+- `ghostty_terminal_paste()` (`paste.h`): paste that reads the terminal's modes
+  itself, writes through the `write_pty` callback, and answers `GHOSTTY_REJECTED`
+  for text that could inject commands — could replace the `paste_is_safe` +
+  `paste_encode` pair in `vt/paste.ts`. Paste events need
+  `GHOSTTY_SYS_OPT_RANDOM_SECURE` set on wasm32-freestanding, or it answers
+  `GHOSTTY_IO_ERROR`.
+- `ghostty_search_*` (`search.h`): search of the active area and scrollback of
+  both screens, one-shot (`ghostty_search_run`) or incremental for a find bar.
 
 ## Beyond (unranked)
 

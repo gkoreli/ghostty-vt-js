@@ -1,88 +1,85 @@
 /**
  * @module browser-terminal/vt/style
  *
- * Helpers for reading `GhosttyStyle` and `GhosttyStyleColor` structs out of
- * WASM memory.
+ * Reading `GhosttyStyle` and `GhosttyStyleColor` out of WebAssembly memory (`style.h`).
  *
- * Mirrors the field layout from `vendor/ghostty/include/ghostty/vt/style.h`.
- * Only flag fields and the underline kind are surfaced; color values are
- * read but not heavily used today — they're available if a future renderer
- * pass wants them.
+ * Since libghostty-vt 1.0 a style is a frozen 16-byte struct: three colors, then one `uint16_t` of flags whose bits are
+ * the `GHOSTTY_STYLE_FLAG_*` macros, with the underline kind in the bits `GHOSTTY_STYLE_UNDERLINE_MASK` selects. A
+ * color is a one-byte tag and a three-byte value (a palette index or an RGB triple). Offsets come from the release's
+ * manifest (`offsetOf`).
  */
 
-import { fieldOffset, readRgb } from "../../wasm/memory.js";
-import type { WasmTypeLayouts } from "../../wasm/type-layouts.js";
+import {
+  GHOSTTY_STYLE_FLAG_BLINK,
+  GHOSTTY_STYLE_FLAG_BOLD,
+  GHOSTTY_STYLE_FLAG_FAINT,
+  GHOSTTY_STYLE_FLAG_INVERSE,
+  GHOSTTY_STYLE_FLAG_INVISIBLE,
+  GHOSTTY_STYLE_FLAG_ITALIC,
+  GHOSTTY_STYLE_FLAG_OVERLINE,
+  GHOSTTY_STYLE_FLAG_STRIKETHROUGH,
+  GHOSTTY_STYLE_UNDERLINE_MASK,
+  GHOSTTY_STYLE_UNDERLINE_SHIFT,
+} from "../../wasm/abi.js";
+import { offsetOf, readRgb } from "../../wasm/memory.js";
 import { CellFlags, type Style, StyleColorTag } from "../types.js";
 
-/** Read only the renderer flags from a `GhosttyStyle`, without object allocation. */
-export function readStyleFlags(
-  memory: WebAssembly.Memory,
-  layouts: WasmTypeLayouts,
-  basePtr: number,
-): number {
-  return readStyleFlagsFromView(new DataView(memory.buffer), layouts, basePtr);
+const FLAGS = offsetOf("GhosttyStyle", "flags");
+const COLOR_TAG = offsetOf("GhosttyStyleColor", "tag");
+const COLOR_VALUE = offsetOf("GhosttyStyleColor", "value");
+
+/** The underline kind in a style's flags: a `GhosttySgrUnderline` value, 0 for none. */
+function underlineOf(flags: number): number {
+  return (flags & GHOSTTY_STYLE_UNDERLINE_MASK) >> GHOSTTY_STYLE_UNDERLINE_SHIFT;
 }
 
-/** Hot-path variant for callers that already own a current WASM memory view. */
-export function readStyleFlagsFromView(
-  view: DataView,
-  layouts: WasmTypeLayouts,
-  basePtr: number,
-): number {
-  const fields = layouts.GhosttyStyle?.fields;
-  if (!fields) throw new Error("Unknown WASM struct: GhosttyStyle");
+/** A style's {@link CellFlags}, read from the `GhosttyStyle` at `basePtr`. */
+export function readStyleFlags(memory: WebAssembly.Memory, basePtr: number): number {
+  return readStyleFlagsFromView(new DataView(memory.buffer), basePtr);
+}
+
+/** The same as {@link readStyleFlags}, through a view the caller already holds for this frame. */
+export function readStyleFlagsFromView(view: DataView, basePtr: number): number {
+  const style = view.getUint16(basePtr + FLAGS, true);
   let flags = 0;
-  if (view.getUint8(basePtr + fields.bold.offset) !== 0) flags |= CellFlags.BOLD;
-  if (view.getUint8(basePtr + fields.italic.offset) !== 0) flags |= CellFlags.ITALIC;
-  if (view.getInt32(basePtr + fields.underline.offset, true) > 0) flags |= CellFlags.UNDERLINE;
-  if (view.getUint8(basePtr + fields.strikethrough.offset) !== 0) flags |= CellFlags.STRIKETHROUGH;
-  if (view.getUint8(basePtr + fields.inverse.offset) !== 0) flags |= CellFlags.INVERSE;
-  if (view.getUint8(basePtr + fields.invisible.offset) !== 0) flags |= CellFlags.INVISIBLE;
-  if (view.getUint8(basePtr + fields.blink.offset) !== 0) flags |= CellFlags.BLINK;
-  if (view.getUint8(basePtr + fields.faint.offset) !== 0) flags |= CellFlags.FAINT;
+  if (style & GHOSTTY_STYLE_FLAG_BOLD) flags |= CellFlags.BOLD;
+  if (style & GHOSTTY_STYLE_FLAG_ITALIC) flags |= CellFlags.ITALIC;
+  if (underlineOf(style) > 0) flags |= CellFlags.UNDERLINE;
+  if (style & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) flags |= CellFlags.STRIKETHROUGH;
+  if (style & GHOSTTY_STYLE_FLAG_INVERSE) flags |= CellFlags.INVERSE;
+  if (style & GHOSTTY_STYLE_FLAG_INVISIBLE) flags |= CellFlags.INVISIBLE;
+  if (style & GHOSTTY_STYLE_FLAG_BLINK) flags |= CellFlags.BLINK;
+  if (style & GHOSTTY_STYLE_FLAG_FAINT) flags |= CellFlags.FAINT;
   return flags;
 }
 
-/** Read a `GhosttyStyle` struct at `basePtr`. */
-export function readStyle(
-  memory: WebAssembly.Memory,
-  layouts: WasmTypeLayouts,
-  basePtr: number,
-): Style {
-  const view = new DataView(memory.buffer);
-  const off = (name: string) => fieldOffset(layouts, "GhosttyStyle", name);
-  const colorAt = (fieldName: string) => readStyleColor(memory, layouts, basePtr + off(fieldName));
+/** The whole `GhosttyStyle` at `basePtr`. */
+export function readStyle(memory: WebAssembly.Memory, basePtr: number): Style {
+  const flags = new DataView(memory.buffer).getUint16(basePtr + FLAGS, true);
   return {
-    fgColor: colorAt("fg_color"),
-    bgColor: colorAt("bg_color"),
-    underlineColor: colorAt("underline_color"),
-    bold: view.getUint8(basePtr + off("bold")) !== 0,
-    italic: view.getUint8(basePtr + off("italic")) !== 0,
-    faint: view.getUint8(basePtr + off("faint")) !== 0,
-    blink: view.getUint8(basePtr + off("blink")) !== 0,
-    inverse: view.getUint8(basePtr + off("inverse")) !== 0,
-    invisible: view.getUint8(basePtr + off("invisible")) !== 0,
-    strikethrough: view.getUint8(basePtr + off("strikethrough")) !== 0,
-    overline: view.getUint8(basePtr + off("overline")) !== 0,
-    underline: view.getInt32(basePtr + off("underline"), true),
+    fgColor: readStyleColor(memory, basePtr + offsetOf("GhosttyStyle", "fg_color")),
+    bgColor: readStyleColor(memory, basePtr + offsetOf("GhosttyStyle", "bg_color")),
+    underlineColor: readStyleColor(memory, basePtr + offsetOf("GhosttyStyle", "underline_color")),
+    bold: (flags & GHOSTTY_STYLE_FLAG_BOLD) !== 0,
+    italic: (flags & GHOSTTY_STYLE_FLAG_ITALIC) !== 0,
+    faint: (flags & GHOSTTY_STYLE_FLAG_FAINT) !== 0,
+    blink: (flags & GHOSTTY_STYLE_FLAG_BLINK) !== 0,
+    inverse: (flags & GHOSTTY_STYLE_FLAG_INVERSE) !== 0,
+    invisible: (flags & GHOSTTY_STYLE_FLAG_INVISIBLE) !== 0,
+    strikethrough: (flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) !== 0,
+    overline: (flags & GHOSTTY_STYLE_FLAG_OVERLINE) !== 0,
+    underline: underlineOf(flags),
   };
 }
 
-/** Read a `GhosttyStyleColor` tagged union at `basePtr`. */
-export function readStyleColor(
-  memory: WebAssembly.Memory,
-  layouts: WasmTypeLayouts,
-  basePtr: number,
-) {
-  const view = new DataView(memory.buffer);
-  const tagOff = fieldOffset(layouts, "GhosttyStyleColor", "tag");
-  const valueOff = fieldOffset(layouts, "GhosttyStyleColor", "value");
-  const tag = view.getUint32(basePtr + tagOff, true) as StyleColorTag;
+/** The `GhosttyStyleColor` at `basePtr`: none, a palette index, or an RGB triple. */
+export function readStyleColor(memory: WebAssembly.Memory, basePtr: number) {
+  const tag = new DataView(memory.buffer).getUint8(basePtr + COLOR_TAG) as StyleColorTag;
   if (tag === StyleColorTag.RGB) {
-    return { tag, rgb: readRgb(memory, basePtr + valueOff) } as const;
+    return { tag, rgb: readRgb(memory, basePtr + COLOR_VALUE) } as const;
   }
   if (tag === StyleColorTag.PALETTE) {
-    return { tag, palette: view.getUint8(basePtr + valueOff) } as const;
+    return { tag, palette: new DataView(memory.buffer).getUint8(basePtr + COLOR_VALUE) } as const;
   }
   return { tag: StyleColorTag.NONE } as const;
 }

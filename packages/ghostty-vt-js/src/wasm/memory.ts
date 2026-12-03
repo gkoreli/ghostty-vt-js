@@ -8,13 +8,11 @@
  * from `memory.buffer` at use time. Caching them across WASM calls is unsafe —
  * `WebAssembly.Memory.grow()` invalidates all existing views on the buffer.
  *
- * Mirrors the C ABI's expectation that callers know the byte layout of their
- * output struct (which we get from `ghostty_type_json()` via
- * {@link ./type-layouts}). Nothing here invents shapes — it's all primitive
- * reads/writes plus a thin lookup helper for self-describing struct fields.
+ * Struct layouts come from the generated ABI module ({@link ./abi}): `offsetOf` and `sizeOf` take a struct's and a
+ * field's C names, checked by the compiler against the release's own manifest, so a misspelt field is a type error.
  */
 
-import type { WasmTypeLayouts } from "./type-layouts.js";
+import { LAYOUTS, SIZES } from "./abi.js";
 
 // =============================================================================
 // Primitive reads
@@ -80,38 +78,18 @@ export function readRgb(memory: WebAssembly.Memory, ptr: number): RgbBytes {
   return { r: bytes[ptr], g: bytes[ptr + 1], b: bytes[ptr + 2] };
 }
 
-/**
- * Look up a field offset inside a struct described by {@link WasmTypeLayouts}
- * (parsed from `ghostty_type_json()`).
- *
- * Throws if the struct or field is unknown — the layouts are self-describing
- * and guaranteed to match the WASM build, so any miss is a programmer error
- * worth surfacing loudly.
- */
-export function fieldOffset(
-  layouts: WasmTypeLayouts,
-  structName: string,
-  fieldName: string,
-): number {
-  const struct = layouts[structName];
-  if (!struct) throw new Error(`Unknown WASM struct: ${structName}`);
-  const field = struct.fields[fieldName];
-  if (!field) {
-    throw new Error(
-      `Unknown field "${fieldName}" in ${structName}. Available: ${Object.keys(struct.fields).join(", ")}`,
-    );
-  }
-  return field.offset;
+/** A struct or union the module's manifest describes. */
+export type StructName = keyof typeof LAYOUTS;
+
+/** A field of one of them, by its C name. */
+export type FieldName<S extends StructName> = keyof (typeof LAYOUTS)[S]["fields"] & string;
+
+/** A field's byte offset inside its struct (`offsetof` in C). */
+export function offsetOf<S extends StructName>(struct: S, field: FieldName<S>): number {
+  return (LAYOUTS[struct].fields as Record<string, { offset: number }>)[field]!.offset;
 }
 
-/**
- * Read a struct's reported size from {@link WasmTypeLayouts}.
- *
- * Use this for every WASM struct allocation — sizes can drift between
- * Ghostty versions, and `ghostty_type_json()` is the canonical source.
- */
-export function structSize(layouts: WasmTypeLayouts, structName: string): number {
-  const struct = layouts[structName];
-  if (!struct) throw new Error(`Unknown WASM struct: ${structName}`);
-  return struct.size;
+/** A type's byte size (`sizeof` in C): any struct, union, enum, alias, packed struct or handle the manifest describes. */
+export function sizeOf(type: keyof typeof SIZES): number {
+  return SIZES[type];
 }

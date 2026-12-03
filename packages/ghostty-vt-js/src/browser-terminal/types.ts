@@ -16,6 +16,47 @@
  * is the first thing to update.
  */
 
+import {
+  GHOSTTY_KITTY_KEY_ALL,
+  GHOSTTY_KITTY_KEY_DISABLED,
+  GHOSTTY_KITTY_KEY_DISAMBIGUATE,
+  GHOSTTY_KITTY_KEY_REPORT_ALL,
+  GHOSTTY_KITTY_KEY_REPORT_ALTERNATES,
+  GHOSTTY_KITTY_KEY_REPORT_ASSOCIATED,
+  GHOSTTY_KITTY_KEY_REPORT_EVENTS,
+  GHOSTTY_MODE_ALT_SCREEN,
+  GHOSTTY_MODE_ALT_SCREEN_SAVE_CURSOR_CLEAR_ENTER,
+  GHOSTTY_MODE_BRACKETED_PASTE,
+  GHOSTTY_MODE_CURSOR_KEYS,
+  GHOSTTY_MODE_CURSOR_VISIBLE,
+  GHOSTTY_MODE_FOCUS_EVENT,
+  GHOSTTY_MODE_INSERT,
+  GHOSTTY_MODE_MOUSE_EVENT_ANY,
+  GHOSTTY_MODE_MOUSE_EVENT_BUTTON,
+  GHOSTTY_MODE_MOUSE_EVENT_NORMAL,
+  GHOSTTY_MODE_MOUSE_FORMAT_SGR,
+  GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
+  GHOSTTY_MODS_ALT,
+  GHOSTTY_MODS_ALT_SIDE,
+  GHOSTTY_MODS_CAPS_LOCK,
+  GHOSTTY_MODS_CTRL,
+  GHOSTTY_MODS_CTRL_SIDE,
+  GHOSTTY_MODS_NUM_LOCK,
+  GHOSTTY_MODS_SHIFT,
+  GHOSTTY_MODS_SHIFT_SIDE,
+  GHOSTTY_MODS_SUPER,
+  GHOSTTY_MODS_SUPER_SIDE,
+  GhosttyCellContentTag,
+  GhosttyCellWide,
+  GhosttyCursorStyle,
+  GhosttyKey,
+  GhosttyKeyAction,
+  GhosttyKeyEncoderOption,
+  GhosttyPointTag,
+  GhosttyRenderStateDirty,
+  GhosttyStyleColorTag,
+} from "../wasm/abi.js";
+
 // =============================================================================
 // Result codes — types.h
 // =============================================================================
@@ -25,13 +66,7 @@
  *
  * Mirrors `GhosttyResult` from `vendor/ghostty/include/ghostty/vt/types.h`.
  */
-export enum GhosttyResult {
-  SUCCESS = 0,
-  INVALID_VALUE = 1,
-  OUT_OF_MEMORY = 2,
-  OUT_OF_SPACE = 3,
-  NO_VALUE = 4,
-}
+export { GhosttyResult } from "../wasm/abi.js";
 
 // =============================================================================
 // Color — color.h
@@ -54,28 +89,16 @@ export type ColorPaletteIndex = number;
 // Point — point.h
 // =============================================================================
 
-/**
- * Coordinate-system tag for a point in the terminal grid.
- *
- * Mirrors `GhosttyPointTag` from `point.h`.
- */
-export enum PointTag {
-  /** Active area where the cursor can move. */
-  ACTIVE = 0,
-  /** Visible viewport (changes when scrolled). */
-  VIEWPORT = 1,
-  /** Full screen including scrollback. */
-  SCREEN = 2,
-  /** Scrollback history only (before active area). */
-  HISTORY = 3,
-}
+/** Coordinate-system tag for a point in the terminal grid: `ACTIVE`, `VIEWPORT`, `SCREEN`, `HISTORY` (`point.h`). Generated from the release's manifest (`GhosttyPointTag`, wasm/abi.ts). */
+export const PointTag = GhosttyPointTag;
+export type PointTag = GhosttyPointTag;
 
 /**
  * A point in the terminal grid under the chosen coordinate system.
  *
  * Mirrors `GhosttyPoint` (tagged union) from `point.h`. The `value` carries
  * x/y coordinates; the C `_padding` slot is implicit because we always
- * allocate the full struct size from `typeLayouts['GhosttyPoint'].size`.
+ * allocate the full struct size, `sizeOf("GhosttyPoint")` from the generated ABI.
  */
 export interface Point {
   tag: PointTag;
@@ -126,50 +149,45 @@ export function vtModeIsAnsi(mode: VtMode): boolean {
  */
 export const VtModes = {
   /** ANSI mode 4 — insert. */
-  INSERT: vtMode(4, true),
+  INSERT: GHOSTTY_MODE_INSERT,
 
   /** DEC private mode 1 — DECCKM (cursor key application). */
-  DECCKM: vtMode(1, false),
+  DECCKM: GHOSTTY_MODE_CURSOR_KEYS,
   /** DEC private mode 25 — DECTCEM (cursor visible). */
-  CURSOR_VISIBLE: vtMode(25, false),
+  CURSOR_VISIBLE: GHOSTTY_MODE_CURSOR_VISIBLE,
   /** DEC private mode 1000 — normal mouse tracking. */
-  MOUSE_NORMAL: vtMode(1000, false),
+  MOUSE_NORMAL: GHOSTTY_MODE_MOUSE_EVENT_NORMAL,
   /** DEC private mode 1002 — button-event mouse tracking. */
-  MOUSE_BUTTON: vtMode(1002, false),
+  MOUSE_BUTTON: GHOSTTY_MODE_MOUSE_EVENT_BUTTON,
   /** DEC private mode 1003 — any-event mouse tracking. */
-  MOUSE_ANY: vtMode(1003, false),
+  MOUSE_ANY: GHOSTTY_MODE_MOUSE_EVENT_ANY,
   /** DEC private mode 1004 — focus in/out events. */
-  FOCUS_EVENT: vtMode(1004, false),
+  FOCUS_EVENT: GHOSTTY_MODE_FOCUS_EVENT,
   /** DEC private mode 1006 — SGR mouse format. */
-  MOUSE_SGR: vtMode(1006, false),
+  MOUSE_SGR: GHOSTTY_MODE_MOUSE_FORMAT_SGR,
   /** DEC private mode 1047 — alternate screen (legacy). */
-  ALT_SCREEN: vtMode(1047, false),
+  ALT_SCREEN: GHOSTTY_MODE_ALT_SCREEN,
   /** DEC private mode 1049 — alt screen + save cursor + clear. */
-  ALT_SCREEN_SAVE: vtMode(1049, false),
+  ALT_SCREEN_SAVE: GHOSTTY_MODE_ALT_SCREEN_SAVE_CURSOR_CLEAR_ENTER,
   /** DEC private mode 2004 — bracketed paste. */
-  BRACKETED_PASTE: vtMode(2004, false),
+  BRACKETED_PASTE: GHOSTTY_MODE_BRACKETED_PASTE,
   /** DEC private mode 2026 — synchronized output. */
-  SYNC_OUTPUT: vtMode(2026, false),
+  SYNC_OUTPUT: GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
 } as const;
 
 // =============================================================================
 // Style — style.h
 // =============================================================================
 
-/**
- * Style color tag from `GhosttyStyleColorTag` in `style.h`.
- */
-export enum StyleColorTag {
-  NONE = 0,
-  PALETTE = 1,
-  RGB = 2,
-}
+/** Style color tag: `NONE`, `PALETTE`, `RGB` (`style.h`). Generated from the release's manifest (`GhosttyStyleColorTag`, wasm/abi.ts). */
+export const StyleColorTag = GhosttyStyleColorTag;
+export type StyleColorTag = GhosttyStyleColorTag;
 
 /** Style color (tagged union). Mirrors `GhosttyStyleColor` from `style.h`. */
 export type StyleColor =
-  | { tag: StyleColorTag.NONE }
-  | { tag: StyleColorTag.PALETTE; palette: ColorPaletteIndex }
-  | { tag: StyleColorTag.RGB; rgb: RGB };
+  | { tag: typeof StyleColorTag.NONE }
+  | { tag: typeof StyleColorTag.PALETTE; palette: ColorPaletteIndex }
+  | { tag: typeof StyleColorTag.RGB; rgb: RGB };
 
 /**
  * Resolved cell style.
@@ -228,40 +246,32 @@ export function styleToFlags(style: Style): number {
 // Screen — screen.h
 // =============================================================================
 
-/** Cell content classification. Mirrors `GhosttyCellContentTag` from `screen.h`. */
-export enum CellContentTag {
-  CODEPOINT = 0,
-  CODEPOINT_GRAPHEME = 1,
-  BG_COLOR_PALETTE = 2,
-  BG_COLOR_RGB = 3,
-}
+/** Cell content classification (`screen.h`). Generated from the release's manifest (`GhosttyCellContentTag`, wasm/abi.ts). */
+export const CellContentTag = GhosttyCellContentTag;
+export type CellContentTag = GhosttyCellContentTag;
 
-/** Cell width property. Mirrors `GhosttyCellWide` from `screen.h`. */
-export enum CellWide {
-  NARROW = 0,
-  WIDE = 1,
-  SPACER_TAIL = 2,
-  SPACER_HEAD = 3,
-}
+/** Cell width: `NARROW`, `WIDE`, `SPACER_TAIL`, `SPACER_HEAD` (`screen.h`). Generated from the release's manifest (`GhosttyCellWide`, wasm/abi.ts). */
+export const CellWide = GhosttyCellWide;
+export type CellWide = GhosttyCellWide;
 
 // =============================================================================
 // Render State — render.h
 // =============================================================================
 
-/** Render-state dirty kind. Mirrors `GhosttyRenderStateDirty` from `render.h`. */
-export enum RenderStateDirty {
-  NONE = 0,
-  PARTIAL = 1,
-  FULL = 2,
-}
+/**
+ * Render-state dirty kind (`GhosttyRenderStateDirty`, `render.h`). The C enumerator for "not dirty" is
+ * `GHOSTTY_RENDER_STATE_DIRTY_FALSE`; this package has always called it `NONE`.
+ */
+export const RenderStateDirty = {
+  NONE: GhosttyRenderStateDirty.FALSE,
+  PARTIAL: GhosttyRenderStateDirty.PARTIAL,
+  FULL: GhosttyRenderStateDirty.FULL,
+} as const;
+export type RenderStateDirty = GhosttyRenderStateDirty;
 
-/** Cursor visual style. Mirrors `GhosttyRenderStateCursorVisualStyle` from `render.h`. */
-export enum CursorVisualStyle {
-  BAR = 0,
-  BLOCK = 1,
-  UNDERLINE = 2,
-  BLOCK_HOLLOW = 3,
-}
+/** Cursor visual style: `BAR`, `BLOCK`, `UNDERLINE`, `BLOCK_HOLLOW` (`types.h`, one cursor style enum since 1.0). Generated from the release's manifest (`GhosttyCursorStyle`, wasm/abi.ts). */
+export const CursorVisualStyle = GhosttyCursorStyle;
+export type CursorVisualStyle = GhosttyCursorStyle;
 
 /**
  * Effective render-state colors snapshot.
@@ -351,258 +361,45 @@ export interface RenderCell {
 // Key — key/event.h + key/encoder.h
 // =============================================================================
 
-/** Key action. Mirrors `GhosttyKeyAction` from `key/event.h`. */
-export enum KeyAction {
-  RELEASE = 0,
-  PRESS = 1,
-  REPEAT = 2,
-}
+/** Key action: `RELEASE`, `PRESS`, `REPEAT` (`key/event.h`). Generated from the release's manifest (`GhosttyKeyAction`, wasm/abi.ts). */
+export const KeyAction = GhosttyKeyAction;
+export type KeyAction = GhosttyKeyAction;
 
-/**
- * Modifier mask. Mirrors `GhosttyMods` (uint16_t) from `key/event.h`.
- *
- * The bit layout matches `GHOSTTY_MODS_*` macros in the header.
- */
-export enum Mods {
-  NONE = 0,
-  SHIFT = 1 << 0,
-  CTRL = 1 << 1,
-  ALT = 1 << 2,
-  SUPER = 1 << 3,
-  CAPS_LOCK = 1 << 4,
-  NUM_LOCK = 1 << 5,
-  SHIFT_SIDE = 1 << 6,
-  CTRL_SIDE = 1 << 7,
-  ALT_SIDE = 1 << 8,
-  SUPER_SIDE = 1 << 9,
-}
+/** Modifier mask (`GhosttyMods`, uint16_t): the `GHOSTTY_MODS_*` bits of `key/event.h`. */
+export const Mods = {
+  NONE: 0,
+  SHIFT: GHOSTTY_MODS_SHIFT,
+  CTRL: GHOSTTY_MODS_CTRL,
+  ALT: GHOSTTY_MODS_ALT,
+  SUPER: GHOSTTY_MODS_SUPER,
+  CAPS_LOCK: GHOSTTY_MODS_CAPS_LOCK,
+  NUM_LOCK: GHOSTTY_MODS_NUM_LOCK,
+  SHIFT_SIDE: GHOSTTY_MODS_SHIFT_SIDE,
+  CTRL_SIDE: GHOSTTY_MODS_CTRL_SIDE,
+  ALT_SIDE: GHOSTTY_MODS_ALT_SIDE,
+  SUPER_SIDE: GHOSTTY_MODS_SUPER_SIDE,
+} as const;
+export type Mods = number;
 
-/**
- * Physical key code. Mirrors `GhosttyKey` enum from `key/event.h`.
- *
- * Values match the C enum order exactly. Use the `code` property of a
- * browser `KeyboardEvent` to look these up (the codes are W3C
- * UI-Events code names).
- */
-export enum Key {
-  UNIDENTIFIED = 0,
+/** Physical key code (`key/event.h`), named as the W3C UI Events `code` values a browser `KeyboardEvent` carries. Generated from the release's manifest (`GhosttyKey`, wasm/abi.ts). */
+export const Key = GhosttyKey;
+export type Key = GhosttyKey;
 
-  // Writing System Keys
-  BACKQUOTE = 1,
-  BACKSLASH = 2,
-  BRACKET_LEFT = 3,
-  BRACKET_RIGHT = 4,
-  COMMA = 5,
-  DIGIT_0 = 6,
-  DIGIT_1 = 7,
-  DIGIT_2 = 8,
-  DIGIT_3 = 9,
-  DIGIT_4 = 10,
-  DIGIT_5 = 11,
-  DIGIT_6 = 12,
-  DIGIT_7 = 13,
-  DIGIT_8 = 14,
-  DIGIT_9 = 15,
-  EQUAL = 16,
-  INTL_BACKSLASH = 17,
-  INTL_RO = 18,
-  INTL_YEN = 19,
-  A = 20,
-  B = 21,
-  C = 22,
-  D = 23,
-  E = 24,
-  F = 25,
-  G = 26,
-  H = 27,
-  I = 28,
-  J = 29,
-  K = 30,
-  L = 31,
-  M = 32,
-  N = 33,
-  O = 34,
-  P = 35,
-  Q = 36,
-  R = 37,
-  S = 38,
-  T = 39,
-  U = 40,
-  V = 41,
-  W = 42,
-  X = 43,
-  Y = 44,
-  Z = 45,
-  MINUS = 46,
-  PERIOD = 47,
-  QUOTE = 48,
-  SEMICOLON = 49,
-  SLASH = 50,
+/** Key encoder option (`key/encoder.h`). Generated from the release's manifest (`GhosttyKeyEncoderOption`, wasm/abi.ts). */
+export const KeyEncoderOption = GhosttyKeyEncoderOption;
+export type KeyEncoderOption = GhosttyKeyEncoderOption;
 
-  // Functional Keys
-  ALT_LEFT = 51,
-  ALT_RIGHT = 52,
-  BACKSPACE = 53,
-  CAPS_LOCK = 54,
-  CONTEXT_MENU = 55,
-  CONTROL_LEFT = 56,
-  CONTROL_RIGHT = 57,
-  ENTER = 58,
-  META_LEFT = 59,
-  META_RIGHT = 60,
-  SHIFT_LEFT = 61,
-  SHIFT_RIGHT = 62,
-  SPACE = 63,
-  TAB = 64,
-  CONVERT = 65,
-  KANA_MODE = 66,
-  NON_CONVERT = 67,
-
-  // Control Pad
-  DELETE = 68,
-  END = 69,
-  HELP = 70,
-  HOME = 71,
-  INSERT = 72,
-  PAGE_DOWN = 73,
-  PAGE_UP = 74,
-
-  // Arrow Pad
-  ARROW_DOWN = 75,
-  ARROW_LEFT = 76,
-  ARROW_RIGHT = 77,
-  ARROW_UP = 78,
-
-  // Numpad
-  NUM_LOCK = 79,
-  NUMPAD_0 = 80,
-  NUMPAD_1 = 81,
-  NUMPAD_2 = 82,
-  NUMPAD_3 = 83,
-  NUMPAD_4 = 84,
-  NUMPAD_5 = 85,
-  NUMPAD_6 = 86,
-  NUMPAD_7 = 87,
-  NUMPAD_8 = 88,
-  NUMPAD_9 = 89,
-  NUMPAD_ADD = 90,
-  NUMPAD_BACKSPACE = 91,
-  NUMPAD_CLEAR = 92,
-  NUMPAD_CLEAR_ENTRY = 93,
-  NUMPAD_COMMA = 94,
-  NUMPAD_DECIMAL = 95,
-  NUMPAD_DIVIDE = 96,
-  NUMPAD_ENTER = 97,
-  NUMPAD_EQUAL = 98,
-  NUMPAD_MEMORY_ADD = 99,
-  NUMPAD_MEMORY_CLEAR = 100,
-  NUMPAD_MEMORY_RECALL = 101,
-  NUMPAD_MEMORY_STORE = 102,
-  NUMPAD_MEMORY_SUBTRACT = 103,
-  NUMPAD_MULTIPLY = 104,
-  NUMPAD_PAREN_LEFT = 105,
-  NUMPAD_PAREN_RIGHT = 106,
-  NUMPAD_SUBTRACT = 107,
-  NUMPAD_SEPARATOR = 108,
-  NUMPAD_UP = 109,
-  NUMPAD_DOWN = 110,
-  NUMPAD_RIGHT = 111,
-  NUMPAD_LEFT = 112,
-  NUMPAD_BEGIN = 113,
-  NUMPAD_HOME = 114,
-  NUMPAD_END = 115,
-  NUMPAD_INSERT = 116,
-  NUMPAD_DELETE = 117,
-  NUMPAD_PAGE_UP = 118,
-  NUMPAD_PAGE_DOWN = 119,
-
-  // Function
-  ESCAPE = 120,
-  F1 = 121,
-  F2 = 122,
-  F3 = 123,
-  F4 = 124,
-  F5 = 125,
-  F6 = 126,
-  F7 = 127,
-  F8 = 128,
-  F9 = 129,
-  F10 = 130,
-  F11 = 131,
-  F12 = 132,
-  F13 = 133,
-  F14 = 134,
-  F15 = 135,
-  F16 = 136,
-  F17 = 137,
-  F18 = 138,
-  F19 = 139,
-  F20 = 140,
-  F21 = 141,
-  F22 = 142,
-  F23 = 143,
-  F24 = 144,
-  F25 = 145,
-  FN = 146,
-  FN_LOCK = 147,
-  PRINT_SCREEN = 148,
-  SCROLL_LOCK = 149,
-  PAUSE = 150,
-
-  // Media
-  BROWSER_BACK = 151,
-  BROWSER_FAVORITES = 152,
-  BROWSER_FORWARD = 153,
-  BROWSER_HOME = 154,
-  BROWSER_REFRESH = 155,
-  BROWSER_SEARCH = 156,
-  BROWSER_STOP = 157,
-  EJECT = 158,
-  LAUNCH_APP_1 = 159,
-  LAUNCH_APP_2 = 160,
-  LAUNCH_MAIL = 161,
-  MEDIA_PLAY_PAUSE = 162,
-  MEDIA_SELECT = 163,
-  MEDIA_STOP = 164,
-  MEDIA_TRACK_NEXT = 165,
-  MEDIA_TRACK_PREVIOUS = 166,
-  POWER = 167,
-  SLEEP = 168,
-  AUDIO_VOLUME_DOWN = 169,
-  AUDIO_VOLUME_MUTE = 170,
-  AUDIO_VOLUME_UP = 171,
-  WAKE_UP = 172,
-
-  // Legacy / clipboard
-  COPY = 173,
-  CUT = 174,
-  PASTE = 175,
-}
-
-/**
- * Key encoder option kind. Mirrors `GhosttyKeyEncoderOption` from `key/encoder.h`.
- */
-export enum KeyEncoderOption {
-  CURSOR_KEY_APPLICATION = 0,
-  KEYPAD_KEY_APPLICATION = 1,
-  IGNORE_KEYPAD_WITH_NUMLOCK = 2,
-  ALT_ESC_PREFIX = 3,
-  MODIFY_OTHER_KEYS_STATE_2 = 4,
-  KITTY_FLAGS = 5,
-  MACOS_OPTION_AS_ALT = 6,
-  BACKARROW_KEY_MODE = 7,
-}
-
-/** Kitty keyboard protocol flag bitmask. Mirrors `GhosttyKittyKeyFlags` from `key/encoder.h`. */
-export enum KittyKeyFlags {
-  DISABLED = 0,
-  DISAMBIGUATE = 1 << 0,
-  REPORT_EVENTS = 1 << 1,
-  REPORT_ALTERNATES = 1 << 2,
-  REPORT_ALL = 1 << 3,
-  REPORT_ASSOCIATED = 1 << 4,
-  ALL = 0x1f,
-}
+/** Kitty keyboard protocol flags (`GhosttyKittyKeyFlags`): the `GHOSTTY_KITTY_KEY_*` bits of `key/encoder.h`. */
+export const KittyKeyFlags = {
+  DISABLED: GHOSTTY_KITTY_KEY_DISABLED,
+  DISAMBIGUATE: GHOSTTY_KITTY_KEY_DISAMBIGUATE,
+  REPORT_EVENTS: GHOSTTY_KITTY_KEY_REPORT_EVENTS,
+  REPORT_ALTERNATES: GHOSTTY_KITTY_KEY_REPORT_ALTERNATES,
+  REPORT_ALL: GHOSTTY_KITTY_KEY_REPORT_ALL,
+  REPORT_ASSOCIATED: GHOSTTY_KITTY_KEY_REPORT_ASSOCIATED,
+  ALL: GHOSTTY_KITTY_KEY_ALL,
+} as const;
+export type KittyKeyFlags = number;
 
 /**
  * Key event input shape passed to `KeyEncoder.encode()`.

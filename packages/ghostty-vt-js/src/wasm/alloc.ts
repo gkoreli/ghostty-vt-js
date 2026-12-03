@@ -1,14 +1,9 @@
 /**
  * @module wasm/alloc
  *
- * Centralized allocation helpers over Ghostty's WASM allocators.
- *
- * The C ABI for `libghostty-vt` exposes six allocator pairs:
- * - `ghostty_wasm_alloc_u8` / `_free_u8`
- * - `ghostty_wasm_alloc_u8_array` / `_free_u8_array`
- * - `ghostty_wasm_alloc_u16_array` / `_free_u16_array`
- * - `ghostty_wasm_alloc_usize` / `_free_usize`
- * - `ghostty_wasm_alloc_opaque` / `_free_opaque`
+ * Centralized allocation helpers over libghostty-vt's WebAssembly allocators (`wasm.h`):
+ * `ghostty_wasm_alloc(len)` / `ghostty_wasm_free(ptr, len)` for buffers and ABI values, aligned to the ABI's maximum
+ * alignment, and `ghostty_wasm_alloc_opaque` / `_free_opaque` for handle slots.
  *
  * Higher layers (Terminal, RenderState, GridRef in `browser-terminal/`) used to
  * call these directly — alloc + DataView write + WASM call + read + free,
@@ -40,7 +35,7 @@
  * scratch pool slots map 1:1 to the underlying allocator pairs.
  */
 
-import type { GhosttyWasmExports } from "./exports.js";
+import type { GhosttyExports } from "./abi.js";
 
 // =============================================================================
 // View helpers — never cache, always re-derive
@@ -79,9 +74,9 @@ export function bytesSlice(memory: WebAssembly.Memory, ptr: number, len: number)
  * memset before writing.
  *
  * Sizing:
- * - `u8` — single byte (matches `ghostty_wasm_alloc_u8`)
+ * - `u8` — single byte
  * - `u16`, `u32`, `u64` — 2/4/8-byte slots (backed by `_u8_array`)
- * - `usize` — pointer-sized slot (matches `ghostty_wasm_alloc_usize`)
+ * - `usize` — pointer-sized slot
  * - `opaque` — pointer-sized slot for opaque handle out-params (matches
  *   `ghostty_wasm_alloc_opaque`)
  *
@@ -89,7 +84,7 @@ export function bytesSlice(memory: WebAssembly.Memory, ptr: number, len: number)
  * the pool is disposed; callers must not free it themselves.
  */
 export class ScratchPool {
-  private readonly exports: GhosttyWasmExports;
+  private readonly exports: GhosttyExports;
   private _disposed = false;
 
   // Lazily allocated slots.
@@ -100,34 +95,34 @@ export class ScratchPool {
   private slotUsize?: number;
   private slotOpaque?: number;
 
-  constructor(exports: GhosttyWasmExports) {
+  constructor(exports: GhosttyExports) {
     this.exports = exports;
   }
 
   /** Borrow the single-byte slot, zeroed. */
   u8(): number {
-    if (this.slotU8 === undefined) this.slotU8 = this.exports.ghostty_wasm_alloc_u8();
+    if (this.slotU8 === undefined) this.slotU8 = this.exports.ghostty_wasm_alloc(1);
     new Uint8Array(this.exports.memory.buffer)[this.slotU8] = 0;
     return this.slotU8;
   }
 
   /** Borrow the 2-byte slot, zeroed. */
   u16(): number {
-    if (this.slotU16 === undefined) this.slotU16 = this.exports.ghostty_wasm_alloc_u8_array(2);
+    if (this.slotU16 === undefined) this.slotU16 = this.exports.ghostty_wasm_alloc(2);
     new DataView(this.exports.memory.buffer).setUint16(this.slotU16, 0, true);
     return this.slotU16;
   }
 
   /** Borrow the 4-byte slot, zeroed. */
   u32(): number {
-    if (this.slotU32 === undefined) this.slotU32 = this.exports.ghostty_wasm_alloc_u8_array(4);
+    if (this.slotU32 === undefined) this.slotU32 = this.exports.ghostty_wasm_alloc(4);
     new DataView(this.exports.memory.buffer).setUint32(this.slotU32, 0, true);
     return this.slotU32;
   }
 
   /** Borrow the 8-byte slot, zeroed. Used for u64 reads via `getBigUint64`. */
   u64(): number {
-    if (this.slotU64 === undefined) this.slotU64 = this.exports.ghostty_wasm_alloc_u8_array(8);
+    if (this.slotU64 === undefined) this.slotU64 = this.exports.ghostty_wasm_alloc(8);
     const view = new DataView(this.exports.memory.buffer);
     view.setUint32(this.slotU64, 0, true);
     view.setUint32(this.slotU64 + 4, 0, true);
@@ -136,7 +131,7 @@ export class ScratchPool {
 
   /** Borrow the pointer-sized slot for `usize` out-parameters, zeroed. */
   usize(): number {
-    if (this.slotUsize === undefined) this.slotUsize = this.exports.ghostty_wasm_alloc_usize();
+    if (this.slotUsize === undefined) this.slotUsize = this.exports.ghostty_wasm_alloc(4);
     // wasm32: usize is 4 bytes.
     new DataView(this.exports.memory.buffer).setUint32(this.slotUsize, 0, true);
     return this.slotUsize;
@@ -154,11 +149,11 @@ export class ScratchPool {
     if (this._disposed) return;
     this._disposed = true;
     const e = this.exports;
-    if (this.slotU8 !== undefined) e.ghostty_wasm_free_u8(this.slotU8);
-    if (this.slotU16 !== undefined) e.ghostty_wasm_free_u8_array(this.slotU16, 2);
-    if (this.slotU32 !== undefined) e.ghostty_wasm_free_u8_array(this.slotU32, 4);
-    if (this.slotU64 !== undefined) e.ghostty_wasm_free_u8_array(this.slotU64, 8);
-    if (this.slotUsize !== undefined) e.ghostty_wasm_free_usize(this.slotUsize);
+    if (this.slotU8 !== undefined) e.ghostty_wasm_free(this.slotU8, 1);
+    if (this.slotU16 !== undefined) e.ghostty_wasm_free(this.slotU16, 2);
+    if (this.slotU32 !== undefined) e.ghostty_wasm_free(this.slotU32, 4);
+    if (this.slotU64 !== undefined) e.ghostty_wasm_free(this.slotU64, 8);
+    if (this.slotUsize !== undefined) e.ghostty_wasm_free(this.slotUsize, 4);
     if (this.slotOpaque !== undefined) e.ghostty_wasm_free_opaque(this.slotOpaque);
     this.slotU8 = undefined;
     this.slotU16 = undefined;
@@ -197,13 +192,13 @@ export class ScratchPool {
  * The arena's own backing buffer can be replaced on growth.
  */
 export class FrameArena {
-  private readonly exports: GhosttyWasmExports;
+  private readonly exports: GhosttyExports;
   private base: number = 0;
   private capacity: number = 0;
   private cursor: number = 0;
   private _disposed = false;
 
-  constructor(exports: GhosttyWasmExports, initialCapacity: number = 1024) {
+  constructor(exports: GhosttyExports, initialCapacity: number = 1024) {
     this.exports = exports;
     this.grow(initialCapacity);
   }
@@ -259,7 +254,7 @@ export class FrameArena {
     if (this._disposed) return;
     this._disposed = true;
     if (this.capacity > 0) {
-      this.exports.ghostty_wasm_free_u8_array(this.base, this.capacity);
+      this.exports.ghostty_wasm_free(this.base, this.capacity);
     }
     this.base = 0;
     this.capacity = 0;
@@ -268,9 +263,9 @@ export class FrameArena {
 
   private grow(newCapacity: number): void {
     if (this.capacity > 0) {
-      this.exports.ghostty_wasm_free_u8_array(this.base, this.capacity);
+      this.exports.ghostty_wasm_free(this.base, this.capacity);
     }
-    this.base = this.exports.ghostty_wasm_alloc_u8_array(newCapacity);
+    this.base = this.exports.ghostty_wasm_alloc(newCapacity);
     this.capacity = newCapacity;
     // Cursor stays at its current value — anything previously borrowed is
     // already gone. Callers that survive growth must `reset()` first.
@@ -287,15 +282,15 @@ export class FrameArena {
  * Caller owns the pointer and must `freeBytes()` it. For repeated allocations
  * within a single frame, prefer {@link FrameArena.borrow}.
  */
-export function allocZeroedBytes(exports: GhosttyWasmExports, size: number): number {
-  const ptr = exports.ghostty_wasm_alloc_u8_array(size);
+export function allocZeroedBytes(exports: GhosttyExports, size: number): number {
+  const ptr = exports.ghostty_wasm_alloc(size);
   new Uint8Array(exports.memory.buffer, ptr, size).fill(0);
   return ptr;
 }
 
 /** Free a buffer previously returned by {@link allocZeroedBytes}. */
-export function freeBytes(exports: GhosttyWasmExports, ptr: number, size: number): void {
-  exports.ghostty_wasm_free_u8_array(ptr, size);
+export function freeBytes(exports: GhosttyExports, ptr: number, size: number): void {
+  exports.ghostty_wasm_free(ptr, size);
 }
 
 /**
@@ -307,7 +302,7 @@ export function freeBytes(exports: GhosttyWasmExports, ptr: number, size: number
  * where the buffer's lifetime is naturally a single function call.
  */
 export function withBytes<T>(
-  exports: GhosttyWasmExports,
+  exports: GhosttyExports,
   size: number,
   fn: (ptr: number) => T,
 ): T {

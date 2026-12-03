@@ -27,10 +27,7 @@ async function makeGhostty(): Promise<Ghostty> {
   const bytes = readFileSync(join(__dirname, '../wasm/ghostty-vt.wasm'));
   const module = await compileFromBytes(bytes);
   const instance = await instantiateModule(module);
-  return Ghostty.fromInstance({
-    exports: instance.exports,
-    typeLayouts: instance.typeLayouts,
-  });
+  return Ghostty.fromInstance({ exports: instance.exports });
 }
 
 async function testTypedFrameRead(): Promise<void> {
@@ -110,9 +107,9 @@ async function testMemoryGrowthDuringBatchRead(): Promise<void> {
       return result;
     },
   };
-  const ghostty = Ghostty.fromInstance({ exports, typeLayouts: instance.typeLayouts });
+  const ghostty = Ghostty.fromInstance({ exports });
   const terminal = ghostty.createTerminal({ cols: 4, rows: 1, maxScrollback: 0 });
-  const state = new RenderState({ exports, typeLayouts: instance.typeLayouts });
+  const state = new RenderState({ exports });
   const frame = new GpuFrame();
 
   terminal.write('AB');

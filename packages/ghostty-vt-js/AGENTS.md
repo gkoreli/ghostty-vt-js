@@ -5,7 +5,7 @@
 This package owns the reusable Ghostty VT runtime:
 
 - direct declarations and wrappers for the canonical `libghostty-vt` C ABI;
-- WASM compilation, loading, allocation, and structure-layout discovery;
+- the WebAssembly kernel (`src/wasm/`): loading and checking the release module, allocation, handles, results, and the generated ABI;
 - headless terminal state and formatting;
 - browser input, rendering, selection, links, scrolling, and effects;
 - geometry, session protocol, PTY host, React adapter, and themes.
@@ -14,18 +14,17 @@ It does not own process selection, authentication, authorization, retention poli
 
 ## Source of truth
 
-`vendor/ghostty/include/ghostty/vt` and Ghostty's official examples define behavior. The C API is pre-1.0 and can remove structures or change signatures. Runtime layout discovery protects against field movement, not API removal.
+`vendor/ghostty/include/ghostty/vt`, Ghostty's official examples (`example/wasm-vt`) and its libghostty-vt documentation (`dist/doxygen/pages/`: `stability.md`, `conventions.md`, `sized-structs.md`, `memory.md`, `features.md`, `release-notes.md`) define behavior, at the `vt-X.Y.Z` tag `wasm/release.json` names. The C ABI is stable within 1.x: a minor release only adds functions, types, enum values and sized-struct fields.
 
-For an upstream update:
+The engine is that release's own signed module (docs/adr/029). For an upstream update:
 
-1. Run `mise run wasm:update` from the repository root.
-2. Read the reported C-API commits and `include/` diff.
-3. Confirm the Zig requirement in `vendor/ghostty/build.zig.zon`.
-4. Update `src/wasm/exports.ts` and wrappers for changed symbols.
-5. Run `mise run check` and the browser demo.
-6. Keep the submodule pin and rebuilt WASM in the same change.
+1. Run `mise run wasm:update` from the repository root (the latest stable release, or `-- X.Y.Z`). It verifies both minisign signatures and the checksum, writes `wasm/ghostty-vt.wasm` and `wasm/release.json`, moves `vendor/ghostty` to the tag and regenerates `src/wasm/abi.ts`.
+2. Read the header commits it lists, the `abi.ts` diff and `release-notes.md`.
+3. Use what the release adds where it makes a wrapper simpler or faster; update wrappers and tests for anything changed.
+4. Run `mise run check` (it includes `test/release.test.mts`) and the browser demo.
+5. Commit the module, the record, the pin and the generated ABI in one change.
 
-The official rolling WASM can be reconsidered when its source commit and ABI can be pinned and verified against this wrapper. Do not silently replace the source-built artifact.
+`src/wasm/abi.ts` is generated: never edit it by hand. A new major version is a migration with its own ADR.
 
 ## Invariants
 

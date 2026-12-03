@@ -19,7 +19,7 @@ mise run check
 - Keep `@gkoreli/ghostty-mcp` macOS-specific and thin; reusable terminal behavior belongs in the VT package.
 - Add tests for behavioral changes.
 - Preserve third-party source headers and update `THIRD_PARTY_NOTICES.md` when adding derived or redistributed code.
-- Do not update `vendor/ghostty` automatically. Use `mise run wasm:update`, review the C-header diff, update TypeScript declarations, and commit the submodule pin and rebuilt WASM together.
+- Change the engine only with `mise run wasm:update`, which takes a libghostty-vt release's signed module, moves `vendor/ghostty` to its tag and regenerates `src/wasm/abi.ts`. Review the header diff and release notes, and commit the module, `wasm/release.json`, the submodule pin and the generated ABI together. Never edit `src/wasm/abi.ts` by hand.
 - Run `mise run check` before opening a pull request.
 
 ## Commits

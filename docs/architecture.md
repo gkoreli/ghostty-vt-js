@@ -2,17 +2,16 @@
 
 ## Canonical C ABI
 
-`@gkoreli/ghostty-vt-js` compiles Ghostty's `-Demit-lib-vt` target and maps the resulting public C API directly into TypeScript. It does not patch Ghostty or introduce a replacement WASM ABI.
+`@gkoreli/ghostty-vt-js` runs libghostty-vt's latest stable release, the WebAssembly module Ghostty builds, signs and publishes with each `vt-X.Y.Z` tag, and maps its public C API directly into TypeScript. It does not patch Ghostty, build its own engine, or introduce a replacement WASM ABI ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md)).
 
 The mapping follows these rules:
 
-- `src/wasm/exports.ts` declares exported C functions.
-- `src/browser-terminal/vt` groups wrappers by the corresponding Ghostty headers.
-- wrapper comments identify the C symbols they implement;
-- `ghostty_type_json()` supplies structure offsets and sizes at runtime;
-- the Ghostty source commit and generated WASM are pinned together.
+- `wasm/release.json` names the release: its version, tag and commit, the file's URL, size and SHA-256, and the signing key. `mise run wasm:update` moves the module, the record and the `vendor/ghostty` pin together, after checking the signatures.
+- `src/wasm/abi.ts` is generated (`scripts/generate-abi.ts`) from the release's own manifest, `ghostty_type_json()`, and the headers at its tag: every exported function typed for WebAssembly, every enum, the integer `#define`s, every struct and union layout and size, every callback signature. Nothing in it is written by hand.
+- `src/wasm/` is the one kernel that knows WebAssembly: loading (each export checked against its generated parameter count, the major version against the bindings'), allocation, handles, results as errors named by `GhosttyResult`, sized structs and the output-buffer convention. The headless emulator and the browser terminal share it.
+- `src/browser-terminal/vt` groups wrappers by the corresponding Ghostty headers; wrapper comments identify the C symbols they implement.
 
-Runtime structure discovery tolerates field movement but cannot tolerate a removed function or structure. Every upstream update therefore starts with a C-header diff.
+The ABI is stable within libghostty-vt 1.x, so a layout cannot move under a release. `test/release.test.mts` checks the committed module against its record and the generated ABI against the module's manifest.
 
 ## Effects and re-entrancy
 

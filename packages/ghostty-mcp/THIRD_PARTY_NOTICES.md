@@ -2,7 +2,7 @@
 
 ## Ghostty
 
-The `vendor/ghostty` submodule and `packages/ghostty-vt-js/wasm/ghostty-vt.wasm` are derived from [Ghostty](https://github.com/ghostty-org/ghostty), licensed under the MIT License:
+`packages/ghostty-vt-js/wasm/ghostty-vt.wasm` is libghostty-vt's release WebAssembly module, built, signed and published by the Ghostty project (`packages/ghostty-vt-js/wasm/release.json` names the release and its SHA-256). The `vendor/ghostty` submodule is Ghostty's source at that release's tag. Both are [Ghostty](https://github.com/ghostty-org/ghostty), licensed under the MIT License:
 
 > Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
 >
