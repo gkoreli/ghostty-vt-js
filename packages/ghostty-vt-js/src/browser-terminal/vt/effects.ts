@@ -57,6 +57,7 @@ import { FnTable, type InstalledFn } from "../../wasm/fn-table.ts";
 import { GhosttyColorScheme, GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
 import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
+import { readProgressReport, type TerminalProgress } from "./progress.ts";
 import { writeSizeReportSize, type ColorScheme, type TerminalSizeReport } from "./reports.ts";
 
 /**
@@ -95,6 +96,8 @@ export interface EffectHandlers {
   reportSize?(): TerminalSizeReport | null;
   /** The terminal's color scheme, for `CSI ? 996 n`. The engine encodes the answer. `null` answers nothing. */
   reportColorScheme?(): ColorScheme | null;
+  /** OSC 9;4 progress, as the program sent it (`vt/progress.ts`). */
+  onProgressReport?(progress: TerminalProgress): void;
 }
 
 /** Handle to installed effects. Dispose BEFORE freeing the terminal. */
@@ -189,6 +192,16 @@ export function installEffects(
       return 1;
     });
     installed.push({ option: GhosttyTerminalOption.COLOR_SCHEME, fn });
+  }
+
+  if (handlers.onProgressReport) {
+    const onProgressReport = handlers.onProgressReport;
+    const fn = fnTable.installCallback("GhosttyTerminalProgressReportFn", (_term, _userdata, reportPtr) => {
+      // Rule 4: the report is borrowed; readProgressReport copies its two fields out.
+      const progress = readProgressReport(exports.memory, reportPtr as number);
+      if (progress) onProgressReport(progress);
+    });
+    installed.push({ option: GhosttyTerminalOption.PROGRESS_REPORT, fn });
   }
 
   for (const { option, fn } of installed) {

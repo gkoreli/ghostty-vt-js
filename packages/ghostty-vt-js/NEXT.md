@@ -85,8 +85,6 @@ From the 2026-07-29 bump:
 - `GhosttyTerminalOption.DESKTOP_NOTIFICATION` — OSC 9 / OSC 777. Needs a browser
   Notification-permission consent gate; same class of decision as OSC 52
   clipboard.
-- `GhosttyTerminalOption.PROGRESS_REPORT` — ConEmu-style OSC 9;4. Agent TUIs emit it for
-  progress bars, so this is visible in terminal UIs.
 - `GhosttyTerminalOption.SCROLLBACK_MAX_BYTES` as an option of its own beside the line count:
   a byte cap is the more honest bound for memory. Today a line count lifts the byte limit so the
   lines decide (`src/wasm/terminal.ts`).

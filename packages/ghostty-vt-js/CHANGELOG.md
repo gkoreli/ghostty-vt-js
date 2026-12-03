@@ -23,6 +23,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   terminal gains focus and `CSI O` when it loses it, including to another window or tab. Focus moving between the
   host element and the terminal's hidden textarea is not a change. `Terminal.focusReport(focused)` in
   `browser-terminal/ghostty` returns those bytes, or an empty string while the mode is off.
+- Progress reports: `Terminal.onProgress` fires when the progress to show changes, from OSC 9;4 as cargo, winget and
+  agent CLIs send it. Each event has a `state` (`set`, `error`, `indeterminate`, `pause`, or `remove` for none) and a
+  `value` from 0 through 100 or null. As in the Ghostty app, progress with no new report for 15 seconds is removed,
+  and `reset()` removes it. The React `GhosttyTerminal` takes an `onProgress` prop.
 
 ### Changed
 

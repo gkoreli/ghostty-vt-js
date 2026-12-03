@@ -63,6 +63,7 @@ import { installEffects, type InstalledEffects } from './vt/effects.ts';
 import { colorSchemeOf, type TerminalSizeReport } from './vt/reports.ts';
 import { pasteEncode, pasteIsSafe } from './vt/paste.ts';
 import { watchFocus } from './focus.ts';
+import { ProgressIndicator, type TerminalProgress } from './vt/progress.ts';
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
 import { WriteBuffer } from './write-buffer.ts';
@@ -127,6 +128,9 @@ export class Terminal implements ITerminalCore {
   private renderEmitter = new EventEmitter<{ start: number; end: number }>();
   private cursorMoveEmitter = new EventEmitter<void>();
   private rendererFailureEmitter = new EventEmitter<RendererFailure>();
+  private progressEmitter = new EventEmitter<TerminalProgress>();
+  /** OSC 9;4 progress from the program, and Ghostty's 15 s timeout (vt/progress.ts). */
+  private readonly progressIndicator = new ProgressIndicator((progress) => this.progressEmitter.fire(progress));
   // Public event accessors (xterm.js compatibility)
   public readonly onData: IEvent<string> = this.dataEmitter.event;
   public readonly onResize: IEvent<{ cols: number; rows: number }> = this.resizeEmitter.event;
@@ -146,6 +150,11 @@ export class Terminal implements ITerminalCore {
   public readonly onCursorMove: IEvent<void> = this.cursorMoveEmitter.event;
   /** Fires when the active backend cannot recover and the host should remount. */
   public readonly onRendererFailure: IEvent<RendererFailure> = this.rendererFailureEmitter.event;
+  /**
+   * The progress to show changed: the program sent OSC 9;4 (cargo, winget, agent CLIs), or 15 seconds passed without
+   * a report and the progress is removed, as the Ghostty app does. `state: 'remove'` means show nothing.
+   */
+  public readonly onProgress: IEvent<TerminalProgress> = this.progressEmitter.event;
 
   // Lifecycle state
   private isOpen = false;
@@ -879,6 +888,8 @@ export class Terminal implements ITerminalCore {
       // CSI ? 996 n: dark or light, from the background the theme resolves to.
       reportColorScheme: () =>
         colorSchemeOf(this.parseColorToRgb({ ...DEFAULT_THEME, ...this.options.theme }.background) ?? this.parseColorToRgb(DEFAULT_THEME.background)!),
+      // OSC 9;4. The indicator decides what shows and tells onProgress when that changes.
+      onProgressReport: (progress) => this.progressIndicator.report(progress),
     });
   }
 
@@ -1118,6 +1129,9 @@ export class Terminal implements ITerminalCore {
 
     // Reset title
     this.currentTitle = '';
+
+    // A new terminal shows no progress until its program reports some.
+    this.progressIndicator.clear();
   }
 
   /**
@@ -1381,10 +1395,13 @@ export class Terminal implements ITerminalCore {
     this.selectionChangeEmitter.dispose();
     this.keyEmitter.dispose();
     this.titleChangeEmitter.dispose();
+    this.pwdChangeEmitter.dispose();
     this.scrollEmitter.dispose();
     this.renderEmitter.dispose();
     this.cursorMoveEmitter.dispose();
     this.rendererFailureEmitter.dispose();
+    this.progressIndicator.dispose();
+    this.progressEmitter.dispose();
   }
 
   // ==========================================================================
