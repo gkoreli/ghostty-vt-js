@@ -143,7 +143,7 @@ we're deliberately API-compatible.
 | Compression | (terminal.h `compress`) | `c-vt-compression` | — | ❌ unwired — scrollback memory optimization |
 | Desktop notification | `terminal.h` (`GhosttyTerminalOption.DESKTOP_NOTIFICATION`) | — | [OSC 9 / OSC 777](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands) | ❌ unwired — new @6ad1fe7d8; needs a Notification API consent gate |
 | Progress report | `terminal.h` (`GhosttyTerminalOption.PROGRESS_REPORT`) | — | [ConEmu OSC 9;4](https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC) | ❌ unwired — new @6ad1fe7d8; agent TUIs use it for progress bars |
-| Scrollback limits | `terminal.h` (`GhosttyTerminalOption.SCROLLBACK_MAX_LINES`, `_MAX_BYTES`) | — | — | ✅ lines wired (`Terminal` ctor, and the headless emulator's `maxScrollbackLines`); bytes unwired |
+| Scrollback limits | `terminal.h` (`GhosttyTerminalOption.SCROLLBACK_MAX_LINES`, `_MAX_BYTES`) | — | — | ✅ wired, one rule for both surfaces (`src/wasm/terminal.ts`): a line count lifts the byte limit (10,000 bytes by default, one page) so the lines decide; 0 keeps none |
 | Search | `search.h` | `c-vt-search` | — | ❌ unwired — active area and scrollback of both screens, one-shot or incremental |
 | Build info | `build_info.h` | — | — | ✅ `ghostty_version()` checked at load against the bindings' major version (`src/wasm/compile.ts`) |
 | Grid traversal | `grid_ref.h`, `grid_ref_tracked.h` | `c-vt-grid-traverse`, `c-vt-grid-ref-tracked` | — | ✅ `GridRef` wired; tracked refs (@4c725242b) unwired |
