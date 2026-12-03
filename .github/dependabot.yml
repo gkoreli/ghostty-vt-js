@@ -1,0 +1,25 @@
+# Keeps the SHA-pinned actions and the Bun workspace's dependencies current, one grouped pull request per ecosystem
+# a week. A new release waits 7 days first, long enough for a compromised one to be caught and pulled.
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+# Not covered: the toolchain in .mise.toml and package.json's packageManager, and libghostty-vt (mise run wasm:update).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      dependencies:
+        patterns: ["*"]

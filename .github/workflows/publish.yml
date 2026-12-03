@@ -17,9 +17,7 @@ concurrency:
   group: npm-publish
   queue: max
 
-permissions:
-  contents: write
-  id-token: write
+permissions: {}
 
 jobs:
   release:
@@ -28,12 +26,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 35
     environment: npm
+    permissions:
+      contents: write # push the release tag and create the GitHub release
+      id-token: write # npm Trusted Publishing (OIDC) and provenance
     steps:
       - name: Check out release source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_commit || github.sha }}
+          persist-credentials: true # ensure_tag pushes the release tag with it
 
       - name: Verify release source is on main
         shell: bash
@@ -65,26 +67,27 @@ jobs:
           fi
 
       - name: Install Node for npm OIDC
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
       - name: Pin npm trusted-publishing client
-        run: npm install --global npm@12.0.2
+        run: npm install --global npm@12.2.3
 
+      # No cache: a release restores nothing another workflow could have written (docs.zizmor.sh/audits/#cache-poisoning).
       - name: Install mise toolchain
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
           install_args: bun
-          cache: true
+          cache: false
 
       - name: Verify release toolchain
         run: |
           test "$(bun --version)" = "$(bun -p "require('./package.json').packageManager.split('@')[1]")"
-          test "$(npm --version)" = "12.0.2"
+          test "$(npm --version)" = "12.2.3"
 
       - name: Read and validate package versions
         shell: bash
@@ -288,3 +291,48 @@ jobs:
             npm publish "$mcp_archive" --access public --provenance
           fi
           wait_for_registry @gkoreli/ghostty-mcp "$MCP_VERSION"
+
+      - name: Create missing GitHub releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # One release per published version, on its tag, with its CHANGELOG section as notes. Like the steps above,
+          # it skips what exists, so a rerun is safe. The repository's latest release is always ghostty-vt-js's.
+          ensure_release() {
+            local tag=$1 package_dir=$2 version=$3 latest=$4 package notes
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $tag already exists"
+              return 0
+            fi
+            package=$(node -p "require('./$package_dir/package.json').name")
+            notes="$RUNNER_TEMP/$tag.md"
+            node - "$package_dir/CHANGELOG.md" "$version" "$package" > "$notes" <<'NOTES'
+            const [file, version, name] = process.argv.slice(2);
+            const lines = require("node:fs").readFileSync(file, "utf8").split("\n");
+            const start = lines.findIndex((line) => line.startsWith(`## [${version}]`));
+            if (start === -1) {
+              console.error(`${file} has no section for ${version}`);
+              process.exit(1);
+            }
+            const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+            // GitHub shows a release body's single newlines as line breaks: each wrapped paragraph or list item becomes one line.
+            const out = [];
+            let fence = false;
+            for (const line of lines.slice(start + 1, next === -1 ? undefined : next)) {
+              const previous = out.at(-1) ?? "";
+              if (line.trimStart().startsWith("```")) fence = !fence;
+              else if (!fence && line.trim() && previous.trim() && !/^\s*([-*+] |\d+\. |#|>|\|)/.test(line) && !/^\s*(#|\||```)/.test(previous)) {
+                out[out.length - 1] = `${previous.trimEnd()} ${line.trim()}`;
+                continue;
+              }
+              out.push(line);
+            }
+            console.log(`${out.join("\n").trim()}\n\n**npm:** https://www.npmjs.com/package/${name}/v/${version}`);
+          NOTES
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$package $version" \
+              --notes-file "$notes" --latest="$latest"
+          }
+          ensure_release "ghostty-vt-js-v$VT_VERSION" packages/ghostty-vt-js "$VT_VERSION" true
+          ensure_release "ghostty-mcp-v$MCP_VERSION" packages/ghostty-mcp "$MCP_VERSION" false

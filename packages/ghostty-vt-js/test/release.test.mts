@@ -3,7 +3,7 @@
  *
  * - wasm/ghostty-vt.wasm is the file wasm/release.json names: its sha256, its size, its own ghostty_version().
  * - vendor/ghostty, where the headers come from, is pinned to the commit the release's tag names. Read from the git
- *   index, so it holds without the submodule checked out (CI does not check it out); a checkout is checked too.
+ *   index, so it holds without the submodule checked out (CI checks out only its headers); a checkout is checked too.
  * - src/wasm/abi.ts says the same as the module's own manifest, ghostty_type_json(): the version, every enum, every
  *   struct and union layout, every size, and the parameter count of every function.
  * - With the headers checked out, scripts/generate-abi.ts --check: the whole file is what the generator makes of them.

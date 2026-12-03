@@ -53,8 +53,9 @@ The package ships `ghostty-vt-VERSION-small.wasm` from the release, byte for byt
   record; moves `vendor/ghostty` to the tag; and regenerates the ABI module (Decision 2). Nothing in the repository
   needs Zig any more; mise installs minisign for this task.
 - `test/release.test.mts` checks the committed module against the record (size, SHA-256, `ghostty_version()`), and the
-  submodule's pin against the tag's commit. The pin is read from the git index, so the check holds in CI, which does
-  not check the submodule out (its tree is 90 MiB for 579 KiB of headers).
+  submodule's pin against the tag's commit. The pin is read from the git index, so it holds without the submodule. CI
+  checks out only the headers at the pin (35 files, about 3 s; the tree is 90 MiB), so `generate-abi --check` runs
+  there too.
 - At load, the package checks that the module's major version is the one its bindings were generated for and throws
   otherwise, as stability.md's "Checking the Version" asks of a dynamically loaded library.
 - `vendor/ghostty` stays, pinned to the tag, as the source of truth a reader follows: the headers, the examples

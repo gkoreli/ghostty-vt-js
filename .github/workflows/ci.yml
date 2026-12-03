@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push replaces a pull request's run; every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
@@ -19,10 +20,32 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read Ghostty's pinned commit
+        id: ghostty
+        run: echo "commit=$(git rev-parse HEAD:vendor/ghostty)" >> "$GITHUB_OUTPUT"
+
+      # Only the C headers at the pin, which test/release.test.mts checks src/wasm/abi.ts against: 35 files, not the
+      # 90 MiB tree.
+      - name: Check out Ghostty's headers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ghostty-org/ghostty
+          ref: ${{ steps.ghostty.outputs.commit }}
+          path: vendor/ghostty
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            /include/ghostty/vt.h
+            /include/ghostty/vt/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Install mise toolchain
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
           install_args: bun
