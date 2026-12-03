@@ -102,8 +102,9 @@ Value-producing effects fill a struct the engine encodes the answer from. `SIZE`
 from the grid, one cell in device pixels and the theme's background. The engine sends mode 2048's report itself on
 every resize, from the cell pixels `Terminal.resize` passes it. With no callback, libghostty-vt 1.0 answers DA1/2/3 as
 a VT220 with ANSI color, XTVERSION as `libghostty`, DECRQM, XTGETTCAP and the kitty keyboard query; the test pins
-those answers. `DEVICE_ATTRIBUTES` becomes ours when we render more than that says: OSC 52 (`CLIPBOARD_WRITE`) adds
-the clipboard feature. Plain DSR arrives fully encoded via `WRITE_PTY`.
+those answers. `DEVICE_ATTRIBUTES` is ours while a clipboard write can be allowed (`allowClipboardWrite` is set and
+the page has `navigator.clipboard`): DA1 then adds the clipboard feature, 52 (`test/clipboard.test.ts`). Plain DSR
+arrives fully encoded via `WRITE_PTY`.
 
 ## Capability Map — where to look when building further
 
@@ -142,6 +143,8 @@ we're deliberately API-compatible.
 | Compression | (terminal.h `compress`) | `c-vt-compression` | — | ❌ unwired — scrollback memory optimization |
 | Desktop notification | `terminal.h` (`GhosttyTerminalOption.DESKTOP_NOTIFICATION`) | — | [OSC 9 / OSC 777](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands) | ❌ unwired — new @6ad1fe7d8; needs a Notification API consent gate |
 | Progress report | `terminal.h` (`GhosttyTerminalOption.PROGRESS_REPORT`) | — | [ConEmu OSC 9;4](https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC) | ✅ wired: the effect reads `GhosttyTerminalProgressReport` (`vt/progress.ts`); `Terminal.onProgress` reports what to show, and removes it after 15 s without a report, as the Ghostty app does (`src/apprt/gtk/class/surface.zig`, `setProgressReport`). Replay does not carry progress: the program's next report brings it back |
+| Clipboard write | `terminal.h` (`GhosttyTerminalOption.CLIPBOARD_WRITE`) | `c-vt-effects` | [OSC 52](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands), [kitty OSC 5522](https://sw.kovidgoyal.net/kitty/clipboard/), iTerm2 OSC 1337 Copy | ✅ wired: `vt/clipboard.ts` reads the request and replies; `clipboard.ts` asks `ITerminalOptions.allowClipboardWrite` (no option, no write) and writes `navigator.clipboard`. The engine needs its reply before the callback returns, so a decision still pending is answered `denied` (OSC 5522 hears EPERM) and the value is written when it resolves true. `selection` and `primary` are `unsupported` |
+| Clipboard read | `terminal.h` (`GhosttyTerminalOption.CLIPBOARD_READ`) | `c-vt-effects` | OSC 52 `?`, OSC 5522 | ❌ unwired: a read hands the program what the person copied, so it needs its own consent design |
 | Scrollback limits | `terminal.h` (`GhosttyTerminalOption.SCROLLBACK_MAX_LINES`, `_MAX_BYTES`) | — | — | ✅ wired, one rule for both surfaces (`src/wasm/terminal.ts`): a line count lifts the byte limit (10,000 bytes by default, one page) so the lines decide; 0 keeps none |
 | Search | `search.h` | `c-vt-search` | — | ❌ unwired — active area and scrollback of both screens, one-shot or incremental |
 | Build info | `build_info.h` | — | — | ✅ `ghostty_version()` checked at load against the bindings' major version (`src/wasm/compile.ts`) |

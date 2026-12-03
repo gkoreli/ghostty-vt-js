@@ -49,7 +49,8 @@
  * ({@link EffectHandlers.reportSize}, {@link EffectHandlers.reportColorScheme}). The rest need no callback: with
  * none set, libghostty-vt 1.0 answers DA1/DA2/DA3 as a VT220 with ANSI color (`CSI ? 62 ; 22 c`), XTVERSION as
  * `libghostty`, DECRQM, XTGETTCAP and the kitty keyboard query itself, and sends nothing for ENQ (`terminal.h`).
- * `DEVICE_ATTRIBUTES` becomes ours when we render more than it says (OSC 52 adds the clipboard feature).
+ * `DEVICE_ATTRIBUTES` is ours while clipboard writes can be allowed: DA1 then adds the clipboard feature, 52
+ * ({@link EffectHandlers.reportDeviceFeatures}).
  * Plain DSR (`ESC[6n` / `ESC[5n`) arrives fully encoded through `WRITE_PTY`.
  */
 
@@ -57,8 +58,9 @@ import { FnTable, type InstalledFn } from "../../wasm/fn-table.ts";
 import { GhosttyColorScheme, GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
 import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
+import { readClipboardWrite, replyClipboardWrite, type ClipboardWrite, type ClipboardWriteResult } from "./clipboard.ts";
 import { readProgressReport, type TerminalProgress } from "./progress.ts";
-import { writeSizeReportSize, type ColorScheme, type TerminalSizeReport } from "./reports.ts";
+import { writeDeviceAttributes, writeSizeReportSize, type ColorScheme, type TerminalSizeReport } from "./reports.ts";
 
 /**
  * Handlers for the supported effects. All optional — only the effects you
@@ -98,6 +100,15 @@ export interface EffectHandlers {
   reportColorScheme?(): ColorScheme | null;
   /** OSC 9;4 progress, as the program sent it (`vt/progress.ts`). */
   onProgressReport?(progress: TerminalProgress): void;
+  /**
+   * A program's clipboard write (`vt/clipboard.ts`), answered by the result: decide now, since the engine waits for it.
+   * A location this module doesn't know is answered `unsupported` without asking.
+   */
+  onClipboardWrite?(write: ClipboardWrite): ClipboardWriteResult;
+  /**
+   * The `GHOSTTY_DA_FEATURE_*` list DA1 reports, as a VT220. `null` keeps the engine's own answer (`CSI ? 62 ; 22 c`).
+   */
+  reportDeviceFeatures?(): readonly number[] | null;
 }
 
 /** Handle to installed effects. Dispose BEFORE freeing the terminal. */
@@ -202,6 +213,27 @@ export function installEffects(
       if (progress) onProgressReport(progress);
     });
     installed.push({ option: GhosttyTerminalOption.PROGRESS_REPORT, fn });
+  }
+
+  if (handlers.onClipboardWrite) {
+    const onClipboardWrite = handlers.onClipboardWrite;
+    const fn = fnTable.installCallback("GhosttyTerminalClipboardWriteFn", (_term, _userdata, writePtr) => {
+      // Rule 4: readClipboardWrite copies the borrowed request; the reply must still happen before we return.
+      const write = readClipboardWrite(exports.memory, writePtr as number);
+      replyClipboardWrite(exports, writePtr as number, write ? onClipboardWrite(write) : "unsupported");
+    });
+    installed.push({ option: GhosttyTerminalOption.CLIPBOARD_WRITE, fn });
+  }
+
+  if (handlers.reportDeviceFeatures) {
+    const reportDeviceFeatures = handlers.reportDeviceFeatures;
+    const fn = fnTable.installCallback("GhosttyTerminalDeviceAttributesFn", (_term, _userdata, outAttrs) => {
+      const features = reportDeviceFeatures();
+      if (!features) return 0;
+      writeDeviceAttributes(exports.memory, outAttrs as number, features);
+      return 1;
+    });
+    installed.push({ option: GhosttyTerminalOption.DEVICE_ATTRIBUTES, fn });
   }
 
   for (const { option, fn } of installed) {
