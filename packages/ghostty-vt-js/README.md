@@ -10,7 +10,7 @@ TypeScript bindings to Ghostty's public `libghostty-vt` C ABI, running the lates
 
 ## Why pick it?
 
-- **Parses 1.7× to 4.2× faster than xterm.js** on the same output, to the same screen: 317 against 75 MB/s for plain lines, 144 against 77 for full-screen TUI redraws (Node 24; [the numbers](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers)).
+- **Parses 1.7× to 4.5× faster than xterm.js** on the same output, to the same screen: 8 MiB of plain lines in 27 ms against 123 ms, of full-screen TUI redraws in 59 ms against 113 ms (Node 24; [the numbers](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers)).
 - **Less repeated rendering work:** packed frame data, cached GPU glyphs, instanced drawing, and dirty-frame checks.
 - **Continuous scrolling:** pixel wheel input steers the current animation; new output preserves your position in history.
 - **One engine across the stack:** interactive browser rendering or headless text/HTML/ANSI, plus a shared React/PTY session protocol.
