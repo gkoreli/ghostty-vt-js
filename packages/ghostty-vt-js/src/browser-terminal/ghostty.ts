@@ -30,6 +30,7 @@
 
 import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
 import {
+  GhosttyFocusEvent,
   GhosttyKeyEncoderOption,
   GhosttySnapshotDecoderData,
   GhosttyTerminalData as TerminalData,
@@ -41,6 +42,7 @@ import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../w
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.ts";
 import { newTerminal } from "../wasm/terminal.ts";
 import { check } from "../wasm/result.ts";
+import { decodeLatin1 } from "./encoding.ts";
 import {
   CellWide,
   type GhosttyCell,
@@ -775,6 +777,21 @@ export class Terminal {
   /** Focus-event reporting (DEC 1004). */
   hasFocusEvents(): boolean {
     return this.getMode(VtModes.FOCUS_EVENT);
+  }
+
+  /**
+   * What a focus change sends the program: `CSI I` when the terminal gains
+   * focus, `CSI O` when it loses it, from `ghostty_focus_encode` (`focus.h`).
+   * Empty unless the program turned on focus reporting (DEC 1004): the encoder
+   * does not look at the terminal, so the mode check is ours (input guide,
+   * "Focus", `vendor/ghostty/dist/doxygen/pages/guides/input.md`).
+   */
+  focusReport(focused: boolean): string {
+    if (!this.hasFocusEvents()) return "";
+    const ex = this.ghostty.exports;
+    const event = focused ? GhosttyFocusEvent.GAINED : GhosttyFocusEvent.LOST;
+    // Three bytes; the header's own example uses an 8-byte buffer.
+    return decodeLatin1(readOutput(ex, "ghostty_focus_encode", (buf, len, written) => ex.ghostty_focus_encode(event, buf, len, written), 8));
   }
 
   // ─── Scrollback (gridRef-backed) ─────────────────────────────────────────────

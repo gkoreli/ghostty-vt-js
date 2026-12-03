@@ -19,6 +19,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   background. Device attributes, XTVERSION and the other queries libghostty-vt answers itself are pinned by a test.
 - `Terminal.resize(cols, rows, cellPixels)` in `browser-terminal/ghostty` takes one cell in device pixels, which the
   engine keeps for size reports. Without it the pixels are 0, as before.
+- Focus reporting: a program that sets mode 1004 (vim, tmux, Kiro CLI) hears `CSI I` through `onData` when the
+  terminal gains focus and `CSI O` when it loses it, including to another window or tab. Focus moving between the
+  host element and the terminal's hidden textarea is not a change. `Terminal.focusReport(focused)` in
+  `browser-terminal/ghostty` returns those bytes, or an empty string while the mode is off.
 
 ### Changed
 

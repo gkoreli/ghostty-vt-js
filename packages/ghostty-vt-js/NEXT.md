@@ -41,8 +41,8 @@ biggest visible gap (capability map: ❌).
 (needs a UI consent story — see the paste-injection reference in
 `vt/paste.ts` for the threat-model mindset).
 
-- Focus: `focus.h` + `example/c-vt-encode-focus`; hook browser
-  focus/blur in `input-handler.ts`, guard on mode 1004.
+- Focus: done (2026-12-04). `Terminal.focusReport()` in `ghostty.ts`,
+  `focus.ts`, `test/focus-reporting.test.ts`.
 - Clipboard: `GhosttyTerminalOption.CLIPBOARD_WRITE` effect (value-producing) →
   `navigator.clipboard.writeText` behind a permission/consent gate.
 
