@@ -21,6 +21,22 @@ An interactive TypeScript terminal built on Ghostty's **public C ABI**, compiled
 
 [See the implementation behind these choices](docs/performance.md). The video shows a paced workload with real capture-time metrics; it does not establish a cross-library speed ranking.
 
+## The numbers
+
+ghostty-vt-js parses terminal output 1.7× to 4.2× faster than xterm.js, on the same bytes, to the same screen:
+
+| Parsing, MB/s | ghostty-vt-js | xterm.js 6.0 | |
+|---|---|---|---|
+| Plain lines (a build log) | 317 | 75 | 4.2× |
+| A color per word | 103 | 62 | 1.7× |
+| CJK, emoji and combining marks | 178 | 84 | 2.1× |
+| Full-screen TUI redraws | 144 | 77 | 1.9× |
+
+- A full 200×50 frame reaches the GPU renderer in 0.13 ms (plain text) to 0.70 ms (a style per word).
+- The engine is 233 KB with brotli (297 KB gzip). Chrome 156 compiles it in 15 ms as it streams in from a local server, and instantiates it in 0.6 ms.
+
+Node 24 (V8, Chrome's JavaScript engine) on Linux, Intel Xeon Platinum 8488C; medians over isolated, alternating runs. [Method, ranges, raw results and the command to rerun it →](docs/performance.md#the-numbers)
+
 ## Start building
 
 ```bash
@@ -45,7 +61,7 @@ Prebuilt WASM and TypeScript declarations included. No Zig or Ghostty desktop in
 
 [Full comparison, sources, and migration tradeoffs →](docs/comparison.md)
 
-Pick ghostty-vt-js for Ghostty's engine at its latest stable release, a GPU renderer, and one engine and session protocol from the browser to the server. Pick ghostty-web if you need a drop-in replacement for xterm.js's API, and xterm.js if its addons or screen-reader mode are essential. [ghostty-web](https://github.com/coder/ghostty-web) inspired this project; the browser code derived from it keeps its attribution, as does xterm.js's write queue.
+Pick ghostty-vt-js for Ghostty's engine at its latest stable release, a GPU renderer, and one engine and session protocol from the browser to the server. Choose xterm.js only if its addons or screen-reader mode are essential to you. [ghostty-web](https://github.com/coder/ghostty-web) inspired this project; the browser code derived from it keeps its attribution, as does xterm.js's write queue.
 
 ## Know the scope
 

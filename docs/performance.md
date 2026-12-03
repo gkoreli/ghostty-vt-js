@@ -6,6 +6,39 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ![Rendering pipeline and scrolling design](media/rendering-pipeline.svg)
 
+## The numbers
+
+Measured on one machine: Linux x64, Intel Xeon Platinum 8488C, 32 cores. Every figure below is reproducible with the command beside it.
+
+### Parsing, against xterm.js's engine
+
+| Output, MB/s (median; range over 3 rounds) | ghostty-vt-js (libghostty-vt 1.0.2) | xterm.js (`@xterm/headless` 6.0.0) | |
+|---|---|---|---|
+| Plain lines (a build log) | 317 (312–319) | 75 (74–75) | 4.2× |
+| A color per word (SGR-heavy) | 103 (103–104) | 62 (61–62) | 1.7× |
+| CJK, emoji and combining marks | 178 (178–180) | 84 (83–85) | 2.1× |
+| Full-screen redraws (a TUI's frames) | 144 (143–145) | 77 (74–78) | 1.9× |
+
+Node 24.22.1, V8, the JavaScript engine Chrome and Edge run. Under Bun 1.4.5 (JavaScriptCore, Safari's engine) ghostty-vt-js parses at the same speed and xterm.js at 59 to 99 MB/s: 1.7× to 3.2×.
+
+How: `bun scripts/bench-parse.ts` in `packages/ghostty-vt-js` (with `node` on PATH, after `bun run build`). Each corpus is 8 MiB of the same bytes for both engines, written in 64 KiB chunks as a PTY delivers them into a 200×50 terminal with 10,000 lines of scrollback. A run is timed from the first write until the engine has parsed the last byte. Each engine runs in a fresh process, which does one warm-up and then takes the median of 7 runs. That is repeated over 3 rounds, alternating which engine goes first. Before any speed is compared, both engines must end on the same screen, cell by cell; the script refuses to report otherwise. Each run also records the process's CPU time, which a busy machine does not lower, and the record keeps the load average. Raw results: [`benchmarks/parse.json`](benchmarks/parse.json).
+
+This measures parsing, the engine's work. It does not measure drawing, input latency or memory.
+
+### Reading a frame for the GPU
+
+A full 200×50 frame is read out of the engine in 0.13 ms (plain text) to 0.70 ms (a style per word): see [below](#avoid-repeated-work-in-the-rendering-path).
+
+### Size and start-up
+
+| | |
+|---|---|
+| Engine module | 839 KB; 297 KB gzip, 233 KB brotli |
+| Fetch and compile, Chrome 156 (from a local server) | 14.7 ms |
+| Instantiate, Chrome 156 | 0.6 ms |
+
+Median of 9 page loads, each fetching the module afresh and compiling it with `WebAssembly.compileStreaming`.
+
 ## Avoid repeated work in the rendering path
 
 The [GPU frame](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/frame.ts) uses packed typed arrays and a codepoint sidecar rather than constructing one JavaScript object per cell. The [adapter](../packages/ghostty-vt-js/src/browser-terminal/gpu/adapter.ts) reads a shared Ghostty render-state snapshot. This is a data layout intended to reduce object churn in a frequently executed path.
