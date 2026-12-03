@@ -18,7 +18,7 @@ Open **[the README showcase](http://localhost:4200/showcase)** for streaming out
 
 The [interactive demo](http://localhost:4200) opens real local shells in two renderer panes. `PERF=1 mise run demo` enables its 10,000-line Canvas/GPU scroll scenario; open `/?left=canvas&right=gpu&scroll=auto`. See [measurement details](comparison.md#performance-evidence).
 
-Mise pins Bun 1.4.2, and minisign 0.12 for checking Ghostty's release signatures. Bun owns workspaces and `bun.lock`. No Zig is needed: the engine is libghostty-vt's signed release module.
+Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures. Bun owns workspaces and `bun.lock`. No Zig is needed: the engine is libghostty-vt's signed release module.
 
 | Command | Purpose |
 |---|---|

@@ -27,7 +27,7 @@ packages/
 
 The repository root owns:
 
-- Bun `1.4.2`, pinned by mise and mirrored in `package.json#packageManager`;
+- Bun, pinned by mise and mirrored in `package.json#packageManager` (`1.4.2` at this decision, `1.4.5` since 2026-12-03);
 - `bun.lock` and the workspace graph;
 - the pinned `vendor/ghostty` submodule;
 - shared TypeScript settings, licensing, contribution guidance, and architecture records;

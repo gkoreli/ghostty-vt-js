@@ -30,7 +30,7 @@ jobs:
           cache: true
 
       - name: Verify pinned Bun
-        run: test "$(bun --version)" = "1.4.2"
+        run: test "$(bun --version)" = "1.4.5"
 
       - name: Install workspace
         run: bun install --frozen-lockfile

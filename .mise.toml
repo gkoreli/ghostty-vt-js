@@ -2,7 +2,7 @@
 # Bun owns workspace installation, scripts, and the lockfile.
 
 [tools]
-bun = "1.4.2"
+bun = "1.4.5"
 # Checks the signatures on libghostty-vt's release files (wasm:update). The engine is Ghostty's own build, so no Zig.
 minisign = "0.12"
 
