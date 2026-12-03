@@ -62,6 +62,7 @@ import {
 import { installEffects, type InstalledEffects } from './vt/effects.ts';
 import { colorSchemeOf, type TerminalSizeReport } from './vt/reports.ts';
 import { pasteEncode, pasteIsSafe } from './vt/paste.ts';
+import { watchFocus } from './focus.ts';
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
 import { WriteBuffer } from './write-buffer.ts';
@@ -100,6 +101,8 @@ export class Terminal implements ITerminalCore {
   public renderer?: ITerminalRenderer;
   private inputHandler?: InputHandler;
   private selectionManager?: SelectionManager;
+  /** Stops the focus watch that sends focus reports (DEC 1004). */
+  private stopFocusWatch?: () => void;
   private canvas?: HTMLCanvasElement;
   /** Library-owned root inside the consumer's host; the only element we style. */
   private root?: HTMLDivElement;
@@ -768,6 +771,14 @@ export class Terminal implements ITerminalCore {
 
       // Start render loop
       this.startRenderLoop();
+
+      // Focus reporting (DEC 1004): a program that asked hears when the
+      // terminal gains or loses focus, as CSI I and CSI O on its input.
+      this.stopFocusWatch = watchFocus(parent, (focused) => {
+        if (this.options.disableStdin) return;
+        const report = this.wasmTerm?.focusReport(focused);
+        if (report) this.dataEmitter.fire(report);
+      });
 
       // Focus input (auto-focus so user can start typing immediately)
       this.focus();
@@ -1462,6 +1473,10 @@ export class Terminal implements ITerminalCore {
    * Clean up components (called on dispose or error)
    */
   private cleanupComponents(): void {
+    // First, so that taking our elements out of the page sends the program no focus report.
+    this.stopFocusWatch?.();
+    this.stopFocusWatch = undefined;
+
     // Dispose selection manager
     if (this.selectionManager) {
       this.selectionManager.dispose();
