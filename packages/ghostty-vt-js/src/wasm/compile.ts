@@ -12,6 +12,7 @@
  */
 
 import { FUNCTION_ARITY, LIBRARY_VERSION, type GhosttyExports } from "./abi.js";
+import { readCString } from "./memory.js";
 
 /** An instantiated module: its exports, checked against the generated ABI. */
 export interface WasmEmulatorInstance {
@@ -31,14 +32,6 @@ export async function compileFromBytes(bytes: BufferSource): Promise<WebAssembly
   if (compiledModule) return compiledModule;
   compiledModule = await WebAssembly.compile(bytes);
   return compiledModule;
-}
-
-/** Read a NUL-terminated string the module returned. */
-function readCString(memory: WebAssembly.Memory, pointer: number): string {
-  const bytes = new Uint8Array(memory.buffer);
-  let end = pointer;
-  while (bytes[end] !== 0) end++;
-  return new TextDecoder().decode(bytes.subarray(pointer, end));
 }
 
 /**

@@ -127,7 +127,7 @@ we're deliberately API-compatible.
 | Capability | Header | Official example | External spec | Status |
 |---|---|---|---|---|
 | VT stream / effects | `terminal.h` | `c-vt-effects`, `c-vt-stream` | [xterm ctlseqs](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) | ✅ wired (`vt/effects.ts`) |
-| Render state | `render.h` | `c-vt-render` | — | ✅ wired (`vt/render-state.ts`) |
+| Render state | `render.h` | `c-vt-render` | — | ✅ wired (`vt/render-state.ts`); rows read in one call each through `ROW_DATA_CELLS_RAW` by `vt/row-cells.ts`, for the GPU frame and the Canvas rows alike, its bit positions from the loaded module's manifest (`wasm/manifest.ts`). Structured `DATA_CURSOR` and `ROW_DATA_SELECTION` unwired |
 | Key encoding | `key.h`, `key/` | `c-vt-encode-key`, `wasm-key-encode` | [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) | ✅ wired (`KeyEncoder`) |
 | Styles / colors | `style.h`, `color.h` | `c-vt-colors`, `c-vt-color-scheme` | — | ✅ wired; new color utils (contrast/luminance/parse, @4c725242b) unwired |
 | Modes | `modes.h` | `c-vt-modes` | [DEC private modes, ctlseqs §CSI ? Pm h](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_) | ✅ wired (`getMode`/`setMode` via `terminal_get(DATA_MODE)` / `terminal_set(OPT_MODE)`; `mode_get/set` removed upstream @cfc19e805) |

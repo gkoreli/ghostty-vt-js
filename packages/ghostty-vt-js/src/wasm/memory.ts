@@ -93,3 +93,11 @@ export function offsetOf<S extends StructName>(struct: S, field: FieldName<S>): 
 export function sizeOf(type: keyof typeof SIZES): number {
   return SIZES[type];
 }
+
+/** Read a NUL-terminated UTF-8 string the module returned, such as `ghostty_version()` or `ghostty_type_json()`. */
+export function readCString(memory: WebAssembly.Memory, pointer: number): string {
+  const view = new Uint8Array(memory.buffer);
+  let end = pointer;
+  while (view[end] !== 0) end++;
+  return new TextDecoder().decode(view.subarray(pointer, end));
+}

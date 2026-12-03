@@ -10,6 +10,18 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 The [GPU frame](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/frame.ts) uses packed typed arrays and a codepoint sidecar rather than constructing one JavaScript object per cell. The [adapter](../packages/ghostty-vt-js/src/browser-terminal/gpu/adapter.ts) reads a shared Ghostty render-state snapshot. This is a data layout intended to reduce object churn in a frequently executed path.
 
+Each row comes out of the engine in one call. libghostty-vt 1.0's `GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW` hands over a row's packed cells, and the [row reader](../packages/ghostty-vt-js/src/browser-terminal/vt/row-cells.ts) decodes them with the bit positions the loaded module's own manifest gives. Only what a packed cell cannot answer costs another call: a style's resolved colors and flags (once per style in a row), a background-only cell's color, and extra codepoints. The GPU frame and the Canvas rows share this reader.
+
+Reading a full 200×50 frame, measured with `bun scripts/bench-render-state.ts` in `packages/ghostty-vt-js` (Bun 1.4.5, Linux x64, Intel Xeon Platinum 8488C; median of 7 runs of 400 frames, parsing excluded):
+
+| Screen | 0.9.0, cell by cell | Row by row | Per frame now |
+|---|---|---|---|
+| Plain text | 144.8 ns/cell | 13.3 ns/cell | 0.13 ms |
+| A style per word | 196.7 ns/cell | 70.1 ns/cell | 0.70 ms |
+| Agent UI: styles, wide characters, graphemes, background runs | 151.6 ns/cell | 44.2 ns/cell | 0.44 ms |
+
+These figures time this library's read of the engine's snapshot on one machine. They are not a comparison with another library.
+
 The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts) caches rasterized glyphs. The [WebGL2 renderer](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/webgl2-renderer.ts) draws rectangles and glyphs with instanced draw calls and skips GPU drawing when the frame has no dirty rows and no forced redraw. A change may still require rebuilding and drawing the visible frame; this is not a promise of per-cell incremental GPU uploads.
 
 Canvas 2D remains available. `auto` chooses WebGL2 when context acquisition succeeds; it falls back at acquisition time when WebGL2 is unavailable. Runtime renderer failures are reported to the host, rather than silently promising that every GPU failure recovers automatically.

@@ -38,8 +38,17 @@ patch = fixes).
 - `mise run wasm:update` moves to a release (the latest stable, or `-- X.Y.Z`): it verifies the module, moves
   `vendor/ghostty` to the release's tag and regenerates the ABI. `mise run wasm:build` and the Zig toolchain are gone.
 
+- **Frames are read from the engine a row at a time** (`ROW_DATA_CELLS_RAW`, new in 1.0) instead of a cell at a time,
+  by one reader the GPU frame and the Canvas rows share (`vt/row-cells.ts`). A full 200×50 frame of plain text reads in
+  13.3 ns per cell against 144.8 in 0.9.0, a style per word in 70.1 against 196.7, an agent's UI in 44.2 against 151.6
+  (`scripts/bench-render-state.ts`, `docs/performance.md`). The packed cells' bit positions come from the loaded
+  module's manifest, as `render.h` asks.
+
 ### Fixed
 
+- The Canvas renderer, copying a selection, link detection and `buffer.active.getLine()` no longer lose the last cells
+  of a row on the screen that holds wide characters. The Canvas rows were read cell by cell and counted a wide
+  character's column twice, so `漢字abcdef` in 10 columns lost `ef` (in 0.9.0 too). Rows are now read by column.
 - Scrollback keeps the lines asked for. libghostty-vt's byte limit, 10,000 bytes by default and a single page in
   practice, applied first, so a browser terminal with the default `scrollback: 10000` kept about 800 lines at 80
   columns (in 0.9.0 too). A line count now lifts the byte limit and the lines decide; 0 keeps none, as
