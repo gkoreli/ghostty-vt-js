@@ -97,14 +97,13 @@ vendor/ghostty@4c725242b brought the `PWD_CHANGED` effect (OSC 7 / 9;9 /
 
 ## Extension path
 
-`ENQUIRY` / `XTVERSION` / `SIZE` / `COLOR_SCHEME` / `DEVICE_ATTRIBUTES` /
-`CLIPBOARD_WRITE` (OSC 52, added upstream 2026-07) are
-value-producing effects (callback returns a value / fills a struct that the
-engine encodes). Same installation pattern + struct writes at the generated
-`offsetOf()` offsets (`src/wasm/memory.ts`, from `src/wasm/abi.ts`). Add one at a time, each with a test in
-`test/browser-terminal-effects.test.mts`. The DA1 feature set is a product
-decision (which capabilities we advertise), not just plumbing. Plain DSR
-needs none of these — it arrives fully-encoded via `WRITE_PTY`.
+Value-producing effects fill a struct the engine encodes the answer from. `SIZE` and `COLOR_SCHEME` are wired
+(`vt/effects.ts`, `vt/reports.ts`, `test/terminal-queries.test.ts`): XTWINOPS 14/16/18/19 and `CSI ? 996 n` answer
+from the grid, one cell in device pixels and the theme's background. The engine sends mode 2048's report itself on
+every resize, from the cell pixels `Terminal.resize` passes it. With no callback, libghostty-vt 1.0 answers DA1/2/3 as
+a VT220 with ANSI color, XTVERSION as `libghostty`, DECRQM, XTGETTCAP and the kitty keyboard query; the test pins
+those answers. `DEVICE_ATTRIBUTES` becomes ours when we render more than that says: OSC 52 (`CLIPBOARD_WRITE`) adds
+the clipboard feature. Plain DSR arrives fully encoded via `WRITE_PTY`.
 
 ## Capability Map — where to look when building further
 

@@ -5,24 +5,16 @@ each item has its entry points. Context: the capability map in
 [src/browser-terminal/AGENTS.md](./src/browser-terminal/AGENTS.md) is the
 source of truth for what's wired vs not.
 
-## 1. Value-producing effects — answer DA1/XTVERSION/SIZE queries
+## 1. Terminal queries — done (2026-12-03)
 
-**Why first:** the one remaining class of probes that gets silence. tmux,
-vim, and htop send `ESC[c` (DA1) at startup to feature-detect; until we
-answer, "host a real shell" (the de-facto-standard goal) stays partially
-broken. Plain DSR already works — this is the last hang class.
+libghostty-vt 1.0 answers DA1/DA2/DA3 (a VT220 with ANSI color), XTVERSION (`libghostty`), DECRQM, XTGETTCAP and
+the kitty keyboard query with no callback, and OSC 10/11 from the theme colors we set. We wired the rest: XTWINOPS
+14/16/18/19 and `CSI ? 996 n` (`vt/reports.ts`), and the cell pixels `ghostty_terminal_resize` keeps, from which
+the engine sends mode 2048's report. `test/terminal-queries.test.ts` pins every answer.
 
-- Entry: `vt/effects.ts` extension path (documented in its header) +
-  struct writes at the generated `offsetOf()` offsets (`src/wasm/memory.ts`).
-- **Reference implementation now available:** ghostty-org/ghostling's `main.c`
-  wires `write_pty` + the `SIZE` effect (out-struct filled from an
-  `EffectsContext`). Mirror its semantics rather than deriving from the header.
-- Product decision required: which DA1 capability codes we advertise —
-  decide against what we actually render (256-color yes, sixel no, ...).
-- `SIZE` (XTWINOPS 14/16/18) needs canvas pixel metrics — wire through the
-  same `MouseTrackingConfig`-style getter pattern.
-- Test each against real tmux/vim probe sequences (terminalguide has the
-  exact bytes).
+- Left: mode 2031 color scheme reports, which need theme changes after `open()` (not supported yet; the
+  `Terminal` warns). `ghostty_color_scheme_report_encode` encodes the report.
+- When OSC 52 lands, DA1 advertises the clipboard feature (`DEVICE_ATTRIBUTES`).
 
 ## 2. Kitty graphics protocol — inline images (blocked upstream for WebAssembly)
 

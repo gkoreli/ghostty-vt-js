@@ -11,6 +11,15 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- The browser terminal answers size queries: XTWINOPS `CSI 14 t`, `16 t`, `18 t` and `19 t` report the grid and
+  one cell in device pixels, and a program that sets in-band size reports (mode 2048) hears every resize and every
+  change of cell size. It answers the color scheme query `CSI ? 996 n` with dark or light, from the theme's
+  background. Device attributes, XTVERSION and the other queries libghostty-vt answers itself are pinned by a test.
+- `Terminal.resize(cols, rows, cellPixels)` in `browser-terminal/ghostty` takes one cell in device pixels, which the
+  engine keeps for size reports. Without it the pixels are 0, as before.
+
 ### Changed
 
 - `OutputFormat` and `UnderlineStyle` (`terminal-screen-emulator`) and `CellFlags` (`browser-terminal`) are const

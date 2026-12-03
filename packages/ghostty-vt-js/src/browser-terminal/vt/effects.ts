@@ -43,22 +43,21 @@
  *    Ghostty's own reference embedder (`vendor/ghostty/example/c-vt-effects`),
  *    which forwards them straight to the pty fd.
  *
- * # Extension path (deliberately not implemented yet)
+ * # Value-producing effects
  *
- * `ENQUIRY` / `XTVERSION` / `SIZE` / `COLOR_SCHEME` / `DEVICE_ATTRIBUTES` /
- * `CLIPBOARD_WRITE` (OSC 52) are
- * *value-producing* effects: the callback returns `bool`/`GhosttyString` and
- * fills an out-struct, and the engine encodes the response itself. Wiring them
- * follows the same pattern as below plus struct writes at the generated
- * `offsetOf()` offsets (wasm/memory.ts). Add them one at a time with a test each; the DA1 feature set is a
- * product decision (which capabilities we advertise), not just plumbing.
- * Note: plain DSR (`ESC[6n` / `ESC[5n`) needs none of them — those responses
- * arrive fully-encoded through `WRITE_PTY`.
+ * `SIZE` and `COLOR_SCHEME` fill an out-struct and return `bool`, and the engine encodes the answer
+ * ({@link EffectHandlers.reportSize}, {@link EffectHandlers.reportColorScheme}). The rest need no callback: with
+ * none set, libghostty-vt 1.0 answers DA1/DA2/DA3 as a VT220 with ANSI color (`CSI ? 62 ; 22 c`), XTVERSION as
+ * `libghostty`, DECRQM, XTGETTCAP and the kitty keyboard query itself, and sends nothing for ENQ (`terminal.h`).
+ * `DEVICE_ATTRIBUTES` becomes ours when we render more than it says (OSC 52 adds the clipboard feature).
+ * Plain DSR (`ESC[6n` / `ESC[5n`) arrives fully encoded through `WRITE_PTY`.
  */
 
 import { FnTable, type InstalledFn } from "../../wasm/fn-table.ts";
-import { GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
+import { GhosttyColorScheme, GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
+import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
+import { writeSizeReportSize, type ColorScheme, type TerminalSizeReport } from "./reports.ts";
 
 /**
  * Handlers for the supported effects. All optional — only the effects you
@@ -89,6 +88,13 @@ export interface EffectHandlers {
    * Available since vendor/ghostty@002fd4142 (our 2026-07 submodule bump).
    */
   onPwdChanged?(): void;
+  /**
+   * The terminal's size, for XTWINOPS queries (`CSI 14/16/18/19 t`) and the report a program gets when it sets mode
+   * 2048. The engine encodes the answer. `null` answers nothing.
+   */
+  reportSize?(): TerminalSizeReport | null;
+  /** The terminal's color scheme, for `CSI ? 996 n`. The engine encodes the answer. `null` answers nothing. */
+  reportColorScheme?(): ColorScheme | null;
 }
 
 /** Handle to installed effects. Dispose BEFORE freeing the terminal. */
@@ -161,6 +167,28 @@ export function installEffects(
   if (handlers.onPwdChanged) {
     const onPwdChanged = handlers.onPwdChanged;
     installed.push({ option: GhosttyTerminalOption.PWD_CHANGED, fn: fnTable.installCallback("GhosttyTerminalPwdChangedFn", () => onPwdChanged()) });
+  }
+
+  if (handlers.reportSize) {
+    const reportSize = handlers.reportSize;
+    const fn = fnTable.installCallback("GhosttyTerminalSizeFn", (_term, _userdata, outSize) => {
+      const size = reportSize();
+      if (!size) return 0;
+      writeSizeReportSize(exports.memory, outSize as number, size);
+      return 1;
+    });
+    installed.push({ option: GhosttyTerminalOption.SIZE, fn });
+  }
+
+  if (handlers.reportColorScheme) {
+    const reportColorScheme = handlers.reportColorScheme;
+    const fn = fnTable.installCallback("GhosttyTerminalColorSchemeFn", (_term, _userdata, outScheme) => {
+      const scheme = reportColorScheme();
+      if (!scheme) return 0;
+      writeI32(exports.memory, outScheme as number, scheme === "dark" ? GhosttyColorScheme.DARK : GhosttyColorScheme.LIGHT);
+      return 1;
+    });
+    installed.push({ option: GhosttyTerminalOption.COLOR_SCHEME, fn });
   }
 
   for (const { option, fn } of installed) {
