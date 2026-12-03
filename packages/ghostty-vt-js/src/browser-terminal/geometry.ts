@@ -400,3 +400,19 @@ export function measureCellWithCanvas(opts: {
     return { width, height, baseline: ascent + (height - (ascent + descent)) / 2 };
   };
 }
+
+/**
+ * Where `count` cells from cell `index` lie along one axis, in CSS px, with both edges moved to the nearest device
+ * pixel: `{ start, size }` for a fill.
+ *
+ * Cells are fractional (a 15.6 px row at 1x), and Canvas 2D antialiases a fractional edge: the pixel there gets only
+ * part of the fill, and what was drawn before shows through the rest. Two rows painted over one boundary pixel leave
+ * f × (1 − f) of its old color, up to a quarter, which is the faint line a cleared screen kept. On device pixels
+ * every fill covers whole pixels, neighbours share each edge exactly, and each pixel belongs to one cell, as on a GPU.
+ * The renderer's base transform puts the grid origin on a device pixel too (`renderer.ts`, `resize`).
+ */
+export function deviceSpan(index: number, count: number, cellSize: number, devicePixelRatio: number): { start: number; size: number } {
+  const edge = (cells: number) => Math.round(cells * cellSize * devicePixelRatio) / devicePixelRatio;
+  const start = edge(index);
+  return { start, size: edge(index + count) - start };
+}

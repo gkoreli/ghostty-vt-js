@@ -104,10 +104,6 @@ From libghostty-vt 1.0 (`release-notes.md`):
 
 ## Beyond (unranked)
 
-- Canvas 2D leaves faint marks where cleared cells were: thin lines at the edges of the playground's truecolor rows
-  and dots from its box drawing stay after `ESC[2J`. Seen on the Pages playground in Chromium 1248 with both 0.9.0
-  and the 1.0.2 build; WebGL2 draws the same screen clean. Not yet traced.
-
 - Migrate selection to the engine's selection/gesture API (`selection.h`,
   new since the bump) — replaces ~1000 lines of JS selection-manager.
 - `unicode.h` width APIs for JS-side measurement consistency.

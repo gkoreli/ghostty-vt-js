@@ -42,6 +42,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - Built with TypeScript 7.0.2. The sources run as written: Node 24 and Bun execute `src/` with no build step
   (docs/adr/030).
 
+### Fixed
+
+- Canvas 2D no longer leaves faint lines where cleared rows were, after `ESC[2J` or any redraw, at device pixel ratios
+  where a row is a fractional number of pixels (1x and 1.25x with the default line height). Every fill now lands on
+  device pixels, as the WebGL2 renderer's do. In Chromium, a cleared screen of truecolor rows kept 4,754 visible pixels
+  at 1x and keeps none.
+
 ## [1.0.0] - 2026-12-03
 
 The first stable release, on the first stable libghostty-vt. From here a breaking change to this package's public API
