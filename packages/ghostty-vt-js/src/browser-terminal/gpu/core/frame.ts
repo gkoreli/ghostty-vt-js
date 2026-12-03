@@ -6,16 +6,17 @@
  * cell. The core converts a cluster to a string only when asking the atlas.
  */
 
-export const enum GpuCellFlags {
-  BOLD = 1 << 0,
-  ITALIC = 1 << 1,
-  UNDERLINE = 1 << 2,
-  STRIKETHROUGH = 1 << 3,
-  INVERSE = 1 << 4,
-  INVISIBLE = 1 << 5,
-  BLINK = 1 << 6,
-  FAINT = 1 << 7,
-}
+export const GpuCellFlags = {
+  BOLD: 1 << 0,
+  ITALIC: 1 << 1,
+  UNDERLINE: 1 << 2,
+  STRIKETHROUGH: 1 << 3,
+  INVERSE: 1 << 4,
+  INVISIBLE: 1 << 5,
+  BLINK: 1 << 6,
+  FAINT: 1 << 7,
+} as const;
+export type GpuCellFlags = number;
 
 export interface GpuCursor {
   x: number;

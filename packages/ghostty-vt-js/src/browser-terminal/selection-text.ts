@@ -1,7 +1,7 @@
 /**
  * The text a selection copies from one row. Pure, so the rule is tested without a page.
  */
-import type { GhosttyCell } from './types.js';
+import type { GhosttyCell } from './types.ts';
 
 /**
  * The text of one row's selected cells, `colStart` to `colEnd`: each cell's character (its grapheme when it holds more

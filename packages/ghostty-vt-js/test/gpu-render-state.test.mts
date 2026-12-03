@@ -1,27 +1,23 @@
 /**
  * Real-WASM coverage for the GPU adapter's struct-of-arrays render-state path.
- * Run: bun test/gpu-render-state.test.mts
+ * Run: bun test test/gpu-render-state.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { GpuFrame } from '../src/browser-terminal/gpu/core/frame.js';
-import { Ghostty } from '../src/browser-terminal/ghostty.js';
-import { defaultIndexedColor } from '../src/browser-terminal/terminal.js';
-import { CellFlags, CursorVisualStyle, RenderStateDirty } from '../src/browser-terminal/types.js';
-import { RenderState } from '../src/browser-terminal/vt/render-state.js';
-import { compileFromBytes, instantiateModule } from '../src/wasm/compile.js';
+import { GpuFrame } from '../src/browser-terminal/gpu/core/frame.ts';
+import { Ghostty } from '../src/browser-terminal/ghostty.ts';
+import { defaultIndexedColor } from '../src/browser-terminal/terminal.ts';
+import { CellFlags, CursorVisualStyle, RenderStateDirty } from '../src/browser-terminal/types.ts';
+import { RenderState } from '../src/browser-terminal/vt/render-state.ts';
+import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 async function makeGhostty(): Promise<Ghostty> {
   const bytes = readFileSync(join(__dirname, '../wasm/ghostty-vt.wasm'));
@@ -30,7 +26,7 @@ async function makeGhostty(): Promise<Ghostty> {
   return Ghostty.fromInstance({ exports: instance.exports });
 }
 
-async function testTypedFrameRead(): Promise<void> {
+test('real WASM render state fills and preserves the typed frame', async () => {
   const ghostty = await makeGhostty();
   const terminal = ghostty.createTerminal({ cols: 8, rows: 2, maxScrollback: 10 });
   const state = terminal.renderState;
@@ -87,10 +83,9 @@ async function testTypedFrameRead(): Promise<void> {
   );
 
   terminal.dispose();
-  ok('real WASM render state fills and preserves the typed frame');
-}
+});
 
-async function testMemoryGrowthDuringRowRead(): Promise<void> {
+test('typed frame reads rebind WASM views after linear-memory growth mid-row', async () => {
   const bytes = readFileSync(join(__dirname, '../wasm/ghostty-vt.wasm'));
   const module = await compileFromBytes(bytes);
   const instance = await instantiateModule(module);
@@ -131,11 +126,10 @@ async function testMemoryGrowthDuringRowRead(): Promise<void> {
 
   state.dispose();
   terminal.dispose();
-  ok('typed frame reads rebind WASM views after linear-memory growth mid-row');
-}
+});
 
 /** The GPU frame and the Canvas rows read a row the same way, every cell at its own column. */
-async function testOneRowReaderForBothRenderers(): Promise<void> {
+test('the GPU frame and the Canvas rows read every cell at its column (wide, graphemes, styles, links, backgrounds)', async () => {
   const ghostty = await makeGhostty();
   const terminal = ghostty.createTerminal({ cols: 16, rows: 1, maxScrollback: 0 });
   // Wide characters, a grapheme, two styles that alternate (the second use of each comes from the row's memo), a
@@ -178,10 +172,9 @@ async function testOneRowReaderForBothRenderers(): Promise<void> {
   assert.notEqual(canvasRow[12].bg, null);
 
   terminal.dispose();
-  ok('the GPU frame and the Canvas rows read every cell at its column (wide, graphemes, styles, links, backgrounds)');
-}
+});
 
-async function testIndexedPaletteParity(): Promise<void> {
+test('indexed palette colors agree across typed and Canvas extraction', async () => {
   const ghostty = await makeGhostty();
   const terminal = ghostty.createTerminal({ cols: 4, rows: 1, maxScrollback: 0 });
   const state = terminal.renderState;
@@ -203,11 +196,6 @@ async function testIndexedPaletteParity(): Promise<void> {
   );
 
   terminal.dispose();
-  ok('indexed palette colors agree across typed and Canvas extraction');
-}
+});
 
-await testTypedFrameRead();
-await testMemoryGrowthDuringRowRead();
-await testOneRowReaderForBothRenderers();
-await testIndexedPaletteParity();
-console.log(`\n${passed} GPU render-state test passed`);
+

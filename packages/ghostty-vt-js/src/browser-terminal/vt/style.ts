@@ -20,9 +20,9 @@ import {
   GHOSTTY_STYLE_FLAG_STRIKETHROUGH,
   GHOSTTY_STYLE_UNDERLINE_MASK,
   GHOSTTY_STYLE_UNDERLINE_SHIFT,
-} from "../../wasm/abi.js";
-import { offsetOf, readRgb } from "../../wasm/memory.js";
-import { CellFlags, type Style, StyleColorTag } from "../types.js";
+} from "../../wasm/abi.ts";
+import { offsetOf, readRgb } from "../../wasm/memory.ts";
+import { CellFlags, type Style, StyleColorTag } from "../types.ts";
 
 const FLAGS = offsetOf("GhosttyStyle", "flags");
 const COLOR_TAG = offsetOf("GhosttyStyleColor", "tag");

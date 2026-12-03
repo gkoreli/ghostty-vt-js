@@ -1,11 +1,11 @@
-import type { TerminalRendererPreference } from '../interfaces.js';
+import type { TerminalRendererPreference } from '../interfaces.ts';
 import {
   CanvasRenderer,
   type RendererOptions,
-} from '../renderer.js';
-import type { ITerminalRenderer } from '../renderer-interface.js';
-import { GpuRenderer } from './adapter.js';
-import { WEBGL2_CONTEXT_ATTRIBUTES } from './core/webgl2-renderer.js';
+} from '../renderer.ts';
+import type { ITerminalRenderer } from '../renderer-interface.ts';
+import { GpuRenderer } from './adapter.ts';
+import { WEBGL2_CONTEXT_ATTRIBUTES } from './core/webgl2-renderer.ts';
 
 export interface TerminalRendererFactories {
   canvas(canvas: HTMLCanvasElement, options: RendererOptions): ITerminalRenderer;

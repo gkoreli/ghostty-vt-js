@@ -4,7 +4,7 @@
  * fresh process.
  *
  *   bun scripts/bench-parse.ts     rounds of both engines under Bun (JavaScriptCore) and, when `node` is on PATH, under
- *                                  Node (V8, running dist/: build first), alternating which engine goes first; prints the
+ *                                  Node (V8; it runs the same TypeScript sources), alternating which engine goes first; prints the
  *                                  table and writes docs/benchmarks/parse.json
  *   bun|node scripts/bench-parse.ts --engine ghostty|xterm   one engine in this process (what a round runs)
  *
@@ -30,8 +30,6 @@ const TARGET_BYTES = 8 * 1024 * 1024;
 const SCRIPT = fileURLToPath(import.meta.url);
 const PACKAGE = dirname(dirname(SCRIPT));
 const UNDER_BUN = typeof Bun !== "undefined";
-/** Bun runs the TypeScript sources; Node runs the build, which is the same code compiled. */
-const SOURCES = UNDER_BUN ? "../src" : "../dist";
 
 /** Four kinds of output, each TARGET_BYTES of UTF-8 rounded up to a whole line, built the same way every time. */
 function corpora(): Record<string, Uint8Array> {
@@ -70,8 +68,8 @@ interface EngineTerminal {
 
 async function engineTerminals(engine: string): Promise<{ version: string; create: () => EngineTerminal }> {
   if (engine === "ghostty") {
-    const { compileFromBytes, instantiateModule } = await import(`${SOURCES}/wasm/compile.js`);
-    const { Ghostty } = await import(`${SOURCES}/browser-terminal/ghostty.js`);
+    const { compileFromBytes, instantiateModule } = await import("../src/wasm/compile.ts");
+    const { Ghostty } = await import("../src/browser-terminal/ghostty.ts");
     const instance = await instantiateModule(await compileFromBytes(readFileSync(join(PACKAGE, "wasm/ghostty-vt.wasm"))));
     const ghostty = Ghostty.fromInstance({ exports: instance.exports });
     const own = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")).version;
@@ -178,7 +176,6 @@ if (engineArgument !== -1) {
   const loadAtStart = loadavg()[0];
   const runtimes: [string, string][] = [["bun", process.execPath]];
   if (spawnSync("node", ["--version"]).status === 0) {
-    if (!existsSync(join(PACKAGE, "dist/browser-terminal/ghostty.js"))) throw new Error("Node runs dist/: run `bun run build` first.");
     runtimes.push(["node", "node"]);
   } else {
     console.log("node is not on PATH: measuring under Bun only.");

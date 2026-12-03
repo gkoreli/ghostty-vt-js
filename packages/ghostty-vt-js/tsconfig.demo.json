@@ -1,13 +1,13 @@
 {
-  // The demo is typechecked SEPARATELY from the library, on purpose.
+  // Everything Bun runs is typechecked here, SEPARATELY from the library, on purpose: the demo, the tests and the
+  // scripts.
   //
   // `tsconfig.json` compiles src/ with `types: ["node"]` and no Bun globals —
   // that is a guardrail, not an omission: the library must stay runtime-agnostic
   // (browser, Node, Bun), so a stray `Bun.*` in src/ has to fail the build.
-  // The demo is Bun-only by design, so it gets its own config with Bun types.
+  // The demo, tests and scripts are Bun-only by design, so they get this config with Bun types.
   //
-  // Both run under `bun run typecheck`. Before this split the demo was excluded
-  // from `include` entirely and went completely unchecked.
+  // Both run under `bun run typecheck`.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
@@ -15,5 +15,5 @@
     "jsx": "react-jsx",
     "rootDir": "."
   },
-  "include": ["demo", "src"]
+  "include": ["demo", "src", "test", "scripts"]
 }

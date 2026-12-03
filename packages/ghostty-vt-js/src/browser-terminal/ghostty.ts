@@ -28,7 +28,7 @@
  * top of one or more C calls — those are explicitly marked `VT_NOTE`.
  */
 
-import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.js";
+import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
 import {
   GhosttyKeyEncoderOption,
   GhosttySnapshotDecoderData,
@@ -36,11 +36,11 @@ import {
   GhosttyTerminalOption as TerminalOption,
   GhosttyTerminalScrollViewportTag as ScrollViewportTag,
   type GhosttyExports,
-} from "../wasm/abi.js";
-import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.js";
-import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.js";
-import { newTerminal } from "../wasm/terminal.js";
-import { check } from "../wasm/result.js";
+} from "../wasm/abi.ts";
+import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.ts";
+import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.ts";
+import { newTerminal } from "../wasm/terminal.ts";
+import { check } from "../wasm/result.ts";
 import {
   CellWide,
   type GhosttyCell,
@@ -56,10 +56,10 @@ import {
   vtMode,
   styleToFlags,
   toGhosttyCell,
-} from "./types.js";
-import { MouseEncoder } from "./vt/mouse.js";
-import { RenderState } from "./vt/render-state.js";
-import { readStyle, resolveStyleColor } from "./vt/style.js";
+} from "./types.ts";
+import { MouseEncoder } from "./vt/mouse.ts";
+import { RenderState } from "./vt/render-state.ts";
+import { readStyle, resolveStyleColor } from "./vt/style.ts";
 
 /**
  * Convenience: alloc a zero-filled byte block in WASM memory.
@@ -1254,13 +1254,13 @@ export class KeyEncoder {
 }
 
 // Re-export the input shape for convenience (consumers often import from this module).
-export type { KeyEvent, GhosttyCell, RGB, RenderCell } from "./types.js";
-export { CellFlags } from "./types.js";
+export type { KeyEvent, GhosttyCell, RGB, RenderCell } from "./types.ts";
+export { CellFlags } from "./types.ts";
 
 // Re-export the per-header VT modules for back-compat with consumers that
 // imported `RenderState` from `./ghostty.js`. New code should reach for
 // `./vt/render-state.js` directly.
-export { RenderState } from "./vt/render-state.js";
+export { RenderState } from "./vt/render-state.ts";
 
 // Backwards-compat alias for upstream consumers that imported `GhosttyTerminal`.
 // New code should use `Terminal` directly.

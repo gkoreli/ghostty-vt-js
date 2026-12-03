@@ -8,8 +8,8 @@
  *
  * Read once per module instance, on first use.
  */
-import type { GhosttyExports } from "./abi.js";
-import { readCString } from "./memory.js";
+import type { GhosttyExports } from "./abi.ts";
+import { readCString } from "./memory.ts";
 
 /** A field of a packed value: `width` bits from bit `lsb`; a union field also lists its arms, by its tag's values. */
 export interface PackedBits {

@@ -1,11 +1,12 @@
 /**
  * Deterministic tests for the engine-blind context-loss watchdog.
- * Run: bun test/context-loss-watchdog.test.mts
+ * Run: bun test test/context-loss-watchdog.test.mts
  */
 
+import { test } from 'bun:test';
 import { strict as assert } from 'node:assert';
 
-import { ContextLossWatchdog } from '../src/browser-terminal/gpu/core/context-loss-watchdog.js';
+import { ContextLossWatchdog } from '../src/browser-terminal/gpu/core/context-loss-watchdog.ts';
 
 interface ScheduledTask {
   callback: () => void;
@@ -36,12 +37,6 @@ class FakeTimers {
   }
 }
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`PASS ${name}`);
-}
-
 function callbacks(timers: FakeTimers): {
   events: string[];
   watchdog: ContextLossWatchdog<number>;
@@ -59,7 +54,7 @@ function callbacks(timers: FakeTimers): {
   };
 }
 
-{
+test('arm once and fire once per loss cycle', () => {
   const timers = new FakeTimers();
   const { events, watchdog } = callbacks(timers);
 
@@ -76,10 +71,9 @@ function callbacks(timers: FakeTimers): {
   watchdog.arm();
   assert.equal(timers.tasks.size, 0, 'a timed-out loss cannot re-arm before restore');
   assert.deepEqual(events, ['warning', 'failure'], 'timeout callbacks run exactly once');
-  ok('arm once and fire once per loss cycle');
-}
+});
 
-{
+test('restore cancels and permits re-arm', () => {
   const timers = new FakeTimers();
   const { events, watchdog } = callbacks(timers);
 
@@ -96,10 +90,9 @@ function callbacks(timers: FakeTimers): {
   assert.equal(timers.tasks.size, 1, 'restore permits a new loss cycle');
   timers.run(2);
   assert.deepEqual(events, ['warning', 'failure']);
-  ok('restore cancels and permits re-arm');
-}
+});
 
-{
+test('dispose is idempotent and permanent', () => {
   const timers = new FakeTimers();
   const { events, watchdog } = callbacks(timers);
 
@@ -113,20 +106,18 @@ function callbacks(timers: FakeTimers): {
   assert.equal(timers.tasks.size, 0);
   staleCallback();
   assert.deepEqual(events, [], 'dispose permanently suppresses callbacks');
-  ok('dispose is idempotent and permanent');
-}
+});
 
-assert.throws(
-  () =>
-    new ContextLossWatchdog({
-      timeoutMs: Number.NaN,
-      schedule: (_callback: () => void, _timeoutMs: number) => 1,
-      clear: (_handle: number) => {},
-      onWarning: () => {},
-      onFailure: () => {},
-    }),
-  /non-negative finite number/,
-);
-ok('invalid timeout is rejected');
-
-console.log(`\n${passed} context-loss watchdog tests passed`);
+test('invalid timeout is rejected', () => {
+  assert.throws(
+    () =>
+      new ContextLossWatchdog({
+        timeoutMs: Number.NaN,
+        schedule: (_callback: () => void, _timeoutMs: number) => 1,
+        clear: (_handle: number) => {},
+        onWarning: () => {},
+        onFailure: () => {},
+      }),
+    /non-negative finite number/,
+  );
+});

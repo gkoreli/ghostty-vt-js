@@ -6,24 +6,19 @@
  * test/fixtures/README.md). A Rex client restores the snapshot, then feeds the
  * rest of the stream to the restored terminal.
  */
+import { beforeAll, test } from 'bun:test';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Ghostty, type Terminal } from '../src/browser-terminal/ghostty.js';
-import { VtModes } from '../src/browser-terminal/types.js';
-import { compileFromBytes, instantiateModule } from '../src/wasm/compile.js';
+import { Ghostty, type Terminal } from '../src/browser-terminal/ghostty.ts';
+import { VtModes } from '../src/browser-terminal/types.ts';
+import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SNAPSHOT_BYTES = 1269;
 const stream = new Uint8Array(readFileSync(join(__dirname, 'fixtures/rex-terminal-stream.bin')));
-
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 async function makeGhostty(): Promise<Ghostty> {
   const bytes = readFileSync(join(__dirname, '../wasm/ghostty-vt.wasm'));
@@ -42,7 +37,12 @@ function visibleText(term: Terminal): string {
   return lines.join('\n').trimEnd();
 }
 
-function testRestoresTheRexSnapshot(ghostty: Ghostty): void {
+let ghostty: Ghostty;
+beforeAll(async () => {
+  ghostty = await makeGhostty();
+});
+
+test('restores a real Rex GHOSTSNP snapshot and reports where it ended', () => {
   const { terminal, consumed } = ghostty.restoreTerminal(stream);
   try {
     assert.equal(consumed, SNAPSHOT_BYTES, 'decoding stops at FINISH; trailing stream bytes are not consumed');
@@ -55,10 +55,9 @@ function testRestoresTheRexSnapshot(ghostty: Ghostty): void {
   } finally {
     terminal.dispose();
   }
-  ok('restores a real Rex GHOSTSNP snapshot and reports where it ended');
-}
+});
 
-function testLiveOutputContinuesTheRestoredTerminal(ghostty: Ghostty): void {
+test('live stream output continues the restored terminal', () => {
   const { terminal, consumed } = ghostty.restoreTerminal(stream);
   try {
     // A Rex client strips its own `ESC _ rex1;…` messages; an unknown APC is
@@ -72,17 +71,15 @@ function testLiveOutputContinuesTheRestoredTerminal(ghostty: Ghostty): void {
   } finally {
     terminal.dispose();
   }
-  ok('live stream output continues the restored terminal');
-}
+});
 
-function testRejectsTruncatedAndForeignInput(ghostty: Ghostty): void {
+test('truncated, foreign and empty input are rejected', () => {
   assert.throws(() => ghostty.restoreTerminal(stream.subarray(0, SNAPSHOT_BYTES - 1)), /ghostty_snapshot_decoder/, 'a snapshot cut before FINISH is invalid');
   assert.throws(() => ghostty.restoreTerminal(new TextEncoder().encode('not a snapshot')), /ghostty_snapshot_decoder/, 'bytes without the GHOSTSNP magic are invalid');
   assert.throws(() => ghostty.restoreTerminal(new Uint8Array()), /empty snapshot/);
-  ok('truncated, foreign and empty input are rejected');
-}
+});
 
-function testModesRoundTripThroughTheNewAbi(ghostty: Ghostty): void {
+test('getMode/setMode round-trip through GhosttyTerminalModeConfig', () => {
   // getMode/setMode go through terminal_get(DATA_MODE) / terminal_set(OPT_MODE).
   const term = ghostty.createTerminal({ cols: 10, rows: 2 });
   try {
@@ -94,12 +91,4 @@ function testModesRoundTripThroughTheNewAbi(ghostty: Ghostty): void {
   } finally {
     term.dispose();
   }
-  ok('getMode/setMode round-trip through GhosttyTerminalModeConfig');
-}
-
-const ghostty = await makeGhostty();
-testRestoresTheRexSnapshot(ghostty);
-testLiveOutputContinuesTheRestoredTerminal(ghostty);
-testRejectsTruncatedAndForeignInput(ghostty);
-testModesRoundTripThroughTheNewAbi(ghostty);
-console.log(`${passed} snapshot tests passed`);
+});

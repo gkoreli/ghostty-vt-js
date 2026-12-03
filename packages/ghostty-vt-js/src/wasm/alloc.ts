@@ -35,7 +35,7 @@
  * scratch pool slots map 1:1 to the underlying allocator pairs.
  */
 
-import type { GhosttyExports } from "./abi.js";
+import type { GhosttyExports } from "./abi.ts";
 
 // =============================================================================
 // View helpers — never cache, always re-derive

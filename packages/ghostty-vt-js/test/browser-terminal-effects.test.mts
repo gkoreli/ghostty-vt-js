@@ -5,35 +5,31 @@
  *  - write-buffer.ts — xterm.js-style inbound queue (re-entrancy safety)
  *
  * Runs under tsx (Node) — no DOM required; everything tested here is
- * platform-agnostic by design. Run: bun test/browser-terminal-effects.test.mts
+ * platform-agnostic by design. Run: bun test test/browser-terminal-effects.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from "node:assert";
-import { mapGhosttyShowConfig } from "../demo/ghostty-config.js";
-import { summarizePerformanceStats } from "../demo/perf-stats.js";
-import { ggTheme, ggThemeLight } from "../src/themes/index.js";
+import { mapGhosttyShowConfig } from "../demo/ghostty-config.ts";
+import { summarizePerformanceStats } from "../demo/perf-stats.ts";
+import { ggTheme, ggThemeLight } from "../src/themes/index.ts";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { compileFromBytes, instantiateModule } from "../src/wasm/compile.js";
-import { FnTable, WasmValType } from "../src/wasm/fn-table.js";
-import { Ghostty } from "../src/browser-terminal/ghostty.js";
-import { decideSynchronizedOutputFrameHold } from "../src/browser-terminal/frame-hold.js";
-import { VtModes } from "../src/browser-terminal/types.js";
-import { decodeLatin1 } from "../src/browser-terminal/encoding.js";
-import { installEffects } from "../src/browser-terminal/vt/effects.js";
-import { MouseAction, MouseButton } from "../src/browser-terminal/vt/mouse.js";
-import { pasteEncode, pasteIsSafe } from "../src/browser-terminal/vt/paste.js";
-import { WriteBuffer } from "../src/browser-terminal/write-buffer.js";
+import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
+import { FnTable, WasmValType } from "../src/wasm/fn-table.ts";
+import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { decideSynchronizedOutputFrameHold } from "../src/browser-terminal/frame-hold.ts";
+import { VtModes } from "../src/browser-terminal/types.ts";
+import { decodeLatin1 } from "../src/browser-terminal/encoding.ts";
+import { installEffects } from "../src/browser-terminal/vt/effects.ts";
+import { MouseAction, MouseButton } from "../src/browser-terminal/vt/mouse.ts";
+import { pasteEncode, pasteIsSafe } from "../src/browser-terminal/vt/paste.ts";
+import { WriteBuffer } from "../src/browser-terminal/write-buffer.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 async function makeGhostty(): Promise<Ghostty> {
   const bytes = readFileSync(join(__dirname, "../wasm/ghostty-vt.wasm"));
@@ -43,7 +39,7 @@ async function makeGhostty(): Promise<Ghostty> {
 }
 
 // ─── Ghostty config bridge + named themes ───────────────────────────────────
-function testGhosttyConfigMapping(): void {
+test("config bridge: font/cursor/theme/palette mapping + named themes", () => {
   const mapped = mapGhosttyShowConfig(`
 font-family = Example Nerd Font
 font-family-bold = Example Nerd Font
@@ -81,11 +77,10 @@ palette = 16=#ignored
   });
   assert.equal(ggTheme.background, "#0c0c14", "dark named theme");
   assert.equal(ggThemeLight.cursor, "#00cc88", "light named theme");
-  ok("config bridge: font/cursor/theme/palette mapping + named themes");
-}
+});
 
 // ─── demo perf stats: one pure authority for pane/page summaries ─────────────
-function testPerformanceStats(): void {
+test("perf stats: percentiles, max, dropped frames, and long tasks", () => {
   const summary = summarizePerformanceStats([30, 5, 20, 10], [51, 75], 10);
   assert.equal(summary.samples, 4, "sample count");
   assert.equal(summary.p50Ms, 10, "nearest-rank p50");
@@ -94,11 +89,10 @@ function testPerformanceStats(): void {
   assert.equal(summary.droppedFrames, 3, "dropped frames against supplied budget");
   assert.equal(summary.longTasks, 2, "long-task count");
   assert.equal(summary.longTaskMs, 126, "long-task total");
-  ok("perf stats: percentiles, max, dropped frames, and long tasks");
-}
+});
 
 // ─── fn-table: slot allocation and recycling ────────────────────────────────
-async function testFnTable(): Promise<void> {
+test("FnTable: install / release / recycle", async () => {
   const ghostty = await makeGhostty();
   const table = new FnTable(ghostty.exports.__indirect_function_table);
 
@@ -110,11 +104,10 @@ async function testFnTable(): Promise<void> {
   const c = table.install(() => {}, [WasmValType.I32, WasmValType.I32]);
   assert.equal(c.index, a.index, "released slot is recycled");
   a.release(); // double release is a no-op
-  ok("FnTable: install / release / recycle");
-}
+});
 
 // ─── effects: DSR probe answered end-to-end ─────────────────────────────────
-async function testEffectsEndToEnd(): Promise<void> {
+test("effects: DSR/BELL/TITLE end-to-end + dispose", async () => {
   const ghostty = await makeGhostty();
   const term = ghostty.createTerminal({ cols: 80, rows: 24 });
 
@@ -178,11 +171,10 @@ async function testEffectsEndToEnd(): Promise<void> {
   effects.dispose(); // idempotent
 
   term.dispose();
-  ok("effects: DSR/BELL/TITLE end-to-end + dispose");
-}
+});
 
 // ─── write-buffer: FIFO, async drain, per-chunk callbacks ───────────────────
-async function testWriteBufferBasics(): Promise<void> {
+test("WriteBuffer: FIFO + async drain + per-chunk callback", async () => {
   const parsed: string[] = [];
   const buffer = new WriteBuffer((d) => parsed.push(d as string));
 
@@ -196,11 +188,10 @@ async function testWriteBufferBasics(): Promise<void> {
   assert.deepEqual(parsed, [], "write() is async — nothing parsed on caller's stack");
   await done;
   buffer.dispose();
-  ok("WriteBuffer: FIFO + async drain + per-chunk callback");
-}
+});
 
 // ─── write-buffer: re-entrant writes append instead of recursing ────────────
-async function testWriteBufferReentrancy(): Promise<void> {
+test("WriteBuffer: re-entrant write appends, never recurses", async () => {
   const parsed: string[] = [];
   let depth = 0;
   let maxDepth = 0;
@@ -228,11 +219,10 @@ async function testWriteBufferReentrancy(): Promise<void> {
   assert.equal(maxDepth, 1, "action never re-entered (no recursion into the parser)");
   assert.deepEqual(parsed.slice(0, 3), ["query", "after", "echo"], "re-entrant write appended in order");
   buffer.dispose();
-  ok("WriteBuffer: re-entrant write appends, never recurses");
-}
+});
 
 // ─── write-buffer: dispose drops pending work ───────────────────────────────
-async function testWriteBufferDispose(): Promise<void> {
+test("WriteBuffer: dispose drops pending and future writes", async () => {
   const parsed: string[] = [];
   const buffer = new WriteBuffer((d) => parsed.push(d as string));
   buffer.write("never");
@@ -242,11 +232,10 @@ async function testWriteBufferDispose(): Promise<void> {
   buffer.write("ignored");
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(parsed, [], "writes after dispose are ignored");
-  ok("WriteBuffer: dispose drops pending and future writes");
-}
+});
 
 // ─── paste utilities: safety check + engine encoding ────────────────────────
-async function testPaste(): Promise<void> {
+test("paste: is_safe + engine encode (bracketed, stripping, \\n→\\r)", async () => {
   const ghostty = await makeGhostty();
   const ex = ghostty.exports;
 
@@ -266,11 +255,10 @@ async function testPaste(): Promise<void> {
   const unbracketed = pasteEncode(ex, "a\nb", false);
   assert.equal(unbracketed, "a\rb", "newline → carriage return when unbracketed");
 
-  ok("paste: is_safe + engine encode (bracketed, stripping, \\n→\\r)");
-}
+});
 
 // ─── mouse encoder: engine encoding synced from terminal state ──────────────
-async function testMouseEncoder(): Promise<void> {
+test("mouse encoder: synced from terminal, SGR + legacy + motion filtering", async () => {
   const ghostty = await makeGhostty();
   const term = ghostty.createTerminal({ cols: 80, rows: 24 });
   const encoder = ghostty.createMouseEncoder();
@@ -311,11 +299,10 @@ async function testMouseEncoder(): Promise<void> {
 
   encoder.dispose();
   term.dispose();
-  ok("mouse encoder: synced from terminal, SGR + legacy + motion filtering");
-}
+});
 
 // ─── synchronized output: mode wrapper + frame-hold policy ──────────────────
-async function testSynchronizedOutputMode(): Promise<void> {
+test("synchronized output: mode 2026 wrapper follows DECSET/DECRST", async () => {
   const ghostty = await makeGhostty();
   const term = ghostty.createTerminal({ cols: 80, rows: 24 });
 
@@ -326,10 +313,9 @@ async function testSynchronizedOutputMode(): Promise<void> {
   assert.equal(term.getMode(VtModes.SYNC_OUTPUT), false, "DECRST 2026 disables synchronized output");
 
   term.dispose();
-  ok("synchronized output: mode 2026 wrapper follows DECSET/DECRST");
-}
+});
 
-function testSynchronizedOutputFrameHold(): void {
+test("synchronized output: hold, safety valve, and clear/reset policy", () => {
   const started = decideSynchronizedOutputFrameHold(true, undefined, 1_000);
   assert.deepEqual(started, { action: "skip", holdStartMs: 1_000 }, "active mode starts a hold");
 
@@ -352,19 +338,6 @@ function testSynchronizedOutputFrameHold(): void {
     "a later mode set starts a fresh hold",
   );
 
-  ok("synchronized output: hold, safety valve, and clear/reset policy");
-}
+});
 
-testGhosttyConfigMapping();
-testPerformanceStats();
-testSynchronizedOutputFrameHold();
-await testSynchronizedOutputMode();
-await testFnTable();
-await testEffectsEndToEnd();
-await testPaste();
-await testMouseEncoder();
-await testWriteBufferBasics();
-await testWriteBufferReentrancy();
-await testWriteBufferDispose();
 
-console.log(`\n✅ All ${passed} browser-terminal effects/write-buffer tests passed!`);

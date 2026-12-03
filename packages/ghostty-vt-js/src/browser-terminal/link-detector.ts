@@ -10,7 +10,7 @@
  * providers (e.g. OSC8) take precedence over later ones (e.g. regex).
  */
 
-import type { IBufferCellPosition, ILink, ILinkProvider } from './types.js';
+import type { IBufferCellPosition, ILink, ILinkProvider } from './types.ts';
 
 /**
  * Manages link detection across multiple providers with intelligent caching
@@ -25,7 +25,11 @@ export class LinkDetector {
   private scannedRows = new Set<number>();
 
   // Terminal instance for buffer access
-  constructor(private terminal: ITerminalForLinkDetector) {}
+  private terminal: ITerminalForLinkDetector;
+
+  constructor(terminal: ITerminalForLinkDetector) {
+    this.terminal = terminal;
+  }
 
   /**
    * Register a link provider

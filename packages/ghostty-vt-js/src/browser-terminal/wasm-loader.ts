@@ -20,12 +20,12 @@ import {
   compileFromBytes,
   instantiateModule,
   type WasmEmulatorInstance,
-} from "../wasm/compile.js";
+} from "../wasm/compile.ts";
 
 // ─── Re-exports ───────────────────────────────────────────────────────────────
 
-export type { GhosttyExports } from "../wasm/abi.js";
-export type { WasmEmulatorInstance } from "../wasm/compile.js";
+export type { GhosttyExports } from "../wasm/abi.ts";
+export type { WasmEmulatorInstance } from "../wasm/compile.ts";
 
 // ─── Browser loader ──────────────────────────────────────────────────────────
 

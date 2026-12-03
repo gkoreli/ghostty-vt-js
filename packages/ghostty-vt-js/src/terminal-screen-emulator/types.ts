@@ -36,7 +36,7 @@
  * - `AnsiEscapes` — for piping to another terminal or tool that understands VT
  * - `Html` — for rendering in a browser, documentation, or rich UI
  */
-export enum OutputFormat {
+export const OutputFormat = {
   /**
    * Plain text with no formatting.
    *
@@ -45,7 +45,7 @@ export enum OutputFormat {
    *
    * @example "ERROR: connection refused\nRetrying in 5s..."
    */
-  PlainText = 0,
+  PlainText: 0,
 
   /**
    * ANSI/VT escape sequences preserved.
@@ -56,7 +56,7 @@ export enum OutputFormat {
    *
    * @example "\x1b[1;31mERROR\x1b[0m: connection refused"
    */
-  AnsiEscapes = 1,
+  AnsiEscapes: 1,
 
   /**
    * HTML with inline CSS styles.
@@ -67,8 +67,9 @@ export enum OutputFormat {
    *
    * @example '<span style="font-weight: bold; color: #ff0000">ERROR</span>: connection refused'
    */
-  Html = 2,
-}
+  Html: 2,
+} as const;
+export type OutputFormat = (typeof OutputFormat)[keyof typeof OutputFormat];
 
 // ─── Rendering Options ───────────────────────────────────────────────────────
 
@@ -353,20 +354,21 @@ export interface RgbColor {
  * Modern terminals support multiple underline styles via the SGR 4:x
  * sub-parameter syntax (e.g., `ESC[4:3m` for curly underline).
  */
-export enum UnderlineStyle {
+export const UnderlineStyle = {
   /** No underline. */
-  None = 0,
+  None: 0,
   /** Standard single underline (SGR 4). */
-  Single = 1,
+  Single: 1,
   /** Double underline (SGR 21 or SGR 4:2). */
-  Double = 2,
+  Double: 2,
   /** Curly/wavy underline (SGR 4:3) — commonly used for spelling errors. */
-  Curly = 3,
+  Curly: 3,
   /** Dotted underline (SGR 4:4). */
-  Dotted = 4,
+  Dotted: 4,
   /** Dashed underline (SGR 4:5). */
-  Dashed = 5,
-}
+  Dashed: 5,
+} as const;
+export type UnderlineStyle = (typeof UnderlineStyle)[keyof typeof UnderlineStyle];
 
 /**
  * Complete set of text styling attributes for a span of terminal text.

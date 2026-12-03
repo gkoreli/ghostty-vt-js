@@ -2,7 +2,7 @@ import type {
   GlyphRasterizer,
   GlyphRequest,
   RasterizedGlyph,
-} from './glyph-atlas.js';
+} from './glyph-atlas.ts';
 
 type RasterCanvas = HTMLCanvasElement | OffscreenCanvas;
 type RasterContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

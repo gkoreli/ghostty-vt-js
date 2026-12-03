@@ -51,7 +51,11 @@ export class ViewportScroller {
   private animationStartTime?: number;
   private animationFrame?: number;
 
-  constructor(private readonly deps: ViewportScrollerDeps) {}
+  private readonly deps: ViewportScrollerDeps;
+
+  constructor(deps: ViewportScrollerDeps) {
+    this.deps = deps;
+  }
 
   /** Current position (fractional mid-animation — floor before indexing buffers). */
   get y(): number {

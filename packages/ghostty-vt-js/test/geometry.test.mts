@@ -2,18 +2,14 @@
  * Tests for TerminalGeometry — the geometry authority arithmetic (the geometry-authority design).
  *
  * Measurement and host-box reading are injected, so every conversion is
- * testable with no DOM. Run: bun test/geometry.test.mts
+ * testable with no DOM. Run: bun test test/geometry.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
-import { TerminalGeometry, readHostContentBox, type CellMetrics } from "../src/browser-terminal/geometry.js";
+import { TerminalGeometry, readHostContentBox, type CellMetrics } from "../src/browser-terminal/geometry.ts";
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 const cell = (width: number, height: number): CellMetrics => ({ width, height, baseline: height * 0.8 });
 
@@ -34,7 +30,7 @@ function make(opts: {
 }
 
 // ─── proposal: host box ÷ cell, floored, no scrollbar reservation ────────────
-function testProposal(): void {
+test("proposal: host ÷ cell, fractional advance, no scrollbar reservation", () => {
   const { geom } = make({ host: { width: 1000, height: 600 }, cell: cell(10, 20) });
   assert.deepEqual(geom.proposal, { cols: 100, rows: 30 }, "exact fit");
 
@@ -46,11 +42,10 @@ function testProposal(): void {
   // No 15px scrollbar reservation: 1000/10 = 100, not floor(985/10) = 98.
   assert.equal(make({ host: { width: 1000, height: 600 }, cell: cell(10, 20) }).geom.proposal.cols, 100,
     "no phantom scrollbar reservation");
-  ok("proposal: host ÷ cell, fractional advance, no scrollbar reservation");
-}
+});
 
 // ─── proposal is not the truth: decided is null until the authority speaks ───
-function testAuthoritySplit(): void {
+test("authority split: proposal proposes, only applyDecision decides", () => {
   const { geom } = make({ host: { width: 800, height: 400 }, cell: cell(8, 16) });
   assert.equal(geom.decided, null, "no decision before the authority speaks");
   assert.throws(() => geom.canvasBox(), /before applyDecision/,
@@ -64,11 +59,10 @@ function testAuthoritySplit(): void {
   geom.applyDecision({ cols: 40, rows: 10 });
   assert.deepEqual(geom.decided, { cols: 40, rows: 10 }, "server decision overrides proposal");
   assert.deepEqual(geom.proposal, { cols: 100, rows: 25 }, "proposal unchanged by decisions");
-  ok("authority split: proposal proposes, only applyDecision decides");
-}
+});
 
 // ─── canvas box: the surface covers the pane; the grid sits inset within ─────
-function testCanvasBox(): void {
+test("canvasBox: surface = pane, grid centred within, integer device pixels", () => {
   const { geom } = make({ host: { width: 1000, height: 600 }, cell: cell(7.2, 15), dpr: 2 });
   geom.applyDecision({ cols: 100, rows: 30 });
   const box = geom.canvasBox();
@@ -91,11 +85,10 @@ function testCanvasBox(): void {
   const oddBox = odd.geom.canvasBox();
   assert.equal(Number.isInteger(oddBox.deviceWidth), true, "device width is an integer");
   assert.equal(Number.isInteger(oddBox.deviceHeight), true, "device height is an integer");
-  ok("canvasBox: surface = pane, grid centred within, integer device pixels");
-}
+});
 
 // ─── cellAt: THE pixel→cell mapping — input coordinates, output a cell ──────
-function testCellAt(): void {
+test("cellAt: one pixel→cell authority, gutter clamps to edge cells", () => {
   const { geom } = make({ host: { width: 1000, height: 600 }, cell: cell(10, 20), padding: 4 });
   assert.throws(() => geom.cellAt(0, 0), /before applyDecision/, "no grid, no mapping");
   geom.applyDecision(geom.proposal); // 99×29, origin (5, 10)
@@ -109,11 +102,10 @@ function testCellAt(): void {
   // the adjacent cell, matching native terminals) — and so do out-of-range px.
   assert.deepEqual(geom.cellAt(0, 0), { col: 0, row: 0 }, "top-left gutter clamps");
   assert.deepEqual(geom.cellAt(9999, 9999), { col: 98, row: 28 }, "clamped to last cell");
-  ok("cellAt: one pixel→cell authority, gutter clamps to edge cells");
-}
+});
 
 // ─── remainder: sub-cell leftovers are visible, not guessed ─────────────────
-function testRemainder(): void {
+test("remainder: sub-cell leftover reported, not hidden", () => {
   const { geom } = make({ host: { width: 1000, height: 600 }, cell: cell(30, 100) });
   geom.applyDecision(geom.proposal); // standalone: explicitly self-authoritative
   assert.deepEqual(geom.proposal, { cols: 33, rows: 6 });
@@ -121,11 +113,10 @@ function testRemainder(): void {
   assert.equal(rem.width, 10, "1000 - 33×30");
   assert.equal(rem.height, 0, "600 - 6×100");
   assert.ok(rem.width < 30 && rem.height < 100, "remainder is always sub-cell");
-  ok("remainder: sub-cell leftover reported, not hidden");
-}
+});
 
 // ─── reproposal + remeasure + notification ───────────────────────────────────
-function testChangeSignals(): void {
+test("change signals: reproposal/remeasure return dirtiness, onDecision notifies", () => {
   const { geom, setHost } = make({ host: { width: 800, height: 400 }, cell: cell(8, 16) });
   assert.equal(geom.reproposal(), false, "no host change ⇒ no proposal change");
   setHost({ width: 1600, height: 400 });
@@ -138,11 +129,10 @@ function testChangeSignals(): void {
   off();
   geom.applyDecision({ cols: 60, rows: 20 });
   assert.deepEqual(seen, [{ cols: 120, rows: 30 }], "listener fires on decision, unsubscribes cleanly");
-  ok("change signals: reproposal/remeasure return dirtiness, onDecision notifies");
-}
+});
 
 // ─── degenerate hosts clamp instead of producing a 0×0 grid ─────────────────
-function testDegenerate(): void {
+test("degenerate input: clamped to minimums on both proposal and decision", () => {
   const { geom } = make({ host: { width: 0, height: 0 }, cell: cell(8, 16) });
   assert.deepEqual(geom.proposal, { cols: 2, rows: 1 }, "collapsed host clamps to minimum");
 
@@ -152,11 +142,10 @@ function testDegenerate(): void {
   const { geom: g2 } = make({ host: { width: 800, height: 400 }, cell: cell(8, 16) });
   g2.applyDecision({ cols: 0, rows: 0 });
   assert.deepEqual(g2.decided, { cols: 2, rows: 1 }, "a degenerate decision is clamped, not trusted");
-  ok("degenerate input: clamped to minimums on both proposal and decision");
-}
+});
 
 // ─── padding is subtracted BEFORE the division; slack coalesces into insets ──
-function testPaddingAndInsets(): void {
+test("padding: reserved before division, coalesced into centred insets", () => {
   // 1000px host, 10px cells: 100 cols with no padding, 99 once 4px/side is
   // reserved (1000 - 8 = 992 -> 99). Padding must cost cells, not overflow.
   const bare = make({ host: { width: 1000, height: 600 }, cell: cell(10, 20), padding: 0 });
@@ -186,15 +175,14 @@ function testPaddingAndInsets(): void {
     readHostBox: () => ({ width: 1179, height: 691 }),
   });
   assert.equal(nudge.proposal.rows, Math.floor((691 - 8) / 15), "default padding costs no extra row here");
-  ok("padding: reserved before division, coalesced into centred insets");
-}
+});
 
 // ─── readHostContentBox: border box → content box (borders AND padding) ─────
 // getBoundingClientRect() returns the BORDER box. If borders are not
 // subtracted, the canvas (which fills this box, inside the border) grows the
 // host by the border width, the host ResizeObserver re-fires, and the height
 // diverges — "ResizeObserver loop completed with undelivered notifications".
-function testReadHostContentBox(): void {
+test("readHostContentBox: subtracts borders alongside padding", () => {
   const element = {
     getBoundingClientRect: () => ({ width: 576, height: 256 }),
   } as unknown as HTMLElement;
@@ -223,17 +211,6 @@ function testReadHostContentBox(): void {
     if (previous === undefined) delete globals.window;
     else globals.window = previous;
   }
-  ok("readHostContentBox: subtracts borders alongside padding");
-}
+});
 
-testProposal();
-testPaddingAndInsets();
-testCellAt();
-testAuthoritySplit();
-testCanvasBox();
-testRemainder();
-testChangeSignals();
-testDegenerate();
-testReadHostContentBox();
 
-console.log(`\n✅ All ${passed} geometry tests passed!`);

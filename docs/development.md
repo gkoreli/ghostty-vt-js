@@ -18,11 +18,12 @@ Open **[the README showcase](http://localhost:4200/showcase)** for streaming out
 
 The [interactive demo](http://localhost:4200) opens real local shells in two renderer panes. `PERF=1 mise run demo` enables its 10,000-line Canvas/GPU scroll scenario; open `/?left=canvas&right=gpu&scroll=auto`. See [measurement details](comparison.md#performance-evidence).
 
-Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures. Bun owns workspaces and `bun.lock`. No Zig is needed: the engine is libghostty-vt's signed release module.
+Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures. Bun owns workspaces and `bun.lock`. TypeScript 7 writes the build; `bun check` type-checks and `bun test` runs the tests ([ADR-030](adr/030-typescript-7-bun-check-bun-test.md)). No Zig is needed: the engine is libghostty-vt's signed release module.
 
 | Command | Purpose |
 |---|---|
-| `mise run check` | Build, typecheck, package tests, and CLI smoke tests |
+| `mise run check` | Build, typecheck, package tests, and CLI smoke tests (about 5 s) |
+| `bun test --changed` (in `packages/ghostty-vt-js`) | Only the tests the changed files reach; `-t <name>` for one test, `--watch` to rerun on save |
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
 | `mise run demo:record` | Capture the showcase; see [prerequisites](media/README.md) |
 | `mise run pages:build` | Build the static playground into `dist/pages` |

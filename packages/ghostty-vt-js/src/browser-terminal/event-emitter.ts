@@ -3,7 +3,7 @@
 // Substantially rewritten since; this file is ours and does not track that project.
 // Modified: typed listener parameter (TS7006 fix); kept to track upstream.
 
-import type { IDisposable, IEvent } from './interfaces.js';
+import type { IDisposable, IEvent } from './interfaces.ts';
 
 export class EventEmitter<T> {
   private listeners: Array<(arg: T) => void> = [];

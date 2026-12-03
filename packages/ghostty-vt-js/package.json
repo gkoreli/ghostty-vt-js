@@ -37,8 +37,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.demo.json --noEmit",
-    "test": "bun run build && bun run scripts/run-tests.ts",
+    "typecheck": "bun check && bun check -p tsconfig.demo.json",
+    "test": "bun test --parallel",
     "demo": "bun --hot demo/server.ts",
     "pack:dry-run": "bun pm pack --dry-run"
   },
@@ -82,7 +82,7 @@
     "@xterm/headless": "6.0.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   },
   "peerDependencies": {
     "react": ">=18"

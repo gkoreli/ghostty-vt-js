@@ -72,7 +72,7 @@ function compareVersions(a: string, b: string): number {
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
 
-async function download(url: string, to: string): Promise<Uint8Array> {
+async function download(url: string, to: string): Promise<Uint8Array<ArrayBuffer>> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`GET ${url}: ${response.status} ${response.statusText}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -87,7 +87,7 @@ function verifySignature(file: string): void {
   run(["minisign", "-V", "-q", "-P", SIGNING_KEY, "-m", file]);
 }
 
-function moduleVersion(bytes: Uint8Array): string {
+function moduleVersion(bytes: Uint8Array<ArrayBuffer>): string {
   const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
   const exports = instance.exports as { memory: WebAssembly.Memory; ghostty_version(): number };
   const memory = new Uint8Array(exports.memory.buffer);

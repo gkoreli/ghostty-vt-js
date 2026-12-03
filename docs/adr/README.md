@@ -12,6 +12,7 @@
 | [028](028-gpu-renderer-seam.md) | Accepted | Add an accelerated renderer behind an engine-independent interface |
 | [028.1](028.1-hand-roll-with-references-engine-blind-core.md) | Accepted | Keep the GPU core engine-blind and feed it typed frame data |
 | [029](029-track-libghostty-vt-stable-releases.md) | Accepted | Run libghostty-vt's signed stable release, with the ABI layer generated from it |
+| [030](030-typescript-7-bun-check-bun-test.md) | Accepted | TypeScript 7, with `bun check`, `bun test` and sources that run as written |
 | [028.2](028.2-synchronized-output-frame-hold.md) | Accepted | Honor synchronized-output mode in the frame scheduler |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.

@@ -21,8 +21,8 @@
  * ```
  */
 
-import { Ghostty } from './ghostty.js';
-import { loadGhosttyWasm, setGhosttyWasmUrl } from './wasm-loader.js';
+import { Ghostty } from './ghostty.ts';
+import { loadGhosttyWasm, setGhosttyWasmUrl } from './wasm-loader.ts';
 
 export { setGhosttyWasmUrl };
 
@@ -55,7 +55,7 @@ export function getGhostty(): Ghostty {
 }
 
 // ─── High-level Terminal class (xterm.js-style) ──────────────────────────────
-export { Terminal } from './terminal.js';
+export { Terminal } from './terminal.ts';
 
 // ─── xterm.js-compatible interfaces ──────────────────────────────────────────
 export type {
@@ -68,7 +68,7 @@ export type {
   IBufferRange,
   IKeyEvent,
   IUnicodeVersionProvider,
-} from './interfaces.js';
+} from './interfaces.ts';
 
 // ─── Ghostty-native primitives (advanced usage / direct WASM access) ─────────
 export {
@@ -80,7 +80,7 @@ export {
   RenderState,
   GridRef,
   KeyEncoder,
-} from './ghostty.js';
+} from './ghostty.ts';
 
 export {
   CellFlags,
@@ -97,7 +97,7 @@ export {
   StyleColorTag,
   VtModes,
   vtMode,
-} from './types.js';
+} from './types.ts';
 
 export type {
   GhosttyCell,
@@ -113,18 +113,18 @@ export type {
   ILink,
   ILinkProvider,
   IBufferCellPosition,
-} from './types.js';
+} from './types.ts';
 
 // ─── Opt-in themes (library defaults remain engine-neutral) ──────────────────
-export { ggTheme, ggThemeLight } from '../themes/index.js';
+export { ggTheme, ggThemeLight } from '../themes/index.ts';
 
 // ─── Low-level browser pieces (renderer, input handler, event emitter) ───────
-export { CanvasRenderer, DEFAULT_FONT_FAMILY } from './renderer.js';
-export type { RendererOptions, FontMetrics, IRenderable } from './renderer.js';
-export { InputHandler } from './input-handler.js';
-export { EventEmitter } from './event-emitter.js';
-export { SelectionManager } from './selection-manager.js';
-export type { SelectionCoordinates } from './selection-manager.js';
+export { CanvasRenderer, DEFAULT_FONT_FAMILY } from './renderer.ts';
+export type { RendererOptions, FontMetrics, IRenderable } from './renderer.ts';
+export { InputHandler } from './input-handler.ts';
+export { EventEmitter } from './event-emitter.ts';
+export { SelectionManager } from './selection-manager.ts';
+export type { SelectionCoordinates } from './selection-manager.ts';
 
 // ─── Addons ──────────────────────────────────────────────────────────────────
 // The old FitAddon is gone (the geometry-authority design): it was a second geometry authority that
@@ -139,10 +139,10 @@ export {
   type CanvasBox,
   type CellMetrics,
   type GridSize,
-} from './geometry.js';
+} from './geometry.ts';
 
 // ─── Link providers ──────────────────────────────────────────────────────────
-export { OSC8LinkProvider } from './providers/osc8-link-provider.js';
-export { UrlRegexProvider } from './providers/url-regex-provider.js';
-export { LinkDetector } from './link-detector.js';
-export { linkOpens } from './link-policy.js';
+export { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
+export { UrlRegexProvider } from './providers/url-regex-provider.ts';
+export { LinkDetector } from './link-detector.ts';
+export { linkOpens } from './link-policy.ts';

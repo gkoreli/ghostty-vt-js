@@ -1,6 +1,6 @@
 /** README footage: real VT writes, wheel input, and measured browser/render cadence. */
-import { init, Terminal } from "../src/browser-terminal/index.js";
-import { summarizePerformanceStats } from "./perf-stats.js";
+import { init, Terminal } from "../src/browser-terminal/index.ts";
+import { summarizePerformanceStats } from "./perf-stats.ts";
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));

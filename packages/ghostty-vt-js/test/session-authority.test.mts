@@ -5,19 +5,15 @@
  * pty has exactly one writer, that replay is self-contained, and that no live
  * output can slip between attach and its replay.
  *
- * Run: bun test/session-authority.test.mts
+ * Run: bun test test/session-authority.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
-import { arbitrateGeometry, type TerminalGrid, type TerminalServerFrame } from "../src/protocol/index.js";
-import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.js";
+import { arbitrateGeometry, type TerminalGrid, type TerminalServerFrame } from "../src/protocol/index.ts";
+import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 /** Records every write/resize/kill so we can assert the single-writer rule. */
 function fakePty() {
@@ -47,7 +43,7 @@ const host = (pty: PtyHandle, policy?: "latest" | "smallest" | "largest" | "manu
   });
 
 // ─── arbitration vocabulary (tmux's window-size) ─────────────────────────────
-function testArbitration(): void {
+test("arbitration: tmux vocabulary, no invented defaults, per-dimension min", () => {
   assert.equal(arbitrateGeometry([]), null, "nothing attached ⇒ no decision (not a default)");
   assert.deepEqual(arbitrateGeometry([{ cols: 100, rows: 30 }]), { cols: 100, rows: 30 },
     "single client's proposal is adopted verbatim");
@@ -63,11 +59,10 @@ function testArbitration(): void {
   // must fit both.
   assert.deepEqual(arbitrateGeometry([{ cols: 200, rows: 10 }, { cols: 50, rows: 60 }], "smallest"),
     { cols: 50, rows: 10 }, "per-dimension minimum");
-  ok("arbitration: tmux vocabulary, no invented defaults, per-dimension min");
-}
+});
 
 // ─── the client proposes, the host decides, the pty has one writer ───────────
-async function testAuthority(): Promise<void> {
+test("authority: client proposes, host decides, pty written only by the host", async () => {
   const { pty, resizes } = fakePty();
   const h = await host(pty);
   const a = fakeClient();
@@ -94,11 +89,10 @@ async function testAuthority(): Promise<void> {
   h.handle(a.client, { kind: "viewport", viewport: { cols: 10, rows: 10 } });
   assert.equal(resizes.length, before, "detached client cannot move geometry");
   h.dispose();
-  ok("authority: client proposes, host decides, pty written only by the host");
-}
+});
 
 // ─── multi-client re-arbitration on attach and detach ───────────────────────
-async function testMultiClient(): Promise<void> {
+test("multi-client: attach/detach re-arbitrate and notify every client", async () => {
   const { pty, resizes } = fakePty();
   const h = await host(pty);
   const big = fakeClient();
@@ -122,11 +116,10 @@ async function testMultiClient(): Promise<void> {
   assert.deepEqual(h.geometry, { cols: 200, rows: 50 }, "detach re-arbitrates back up");
   assert.deepEqual(resizes.at(-1), { cols: 200, rows: 50 });
   h.dispose();
-  ok("multi-client: attach/detach re-arbitrate and notify every client");
-}
+});
 
 // ─── replay is self-contained state, and cannot be overtaken by output ──────
-async function testReplay(): Promise<void> {
+test("replay: self-contained (RIS-prefixed) screen state, never overtaken by output", async () => {
   const { pty } = fakePty();
   const h = await host(pty);
 
@@ -156,11 +149,10 @@ async function testReplay(): Promise<void> {
   assert.ok(f.kind === "attached" && f.replay.includes("after attach"),
     "a later attacher's replay includes everything ingested so far");
   h.dispose();
-  ok("replay: self-contained (RIS-prefixed) screen state, never overtaken by output");
-}
+});
 
 // ─── input is forwarded byte-exact; kill is explicit ────────────────────────
-async function testInput(): Promise<void> {
+test("input: byte-exact passthrough, explicit kill", async () => {
   const { pty, writes, killed } = fakePty();
   const h = await host(pty);
   const c = fakeClient();
@@ -172,13 +164,6 @@ async function testInput(): Promise<void> {
   h.handle(c.client, { kind: "kill" });
   assert.equal(killed(), true, "kill is explicit");
   h.dispose();
-  ok("input: byte-exact passthrough, explicit kill");
-}
+});
 
-testArbitration();
-await testAuthority();
-await testMultiClient();
-await testReplay();
-await testInput();
 
-console.log(`\n✅ All ${passed} session-authority tests passed!`);

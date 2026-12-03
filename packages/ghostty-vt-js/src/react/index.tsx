@@ -30,17 +30,17 @@
 
 import { useEffect, useRef } from 'react';
 
-import { init, Terminal, type ITerminalOptions } from '../browser-terminal/index.js';
-import type { RendererFailure } from '../browser-terminal/interfaces.js';
+import { init, Terminal, type ITerminalOptions } from '../browser-terminal/index.ts';
+import type { RendererFailure } from '../browser-terminal/interfaces.ts';
 import type {
   TerminalClientFrame,
   TerminalGrid,
   TerminalServerFrame,
-} from '../protocol/index.js';
-import { applyServerFrame } from './server-frame.js';
-import { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.js';
+} from '../protocol/index.ts';
+import { applyServerFrame } from './server-frame.ts';
+import { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.ts';
 
-export { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.js';
+export { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.ts';
 
 export interface GhosttyTerminalProps {
   /** Session to attach to. Changing it tears down and re-attaches. */

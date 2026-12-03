@@ -1,4 +1,4 @@
-import type { ITheme } from '../browser-terminal/interfaces.js';
+import type { ITheme } from '../browser-terminal/interfaces.ts';
 
 /** Ported from ~/.config/ghostty/themes/ggTheme on 2026-07-29. */
 export const ggTheme: ITheme = {

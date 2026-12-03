@@ -6,20 +6,16 @@
  * the pty; attaching again cannot make a watcher type; and a link opens only when the URL parser reads an allowed
  * scheme.
  *
- * Run: bun test/watchers-and-links.test.mts
+ * Run: bun test test/watchers-and-links.test.mts
  */
 
+import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
-import { linkOpens } from "../src/browser-terminal/link-policy.js";
-import type { TerminalGrid, TerminalServerFrame } from "../src/protocol/index.js";
-import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.js";
+import { linkOpens } from "../src/browser-terminal/link-policy.ts";
+import type { TerminalGrid, TerminalServerFrame } from "../src/protocol/index.ts";
+import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
 
-let passed = 0;
-function ok(name: string): void {
-  passed++;
-  console.log(`✅ ${name}`);
-}
 
 function fakePty() {
   const resizes: TerminalGrid[] = [];
@@ -39,7 +35,7 @@ const spawned = { cols: 80, rows: 24 };
 const typist = { cols: 120, rows: 32 };
 const small = { cols: 60, rows: 20 };
 
-async function testWatcherNeverSizes(): Promise<void> {
+test("sizing: a watcher never decides, even alone; with no one else attached the grid stays", async () => {
   const { pty, resizes } = fakePty();
   const host = await TerminalSessionHost.create({ sessionId: "s1", pty, initialGeometry: spawned, policy: "smallest" });
   const watcher = fakeClient(), owner = fakeClient(), returning = fakeClient();
@@ -65,10 +61,9 @@ async function testWatcherNeverSizes(): Promise<void> {
 
   host.handle(returning.client, { kind: "attach", sessionId: "s1", viewport: small });
   assert.deepEqual(host.geometry, small, "a client that may type decides again when it attaches");
-  ok("sizing: a watcher never decides, even alone; with no one else attached the grid stays");
-}
+});
 
-async function testWatcherNeverActs(): Promise<void> {
+test("input: a watcher, or a client that never attached, never reaches the pty", async () => {
   const { pty, writes, kills } = fakePty();
   const host = await TerminalSessionHost.create({ sessionId: "s2", pty, initialGeometry: spawned });
   const owner = fakeClient(), watcher = fakeClient(), stranger = fakeClient();
@@ -88,10 +83,9 @@ async function testWatcherNeverActs(): Promise<void> {
 
   host.handle(owner.client, { kind: "input", data: "ls\r" });
   assert.deepEqual(writes, ["ls\r"], "the attached client that is not a watcher types");
-  ok("input: a watcher, or a client that never attached, never reaches the pty");
-}
+});
 
-function testLinkPolicy(): void {
+test("links: a link opens only when the URL parser reads one of the allowed schemes", () => {
   assert.equal(linkOpens("javascript:alert(1)", undefined), true, "without a list, every link opens, as before");
   const https = ["https"];
   assert.equal(linkOpens("https://example.com/a?b#c", https), true);
@@ -99,10 +93,6 @@ function testLinkPolicy(): void {
   for (const refused of ["http://example.com", "javascript:alert(1)", "data:text/html,<b>x</b>", "file:///etc/passwd", "mailto:a@example.com", "ssh://host", "not a url", "", "  https://example.com"]) {
     assert.equal(linkOpens(refused, https), refused === "  https://example.com", `${JSON.stringify(refused)} under ['https']`);
   }
-  ok("links: a link opens only when the URL parser reads one of the allowed schemes");
-}
+});
 
-await testWatcherNeverSizes();
-await testWatcherNeverActs();
-testLinkPolicy();
-console.log(`\n${passed} watchers-and-links tests passed`);
+

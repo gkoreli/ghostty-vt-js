@@ -19,17 +19,17 @@
  * the canvas renderer can do O(1) `getRow(y)` lookups.
  */
 
-import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.js";
+import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
   GhosttyRenderStateData as RenderStateData,
   GhosttyRenderStateOption as RenderStateOption,
   GhosttyRenderStateRowData as RenderStateRowData,
   GhosttyRenderStateRowOption as RenderStateRowOption,
   type GhosttyExports,
-} from "../../wasm/abi.js";
-import { createHandle } from "../../wasm/conventions.js";
-import { offsetOf, readRgb, readU8, readU16, readU32, sizeOf, writeU32 } from "../../wasm/memory.js";
-import { check } from "../../wasm/result.js";
+} from "../../wasm/abi.ts";
+import { createHandle } from "../../wasm/conventions.ts";
+import { offsetOf, readRgb, readU8, readU16, readU32, sizeOf, writeU32 } from "../../wasm/memory.ts";
+import { check } from "../../wasm/result.ts";
 import {
   CursorVisualStyle,
   GhosttyResult,
@@ -38,8 +38,8 @@ import {
   type RenderStateColors,
   type RenderStateCursor,
   RenderStateDirty,
-} from "../types.js";
-import { OWN_BACKGROUND, OWN_FOREGROUND, RowCells, RowCellsReader, packRgb } from "./row-cells.js";
+} from "../types.ts";
+import { OWN_BACKGROUND, OWN_FOREGROUND, RowCells, RowCellsReader, packRgb } from "./row-cells.ts";
 
 /**
  * Structural writer used by zero-object-churn renderers.

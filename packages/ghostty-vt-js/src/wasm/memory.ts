@@ -12,7 +12,7 @@
  * field's C names, checked by the compiler against the release's own manifest, so a misspelt field is a type error.
  */
 
-import { LAYOUTS, SIZES } from "./abi.js";
+import { LAYOUTS, SIZES } from "./abi.ts";
 
 // =============================================================================
 // Primitive reads

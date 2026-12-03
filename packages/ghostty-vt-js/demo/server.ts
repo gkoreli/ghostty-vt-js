@@ -11,9 +11,9 @@
 
 import type { ServerWebSocket } from "bun";
 
-import type { TerminalClientFrame, TerminalServerFrame } from "../src/protocol/index.js";
-import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.js";
-import { mapGhosttyShowConfig, type ResolvedGhosttyConfig } from "./ghostty-config.js";
+import type { TerminalClientFrame, TerminalServerFrame } from "../src/protocol/index.ts";
+import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
+import { mapGhosttyShowConfig, type ResolvedGhosttyConfig } from "./ghostty-config.ts";
 import index from "./index.html";
 import showcase from "./showcase.html";
 import playground from "./playground.html";

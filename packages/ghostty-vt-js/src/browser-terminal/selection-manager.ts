@@ -14,13 +14,13 @@
  * - Auto-scroll during drag selection
  */
 
-import { EventEmitter } from './event-emitter.js';
-import type { GhosttyTerminal } from './ghostty.js';
-import type { IEvent } from './interfaces.js';
-import type { ITerminalRenderer } from './renderer-interface.js';
-import type { Terminal } from './terminal.js';
-import { selectedLineText } from './selection-text.js';
-import type { GhosttyCell } from './types.js';
+import { EventEmitter } from './event-emitter.ts';
+import type { GhosttyTerminal } from './ghostty.ts';
+import type { IEvent } from './interfaces.ts';
+import type { ITerminalRenderer } from './renderer-interface.ts';
+import type { Terminal } from './terminal.ts';
+import { selectedLineText } from './selection-text.ts';
+import type { GhosttyCell } from './types.ts';
 
 // ============================================================================
 // Type Definitions

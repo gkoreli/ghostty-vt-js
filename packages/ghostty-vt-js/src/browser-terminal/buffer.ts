@@ -19,9 +19,9 @@
  * ```
  */
 
-import { EventEmitter } from './event-emitter.js';
-import type { GhosttyTerminal } from './ghostty.js';
-import { CellFlags } from './ghostty.js';
+import { EventEmitter } from './event-emitter.ts';
+import type { GhosttyTerminal } from './ghostty.ts';
+import { CellFlags } from './ghostty.ts';
 import type {
   IBuffer,
   IBufferCell,
@@ -29,9 +29,9 @@ import type {
   IBufferNamespace,
   IDisposable,
   IEvent,
-} from './interfaces.js';
-import type { Terminal } from './terminal.js';
-import type { GhosttyCell } from './types.js';
+} from './interfaces.ts';
+import type { Terminal } from './terminal.ts';
+import type { GhosttyCell } from './types.ts';
 
 // ============================================================================
 // BufferNamespace - Top-level buffer API

@@ -26,8 +26,13 @@ const defaultPolicy: ObservationPolicy = {
 
 /** Tab mutations are issued once; only their public postconditions are retried. */
 export class Workspace {
-  constructor(private readonly port: WorkspacePort, private readonly policy = defaultPolicy) {
+  private readonly port: WorkspacePort;
+  private readonly policy: typeof defaultPolicy;
+
+  constructor(port: WorkspacePort, policy = defaultPolicy) {
     if (!Number.isInteger(policy.attempts) || policy.attempts < 1) throw new Error("Observation attempts must be a positive integer");
+    this.port = port;
+    this.policy = policy;
   }
 
   inspect(): Promise<Layout> {

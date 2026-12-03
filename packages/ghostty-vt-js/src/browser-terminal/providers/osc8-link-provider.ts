@@ -15,7 +15,7 @@
  * so we just need to scan for contiguous regions with the same ID.
  */
 
-import type { IBufferRange, ILink, ILinkProvider } from '../types.js';
+import type { IBufferRange, ILink, ILinkProvider } from '../types.ts';
 
 /**
  * OSC 8 Hyperlink Provider
@@ -25,7 +25,11 @@ import type { IBufferRange, ILink, ILinkProvider } from '../types.js';
  * hyperlink_id across wrapped lines.
  */
 export class OSC8LinkProvider implements ILinkProvider {
-  constructor(private terminal: ITerminalForOSC8Provider) {}
+  private terminal: ITerminalForOSC8Provider;
+
+  constructor(terminal: ITerminalForOSC8Provider) {
+    this.terminal = terminal;
+  }
 
   /**
    * Provide all OSC 8 links on the given row

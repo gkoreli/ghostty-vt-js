@@ -6,7 +6,7 @@
  * xterm.js-compatible interfaces
  */
 
-import type { Ghostty } from './ghostty.js';
+import type { Ghostty } from './ghostty.ts';
 
 export type TerminalRendererPreference = 'canvas' | 'gpu' | 'auto';
 export type TerminalRendererBackend = 'canvas' | 'webgl2' | 'webgpu';

@@ -20,16 +20,16 @@
  * ```
  */
 
-import { BufferNamespace } from './buffer.js';
-import { EventEmitter } from './event-emitter.js';
+import { BufferNamespace } from './buffer.ts';
+import { EventEmitter } from './event-emitter.ts';
 import {
   decideSynchronizedOutputFrameHold,
-} from './frame-hold.js';
-import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.js';
-import { VtModes, type RGB } from './types.js';
-import { getGhostty } from './index.js';
-import { InputHandler, type MouseTrackingConfig } from './input-handler.js';
-import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.js';
+} from './frame-hold.ts';
+import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
+import { VtModes, type RGB } from './types.ts';
+import { getGhostty } from './index.ts';
+import { InputHandler, type MouseTrackingConfig } from './input-handler.ts';
+import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.ts';
 import type {
   ITheme,
   IBufferNamespace,
@@ -42,28 +42,28 @@ import type {
   ITerminalOptions,
   IUnicodeVersionProvider,
   RendererFailure,
-} from './interfaces.js';
-import { LinkDetector } from './link-detector.js';
-import { linkOpens } from './link-policy.js';
-import { OSC8LinkProvider } from './providers/osc8-link-provider.js';
-import { UrlRegexProvider } from './providers/url-regex-provider.js';
-import { DEFAULT_THEME, DEFAULT_FONT_FAMILY } from './renderer.js';
-import type { ITerminalRenderer } from './renderer-interface.js';
-import { createTerminalRenderer } from './gpu/create-renderer.js';
-import { SelectionManager } from './selection-manager.js';
-import type { ILink, ILinkProvider } from './types.js';
-import { decodeLatin1 } from './encoding.js';
+} from './interfaces.ts';
+import { LinkDetector } from './link-detector.ts';
+import { linkOpens } from './link-policy.ts';
+import { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
+import { UrlRegexProvider } from './providers/url-regex-provider.ts';
+import { DEFAULT_THEME, DEFAULT_FONT_FAMILY } from './renderer.ts';
+import type { ITerminalRenderer } from './renderer-interface.ts';
+import { createTerminalRenderer } from './gpu/create-renderer.ts';
+import { SelectionManager } from './selection-manager.ts';
+import type { ILink, ILinkProvider } from './types.ts';
+import { decodeLatin1 } from './encoding.ts';
 import {
   measureCellWithCanvas,
   readHostContentBox,
   TerminalGeometry,
   type GridSize,
-} from './geometry.js';
-import { installEffects, type InstalledEffects } from './vt/effects.js';
-import { pasteEncode, pasteIsSafe } from './vt/paste.js';
-import { ScrollbarOverlay } from './scrollbar-overlay.js';
-import { ViewportScroller } from './viewport-scroller.js';
-import { WriteBuffer } from './write-buffer.js';
+} from './geometry.ts';
+import { installEffects, type InstalledEffects } from './vt/effects.ts';
+import { pasteEncode, pasteIsSafe } from './vt/paste.ts';
+import { ScrollbarOverlay } from './scrollbar-overlay.ts';
+import { ViewportScroller } from './viewport-scroller.ts';
+import { WriteBuffer } from './write-buffer.ts';
 
 // ============================================================================
 // Terminal Class

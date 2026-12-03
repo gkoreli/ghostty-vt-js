@@ -53,11 +53,11 @@ import {
   GhosttyMouseFormat,
   GhosttyMouseTrackingMode,
   type GhosttyExports,
-} from "../../wasm/abi.js";
-import { createHandle, readOutput, setScalar, withMemory } from "../../wasm/conventions.js";
-import { offsetOf, sizeOf } from "../../wasm/memory.js";
-import { check } from "../../wasm/result.js";
-import type { Mods } from "../types.js";
+} from "../../wasm/abi.ts";
+import { createHandle, readOutput, setScalar, withMemory } from "../../wasm/conventions.ts";
+import { offsetOf, sizeOf } from "../../wasm/memory.ts";
+import { check } from "../../wasm/result.ts";
+import type { Mods } from "../types.ts";
 
 /** `GhosttyMouseAction` (`mouse/event.h`): `PRESS`, `RELEASE`, `MOTION`. */
 export const MouseAction = GhosttyMouseAction;

@@ -11,8 +11,8 @@
  * @internal This module is not part of the public API.
  */
 
-import { FUNCTION_ARITY, LIBRARY_VERSION, type GhosttyExports } from "./abi.js";
-import { readCString } from "./memory.js";
+import { FUNCTION_ARITY, LIBRARY_VERSION, type GhosttyExports } from "./abi.ts";
+import { readCString } from "./memory.ts";
 
 /** An instantiated module: its exports, checked against the generated ABI. */
 export interface WasmEmulatorInstance {

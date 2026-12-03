@@ -30,9 +30,9 @@
  *   engine implementation and official usage this module mirrors.
  */
 
-import type { GhosttyExports } from "../../wasm/abi.js";
-import { readOutput, withMemory } from "../../wasm/conventions.js";
-import { decodeLatin1 } from "../encoding.js";
+import type { GhosttyExports } from "../../wasm/abi.ts";
+import { readOutput, withMemory } from "../../wasm/conventions.ts";
+import { decodeLatin1 } from "../encoding.ts";
 
 /**
  * Conservative safety check for paste data. Mirrors

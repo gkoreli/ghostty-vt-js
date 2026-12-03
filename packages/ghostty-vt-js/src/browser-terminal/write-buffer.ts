@@ -70,7 +70,11 @@ export class WriteBuffer {
    *   `ghostty_terminal_vt_write` + post-parse bookkeeping). Runs only from
    *   the drain loop — never from a caller's stack.
    */
-  constructor(private readonly action: (data: WriteData) => void) {}
+  private readonly action: (data: WriteData) => void;
+
+  constructor(action: (data: WriteData) => void) {
+    this.action = action;
+  }
 
   /** Number of chunks waiting to be parsed. */
   get pending(): number {

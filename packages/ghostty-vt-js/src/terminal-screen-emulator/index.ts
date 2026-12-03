@@ -80,12 +80,12 @@
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 // Factory function
-export { createTerminalScreen } from "./emulator.js";
+export { createTerminalScreen } from "./emulator.ts";
 
 // Compile-time embedder seam. Standalone-binary builders (Bun `--compile`)
 // can pre-load the WASM bytes once at boot to bypass the on-disk search
 // that fails inside `/$bunfs/...`. See `wasm-loader.ts` for the rationale.
-export { preloadEmulatorWasm } from "./wasm-loader.js";
+export { preloadEmulatorWasm } from "./wasm-loader.ts";
 
 // Types and enums (everything a consumer needs)
 export {
@@ -103,4 +103,4 @@ export {
   type TextAttributes,
   type StyledTextSpan,
   type StyledTextLine,
-} from "./types.js";
+} from "./types.ts";

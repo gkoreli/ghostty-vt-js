@@ -1,13 +1,16 @@
 {
   "compilerOptions": {
+    // ES2024 is what every supported runtime has in full: Node 22+ and evergreen browsers.
     "target": "ES2024",
+    "lib": ["ES2024"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": ["ES2024"],
     "strict": true,
-    "esModuleInterop": true,
+    // The sources run as written: Node's type stripping and Bun execute them, and imports name the .ts files.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "rewriteRelativeImportExtensions": true,
     "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "declaration": true,
     "declarationMap": true,
