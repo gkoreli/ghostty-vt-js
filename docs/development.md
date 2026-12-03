@@ -28,6 +28,7 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 | `mise run demo:record` | Capture the showcase; see [prerequisites](media/README.md) |
 | `mise run pages:build` | Build the static playground into `dist/pages` |
 | `mise run wasm:update` | Move to the latest stable libghostty-vt release (or `-- X.Y.Z`): download and verify its signed module, move `vendor/ghostty` to its tag, regenerate `src/wasm/abi.ts` |
+| `bun scripts/update-wasm.ts --check` (in `packages/ghostty-vt-js`) | Compare `wasm/release.json` with the newest stable release. The weekly **libghostty-vt release watch** workflow runs it and opens an issue when a newer one is out |
 
 An upgrade commits the module, `wasm/release.json`, the submodule pin and the generated ABI together, with the wrappers and tests the header diff calls for. CI validates both packages; stable version changes on `main` use npm Trusted Publishing. See [releasing](releasing.md), [ADR-029](adr/029-track-libghostty-vt-stable-releases.md) and the [ADR index](adr/README.md).
 
