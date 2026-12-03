@@ -75,7 +75,8 @@ maintained release process.
   fallback, geometry, and reconnect behavior.
 - Share buffered-effect and function-table findings with the Ghostty community.
 - Follow libghostty-vt's stable releases with `mise run wasm:update`; every
-  update reviews the header diff and release notes (docs/adr/029).
+  update reviews the header diff and release notes (docs/adr/029). The weekly release watch
+  (`.github/workflows/libghostty-vt-release.yml`) opens an issue when a newer one is out.
 
 ## Newly available upstream, unwired
 

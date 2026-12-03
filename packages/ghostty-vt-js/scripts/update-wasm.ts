@@ -4,6 +4,7 @@
  *
  *   mise run wasm:update             the latest stable release, the highest vt-X.Y.Z tag
  *   mise run wasm:update -- 1.0.3    that release
+ *   bun scripts/update-wasm.ts --check   only compare: {"current":"1.0.2","latest":"1.0.3"} (the weekly release watch)
  *
  * What it does, in order, stopping at the first thing that does not check out:
  * 1. Finds the release's tag and commit on github.com/ghostty-org/ghostty.
@@ -98,6 +99,11 @@ function moduleVersion(bytes: Uint8Array<ArrayBuffer>): string {
 }
 
 const releases = stableReleases();
+if (process.argv[2] === "--check") {
+  const current = (JSON.parse(readFileSync(RECORD, "utf8")) as ReleaseRecord).version;
+  console.log(JSON.stringify({ current, latest: [...releases.keys()].toSorted(compareVersions).at(-1) ?? current }));
+  process.exit(0);
+}
 const requested = process.argv[2];
 const version = requested ?? [...releases.keys()].toSorted(compareVersions).at(-1);
 if (version === undefined) throw new Error(`No vt-X.Y.Z tag on ${REPOSITORY}.`);

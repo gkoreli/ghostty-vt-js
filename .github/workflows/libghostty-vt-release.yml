@@ -1,0 +1,78 @@
+name: libghostty-vt release watch
+
+# Weekly: is there a stable libghostty-vt release newer than wasm/release.json? Then open one issue for it. An upgrade
+# is a reviewed change (docs/adr/029: read the header diff and the release notes), so this opens an issue, not a PR.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+# One watch at a time, so two runs never open the same issue.
+concurrency:
+  group: libghostty-vt-release
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read # read wasm/release.json and the script
+      issues: write # open the upgrade issue
+    steps:
+      - name: Check out the record and the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /.mise.toml
+            /package.json
+            /packages/ghostty-vt-js/scripts/update-wasm.ts
+            /packages/ghostty-vt-js/wasm/release.json
+          sparse-checkout-cone-mode: false
+
+      - name: Install mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: true
+          install_args: bun
+          cache: true
+
+      - name: Compare with the latest stable release
+        id: compare
+        run: echo "versions=$(bun packages/ghostty-vt-js/scripts/update-wasm.ts --check)" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue for a newer release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONS: ${{ steps.compare.outputs.versions }}
+        run: |
+          set -euo pipefail
+          current=$(jq -r .current <<< "$VERSIONS")
+          latest=$(jq -r .latest <<< "$VERSIONS")
+          if [[ "$latest" == "$current" ]]; then
+            echo "On the latest stable libghostty-vt, $current."
+            exit 0
+          fi
+          title="libghostty-vt $latest is out (this package is on $current)"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"libghostty-vt $latest is out\" in:title" --json number --jq 'length')
+          if [[ "$open" != "0" ]]; then
+            echo "Already open: $title"
+            exit 0
+          fi
+          body=$(cat <<EOF
+          [libghostty-vt $latest](https://github.com/ghostty-org/ghostty/releases/tag/vt-$latest) is the newest stable release; this package runs $current.
+
+          To move to it ([ADR-029](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/adr/029-track-libghostty-vt-stable-releases.md)):
+
+          1. \`mise run wasm:update -- $latest\` downloads Ghostty's signed module, checks its signatures and checksum, moves \`vendor/ghostty\` to the tag and regenerates \`src/wasm/abi.ts\`.
+          2. Read the header changes it lists and \`vendor/ghostty/dist/doxygen/pages/release-notes.md\`; adopt what the release adds or changes.
+          3. \`mise run check\`, a CHANGELOG entry naming the release, and a pull request.
+
+          Opened by the weekly release watch (\`.github/workflows/libghostty-vt-release.yml\`).
+          EOF
+          )
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
