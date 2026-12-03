@@ -2,7 +2,7 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 
-import type { CellMetrics, TerminalGeometry } from './geometry.ts';
+import { deviceSpan, type CellMetrics, type TerminalGeometry } from './geometry.ts';
 /**
  * Canvas Renderer for Terminal Display
  *
@@ -635,10 +635,20 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Surface-space drawing (background fill, the scrollbar, which lives in the
    * gutter) must run OUTSIDE this bracket or it would be clipped away.
    */
+  /** Columns `x` to `x + count` on device pixels (`deviceSpan`): every fill's horizontal extent. */
+  private columns(x: number, count = 1): { start: number; size: number } {
+    return deviceSpan(x, count, this.metrics.width, this.devicePixelRatio);
+  }
+
+  /** Rows `y` to `y + count` on device pixels (`deviceSpan`): every fill's vertical extent. */
+  private rows(y: number, count = 1): { start: number; size: number } {
+    return deviceSpan(y, count, this.metrics.height, this.devicePixelRatio);
+  }
+
   private withGridClip(dims: { cols: number; rows: number }, draw: () => void): void {
     this.ctx.save();
     this.ctx.beginPath();
-    this.ctx.rect(0, 0, dims.cols * this.metrics.width, dims.rows * this.metrics.height);
+    this.ctx.rect(0, 0, this.columns(0, dims.cols).size, this.rows(0, dims.rows).size);
     this.ctx.clip();
     try {
       draw();
@@ -648,20 +658,18 @@ export class CanvasRenderer implements ITerminalRenderer {
   }
 
   private renderLine(line: GhosttyCell[], y: number, cols: number): void {
-    const lineY = y * this.metrics.height;
-    const lineWidth = cols * this.metrics.width;
+    const row = this.rows(y);
+    const lineWidth = this.columns(0, cols).size;
 
-    // Fill the line with the theme background — source-over, NO clearRect.
-    // Line rects are fractional (cell height × row), so both clearRect and
-    // fillRect antialias their edges. clearRect PARTIALLY clears the boundary
-    // pixel row (alpha < 1) and the following fill repaints it with partial
-    // alpha: partial × partial never returns to opaque, leaving a translucent
-    // seam at every line boundary — invisible on a dark page, glaring the
-    // moment the element behind the canvas has a color. The theme background
-    // is opaque and the surface was filled opaque at resize, so a plain
-    // composite fully covers; nothing here may punch alpha out of the surface.
+    // Fill the line with the theme background: source-over, NO clearRect.
+    // The row's edges are on device pixels (`rows()`, `deviceSpan` in
+    // geometry.ts), so the fill covers whole pixels and repaints them opaque.
+    // On fractional edges both fills antialiased: the boundary pixel kept part
+    // of what was there (faint lines after a clear), and clearRect punched
+    // alpha that the next fill could not restore (seams over a colored page).
+    // Nothing here may punch alpha out of the opaque surface filled at resize.
     this.ctx.fillStyle = this.theme.background;
-    this.ctx.fillRect(0, lineY, lineWidth, this.metrics.height);
+    this.ctx.fillRect(0, row.start, lineWidth, row.size);
 
     // PASS 1: Draw all cell backgrounds first
     // This ensures all backgrounds are painted before any text, allowing text
@@ -687,9 +695,8 @@ export class CanvasRenderer implements ITerminalRenderer {
    * complex glyphs (like Devanagari) that extend outside their cell bounds.
    */
   private renderCellBackground(cell: GhosttyCell, x: number, y: number): void {
-    const cellX = x * this.metrics.width;
-    const cellY = y * this.metrics.height;
-    const cellWidth = this.metrics.width * cell.width;
+    const column = this.columns(x, cell.width);
+    const row = this.rows(y);
 
     // Check if this cell is selected
     const isSelected = this.isInSelection(x, y);
@@ -697,7 +704,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     if (isSelected) {
       // Draw selection background (solid color, not overlay)
       this.ctx.fillStyle = this.theme.selectionBackground;
-      this.ctx.fillRect(cellX, cellY, cellWidth, this.metrics.height);
+      this.ctx.fillRect(column.start, row.start, column.size, row.size);
       return; // Selection background replaces cell background
     }
 
@@ -721,7 +728,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     const isDefaultBg = bg_r === themeBgRgb.r && bg_g === themeBgRgb.g && bg_b === themeBgRgb.b;
     if (!isDefaultBg) {
       this.ctx.fillStyle = this.rgbToCSS(bg_r, bg_g, bg_b);
-      this.ctx.fillRect(cellX, cellY, cellWidth, this.metrics.height);
+      this.ctx.fillRect(column.start, row.start, column.size, row.size);
     }
   }
 
@@ -857,22 +864,22 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Render cursor
    */
   private renderCursor(x: number, y: number): void {
-    const cursorX = x * this.metrics.width;
-    const cursorY = y * this.metrics.height;
+    const column = this.columns(x);
+    const row = this.rows(y);
 
     this.ctx.fillStyle = this.theme.cursor;
 
     switch (this.cursorStyle) {
       case 'block':
         // Full cell block
-        this.ctx.fillRect(cursorX, cursorY, this.metrics.width, this.metrics.height);
+        this.ctx.fillRect(column.start, row.start, column.size, row.size);
         // Re-draw character under cursor with cursorAccent color
         {
           const line = this.currentBuffer?.getLine(y);
           if (line?.[x]) {
             this.ctx.save();
             this.ctx.beginPath();
-            this.ctx.rect(cursorX, cursorY, this.metrics.width, this.metrics.height);
+            this.ctx.rect(column.start, row.start, column.size, row.size);
             this.ctx.clip();
             this.renderCellText(line[x], x, y, this.theme.cursorAccent);
             this.ctx.restore();
@@ -883,18 +890,13 @@ export class CanvasRenderer implements ITerminalRenderer {
       case 'underline':
         // Underline at bottom of cell
         const underlineHeight = Math.max(2, Math.floor(this.metrics.height * 0.15));
-        this.ctx.fillRect(
-          cursorX,
-          cursorY + this.metrics.height - underlineHeight,
-          this.metrics.width,
-          underlineHeight
-        );
+        this.ctx.fillRect(column.start, row.start + row.size - underlineHeight, column.size, underlineHeight);
         break;
 
       case 'bar':
         // Vertical bar at left of cell
         const barWidth = Math.max(2, Math.floor(this.metrics.width * 0.15));
-        this.ctx.fillRect(cursorX, cursorY, barWidth, this.metrics.height);
+        this.ctx.fillRect(column.start, row.start, barWidth, row.size);
         break;
     }
   }

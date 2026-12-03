@@ -8,7 +8,7 @@
 import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
-import { TerminalGeometry, readHostContentBox, type CellMetrics } from "../src/browser-terminal/geometry.ts";
+import { TerminalGeometry, deviceSpan, readHostContentBox, type CellMetrics } from "../src/browser-terminal/geometry.ts";
 
 
 const cell = (width: number, height: number): CellMetrics => ({ width, height, baseline: height * 0.8 });
@@ -213,4 +213,21 @@ test("readHostContentBox: subtracts borders alongside padding", () => {
   }
 });
 
+test("deviceSpan: fills land on device pixels, and neighbouring cells share each edge exactly", () => {
+  // A 15.6 px row at 1x: edges 0, 16, 31, 47, ... instead of 0, 15.6, 31.2, 46.8.
+  assert.deepEqual([0, 1, 2].map((row) => deviceSpan(row, 1, 15.6, 1)), [{ start: 0, size: 16 }, { start: 16, size: 15 }, { start: 31, size: 16 }]);
+  // Columns 3 and 4 of 8.4287 px cells at 2x: device edges 51 and 84.
+  assert.deepEqual(deviceSpan(3, 2, 8.4287109375, 2), { start: 25.5, size: 16.5 });
+  for (const ratio of [1, 1.25, 1.5, 2, 3]) {
+    for (const cell of [15.6, 8.4287109375, 18, 7.2]) {
+      const spans = Array.from({ length: 50 }, (_, i) => deviceSpan(i, 1, cell, ratio));
+      for (const [i, span] of spans.entries()) {
+        const edge = span.start * ratio;
+        assert.ok(Math.abs(edge - Math.round(edge)) < 1e-9, `start of cell ${i} at ${ratio}x is a device pixel`);
+        if (i > 0) assert.equal(spans[i - 1]!.start + spans[i - 1]!.size, span.start, `cell ${i} starts where cell ${i - 1} ends`);
+      }
+      assert.equal(deviceSpan(0, 50, cell, ratio).size, spans[49]!.start + spans[49]!.size, "a run of cells covers what its cells cover");
+    }
+  }
+});
 
