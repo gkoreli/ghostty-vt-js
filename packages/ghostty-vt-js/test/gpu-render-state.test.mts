@@ -90,20 +90,27 @@ async function testTypedFrameRead(): Promise<void> {
   ok('real WASM render state fills and preserves the typed frame');
 }
 
-async function testMemoryGrowthDuringBatchRead(): Promise<void> {
+async function testMemoryGrowthDuringRowRead(): Promise<void> {
   const bytes = readFileSync(join(__dirname, '../wasm/ghostty-vt.wasm'));
   const module = await compileFromBytes(bytes);
   const instance = await instantiateModule(module);
-  let grew = false;
-  const originalBatchRead = instance.exports.ghostty_render_state_row_cells_get_multi;
+  let growths = 0;
+  const originalCellRead = instance.exports.ghostty_render_state_row_cells_get;
+  const originalSelect = instance.exports.ghostty_render_state_row_cells_select;
   const exports = {
     ...instance.exports,
-    ghostty_render_state_row_cells_get_multi(...args: Parameters<typeof originalBatchRead>) {
-      const result = originalBatchRead(...args);
-      if (!grew) {
-        grew = true;
-        instance.exports.memory.grow(1);
-      }
+    // Calls in the middle of a row grow memory, which replaces the buffer every view reads; the cells after them are
+    // still decoded from the row's raw view. A select alone (a cell whose style the row already read) grows it too.
+    ghostty_render_state_row_cells_get(...args: Parameters<typeof originalCellRead>) {
+      const result = originalCellRead(...args);
+      instance.exports.memory.grow(1);
+      growths++;
+      return result;
+    },
+    ghostty_render_state_row_cells_select(...args: Parameters<typeof originalSelect>) {
+      const result = originalSelect(...args);
+      instance.exports.memory.grow(1);
+      growths++;
       return result;
     },
   };
@@ -112,16 +119,66 @@ async function testMemoryGrowthDuringBatchRead(): Promise<void> {
   const state = new RenderState({ exports });
   const frame = new GpuFrame();
 
-  terminal.write('AB');
+  terminal.write('\x1b[31mBB\x1b[0mC');
   state.updateInto(terminal.handle, frame);
 
-  assert.equal(grew, true, 'test forced linear-memory growth during a batch getter');
-  assert.equal(frame.codepoints[0], 'A'.codePointAt(0));
+  assert.ok(growths >= 3, 'test forced linear-memory growth during per-cell reads');
+  assert.equal(frame.codepoints[0], 'B'.codePointAt(0));
   assert.equal(frame.codepoints[1], 'B'.codePointAt(0));
+  assert.notEqual(frame.foregrounds[0], frame.defaultForeground, 'the styled cell read across the growth has its color');
+  assert.equal(frame.foregrounds[1], frame.foregrounds[0], 'the second cell of the style has the same color');
+  assert.equal(frame.codepoints[2], 'C'.codePointAt(0), 'the cell after the growth is read through new views');
 
   state.dispose();
   terminal.dispose();
-  ok('typed frame reads rebind WASM views after linear-memory growth');
+  ok('typed frame reads rebind WASM views after linear-memory growth mid-row');
+}
+
+/** The GPU frame and the Canvas rows read a row the same way, every cell at its own column. */
+async function testOneRowReaderForBothRenderers(): Promise<void> {
+  const ghostty = await makeGhostty();
+  const terminal = ghostty.createTerminal({ cols: 16, rows: 1, maxScrollback: 0 });
+  // Wide characters, a grapheme, two styles that alternate (the second use of each comes from the row's memo), a
+  // hyperlink, and background-only cells from an erase in a colored background.
+  terminal.write(
+    '漢字\x1b[31mr\x1b[32mg\x1b[31mr\x1b[0me\u0301\x1b]8;;https://example.com\x1b\\L\x1b]8;;\x1b\\\x1b[1;34mb\x1b[0mz\x1b[44m\x1b[K',
+  );
+  const state = terminal.renderState;
+  const frame = new GpuFrame();
+  state.updateInto(terminal.handle, frame);
+
+  const text = (x: number) => (frame.codepoints[x] ? String.fromCodePoint(frame.codepoints[x]) : '');
+  assert.deepEqual(
+    [...frame.widths.slice(0, 13)],
+    [2, 0, 2, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    'a wide cell is 2, its spacer 0',
+  );
+  assert.equal([0, 2, 4, 5, 6, 7, 8, 9, 10].map(text).join(''), '漢字rgreLbz');
+  assert.equal(frame.cellText(7), 'e\u0301', 'the grapheme keeps its combining mark');
+  assert.equal(frame.foregrounds[4], frame.foregrounds[6], 'the same style gives the same color');
+  assert.notEqual(frame.foregrounds[4], frame.foregrounds[5], 'another style gives another');
+  assert.equal(frame.foregrounds[7], frame.defaultForeground, 'an unstyled cell has the default foreground');
+  assert.equal(frame.hyperlinks[8], 1, 'the hyperlink cell says so');
+  assert.equal(frame.hyperlinks[9], 0);
+  assert.ok((frame.styles[9] & CellFlags.BOLD) !== 0, 'bold comes from the style');
+  assert.notEqual(frame.backgrounds[12], frame.defaultBackground, 'an erased cell keeps the background it was erased with');
+  assert.equal(frame.backgrounds[12], frame.backgrounds[15]);
+
+  const canvasRow = state.getRow(0)!;
+  assert.equal(canvasRow.length, 16);
+  const line = terminal.getLine(0)!;
+  assert.equal(line.map((cell) => (cell.codepoint ? String.fromCodePoint(cell.codepoint) : '')).join(''), '漢字rgreLbz', 'getLine loses no cell after the wide ones');
+  for (let x = 0; x < 16; x++) {
+    assert.equal(canvasRow[x].codepoint, frame.codepoints[x], `column ${x}: the Canvas row has the frame's codepoint`);
+    assert.equal(canvasRow[x].width, frame.widths[x], `column ${x}: and its width`);
+    assert.equal(canvasRow[x].flags, frame.styles[x], `column ${x}: and its style`);
+  }
+  assert.equal(canvasRow[7].graphemeLen, 1, 'the Canvas row counts the extra codepoint');
+  assert.equal(canvasRow[7].fg, null, 'a color the cell does not have is null for the Canvas renderer');
+  assert.notEqual(canvasRow[12].bg, null);
+
+  terminal.dispose();
+  ok('the GPU frame and the Canvas rows read every cell at its column (wide, graphemes, styles, links, backgrounds)');
 }
 
 async function testIndexedPaletteParity(): Promise<void> {
@@ -150,6 +207,7 @@ async function testIndexedPaletteParity(): Promise<void> {
 }
 
 await testTypedFrameRead();
-await testMemoryGrowthDuringBatchRead();
+await testMemoryGrowthDuringRowRead();
+await testOneRowReaderForBothRenderers();
 await testIndexedPaletteParity();
 console.log(`\n${passed} GPU render-state test passed`);

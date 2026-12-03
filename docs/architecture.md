@@ -36,6 +36,8 @@ Rendering is snapshot-based:
 2. renderer reads use that one snapshot;
 3. `endFrame()` clears dirty state.
 
+A row is read from the snapshot in one call (`ROW_DATA_CELLS_RAW`) by one reader, `vt/row-cells.ts`, for both renderers. Its packed cells are decoded with the bit positions the loaded module's manifest gives, since the ABI does not freeze them; only a style's colors, a background-only cell and extra codepoints cost further calls ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md), Decision 5).
+
 Canvas 2D is the compatibility renderer. The GPU path accelerates cell backgrounds and glyph caching while retaining the same terminal state and geometry contracts.
 
 ## Geometry ownership

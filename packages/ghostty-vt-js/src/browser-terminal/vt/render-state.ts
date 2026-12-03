@@ -21,19 +21,16 @@
 
 import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.js";
 import {
-  GhosttyCellData as CellData,
   GhosttyRenderStateData as RenderStateData,
   GhosttyRenderStateOption as RenderStateOption,
-  GhosttyRenderStateRowCellsData as RenderStateRowCellsData,
   GhosttyRenderStateRowData as RenderStateRowData,
   GhosttyRenderStateRowOption as RenderStateRowOption,
   type GhosttyExports,
 } from "../../wasm/abi.js";
 import { createHandle } from "../../wasm/conventions.js";
-import { offsetOf, readRgb, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../../wasm/memory.js";
+import { offsetOf, readRgb, readU8, readU16, readU32, sizeOf, writeU32 } from "../../wasm/memory.js";
 import { check } from "../../wasm/result.js";
 import {
-  CellWide,
   CursorVisualStyle,
   GhosttyResult,
   type RGB,
@@ -41,9 +38,8 @@ import {
   type RenderStateColors,
   type RenderStateCursor,
   RenderStateDirty,
-  styleToFlags,
 } from "../types.js";
-import { readStyle, readStyleFlagsFromView } from "./style.js";
+import { OWN_BACKGROUND, OWN_FOREGROUND, RowCells, RowCellsReader, packRgb } from "./row-cells.js";
 
 /**
  * Structural writer used by zero-object-churn renderers.
@@ -84,16 +80,6 @@ const CURSOR_POSITION_KEYS = [
   RenderStateData.CURSOR_VIEWPORT_X,
   RenderStateData.CURSOR_VIEWPORT_Y,
 ] as const;
-const ROW_CELL_KEYS = [
-  RenderStateRowCellsData.RAW,
-  RenderStateRowCellsData.GRAPHEMES_LEN,
-  RenderStateRowCellsData.HAS_STYLING,
-] as const;
-const CELL_KEYS = [CellData.CODEPOINT, CellData.WIDE, CellData.HAS_HYPERLINK] as const;
-
-function packRgb(bytes: Uint8Array, ptr: number): number {
-  return (bytes[ptr] | (bytes[ptr + 1] << 8) | (bytes[ptr + 2] << 16) | 0xff000000) >>> 0;
-}
 
 /**
  * Minimal Ghostty-shaped dependency for {@link RenderState}: the module's exports. Struct layouts are the generated
@@ -103,19 +89,6 @@ export interface RenderStateDeps {
   readonly exports: GhosttyExports;
 }
 
-/** Per-row arena slots reused for every cell in a row's cell-walk. */
-interface CellSlots {
-  /** 8-aligned u64 slot — `ghostty_render_state_row_cells_get(RAW)`. */
-  u64: number;
-  /** 3-byte RGB slot — `ghostty_render_state_row_cells_get(BG_COLOR)`. */
-  bg: number;
-  /** 3-byte RGB slot — `ghostty_render_state_row_cells_get(FG_COLOR)`. */
-  fg: number;
-  /** GhosttyStyle struct slot — `ghostty_render_state_row_cells_get(STYLE)`. */
-  style: number;
-  /** Size of the GhosttyStyle struct, cached so we don't re-introspect per cell. */
-  styleSize: number;
-}
 
 interface MemoryViews {
   buffer: ArrayBuffer;
@@ -169,17 +142,16 @@ export class RenderState {
   /** Effective colors after `update()`. */
   private _colors: RenderStateColors | null = null;
 
-  /** Cached row iterator and row-cells iterator handles, allocated lazily. */
+  /** Cached row iterator handle, allocated lazily. */
   private rowIter?: number;
-  private rowCells?: number;
+  /** Reads each row's cells in bulk (`ROW_DATA_CELLS_RAW`), for the frame and for the Canvas rows alike. */
+  private readonly rowReader: RowCellsReader;
+  /** The row being read, reused for every row. */
+  private readonly decodedRow = new RowCells();
 
   /** Long-lived scratch slots for keyed `render_state_get` reads. */
   private readonly scratch: ScratchPool;
-  /**
-   * Per-frame arena for cell-walk scratch. Reset at the start of every
-   * `refreshRows()` so the row-cells loop reuses one buffer for all
-   * cells instead of alloc/free per cell (audit B7).
-   */
+  /** Per-frame arena for the frame's scalar reads, reset at the start of every `updateInto()`. */
   private readonly cellArena: FrameArena;
   /**
    * Long-lived `GhosttyRenderStateColors` struct buffer, reused every frame
@@ -187,8 +159,6 @@ export class RenderState {
    * allocating fresh on every `update()` is pure churn.
    */
   private _colorsBuf?: { ptr: number; size: number };
-  /** Reusable caller-owned buffer for multi-codepoint grapheme reads. */
-  private _graphemeBuf?: { ptr: number; capacity: number };
   /** Reusable `[keys][value pointers][written]` storage for batch getters. */
   private _batchBuf?: { ptr: number; capacity: number };
   /** Current views, refreshed only after `memory.grow()` replaces the buffer. */
@@ -201,6 +171,7 @@ export class RenderState {
     this.scratch = new ScratchPool(deps.exports);
     this.cellArena = new FrameArena(deps.exports, 256);
     this.handle = createHandle(deps.exports, "ghostty_render_state_new", (slot) => deps.exports.ghostty_render_state_new(0, slot));
+    this.rowReader = new RowCellsReader(deps.exports);
   }
 
   /**
@@ -240,8 +211,9 @@ export class RenderState {
    * Sync directly into caller-owned struct-of-arrays storage.
    *
    * Unlike {@link update}, this path never constructs `RenderCell`, `Style`,
-   * or RGB objects. It uses the official iterator + batch getters and copies
-   * borrowed grapheme data before the next render-state update.
+   * or RGB objects. Each dirty row is read in one call (`ROW_DATA_CELLS_RAW`,
+   * `vt/row-cells.ts`), and borrowed grapheme data is copied before the next
+   * render-state update.
    */
   updateInto(terminalHandle: number, target: RenderFrameWriter): RenderStateDirty {
     this.assertAlive();
@@ -250,11 +222,9 @@ export class RenderState {
       this.deps.exports.ghostty_render_state_update(this.handle, terminalHandle),
     );
 
-    const styleSize = sizeOf("GhosttyStyle");
     this.cellArena.reset();
-    // Fixed slots plus batch key/value arrays. Grapheme payload uses its own
-    // growable buffer so arena growth can never invalidate these pointers.
-    this.cellArena.reserve(styleSize + 256);
+    // Fixed slots for the frame's scalar reads.
+    this.cellArena.reserve(64);
 
     const colsPtr = this.cellArena.borrow(2, 2);
     const rowsPtr = this.cellArena.borrow(2, 2);
@@ -281,8 +251,6 @@ export class RenderState {
     // Initialize every lazy iterator/scratch handle before caching memory
     // views. Their first allocation may grow WASM memory and detach old views.
     const iter = this.rebindRowIter();
-    const cellsHandle = this.ensureRowCells();
-    const rowCellsPtr = this.rowCellsContainerPtr();
     let views = this.memoryViews();
     this._cols = views.data.getUint16(colsPtr, true);
     this._rows = views.data.getUint16(rowsPtr, true);
@@ -348,20 +316,7 @@ export class RenderState {
     };
 
     const rowDirtyPtr = this.cellArena.borrow(1);
-    const rawPtr = this.cellArena.borrow(8, 8);
-    const graphemeLenPtr = this.cellArena.borrow(4, 4);
-    const hasStylingPtr = this.cellArena.borrow(1);
-    const codepointPtr = this.cellArena.borrow(4, 4);
-    const widePtr = this.cellArena.borrow(4, 4);
-    const hyperlinkPtr = this.cellArena.borrow(1);
-    const fgPtr = this.cellArena.borrow(3);
-    const bgPtr = this.cellArena.borrow(3);
-    const stylePtr = this.cellArena.borrow(styleSize, 4);
-    // GhosttyCodepointBuffer { uint32_t *ptr; uint32_t cap; uint32_t len; } for GRAPHEMES_BUF (1.0).
-    const codepointBufferPtr = this.cellArena.borrow(sizeOf("GhosttyCodepointBuffer"), 4);
-    const rowCellValues = [rawPtr, graphemeLenPtr, hasStylingPtr] as const;
-    const cellValues = [codepointPtr, widePtr, hyperlinkPtr] as const;
-
+    const row = this.decodedRow;
     let y = 0;
     while (this.deps.exports.ghostty_render_state_row_iterator_next(iter) !== 0 && y < this._rows) {
       views = this.memoryViews();
@@ -373,121 +328,9 @@ export class RenderState {
       views = this.memoryViews();
       const rowDirty = fullRedraw || views.bytes[rowDirtyPtr] !== 0;
       target.dirtyRows[y] = rowDirty ? 1 : 0;
-      if (!rowDirty) {
-        y++;
-        continue;
-      }
-
-      checkResult(
-        "ghostty_render_state_row_get(CELLS)",
-        this.deps.exports.ghostty_render_state_row_get(
-          iter,
-          RenderStateRowData.CELLS,
-          rowCellsPtr,
-        ),
-      );
-
-      let x = 0;
-      while (
-        this.deps.exports.ghostty_render_state_row_cells_next(cellsHandle) !== 0 &&
-        x < this._cols
-      ) {
-        views = this.memoryViews();
-        this.callMulti(
-          this.deps.exports.ghostty_render_state_row_cells_get_multi,
-          cellsHandle,
-          ROW_CELL_KEYS,
-          rowCellValues,
-        );
-
-        views = this.memoryViews();
-        const rawCell = views.data.getBigUint64(rawPtr, true);
-        this.callMulti(
-          this.deps.exports.ghostty_cell_get_multi,
-          rawCell,
-          CELL_KEYS,
-          cellValues,
-        );
-
-        views = this.memoryViews();
-        const index = y * this._cols + x;
-        target.codepoints[index] = views.data.getUint32(codepointPtr, true);
-        const wide = views.data.getUint32(widePtr, true) as CellWide;
-        target.widths[index] =
-          wide === CellWide.WIDE
-            ? 2
-            : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD
-              ? 0
-              : 1;
-        target.hyperlinks[index] = views.bytes[hyperlinkPtr] !== 0 ? 1 : 0;
-
-        const fgResult = this.deps.exports.ghostty_render_state_row_cells_get(
-          cellsHandle,
-          RenderStateRowCellsData.FG_COLOR,
-          fgPtr,
-        );
-        const bgResult = this.deps.exports.ghostty_render_state_row_cells_get(
-          cellsHandle,
-          RenderStateRowCellsData.BG_COLOR,
-          bgPtr,
-        );
-        views = this.memoryViews();
-        target.foregrounds[index] =
-          fgResult === GhosttyResult.SUCCESS ? packRgb(views.bytes, fgPtr) : target.defaultForeground;
-        target.backgrounds[index] =
-          bgResult === GhosttyResult.SUCCESS ? packRgb(views.bytes, bgPtr) : target.defaultBackground;
-
-        let flags = 0;
-        if (views.bytes[hasStylingPtr] !== 0) {
-          // GhosttyStyle is a frozen 16-byte struct since 1.0, with no size field: zeroing is all it needs.
-          views.bytes.fill(0, stylePtr, stylePtr + styleSize);
-          const styleResult = this.deps.exports.ghostty_render_state_row_cells_get(
-            cellsHandle,
-            RenderStateRowCellsData.STYLE,
-            stylePtr,
-          );
-          views = this.memoryViews();
-          if (styleResult === GhosttyResult.SUCCESS) {
-            flags = readStyleFlagsFromView(views.data, stylePtr);
-          }
-        }
-        target.styles[index] = flags;
-
-        const graphemeLength = views.data.getUint32(graphemeLenPtr, true);
-        if (graphemeLength > 1) {
-          const graphemePtr = this.ensureGraphemeBuffer(graphemeLength);
-          views = this.memoryViews();
-          views.data.setUint32(codepointBufferPtr + offsetOf("GhosttyCodepointBuffer", "ptr"), graphemePtr, true);
-          views.data.setUint32(codepointBufferPtr + offsetOf("GhosttyCodepointBuffer", "cap"), graphemeLength, true);
-          views.data.setUint32(codepointBufferPtr + offsetOf("GhosttyCodepointBuffer", "len"), 0, true);
-          checkResult(
-            "ghostty_render_state_row_cells_get(GRAPHEMES_BUF)",
-            this.deps.exports.ghostty_render_state_row_cells_get(
-              cellsHandle,
-              RenderStateRowCellsData.GRAPHEMES_BUF,
-              codepointBufferPtr,
-            ),
-          );
-          views = this.memoryViews();
-          target.setGrapheme(index, views.words, graphemePtr >>> 2, graphemeLength);
-        } else {
-          target.graphemeOffsets[index] = 0;
-          target.graphemeLengths[index] = 0;
-        }
-        x++;
-      }
-
-      while (x < this._cols) {
-        const index = y * this._cols + x;
-        target.codepoints[index] = 0;
-        target.widths[index] = 1;
-        target.foregrounds[index] = target.defaultForeground;
-        target.backgrounds[index] = target.defaultBackground;
-        target.styles[index] = 0;
-        target.hyperlinks[index] = 0;
-        target.graphemeOffsets[index] = 0;
-        target.graphemeLengths[index] = 0;
-        x++;
+      if (rowDirty) {
+        this.rowReader.read(iter, this._cols, row);
+        writeRow(row, y * this._cols, target);
       }
       y++;
     }
@@ -571,9 +414,7 @@ export class RenderState {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
-    if (this.rowCells !== undefined) {
-      this.deps.exports.ghostty_render_state_row_cells_free(this.rowCells);
-    }
+    this.rowReader.dispose();
     if (this.rowIter !== undefined) {
       this.deps.exports.ghostty_render_state_row_iterator_free(this.rowIter);
     }
@@ -582,10 +423,6 @@ export class RenderState {
     if (this._colorsBuf) {
       freeBytes(this.deps.exports, this._colorsBuf.ptr, this._colorsBuf.size);
       this._colorsBuf = undefined;
-    }
-    if (this._graphemeBuf) {
-      freeBytes(this.deps.exports, this._graphemeBuf.ptr, this._graphemeBuf.capacity * 4);
-      this._graphemeBuf = undefined;
     }
     if (this._batchBuf) {
       freeBytes(this.deps.exports, this._batchBuf.ptr, this._batchBuf.capacity);
@@ -697,161 +534,24 @@ export class RenderState {
     // or padding mid-resize.
     const cols = this._cols;
     const rows = this._rows;
-
-    // Reset row container length.
     if (this.rowCache.length !== rows) {
       this.rowCache = Array.from({ length: rows }, () => ({ dirty: false, cells: [] }));
     }
 
     const iter = this.rebindRowIter();
-    const cellsHandle = this.ensureRowCells();
     const memory = this.deps.exports.memory;
-    const u8Ptr = this.scratchU8Ptr();
-    const u32Ptr = this.scratchU32Ptr();
-
-    // Frame contract: rewind the cell arena once per refresh — every per-cell
-    // borrow (u64 raw, bg/fg RGB, style struct) reuses the same backing
-    // buffer instead of alloc/free per iteration (audit B7).
-    this.cellArena.reset();
-    const styleSize = sizeOf("GhosttyStyle");
-    // Pre-reserve the full per-row slot footprint up-front. If we instead let
-    // the arena grow mid-borrow, the earlier pointers (u64/bg/fg) would land
-    // in a freed buffer — by the time we'd write the BG_COLOR result, that
-    // pointer would alias released WASM memory.
-    // 8 (aligned u64) + 3 (bg) + 3 (fg) + 4-aligned style + slack for alignment.
-    this.cellArena.reserve(8 + 3 + 3 + 4 + styleSize);
-    const cellSlots: CellSlots = {
-      u64: this.cellArena.borrow(8, 8),
-      bg: this.cellArena.borrow(3),
-      fg: this.cellArena.borrow(3),
-      style: this.cellArena.borrow(styleSize, 4),
-      styleSize,
-    };
-
+    const dirtyPtr = this.scratchU8Ptr();
+    const row = this.decodedRow;
     let y = 0;
-    while (this.deps.exports.ghostty_render_state_row_iterator_next(iter) !== 0) {
-      if (y >= rows) break;
-      const row = this.rowCache[y];
-
-      // Row dirty flag.
-      new Uint8Array(memory.buffer)[u8Ptr] = 0;
-      this.deps.exports.ghostty_render_state_row_get(iter, RenderStateRowData.DIRTY, u8Ptr);
-      row.dirty = readU8(memory, u8Ptr) !== 0;
-
-      // Populate row cells iterator from the row.
-      this.deps.exports.ghostty_render_state_row_get(iter, RenderStateRowData.CELLS, this.rowCellsContainerPtr());
-      // The row_get with CELLS data kind populates the pre-allocated cells handle.
-
-      row.cells = this.readRowCells(cellsHandle, cols, u8Ptr, u32Ptr, cellSlots);
+    while (this.deps.exports.ghostty_render_state_row_iterator_next(iter) !== 0 && y < rows) {
+      const cached = this.rowCache[y];
+      new Uint8Array(memory.buffer)[dirtyPtr] = 0;
+      this.deps.exports.ghostty_render_state_row_get(iter, RenderStateRowData.DIRTY, dirtyPtr);
+      cached.dirty = readU8(memory, dirtyPtr) !== 0;
+      this.rowReader.read(iter, cols, row);
+      cached.cells = renderCellsOf(row);
       y++;
     }
-  }
-
-  /**
-   * Read cells from a row-cells iterator into a flat array.
-   *
-   * Walks the iterator with `_next()`, and for each cell pulls:
-   * - RAW (cell value, opaque uint64) → codepoint + width via `cell_get`
-   * - STYLE → flags
-   * - GRAPHEMES_LEN → graphemeLen (extras = total - 1)
-   * - BG_COLOR / FG_COLOR → resolved RGB or null
-   * - HAS_HYPERLINK via cell_get → hyperlinkId 0/1
-   */
-  private readRowCells(cells: number, cols: number, u8Ptr: number, u32Ptr: number, slots: CellSlots): RenderCell[] {
-    const memory = this.deps.exports.memory;
-    const result: RenderCell[] = [];
-
-    let x = 0;
-    while (this.deps.exports.ghostty_render_state_row_cells_next(cells) !== 0) {
-      if (x >= cols) break;
-
-      // Pull RAW cell value (u64) — pre-borrowed slot, reused per cell.
-      const u64Ptr = slots.u64;
-      const memView = new DataView(memory.buffer);
-      memView.setUint32(u64Ptr, 0, true);
-      memView.setUint32(u64Ptr + 4, 0, true);
-      this.deps.exports.ghostty_render_state_row_cells_get(cells, RenderStateRowCellsData.RAW, u64Ptr);
-      const rawCell = readU64(memory, u64Ptr);
-
-      // Codepoint via cell_get.
-      let codepoint = 0;
-      writeU32(memory, u32Ptr, 0);
-      const cellResult = this.deps.exports.ghostty_cell_get(rawCell, CellData.CODEPOINT, u32Ptr);
-      if (cellResult === GhosttyResult.SUCCESS) codepoint = readU32(memory, u32Ptr);
-
-      // Width via cell_get(WIDE).
-      let width = 1;
-      writeU32(memory, u32Ptr, 0);
-      const wideResult = this.deps.exports.ghostty_cell_get(rawCell, CellData.WIDE, u32Ptr);
-      if (wideResult === GhosttyResult.SUCCESS) {
-        const wide = readU32(memory, u32Ptr) as CellWide;
-        width = wide === CellWide.WIDE ? 2 : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD ? 0 : 1;
-      }
-
-      // Hyperlink (boolean) — VT_NOTE: stable per-URI ids would require a JS-side intern table.
-      let hyperlinkId = 0;
-      new Uint8Array(memory.buffer)[u8Ptr] = 0;
-      if (
-        this.deps.exports.ghostty_cell_get(rawCell, CellData.HAS_HYPERLINK, u8Ptr) === GhosttyResult.SUCCESS &&
-        readU8(memory, u8Ptr) !== 0
-      ) {
-        hyperlinkId = 1;
-      }
-
-      // Graphemes len: result includes base codepoint, so extras = total - 1.
-      let graphemeLen = 0;
-      writeU32(memory, u32Ptr, 0);
-      const gLenResult = this.deps.exports.ghostty_render_state_row_cells_get(
-        cells,
-        RenderStateRowCellsData.GRAPHEMES_LEN,
-        u32Ptr,
-      );
-      if (gLenResult === GhosttyResult.SUCCESS) {
-        const total = readU32(memory, u32Ptr);
-        graphemeLen = total > 0 ? total - 1 : 0;
-      }
-
-      // Resolved BG / FG RGB — pre-borrowed slots in the per-row arena.
-      // INVALID_VALUE means "no explicit color".
-      const bgPtr = slots.bg;
-      const bgResult = this.deps.exports.ghostty_render_state_row_cells_get(
-        cells,
-        RenderStateRowCellsData.BG_COLOR,
-        bgPtr,
-      );
-      const bg = bgResult === GhosttyResult.SUCCESS ? readRgb(memory, bgPtr) : null;
-
-      const fgPtr = slots.fg;
-      const fgResult = this.deps.exports.ghostty_render_state_row_cells_get(
-        cells,
-        RenderStateRowCellsData.FG_COLOR,
-        fgPtr,
-      );
-      const fg = fgResult === GhosttyResult.SUCCESS ? readRgb(memory, fgPtr) : null;
-
-      // Flags from STYLE — pre-borrowed slot, re-zeroed per cell (a frozen struct since 1.0, with no size field).
-      const stylePtr = slots.style;
-      new Uint8Array(memory.buffer, stylePtr, slots.styleSize).fill(0);
-      let flags = 0;
-      if (
-        this.deps.exports.ghostty_render_state_row_cells_get(cells, RenderStateRowCellsData.STYLE, stylePtr) ===
-        GhosttyResult.SUCCESS
-      ) {
-        const style = readStyle(memory, stylePtr);
-        flags = styleToFlags(style);
-      }
-
-      result.push({ codepoint, fg, bg, flags, width, hyperlinkId, graphemeLen });
-
-      x += Math.max(1, width === 0 ? 1 : width);
-    }
-
-    // Pad with empty cells if the iterator finished early.
-    while (result.length < cols) {
-      result.push({ codepoint: 0, fg: null, bg: null, flags: 0, width: 1, hyperlinkId: 0, graphemeLen: 0 });
-    }
-
-    return result;
   }
 
   // ─── Internal: handle/scratch lifecycle ────────────────────────────────
@@ -889,22 +589,6 @@ export class RenderState {
     return iter;
   }
 
-  private ensureRowCells(): number {
-    if (this.rowCells !== undefined) return this.rowCells;
-    const ex = this.deps.exports;
-    this.rowCells = createHandle(ex, "ghostty_render_state_row_cells_new", (slot) => ex.ghostty_render_state_row_cells_new(0, slot));
-    return this.rowCells;
-  }
-
-  /**
-   * Return a pointer storing the row-cells handle, used as the `out` parameter
-   * for `row_get(CELLS)` which expects to populate the existing cells handle.
-   */
-  private rowCellsContainerPtr(): number {
-    const u32Ptr = this.scratchU32Ptr();
-    writeU32(this.deps.exports.memory, u32Ptr, this.ensureRowCells());
-    return u32Ptr;
-  }
 
   private scratchU8Ptr(): number {
     return this.scratch.u8();
@@ -958,20 +642,6 @@ export class RenderState {
     return this._memoryViews;
   }
 
-  private ensureGraphemeBuffer(codepoints: number): number {
-    if (this._graphemeBuf && this._graphemeBuf.capacity >= codepoints) {
-      return this._graphemeBuf.ptr;
-    }
-    if (this._graphemeBuf) {
-      freeBytes(this.deps.exports, this._graphemeBuf.ptr, this._graphemeBuf.capacity * 4);
-    }
-    let capacity = this._graphemeBuf?.capacity ?? 8;
-    while (capacity < codepoints) capacity *= 2;
-    const ptr = allocZeroedBytes(this.deps.exports, capacity * 4);
-    this._graphemeBuf = { ptr, capacity };
-    return ptr;
-  }
-
   private ensureBatchBuffer(bytes: number): number {
     if (this._batchBuf && this._batchBuf.capacity >= bytes) return this._batchBuf.ptr;
     if (this._batchBuf) {
@@ -983,4 +653,48 @@ export class RenderState {
     this._batchBuf = { ptr, capacity };
     return ptr;
   }
+}
+
+/** Copy a decoded row into the frame at `base`, with the frame's default colors where a cell has none of its own. */
+function writeRow(row: RowCells, base: number, target: RenderFrameWriter): void {
+  for (let x = 0; x < row.columns; x++) {
+    const index = base + x;
+    const own = row.ownColors[x];
+    target.codepoints[index] = row.codepoints[x];
+    target.widths[index] = row.widths[x];
+    target.hyperlinks[index] = row.hyperlinks[x];
+    target.styles[index] = row.styles[x];
+    target.foregrounds[index] = own & OWN_FOREGROUND ? row.foregrounds[x] : target.defaultForeground;
+    target.backgrounds[index] = own & OWN_BACKGROUND ? row.backgrounds[x] : target.defaultBackground;
+    const graphemeLength = row.graphemeLengths[x];
+    if (graphemeLength > 1) {
+      target.setGrapheme(index, row.graphemeCodepoints, row.graphemeStarts[x], graphemeLength);
+    } else {
+      target.graphemeOffsets[index] = 0;
+      target.graphemeLengths[index] = 0;
+    }
+  }
+}
+
+function rgbOf(packed: number): RGB {
+  return { r: packed & 0xff, g: (packed >>> 8) & 0xff, b: (packed >>> 16) & 0xff };
+}
+
+/** A decoded row as the Canvas renderer's cells: `null` for a color the cell does not have, extra codepoints counted. */
+function renderCellsOf(row: RowCells): RenderCell[] {
+  const cells = new Array<RenderCell>(row.columns);
+  for (let x = 0; x < row.columns; x++) {
+    const own = row.ownColors[x];
+    const graphemeLength = row.graphemeLengths[x];
+    cells[x] = {
+      codepoint: row.codepoints[x],
+      fg: own & OWN_FOREGROUND ? rgbOf(row.foregrounds[x]) : null,
+      bg: own & OWN_BACKGROUND ? rgbOf(row.backgrounds[x]) : null,
+      flags: row.styles[x],
+      width: row.widths[x],
+      hyperlinkId: row.hyperlinks[x],
+      graphemeLen: graphemeLength > 0 ? graphemeLength - 1 : 0,
+    };
+  }
+  return cells;
 }

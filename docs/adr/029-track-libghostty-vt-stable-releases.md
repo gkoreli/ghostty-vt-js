@@ -99,6 +99,23 @@ loader says only where the bytes come from (a file for Node and Bun, a URL for t
 and the cursor position, then writes the cursor's CUP itself, last (ADR-027's amendment: the formatter's DECSTBM after
 its CUP still moves the cursor home at `vt-1.0.2`). Tab stops return, fixed upstream.
 
+## Decision 5: A row is read in one call, and its bit positions are the module's
+
+The GPU frame and the Canvas rows read the render state through one reader, `vt/row-cells.ts`, a row at a time with
+`GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW` ([`74a233b54`](https://github.com/ghostty-org/ghostty/commit/74a233b54):
+"full-screen text read, per cell: 7.5 ns → 0.7 ns" on wasm). A packed cell gives the codepoint, width, hyperlink and
+style id; only a style this row has not read yet, a background-only cell and extra codepoints need the per-cell
+iterator. Style ids belong to a page and a row is in one page, so a style read once serves the rest of its row.
+
+`render.h` says of the packed cell: "Bit positions aren't protected by ABI, so callers should parse them out of the
+manifest from `ghostty_type_json`." So the reader takes them from the loaded module's manifest at run time
+(`wasm/manifest.ts`, once per instance), unlike struct layouts, which the ABI freezes and Decision 2 generates. Any 1.x
+module the loader accepts then decodes right.
+
+Measured with `scripts/bench-render-state.ts` (200×50, full frames): plain text 144.8 → 13.3 ns per cell against
+0.9.0, a style per word 196.7 → 70.1, an agent's UI 151.6 → 44.2 (`docs/performance.md`). Reading by column also ends
+a fault of the old Canvas row reader, which counted a wide character's column twice and dropped a row's last cells.
+
 ## Consequences
 
 - An upgrade within 1.x is `mise run wasm:update -- 1.x.y`, a review of the generated diff (additions only, by the ABI
