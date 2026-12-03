@@ -30,10 +30,9 @@
  *   engine implementation and official usage this module mirrors.
  */
 
-import type { GhosttyWasmExports } from "../../wasm/exports.js";
-import { withBytes } from "../../wasm/alloc.js";
+import type { GhosttyExports } from "../../wasm/abi.js";
+import { readOutput, withMemory } from "../../wasm/conventions.js";
 import { decodeLatin1 } from "../encoding.js";
-import { GhosttyResult } from "../types.js";
 
 /**
  * Conservative safety check for paste data. Mirrors
@@ -43,10 +42,10 @@ import { GhosttyResult } from "../types.js";
  * sequence — regardless of current terminal state. Intended for UI-level
  * "are you sure?" prompts; {@link pasteEncode} sanitizes independently.
  */
-export function pasteIsSafe(exports: GhosttyWasmExports, data: string): boolean {
+export function pasteIsSafe(exports: GhosttyExports, data: string): boolean {
   const bytes = new TextEncoder().encode(data);
   if (bytes.length === 0) return true;
-  return withBytes(exports, bytes.length, (ptr) => {
+  return withMemory(exports, bytes.length, (ptr) => {
     new Uint8Array(exports.memory.buffer, ptr, bytes.length).set(bytes);
     return exports.ghostty_paste_is_safe(ptr, bytes.length) !== 0;
   });
@@ -62,37 +61,20 @@ export function pasteIsSafe(exports: GhosttyWasmExports, data: string): boolean 
  * bracket overhead), and on `OUT_OF_SPACE` we retry with the engine-reported
  * required size. Returns a latin1 "binary string" ready for `onData`.
  */
-export function pasteEncode(exports: GhosttyWasmExports, data: string, bracketed: boolean): string {
+export function pasteEncode(exports: GhosttyExports, data: string, bracketed: boolean): string {
   const input = new TextEncoder().encode(data);
-  // NOTE: the engine mutates the input buffer in place (unsafe-byte
-  // stripping) — we upload a copy per call, so that's invisible to callers.
-  const attempt = (bufLen: number): { result: number; out: string; needed: number } =>
-    withBytes(exports, input.length + bufLen + 8, (base) => {
-      const dataPtr = base;
-      const bufPtr = base + input.length;
-      const writtenPtr = base + input.length + bufLen;
-      new Uint8Array(exports.memory.buffer, dataPtr, input.length).set(input);
-      const result = exports.ghostty_paste_encode(
-        dataPtr,
-        input.length,
-        bracketed ? 1 : 0,
-        bufPtr,
-        bufLen,
-        writtenPtr,
-      );
-      const written = new DataView(exports.memory.buffer).getUint32(writtenPtr, true);
-      if (result !== GhosttyResult.SUCCESS) {
-        return { result, out: "", needed: written };
-      }
-      return { result, out: decodeLatin1(new Uint8Array(exports.memory.buffer, bufPtr, written)), needed: 0 };
-    });
-
-  // First pass: input size + bracket overhead ("\x1b[200~" + "\x1b[201~" = 12 bytes).
-  const first = attempt(input.length + 12);
-  if (first.result === GhosttyResult.SUCCESS) return first.out;
-  if (first.result === GhosttyResult.OUT_OF_SPACE) {
-    const second = attempt(first.needed);
-    if (second.result === GhosttyResult.SUCCESS) return second.out;
-  }
-  throw new Error(`ghostty_paste_encode failed: ${first.result}`);
+  return withMemory(exports, input.length, (dataPtr) => {
+    const encoded = readOutput(
+      exports,
+      "ghostty_paste_encode",
+      (buf, bufLen, outWritten) => {
+        // The engine strips unsafe bytes from the input in place, so each attempt starts from a fresh copy.
+        if (input.length > 0) new Uint8Array(exports.memory.buffer, dataPtr, input.length).set(input);
+        return exports.ghostty_paste_encode(dataPtr, input.length, bracketed ? 1 : 0, buf, bufLen, outWritten);
+      },
+      // The input and the bracket sequences, "\x1b[200~" and "\x1b[201~": enough the first time.
+      input.length + 12,
+    );
+    return decodeLatin1(encoded);
+  });
 }

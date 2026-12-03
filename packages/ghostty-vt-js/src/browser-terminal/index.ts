@@ -37,7 +37,7 @@ let ghosttyInstance: Ghostty | null = null;
 export async function init(): Promise<void> {
   if (ghosttyInstance) return;
   const inst = await loadGhosttyWasm();
-  ghosttyInstance = Ghostty.fromInstance({ exports: inst.exports, typeLayouts: inst.typeLayouts });
+  ghosttyInstance = Ghostty.fromInstance({ exports: inst.exports });
 }
 
 /**

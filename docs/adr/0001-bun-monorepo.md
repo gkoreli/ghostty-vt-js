@@ -65,7 +65,7 @@ Its executable keeps the MCP SDK, Zod, and `@gkoreli/ghostty-vt-js` as normal pa
 
 ## Upstream ownership
 
-`vendor/ghostty` stays at the repository root as one full-history submodule pinned to an explicit commit. The root mise tasks update, audit, and rebuild `packages/ghostty-vt-js/wasm/ghostty-vt.wasm`. Workspaces never carry separate Ghostty copies.
+`vendor/ghostty` stays at the repository root as one full-history submodule pinned to an explicit commit, since [ADR-029](029-track-libghostty-vt-stable-releases.md) the commit of a libghostty-vt release tag. The root `mise run wasm:update` task moves the pin and `packages/ghostty-vt-js/wasm/ghostty-vt.wasm`, the release's signed module, together. Workspaces never carry separate Ghostty copies.
 
 ## Alternatives considered
 

@@ -9,6 +9,35 @@ patch = fixes).
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [Unreleased]
+
+### Changed
+
+- **The engine is libghostty-vt 1.0.2**, the latest release of its first stable line, and the WebAssembly module is
+  the release's own `ghostty-vt-1.0.2-small.wasm`, byte for byte: built, signed and published by Ghostty, checked here
+  against its minisign signature and `SHA256SUMS`. `wasm/release.json`, shipped in the package, records the release,
+  its tag and commit and the module's SHA-256. Until now the module was built here with Zig from a commit on Ghostty's
+  `main` (`09557e91d`, 2026-08-10). Decision record: docs/adr/029.
+- The C ABI layer is generated from the release (`src/wasm/abi.ts`, `scripts/generate-abi.ts`): every exported
+  function typed for WebAssembly, every enum, the integer `#define`s, every struct layout and size and every callback
+  signature, from the module's own manifest (`ghostty_type_json()`) and the headers at its tag. The loader checks
+  each export's parameter count and refuses a module of another major version. Run-time layout discovery and the
+  hand-copied enums are removed; `test/release.test.mts` checks the module against its record and the ABI against
+  the module.
+- `Ghostty.fromInstance({ exports })` and `new RenderState({ exports })` no longer take `typeLayouts`, and a loaded
+  instance carries the module's `version` instead.
+- The enums `browser-terminal` exports (`GhosttyResult`, `KeyEncoderOption`, `Key`, `CellWide`, `Mods`, …) are frozen
+  objects of the engine's own values instead of TypeScript enums. Every name is kept. Two sets of values moved in 1.0:
+  `GhosttyResult`'s errors are negative, and `KeyEncoderOption` starts at 1. Code that uses the names is unaffected;
+  code that used the numbers, or an enum's reverse mapping, is not.
+- `replay()` carries tab stops too: the formatter's tab-stop fix (`e523cf810`) is in 1.0.
+- Rendering and replay get the formatter's fixes since the old pin: a pending wrap, the cursor in origin mode, blank
+  cells and erased backgrounds, and each cell's hyperlink (docs/adr/027, amendment of 2026-12-03).
+- Kitty inline graphics is documented as out of reach: no wasm32-freestanding build of libghostty-vt includes it,
+  ours before included ("Kitty graphics need a clock", libghostty-vt `features.md`).
+- `mise run wasm:update` moves to a release (the latest stable, or `-- X.Y.Z`): it verifies the module, moves
+  `vendor/ghostty` to the release's tag and regenerates the ABI. `mise run wasm:build` and the Zig toolchain are gone.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

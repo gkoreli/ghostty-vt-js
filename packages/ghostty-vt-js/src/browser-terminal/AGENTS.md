@@ -100,19 +100,26 @@ vendor/ghostty@4c725242b brought the `PWD_CHANGED` effect (OSC 7 / 9;9 /
 `ENQUIRY` / `XTVERSION` / `SIZE` / `COLOR_SCHEME` / `DEVICE_ATTRIBUTES` /
 `CLIPBOARD_WRITE` (OSC 52, added upstream 2026-07) are
 value-producing effects (callback returns a value / fills a struct that the
-engine encodes). Same installation pattern + struct writes via
-`type-layouts.ts`. Add one at a time, each with a test in
+engine encodes). Same installation pattern + struct writes at the generated
+`offsetOf()` offsets (`src/wasm/memory.ts`, from `src/wasm/abi.ts`). Add one at a time, each with a test in
 `test/browser-terminal-effects.test.mts`. The DA1 feature set is a product
 decision (which capabilities we advertise), not just plumbing. Plain DSR
 needs none of these — it arrives fully-encoded via `WRITE_PTY`.
 
 ## Capability Map — where to look when building further
 
-Every capability below has three authoritative sources, in lookup order:
-**(1)** the C header in `vendor/ghostty/include/ghostty/vt/` — the contract;
-**(2)** the official embedder example in `vendor/ghostty/example/` — proven
-usage of that exact API; **(3)** the external protocol spec — what the escape
-sequences mean. Wire new capabilities in that order: header → example → spec.
+Every capability below has these authoritative sources, in lookup order, all at
+the `vt-X.Y.Z` tag `wasm/release.json` names (`vendor/ghostty` is pinned to it):
+**(0)** libghostty-vt's documentation, `vendor/ghostty/dist/doxygen/pages/`
+(online at `https://lib.ghostty.org/vt/X.Y.Z/`) — the conventions every call
+follows (`conventions.md`, `sized-structs.md`, `memory.md`), what a build
+includes (`features.md`), what may change (`stability.md`), and what changed
+(`release-notes.md`); **(1)** the C header in `vendor/ghostty/include/ghostty/vt/`
+— the contract, generated into `src/wasm/abi.ts` with the binary's own enum
+values and layouts; **(2)** the official embedder example in
+`vendor/ghostty/example/` (`wasm-vt` for WebAssembly hosts) — proven usage of
+that exact API; **(3)** the external protocol spec — what the escape sequences
+mean. Wire new capabilities in that order: docs → header → example → spec.
 For anything with a UI half, [xterm.js](https://github.com/xtermjs/xterm.js)
 is the reference for browser-side semantics (addons, events, API shape) —
 we're deliberately API-compatible.
@@ -125,18 +132,20 @@ we're deliberately API-compatible.
 | Styles / colors | `style.h`, `color.h` | `c-vt-colors`, `c-vt-color-scheme` | — | ✅ wired; new color utils (contrast/luminance/parse, @4c725242b) unwired |
 | Modes | `modes.h` | `c-vt-modes` | [DEC private modes, ctlseqs §CSI ? Pm h](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_) | ✅ wired (`getMode`/`setMode` via `terminal_get(DATA_MODE)` / `terminal_set(OPT_MODE)`; `mode_get/set` removed upstream @cfc19e805) |
 | Mouse encoding | `mouse.h`, `mouse/` | `c-vt-encode-mouse` | ctlseqs §Mouse Tracking | ✅ wired (`vt/mouse.ts` — engine encoder synced from terminal state; hand-rolled SGR/X10 deleted) |
-| Paste safety | `paste.h` | `c-vt-paste` | [bracketed paste, mode 2004](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode) | ✅ wired (`vt/paste.ts` — `paste()` engine-encoded, `isPasteSafe()` exposed) |
+| Paste safety | `paste.h` | `c-vt-paste` | [bracketed paste, mode 2004](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode) | ✅ wired (`vt/paste.ts` — `paste()` engine-encoded, `isPasteSafe()` exposed); 1.0's terminal-aware `ghostty_terminal_paste()` unwired (NEXT.md) |
 | Focus reporting | `focus.h` | `c-vt-encode-focus` | ctlseqs mode 1004 | ❌ unwired — needed for vim/tmux focus events |
 | Size reports | `size_report.h` | `c-vt-size-report` | XTWINOPS (ctlseqs §CSI Ps t) | ❌ unwired — pairs with the `SIZE` value-producing effect |
 | Selection (engine-side) | `selection.h` | `c-vt-selection`, `c-vt-selection-gesture` | — | ⚠ `selection-manager.ts` is JS-side; upstream gesture API (@f245cdc) could replace it |
-| Kitty graphics | `kitty_graphics.h` | `c-vt-kitty-graphics` | [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) | ❌ unwired — biggest visible capability gap (inline images) |
+| Kitty graphics | `kitty_graphics.h` | `c-vt-kitty-graphics` | [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) | ⛔ in no wasm32-freestanding build: "Kitty graphics need a clock" (`features.md`); the functions are exported but `ghostty_kitty_graphics_image()` returns NULL. Blocked upstream (NEXT.md item 2) |
 | Formatter | `formatter.h` | `c-vt-formatter`, `zig-formatter` | — | ✅ wired in `terminal-screen-emulator/` only: `render()` with no extras, `replay()` with the extras a reconstruction needs |
 | Snapshot restore | `snapshot.h` | `c-vt-snapshot` | — | ✅ wired (`Ghostty.restoreTerminal()`: one-call decode to FINISH, reports bytes consumed; encode and incremental `ready`/`next` unwired). Tested against a recorded Rex `rex.data.terminal.v1` stream |
 | Unicode width | `unicode.h` | — | [UAX #11](https://www.unicode.org/reports/tr11/), grapheme: [UAX #29](https://www.unicode.org/reports/tr29/) | ❌ unwired — useful for JS-side reflow/measurement |
 | Compression | (terminal.h `compress`) | `c-vt-compression` | — | ❌ unwired — scrollback memory optimization |
-| Desktop notification | `terminal.h` (`OPT_DESKTOP_NOTIFICATION` 29) | — | [OSC 9 / OSC 777](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands) | ❌ unwired — new @6ad1fe7d8; needs a Notification API consent gate |
-| Progress report | `terminal.h` (`OPT_PROGRESS_REPORT` 30) | — | [ConEmu OSC 9;4](https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC) | ❌ unwired — new @6ad1fe7d8; agent TUIs use it for progress bars |
-| Scrollback limits | `terminal.h` (`OPT_SCROLLBACK_MAX_BYTES/LINES` 27/28) | — | — | ✅ wired (`Terminal` ctor; moved here from the deleted options struct) |
+| Desktop notification | `terminal.h` (`GhosttyTerminalOption.DESKTOP_NOTIFICATION`) | — | [OSC 9 / OSC 777](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands) | ❌ unwired — new @6ad1fe7d8; needs a Notification API consent gate |
+| Progress report | `terminal.h` (`GhosttyTerminalOption.PROGRESS_REPORT`) | — | [ConEmu OSC 9;4](https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC) | ❌ unwired — new @6ad1fe7d8; agent TUIs use it for progress bars |
+| Scrollback limits | `terminal.h` (`GhosttyTerminalOption.SCROLLBACK_MAX_LINES`, `_MAX_BYTES`) | — | — | ✅ lines wired (`Terminal` ctor, and the headless emulator's `maxScrollbackLines`); bytes unwired |
+| Search | `search.h` | `c-vt-search` | — | ❌ unwired — active area and scrollback of both screens, one-shot or incremental |
+| Build info | `build_info.h` | — | — | ✅ `ghostty_version()` checked at load against the bindings' major version (`src/wasm/compile.ts`) |
 | Grid traversal | `grid_ref.h`, `grid_ref_tracked.h` | `c-vt-grid-traverse`, `c-vt-grid-ref-tracked` | — | ✅ `GridRef` wired; tracked refs (@4c725242b) unwired |
 | OSC/SGR standalone parsers | `osc.h`, `sgr.h` | `wasm-sgr`, `c-vt-sgr` | ctlseqs §OSC | not needed (internal to stream) |
 

@@ -1,64 +1,31 @@
 /**
  * @module wasm/compile
  *
- * Platform-agnostic compile + instantiate boilerplate for the
- * `ghostty-vt.wasm` binary. The bytes-loading step is intentionally
- * NOT included here — that's the one piece that differs between
- * environments (Node uses `fs.readFile`, the browser uses `fetch`).
+ * Compiling and instantiating libghostty-vt's release module. Loading the bytes is the one step that differs between
+ * environments (a file in Node and Bun, a fetch in a browser), so callers bring them.
  *
- * Consumers in each environment supply the bytes via
- * {@link compileFromBytes} and then call {@link instantiateModule} to
- * get a ready-to-use {@link WasmEmulatorInstance}.
- *
- * The compiled module is cached as a singleton — subsequent calls to
- * {@link compileFromBytes} reuse the cached module, which is significantly
- * faster than recompiling each time.
+ * Instantiation checks the module before anything uses it (ADR-029): its major version is the one `abi.ts` was
+ * generated for, and every function `abi.ts` declares is exported with the parameter count it declares. A module that
+ * fails either check is refused with the reason, instead of failing later inside a call.
  *
  * @internal This module is not part of the public API.
  */
 
-import type { GhosttyWasmExports } from "./exports.js";
-import { parseTypeLayouts, type WasmTypeLayouts } from "./type-layouts.js";
+import { FUNCTION_ARITY, LIBRARY_VERSION, type GhosttyExports } from "./abi.js";
 
-// ─── WASM Instance ───────────────────────────────────────────────────────────
-
-/**
- * A fully instantiated WASM emulator, ready to create terminals.
- *
- * Contains the WASM exports and the pre-parsed type layouts needed
- * to interact with the binary's struct-based API.
- */
+/** An instantiated module: its exports, checked against the generated ABI. */
 export interface WasmEmulatorInstance {
-  /** Direct access to WASM exported functions. */
-  exports: GhosttyWasmExports;
-  /** Self-describing struct layouts parsed from the binary. */
-  typeLayouts: WasmTypeLayouts;
+  exports: GhosttyExports;
+  /** `ghostty_version()`, such as "1.0.2". */
+  version: string;
 }
 
-// ─── Module Singleton ────────────────────────────────────────────────────────
-
-/**
- * Cached compiled WASM module. Compilation is expensive (~50ms) but only
- * needs to happen once. Instantiation from a compiled module is fast (~1ms).
- */
+/** The compiled module, kept per realm: compiling costs tens of milliseconds, instantiating one more costs about one. */
 let compiledModule: WebAssembly.Module | null = null;
 
 /**
- * Compile a WASM module from raw bytes, caching the result as a singleton.
- *
- * The platform-specific loader (Node `fs.readFile`, browser `fetch`, etc.)
- * is responsible for producing the bytes; this helper handles compilation
- * and the cache.
- *
- * The parameter is `BufferSource` rather than `Uint8Array` so it accepts both
- * `ArrayBuffer` (from `response.arrayBuffer()` in browsers) and
- * `Uint8Array<ArrayBuffer>` (from `readFile()` in node). The default
- * `Uint8Array<ArrayBufferLike>` since TS 5.7 includes `SharedArrayBuffer`-backed
- * views, which `WebAssembly.compile` rejects — `BufferSource` is the union
- * `WebAssembly.compile` actually accepts.
- *
- * @param bytes - The raw `ghostty-vt.wasm` binary contents.
- * @returns The compiled WebAssembly module (cached after the first call).
+ * Compile the module from its bytes, once per realm. `BufferSource` accepts both an `ArrayBuffer` (a browser's
+ * `response.arrayBuffer()`) and a `Uint8Array<ArrayBuffer>` (Node's `readFile`).
  */
 export async function compileFromBytes(bytes: BufferSource): Promise<WebAssembly.Module> {
   if (compiledModule) return compiledModule;
@@ -66,41 +33,49 @@ export async function compileFromBytes(bytes: BufferSource): Promise<WebAssembly
   return compiledModule;
 }
 
-/**
- * Instantiate a compiled WASM module into an independent emulator instance.
- *
- * Each instance has its own WASM linear memory and can operate independently.
- * Multiple instances can be created from the same compiled module without
- * interference.
- *
- * The `env.log` import is provided as a no-op — Ghostty's WASM build expects
- * a log host function, but emulator instances never produce log output in
- * practice.
- *
- * @param module - A previously compiled `ghostty-vt.wasm` module.
- * @returns A ready-to-use WASM emulator instance with parsed type layouts.
- */
-export async function instantiateModule(
-  module: WebAssembly.Module,
-): Promise<WasmEmulatorInstance> {
-  const instance = await WebAssembly.instantiate(module, {
-    env: {
-      log: () => {},
-    },
-  });
-
-  const exports = instance.exports as unknown as GhosttyWasmExports;
-  const typeLayouts = parseTypeLayouts(exports);
-
-  return { exports, typeLayouts };
+/** Read a NUL-terminated string the module returned. */
+function readCString(memory: WebAssembly.Memory, pointer: number): string {
+  const bytes = new Uint8Array(memory.buffer);
+  let end = pointer;
+  while (bytes[end] !== 0) end++;
+  return new TextDecoder().decode(bytes.subarray(pointer, end));
 }
 
 /**
- * Reset the module cache, forcing recompilation on next use.
+ * Check a module's exports against the generated ABI, and return them typed. The release module imports nothing.
  *
- * Primarily useful for testing or when the WASM binary has been
- * replaced on disk and you want to pick up the new version.
+ * @throws {Error} If the module's major version differs from the one the bindings were generated for, or a declared
+ *   function is missing or takes a different number of parameters.
  */
+export function checkedExports(instance: WebAssembly.Instance): WasmEmulatorInstance {
+  const raw = instance.exports as Record<string, unknown>;
+  const problems: string[] = [];
+  for (const [name, arity] of Object.entries(FUNCTION_ARITY)) {
+    const fn = raw[name];
+    if (typeof fn !== "function") problems.push(`${name} is missing`);
+    else if (fn.length !== arity) problems.push(`${name} takes ${fn.length} parameters, not ${arity}`);
+  }
+  if (!(raw.memory instanceof WebAssembly.Memory)) problems.push("memory is not exported");
+  if (!(raw.__indirect_function_table instanceof WebAssembly.Table)) problems.push("__indirect_function_table is not exported");
+  if (problems.length > 0) {
+    throw new Error(`This is not the libghostty-vt ${LIBRARY_VERSION} module the bindings were generated for: ${problems.join("; ")}.`);
+  }
+  const exports = raw as unknown as GhosttyExports;
+  const version = readCString(exports.memory, exports.ghostty_version());
+  if (version.split(".")[0] !== LIBRARY_VERSION.split(".")[0]) {
+    throw new Error(`libghostty-vt ${version} is loaded; the bindings were generated for ${LIBRARY_VERSION}, another major version.`);
+  }
+  return { exports, version };
+}
+
+/**
+ * Instantiate a compiled module into an independent instance with its own linear memory, checked against the ABI.
+ */
+export async function instantiateModule(module: WebAssembly.Module): Promise<WasmEmulatorInstance> {
+  return checkedExports(await WebAssembly.instantiate(module, {}));
+}
+
+/** Forget the compiled module, so the next use compiles again (tests that swap the file use it). */
 export function resetWasmCache(): void {
   compiledModule = null;
 }

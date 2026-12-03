@@ -15,7 +15,7 @@ An interactive TypeScript terminal built on Ghostty's **public C ABI**, compiled
 - **Fast output, less repeated work.** Ghostty parses terminal state in WASM. Packed typed arrays feed a GPU glyph cache and instanced drawing; unchanged frames skip GPU drawing. An ordered, time-sliced write queue gives other browser work a turn.
 - **Scrolling that follows your hand.** Pixel-precise wheel input steers an ongoing animation instead of restarting it. New output preserves your position in history. Synchronized output keeps partial application redraws off screen.
 - **One engine from browser to backend.** Use the interactive terminal, or run headlessly and export text, HTML, and ANSI. The included PTY host and optional React component share a geometry and session protocol.
-- **A direct path to upstream Ghostty.** Public `libghostty-vt` C bindings, an unpatched upstream build, and a pinned WASM artifact. Source, wrappers, declarations, and tests advance together.
+- **The latest stable Ghostty engine, as Ghostty ships it.** The engine is [libghostty-vt 1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2), the newest stable release: Ghostty's own signed WebAssembly build, checked against its signature and checksum, called through its stable public C ABI with no patches. The bindings are generated from that release's ABI manifest and headers, so an upgrade is one command (`mise run wasm:update`) and a test proves the result.
 
 ![Why it stays responsive: time-sliced input, Ghostty WASM, cached GPU glyphs, continuous scrolling, and synchronized redraws](docs/media/rendering-pipeline.svg)
 
@@ -36,6 +36,7 @@ Prebuilt WASM and TypeScript declarations included. No Zig or Ghostty desktop in
 | | ghostty-vt-js | coder/ghostty-web | xterm.js |
 |---|---|---|---|
 | Engine integration | Ghostty's public C ABI → WASM | Ghostty + custom WASM API patch | Independent TypeScript engine |
+| Ghostty engine version | [libghostty-vt 1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2) (2026-11-24), the latest stable release | Ghostty [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (2025-12-01), before libghostty-vt 1.0 | — |
 | Browser renderer | Built-in WebGL2 + Canvas 2D | Canvas 2D | DOM + optional WebGL2 addon |
 | Beyond the browser | Headless, React adapter, PTY session host | Browser-focused API | Headless package and addon ecosystem |
 
@@ -47,7 +48,7 @@ Inspired by [Coder's ghostty-web](https://github.com/coder/ghostty-web), with de
 
 Browser: WebAssembly + Canvas; WebGL2 enables acceleration. Server: Node.js 22+ or Bun 1.4.2+. React: optional, 18+.
 
-Some Ghostty capabilities still need browser integration, including inline Kitty graphics, focus reporting, and OSC 52 effects. Replay restores screen content/styles, not every application mode. See [compatibility](docs/getting-started.md#scope-and-compatibility) before migrating.
+Some Ghostty capabilities still need browser integration, including focus reporting and OSC 52 effects. Kitty inline graphics is in no WebAssembly build of libghostty-vt, ours included. Replay restores the screen with its styles, the terminal's modes and its cursor. See [compatibility](docs/getting-started.md#scope-and-compatibility) before migrating.
 
 This monorepo also publishes the independent [`@gkoreli/ghostty-mcp`](packages/ghostty-mcp), a macOS CLI/MCP adapter for the Ghostty desktop app.
 

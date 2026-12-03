@@ -355,8 +355,13 @@ scrollback.
 above, a pending wrap ([`997a2aff2`](https://github.com/ghostty-org/ghostty/commit/997a2aff2), [`f761046d6`](https://github.com/ghostty-org/ghostty/commit/f761046d6)), the cursor in
 origin mode ([`23c7a3e5a`](https://github.com/ghostty-org/ghostty/commit/23c7a3e5a)), blank cells and erased backgrounds
 ([`152bdbc68`](https://github.com/ghostty-org/ghostty/commit/152bdbc68)) and each cell's hyperlink ([`510b253db`](https://github.com/ghostty-org/ghostty/commit/510b253db)). Moving to it
-is a C ABI migration of the whole package (35 headers, Zig 0.17), a change of its own; `replay()` keeps its contract
-through it, and `tabstops` joins the extras then.
+was a C ABI migration of the whole package, a change of its own; `replay()` keeps its contract through it, and
+`tabstops` joins the extras then.
+
+**Done (2026-12-03, [ADR-029](029-track-libghostty-vt-stable-releases.md)).** The package runs `vt-1.0.2`'s release
+module. The replay sets `GHOSTTY_FORMATTER_OPT_EXTRAS` to `GHOSTTY_FORMATTER_EXTRAS_ALL` without `PALETTE` and `CURSOR`,
+so tab stops are carried, and still writes the cursor's CUP itself, last. The round trips in `test/replay.test.mts`
+pass unchanged on it.
 
 ## Re-evaluation triggers
 

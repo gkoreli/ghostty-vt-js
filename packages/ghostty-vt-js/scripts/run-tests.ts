@@ -15,6 +15,7 @@ const suites = [
   "test/selection-text.test.mts",
   "test/server-frame.test.mts",
   "test/replay.test.mts",
+  "test/release.test.mts",
 ] as const;
 
 for (const suite of suites) {

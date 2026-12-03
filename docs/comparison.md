@@ -1,16 +1,16 @@
 # Comparing web terminal libraries
 
-Reviewed September 28, 2026. This comparison describes the integrations exposed by this repository and the upstream sources below. It does not certify full VT conformance or rank runtime performance.
+Reviewed September 28, 2026; engine versions checked December 3, 2026. This comparison describes the integrations exposed by this repository and the upstream sources below. It does not certify full VT conformance or rank runtime performance.
 
 ## The architectural difference
 
 Both ghostty-vt-js and Coder's ghostty-web bring Ghostty's VT engine to the browser through WebAssembly. The distinction is the embedding contract.
 
-ghostty-vt-js builds the public `libghostty-vt` target and follows its C headers. Runtime structure discovery comes from `ghostty_type_json()`; callbacks use the exported function table. Browser and headless surfaces share the WASM integration. See the [architecture](architecture.md), [export declarations](../packages/ghostty-vt-js/src/wasm/exports.ts), and [build task](../.mise.toml).
+ghostty-vt-js runs libghostty-vt's latest stable release, [1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2), as Ghostty builds, signs and publishes it, and calls it through the public C ABI. The TypeScript declarations, enums and struct layouts are generated from that release's own ABI manifest (`ghostty_type_json()`) and headers; callbacks use the exported function table. Browser and headless surfaces share the WASM integration. See the [architecture](architecture.md), the [generated ABI](../packages/ghostty-vt-js/src/wasm/abi.ts), the [release record](../packages/ghostty-vt-js/wasm/release.json) and [ADR-029](adr/029-track-libghostty-vt-stable-releases.md).
 
-Coder's implementation uses a [custom WASM API patch](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/patches/ghostty-wasm-api.patch), a [Canvas renderer](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/renderer.ts), and a [public API](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/index.ts) organized around xterm.js compatibility. Its [README](https://github.com/coder/ghostty-web/tree/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab#readme) describes that direction. These links pin the reviewed implementation, rather than assuming future releases keep the same design.
+Coder's implementation uses a [custom WASM API patch](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/patches/ghostty-wasm-api.patch), a [Canvas renderer](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/renderer.ts), and a [public API](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/index.ts) organized around xterm.js compatibility. Its [README](https://github.com/coder/ghostty-web/tree/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab#readme) describes that direction. These links pin the reviewed implementation, rather than assuming future releases keep the same design. On December 3, 2026, its `main` branch pinned Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (December 1, 2025), 5,708 commits before libghostty-vt 1.0.2 and before the first stable libghostty-vt release.
 
-Using the public ABI removes this project's need to maintain a custom Ghostty API patch. It still requires deliberate upstream integration work: pre-1.0 C APIs can change or disappear, and new engine features need browser-side implementation. That tradeoff is explicit in the [upstream update process](../AGENTS.md#upstream-changes).
+Using the public ABI removes this project's need to maintain a custom Ghostty API patch. Since libghostty-vt 1.0 the ABI is stable within a major version: a minor release only adds functions, types, enum values and sized-struct fields (`stability.md` in Ghostty's libghostty-vt documentation). An upgrade within 1.x is `mise run wasm:update` and the tests; new engine features still need browser-side implementation. See the [upstream update process](../AGENTS.md#upstream-changes).
 
 ## What the README table means
 
@@ -62,4 +62,4 @@ Until that evidence exists, there is no supported “fastest,” “N× faster,�
 
 Coder's ghostty-web was the original inspiration and a source for portions of this browser layer. xterm.js also informs the write queue. Attribution is preserved in source headers and [third-party notices](../THIRD_PARTY_NOTICES.md).
 
-At review time, ghostty-web's main branch ended at [1858a59, June 28, 2026](https://github.com/coder/ghostty-web/commit/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab). That observation does not establish that it is abandoned. This comparison therefore makes no claim about another project's future maintenance or bug count.
+On December 3, 2026, ghostty-web's main branch ended at [835eb27, November 18, 2026](https://github.com/coder/ghostty-web/commit/835eb2749f640a139693bb64fd67de3c1b50a598). The engine versions above describe what each project runs today; this comparison makes no claim about another project's future maintenance or bug count.

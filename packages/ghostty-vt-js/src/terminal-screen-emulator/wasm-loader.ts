@@ -31,18 +31,9 @@ import {
   type WasmEmulatorInstance,
 } from "../wasm/compile.js";
 
-// ─── Re-exports (back-compat) ────────────────────────────────────────────────
-//
-// These types previously lived in this file. They moved to `../wasm/` so a
-// browser-side loader can share them, but existing consumers of this module
-// continue to import them from here unchanged.
+// ─── Re-exports ──────────────────────────────────────────────────────────────
 
-export type { GhosttyWasmExports } from "../wasm/exports.js";
-export type {
-  StructFieldLayout,
-  StructLayout,
-  WasmTypeLayouts,
-} from "../wasm/type-layouts.js";
+export type { GhosttyExports } from "../wasm/abi.js";
 export type { WasmEmulatorInstance } from "../wasm/compile.js";
 export { resetWasmCache } from "../wasm/compile.js";
 
@@ -95,12 +86,8 @@ async function readWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
         "Searched paths:",
         ...searchPaths.map((p) => `  • ${p}`),
         "",
-        "To build from source:",
-        "  cd vendor/ghostty",
-        "  zig build -Demit-lib-vt -Dtarget=wasm32-freestanding -Doptimize=ReleaseSmall",
-        "  cp zig-out/bin/ghostty-vt.wasm ../../wasm/",
-        "",
-        "Or run: mise run wasm:build",
+        "The package ships libghostty-vt's release module there. In a checkout of the repository,",
+        "fetch and verify it with: mise run wasm:update",
       ].join("\n"),
     );
   }
@@ -177,14 +164,14 @@ export function preloadEmulatorWasm(bytes: Uint8Array<ArrayBuffer>): void {
  * The underlying WASM module is compiled once (singleton) and reused across
  * all instances — only instantiation happens per call.
  *
- * @returns A ready-to-use WASM emulator instance with parsed type layouts.
+ * @returns A ready-to-use WASM emulator instance, its exports checked against the generated ABI.
  * @throws {Error} If the WASM binary cannot be found or fails to compile.
  *
  * @example
  * ```typescript
  * const instance = await instantiateEmulator();
  * // instance.exports — raw WASM functions
- * // instance.typeLayouts — struct field offsets for safe memory access
+ * // instance.version — the library's own ghostty_version(), e.g. "1.0.2"
  * ```
  */
 export async function instantiateEmulator(): Promise<WasmEmulatorInstance> {

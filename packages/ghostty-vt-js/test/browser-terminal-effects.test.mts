@@ -39,7 +39,7 @@ async function makeGhostty(): Promise<Ghostty> {
   const bytes = readFileSync(join(__dirname, "../wasm/ghostty-vt.wasm"));
   const module = await compileFromBytes(bytes);
   const inst = await instantiateModule(module);
-  return Ghostty.fromInstance({ exports: inst.exports, typeLayouts: inst.typeLayouts });
+  return Ghostty.fromInstance({ exports: inst.exports });
 }
 
 // ─── Ghostty config bridge + named themes ───────────────────────────────────

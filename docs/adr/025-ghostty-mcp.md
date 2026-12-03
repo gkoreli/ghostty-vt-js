@@ -521,6 +521,8 @@ packages/ghostty-vt-js/src/terminal-screen-emulator # headless wrapper and forma
 .mise.toml                                           # Bun 1.4.2, Zig 0.16.0, build tasks
 ```
 
+> **Superseded (2026-12-03, [ADR-029](029-track-libghostty-vt-stable-releases.md)):** the build chain, the update workflow and the Zig constraint below describe the package before libghostty-vt 1.0. The engine is now the release's signed `ghostty-vt-X.Y.Z-small.wasm`, the ABI layer is generated from it, and `mise run wasm:update` replaces both tasks; no Zig is needed.
+
 **Build chain:**
 
 ```text

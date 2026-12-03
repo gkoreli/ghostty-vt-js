@@ -12,17 +12,16 @@ Do not move application authentication, authorization, process policy, or produc
 ## Toolchain
 
 - Bun 1.4.2 owns installation, workspaces, scripts, and `bun.lock`.
-- Mise pins Bun and Zig and exposes repository commands.
-- Zig must match `vendor/ghostty/build.zig.zon` when the submodule advances.
+- Mise pins Bun and minisign and exposes repository commands. No Zig: the engine is libghostty-vt's signed release module (ADR-029).
 - Do not use npm, pnpm, or Yarn to mutate dependencies or generate lockfiles.
 
 ## Validation
 
-Run `mise run check` for TypeScript build, type checking, package tests, and CLI smoke tests. Run `mise run demo` for browser changes. Rebuild WASM only through the root mise tasks.
+Run `mise run check` for TypeScript build, type checking, package tests, and CLI smoke tests. Run `mise run demo` for browser changes. Change the engine only through `mise run wasm:update`.
 
 ## Upstream changes
 
-`vendor/ghostty` is a full-history, commit-pinned submodule. Use `mise run wasm:update`, inspect the C API commits and header diff, then update wrappers, declarations, tests, the submodule pin, and the committed WASM atomically.
+The engine is a libghostty-vt release: `packages/ghostty-vt-js/wasm/ghostty-vt.wasm` is the release's signed `ghostty-vt-X.Y.Z-small.wasm`, `wasm/release.json` records which, and `vendor/ghostty` is pinned to its `vt-X.Y.Z` tag for the headers, examples and documentation. Use `mise run wasm:update` (the latest stable release, or `-- X.Y.Z`); it verifies the signatures, moves the pin and regenerates `src/wasm/abi.ts`. Read the header commits it lists and the release notes, update wrappers and tests, and commit the module, the record, the pin and the generated ABI together. Never edit `abi.ts` by hand, and never commit a module that is not a release's.
 
 ## Licensing
 

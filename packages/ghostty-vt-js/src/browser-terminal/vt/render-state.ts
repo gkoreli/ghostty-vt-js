@@ -20,18 +20,18 @@
  */
 
 import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.js";
-import type { GhosttyWasmExports } from "../../wasm/exports.js";
 import {
-  fieldOffset,
-  readRgb,
-  readU8,
-  readU16,
-  readU32,
-  readU64,
-  structSize,
-  writeU32,
-} from "../../wasm/memory.js";
-import type { WasmTypeLayouts } from "../../wasm/type-layouts.js";
+  GhosttyCellData as CellData,
+  GhosttyRenderStateData as RenderStateData,
+  GhosttyRenderStateOption as RenderStateOption,
+  GhosttyRenderStateRowCellsData as RenderStateRowCellsData,
+  GhosttyRenderStateRowData as RenderStateRowData,
+  GhosttyRenderStateRowOption as RenderStateRowOption,
+  type GhosttyExports,
+} from "../../wasm/abi.js";
+import { createHandle } from "../../wasm/conventions.js";
+import { offsetOf, readRgb, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../../wasm/memory.js";
+import { check } from "../../wasm/result.js";
 import {
   CellWide,
   CursorVisualStyle,
@@ -43,13 +43,6 @@ import {
   RenderStateDirty,
   styleToFlags,
 } from "../types.js";
-import {
-  CellData,
-  RenderStateData,
-  RenderStateOption,
-  RenderStateRowCellsData,
-  RenderStateRowData,
-} from "./enums.js";
 import { readStyle, readStyleFlagsFromView } from "./style.js";
 
 /**
@@ -103,15 +96,11 @@ function packRgb(bytes: Uint8Array, ptr: number): number {
 }
 
 /**
- * Minimal Ghostty-shaped dependency for {@link RenderState}.
- *
- * Decouples this module from `ghostty.ts` so we can test/refactor it without
- * pulling the whole class hierarchy. The full `Ghostty` class satisfies this
- * shape via duck typing.
+ * Minimal Ghostty-shaped dependency for {@link RenderState}: the module's exports. Struct layouts are the generated
+ * ABI's (`offsetOf`, `sizeOf`), so nothing else is needed. The full `Ghostty` class satisfies this shape.
  */
 export interface RenderStateDeps {
-  readonly exports: GhosttyWasmExports;
-  readonly typeLayouts: WasmTypeLayouts;
+  readonly exports: GhosttyExports;
 }
 
 /** Per-row arena slots reused for every cell in a row's cell-walk. */
@@ -135,11 +124,7 @@ interface MemoryViews {
   words: Uint32Array;
 }
 
-function checkResult(name: string, result: number): void {
-  if (result !== GhosttyResult.SUCCESS) {
-    throw new Error(`${name} failed with result code ${result}`);
-  }
-}
+const checkResult = check;
 
 /**
  * Render-state instance — wraps a `GhosttyRenderState` opaque handle.
@@ -215,14 +200,7 @@ export class RenderState {
     this.deps = deps;
     this.scratch = new ScratchPool(deps.exports);
     this.cellArena = new FrameArena(deps.exports, 256);
-    const outPtr = deps.exports.ghostty_wasm_alloc_opaque();
-    const result = deps.exports.ghostty_render_state_new(0, outPtr);
-    if (result !== GhosttyResult.SUCCESS) {
-      deps.exports.ghostty_wasm_free_opaque(outPtr);
-      throw new Error(`ghostty_render_state_new failed: ${result}`);
-    }
-    this.handle = readU32(deps.exports.memory, outPtr);
-    deps.exports.ghostty_wasm_free_opaque(outPtr);
+    this.handle = createHandle(deps.exports, "ghostty_render_state_new", (slot) => deps.exports.ghostty_render_state_new(0, slot));
   }
 
   /**
@@ -272,9 +250,7 @@ export class RenderState {
       this.deps.exports.ghostty_render_state_update(this.handle, terminalHandle),
     );
 
-    const layouts = this.deps.typeLayouts;
-    const styleSize = structSize(layouts, "GhosttyStyle");
-    const styleSizeOffset = fieldOffset(layouts, "GhosttyStyle", "size");
+    const styleSize = sizeOf("GhosttyStyle");
     this.cellArena.reset();
     // Fixed slots plus batch key/value arrays. Grapheme payload uses its own
     // growable buffer so arena growth can never invalidate these pointers.
@@ -381,6 +357,8 @@ export class RenderState {
     const fgPtr = this.cellArena.borrow(3);
     const bgPtr = this.cellArena.borrow(3);
     const stylePtr = this.cellArena.borrow(styleSize, 4);
+    // GhosttyCodepointBuffer { uint32_t *ptr; uint32_t cap; uint32_t len; } for GRAPHEMES_BUF (1.0).
+    const codepointBufferPtr = this.cellArena.borrow(sizeOf("GhosttyCodepointBuffer"), 4);
     const rowCellValues = [rawPtr, graphemeLenPtr, hasStylingPtr] as const;
     const cellValues = [codepointPtr, widePtr, hyperlinkPtr] as const;
 
@@ -461,12 +439,8 @@ export class RenderState {
 
         let flags = 0;
         if (views.bytes[hasStylingPtr] !== 0) {
+          // GhosttyStyle is a frozen 16-byte struct since 1.0, with no size field: zeroing is all it needs.
           views.bytes.fill(0, stylePtr, stylePtr + styleSize);
-          views.data.setUint32(
-            stylePtr + styleSizeOffset,
-            styleSize,
-            true,
-          );
           const styleResult = this.deps.exports.ghostty_render_state_row_cells_get(
             cellsHandle,
             RenderStateRowCellsData.STYLE,
@@ -474,7 +448,7 @@ export class RenderState {
           );
           views = this.memoryViews();
           if (styleResult === GhosttyResult.SUCCESS) {
-            flags = readStyleFlagsFromView(views.data, layouts, stylePtr);
+            flags = readStyleFlagsFromView(views.data, stylePtr);
           }
         }
         target.styles[index] = flags;
@@ -483,12 +457,15 @@ export class RenderState {
         if (graphemeLength > 1) {
           const graphemePtr = this.ensureGraphemeBuffer(graphemeLength);
           views = this.memoryViews();
+          views.data.setUint32(codepointBufferPtr + offsetOf("GhosttyCodepointBuffer", "ptr"), graphemePtr, true);
+          views.data.setUint32(codepointBufferPtr + offsetOf("GhosttyCodepointBuffer", "cap"), graphemeLength, true);
+          views.data.setUint32(codepointBufferPtr + offsetOf("GhosttyCodepointBuffer", "len"), 0, true);
           checkResult(
             "ghostty_render_state_row_cells_get(GRAPHEMES_BUF)",
             this.deps.exports.ghostty_render_state_row_cells_get(
               cellsHandle,
               RenderStateRowCellsData.GRAPHEMES_BUF,
-              graphemePtr,
+              codepointBufferPtr,
             ),
           );
           views = this.memoryViews();
@@ -550,7 +527,7 @@ export class RenderState {
     const flagPtr = this.scratchU8Ptr();
     new Uint8Array(this.deps.exports.memory.buffer)[flagPtr] = 0;
     while (this.deps.exports.ghostty_render_state_row_iterator_next(iter) !== 0) {
-      this.deps.exports.ghostty_render_state_row_set(iter, /* GHOSTTY_RENDER_STATE_ROW_OPTION_DIRTY */ 0, flagPtr);
+      this.deps.exports.ghostty_render_state_row_set(iter, RenderStateRowOption.DIRTY, flagPtr);
     }
 
     // Reset cached dirty flags in JS.
@@ -672,31 +649,23 @@ export class RenderState {
   }
 
   private refreshColors(): void {
-    const layouts = this.deps.typeLayouts;
     const memory = this.deps.exports.memory;
     // Reuse one struct buffer across frames (audit B9). Size is constant for
     // the lifetime of the WASM module so this can never need re-sizing.
     if (!this._colorsBuf) {
-      const size = structSize(layouts, "GhosttyRenderStateColors");
+      const size = sizeOf("GhosttyRenderStateColors");
       this._colorsBuf = { ptr: allocZeroedBytes(this.deps.exports, size), size };
     }
     const { ptr, size } = this._colorsBuf;
-    // Re-zero before the call — the previous frame populated output fields
-    // we're about to overwrite, but `size` must be re-stamped for the C ABI
-    // contract (the struct's `size` field is the protocol version).
-    new Uint8Array(memory.buffer, ptr, size).fill(0);
-    new DataView(memory.buffer, ptr, size).setUint32(
-      fieldOffset(layouts, "GhosttyRenderStateColors", "size"),
-      size,
-      true,
-    );
-    const result = this.deps.exports.ghostty_render_state_colors_get(this.handle, ptr);
+    // A sized struct: re-initialize it before each read (`ghostty_sized_init` sets `size` and zeroes the rest).
+    this.deps.exports.ghostty_sized_init(ptr, size);
+    const result = this.deps.exports.ghostty_render_state_get(this.handle, RenderStateData.COLORS, ptr);
     if (result === GhosttyResult.SUCCESS) {
-      const bgOff = fieldOffset(layouts, "GhosttyRenderStateColors", "background");
-      const fgOff = fieldOffset(layouts, "GhosttyRenderStateColors", "foreground");
-      const cursorOff = fieldOffset(layouts, "GhosttyRenderStateColors", "cursor");
-      const cursorHasOff = fieldOffset(layouts, "GhosttyRenderStateColors", "cursor_has_value");
-      const paletteOff = fieldOffset(layouts, "GhosttyRenderStateColors", "palette");
+      const bgOff = offsetOf("GhosttyRenderStateColors", "background");
+      const fgOff = offsetOf("GhosttyRenderStateColors", "foreground");
+      const cursorOff = offsetOf("GhosttyRenderStateColors", "cursor");
+      const cursorHasOff = offsetOf("GhosttyRenderStateColors", "cursor_has_value");
+      const paletteOff = offsetOf("GhosttyRenderStateColors", "palette");
       const palette: RGB[] = [];
       for (let i = 0; i < 256; i++) {
         palette.push(readRgb(memory, ptr + paletteOff + i * 3));
@@ -744,8 +713,7 @@ export class RenderState {
     // borrow (u64 raw, bg/fg RGB, style struct) reuses the same backing
     // buffer instead of alloc/free per iteration (audit B7).
     this.cellArena.reset();
-    const layouts = this.deps.typeLayouts;
-    const styleSize = structSize(layouts, "GhosttyStyle");
+    const styleSize = sizeOf("GhosttyStyle");
     // Pre-reserve the full per-row slot footprint up-front. If we instead let
     // the arena grow mid-borrow, the earlier pointers (u64/bg/fg) would land
     // in a freed buffer — by the time we'd write the BG_COLOR result, that
@@ -861,18 +829,15 @@ export class RenderState {
       );
       const fg = fgResult === GhosttyResult.SUCCESS ? readRgb(memory, fgPtr) : null;
 
-      // Flags from STYLE — pre-borrowed slot, re-zeroed per cell. The
-      // `size` field has to be re-stamped because the previous cell read
-      // overwrote it with output values.
+      // Flags from STYLE — pre-borrowed slot, re-zeroed per cell (a frozen struct since 1.0, with no size field).
       const stylePtr = slots.style;
       new Uint8Array(memory.buffer, stylePtr, slots.styleSize).fill(0);
-      writeU32(memory, stylePtr + fieldOffset(this.deps.typeLayouts, "GhosttyStyle", "size"), slots.styleSize);
       let flags = 0;
       if (
         this.deps.exports.ghostty_render_state_row_cells_get(cells, RenderStateRowCellsData.STYLE, stylePtr) ===
         GhosttyResult.SUCCESS
       ) {
-        const style = readStyle(memory, this.deps.typeLayouts, stylePtr);
+        const style = readStyle(memory, stylePtr);
         flags = styleToFlags(style);
       }
 
@@ -897,13 +862,8 @@ export class RenderState {
 
   private ensureRowIter(): number {
     if (this.rowIter !== undefined) return this.rowIter;
-    const outPtr = this.deps.exports.ghostty_wasm_alloc_opaque();
-    checkResult(
-      "ghostty_render_state_row_iterator_new",
-      this.deps.exports.ghostty_render_state_row_iterator_new(0, outPtr),
-    );
-    this.rowIter = readU32(this.deps.exports.memory, outPtr);
-    this.deps.exports.ghostty_wasm_free_opaque(outPtr);
+    const ex = this.deps.exports;
+    this.rowIter = createHandle(ex, "ghostty_render_state_row_iterator_new", (slot) => ex.ghostty_render_state_row_iterator_new(0, slot));
     return this.rowIter;
   }
 
@@ -931,13 +891,8 @@ export class RenderState {
 
   private ensureRowCells(): number {
     if (this.rowCells !== undefined) return this.rowCells;
-    const outPtr = this.deps.exports.ghostty_wasm_alloc_opaque();
-    checkResult(
-      "ghostty_render_state_row_cells_new",
-      this.deps.exports.ghostty_render_state_row_cells_new(0, outPtr),
-    );
-    this.rowCells = readU32(this.deps.exports.memory, outPtr);
-    this.deps.exports.ghostty_wasm_free_opaque(outPtr);
+    const ex = this.deps.exports;
+    this.rowCells = createHandle(ex, "ghostty_render_state_row_cells_new", (slot) => ex.ghostty_render_state_row_cells_new(0, slot));
     return this.rowCells;
   }
 

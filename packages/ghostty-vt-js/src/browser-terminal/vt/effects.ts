@@ -49,16 +49,16 @@
  * `CLIPBOARD_WRITE` (OSC 52) are
  * *value-producing* effects: the callback returns `bool`/`GhosttyString` and
  * fills an out-struct, and the engine encodes the response itself. Wiring them
- * follows the same pattern as below plus struct writes via `type-layouts.ts`
- * offsets. Add them one at a time with a test each; the DA1 feature set is a
+ * follows the same pattern as below plus struct writes at the generated
+ * `offsetOf()` offsets (wasm/memory.ts). Add them one at a time with a test each; the DA1 feature set is a
  * product decision (which capabilities we advertise), not just plumbing.
  * Note: plain DSR (`ESC[6n` / `ESC[5n`) needs none of them — those responses
  * arrive fully-encoded through `WRITE_PTY`.
  */
 
-import { FnTable, WasmValType, type InstalledFn } from "../../wasm/fn-table.js";
-import type { GhosttyWasmExports } from "../../wasm/exports.js";
-import { TerminalOption } from "./enums.js";
+import { FnTable, type InstalledFn } from "../../wasm/fn-table.js";
+import { GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.js";
+import { resultName } from "../../wasm/result.js";
 
 /**
  * Handlers for the supported effects. All optional — only the effects you
@@ -105,7 +105,7 @@ export interface InstalledEffects {
 /** One FnTable per WASM instance (fn-table.ts rule 2), shared across terminals. */
 const fnTables = new WeakMap<WebAssembly.Table, FnTable>();
 
-function fnTableFor(exports: GhosttyWasmExports): FnTable {
+function fnTableFor(exports: GhosttyExports): FnTable {
   let ft = fnTables.get(exports.__indirect_function_table);
   if (!ft) {
     ft = new FnTable(exports.__indirect_function_table);
@@ -129,49 +129,38 @@ function fnTableFor(exports: GhosttyWasmExports): FnTable {
  *   contract in the file header.
  */
 export function installEffects(
-  exports: GhosttyWasmExports,
+  exports: GhosttyExports,
   terminalHandle: number,
   handlers: EffectHandlers,
 ): InstalledEffects {
   const fnTable = fnTableFor(exports);
   const installed: Array<{ option: number; fn: InstalledFn }> = [];
 
-  // GhosttyTerminalWritePtyFn: (GhosttyTerminal, void*, const uint8_t*, size_t) -> void
-  // wasm32: (i32, i32, i32, i32) -> ()
+  // Each callback takes the signature the release's manifest gives its typedef (wasm/abi.ts CALLBACKS).
   if (handlers.onWritePty) {
     const onWritePty = handlers.onWritePty;
-    const fn = fnTable.install(
-      (_term, _userdata, dataPtr, len) => {
-        // Rule 4: copy out of borrowed WASM memory before dispatching.
-        // `slice()` copies; and the view must be constructed per-call because
-        // memory.buffer detaches when the memory grows.
-        const copy = new Uint8Array(exports.memory.buffer, dataPtr as number, len as number).slice();
-        onWritePty(copy);
-      },
-      [WasmValType.I32, WasmValType.I32, WasmValType.I32, WasmValType.I32],
-    );
-    installed.push({ option: TerminalOption.WRITE_PTY, fn });
+    const fn = fnTable.installCallback("GhosttyTerminalWritePtyFn", (_term, _userdata, dataPtr, len) => {
+      // Rule 4: copy out of borrowed WASM memory before dispatching. `slice()` copies, and the view is built per call
+      // because memory.buffer detaches when the memory grows.
+      const copy = new Uint8Array(exports.memory.buffer, dataPtr as number, len as number).slice();
+      onWritePty(copy);
+    });
+    installed.push({ option: GhosttyTerminalOption.WRITE_PTY, fn });
   }
 
-  // GhosttyTerminalBellFn: (GhosttyTerminal, void*) -> void — (i32, i32) -> ()
   if (handlers.onBell) {
     const onBell = handlers.onBell;
-    const fn = fnTable.install(() => onBell(), [WasmValType.I32, WasmValType.I32]);
-    installed.push({ option: TerminalOption.BELL, fn });
+    installed.push({ option: GhosttyTerminalOption.BELL, fn: fnTable.installCallback("GhosttyTerminalBellFn", () => onBell()) });
   }
 
-  // GhosttyTerminalTitleChangedFn: (GhosttyTerminal, void*) -> void — (i32, i32) -> ()
   if (handlers.onTitleChanged) {
     const onTitleChanged = handlers.onTitleChanged;
-    const fn = fnTable.install(() => onTitleChanged(), [WasmValType.I32, WasmValType.I32]);
-    installed.push({ option: TerminalOption.TITLE_CHANGED, fn });
+    installed.push({ option: GhosttyTerminalOption.TITLE_CHANGED, fn: fnTable.installCallback("GhosttyTerminalTitleChangedFn", () => onTitleChanged()) });
   }
 
-  // GhosttyTerminalPwdChangedFn: (GhosttyTerminal, void*) -> void — (i32, i32) -> ()
   if (handlers.onPwdChanged) {
     const onPwdChanged = handlers.onPwdChanged;
-    const fn = fnTable.install(() => onPwdChanged(), [WasmValType.I32, WasmValType.I32]);
-    installed.push({ option: TerminalOption.PWD_CHANGED, fn });
+    installed.push({ option: GhosttyTerminalOption.PWD_CHANGED, fn: fnTable.installCallback("GhosttyTerminalPwdChangedFn", () => onPwdChanged()) });
   }
 
   for (const { option, fn } of installed) {
@@ -183,7 +172,7 @@ export function installEffects(
         exports.ghostty_terminal_set(terminalHandle, opt, 0);
         f.release();
       }
-      throw new Error(`ghostty_terminal_set(option=${option}) failed: ${result}`);
+      throw new Error(`ghostty_terminal_set(option=${option}) failed: ${resultName(result)}`);
     }
   }
 

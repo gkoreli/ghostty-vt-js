@@ -29,17 +29,17 @@
  */
 
 import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.js";
-import type { GhosttyWasmExports } from "../wasm/exports.js";
 import {
-  fieldOffset,
-  readU8,
-  readU16,
-  readU32,
-  readU64,
-  structSize,
-  writeU32,
-} from "../wasm/memory.js";
-import type { WasmTypeLayouts } from "../wasm/type-layouts.js";
+  GhosttyKeyEncoderOption,
+  GhosttySnapshotDecoderData,
+  GhosttyTerminalData as TerminalData,
+  GhosttyTerminalOption as TerminalOption,
+  GhosttyTerminalScrollViewportTag as ScrollViewportTag,
+  type GhosttyExports,
+} from "../wasm/abi.js";
+import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.js";
+import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.js";
+import { check } from "../wasm/result.js";
 import {
   CellWide,
   type GhosttyCell,
@@ -56,7 +56,6 @@ import {
   styleToFlags,
   toGhosttyCell,
 } from "./types.js";
-import { ScrollViewportTag, TerminalData, TerminalOption } from "./vt/enums.js";
 import { MouseEncoder } from "./vt/mouse.js";
 import { RenderState } from "./vt/render-state.js";
 import { readStyle, resolveStyleColor } from "./vt/style.js";
@@ -69,11 +68,8 @@ import { readStyle, resolveStyleColor } from "./vt/style.js";
  */
 const allocZeroed = allocZeroedBytes;
 
-function checkResult(name: string, result: number): void {
-  if (result !== GhosttyResult.SUCCESS) {
-    throw new Error(`${name} failed with result code ${result}`);
-  }
-}
+/** Throw a `GhosttyError` naming the call and its `GhosttyResult` unless it succeeded (wasm/result.ts). */
+const checkResult = check;
 
 // =============================================================================
 // Ghostty — module-level wrapper around a single WASM instance
@@ -88,24 +84,18 @@ function checkResult(name: string, result: number): void {
  */
 export class Ghostty {
   /** @internal Direct access to WASM exports. Avoid using outside this module. */
-  readonly exports: GhosttyWasmExports;
-  /** @internal Self-describing struct layouts parsed from `ghostty_type_json()`. */
-  readonly typeLayouts: WasmTypeLayouts;
+  readonly exports: GhosttyExports;
 
-  private constructor(exports: GhosttyWasmExports, typeLayouts: WasmTypeLayouts) {
+  private constructor(exports: GhosttyExports) {
     this.exports = exports;
-    this.typeLayouts = typeLayouts;
   }
 
   /**
    * Wrap a WASM instance produced by `loadGhosttyWasm()`.
    * Use this when you want to share one WASM instance across multiple terminals.
    */
-  static fromInstance(opts: {
-    exports: GhosttyWasmExports;
-    typeLayouts: WasmTypeLayouts;
-  }): Ghostty {
-    return new Ghostty(opts.exports, opts.typeLayouts);
+  static fromInstance(opts: { exports: GhosttyExports }): Ghostty {
+    return new Ghostty(opts.exports);
   }
 
   /**
@@ -138,7 +128,7 @@ export class Ghostty {
    * `syncFromTerminal()` before each encode. See `vt/mouse.ts`.
    */
   createMouseEncoder(): MouseEncoder {
-    return new MouseEncoder({ exports: this.exports, typeLayouts: this.typeLayouts });
+    return new MouseEncoder({ exports: this.exports });
   }
 
   /**
@@ -149,7 +139,7 @@ export class Ghostty {
    * rather than this factory.
    */
   createRenderState(): RenderState {
-    return new RenderState({ exports: this.exports, typeLayouts: this.typeLayouts });
+    return new RenderState({ exports: this.exports });
   }
 
   /**
@@ -173,36 +163,21 @@ export class Ghostty {
     if (length === 0) throw new Error("restoreTerminal: empty snapshot");
     // The decoder borrows these bytes until FINISH or free; keep them alive
     // for the whole call and free them after the decoder.
-    const dataPtr = ex.ghostty_wasm_alloc_u8_array(length);
-    new Uint8Array(ex.memory.buffer).set(bytes, dataPtr);
-    const decoderOut = ex.ghostty_wasm_alloc_opaque();
-    const terminalOut = ex.ghostty_wasm_alloc_opaque();
-    const offsetOut = ex.ghostty_wasm_alloc_usize();
-    let decoder = 0;
-    try {
-      checkResult("ghostty_snapshot_decoder_new_buf", ex.ghostty_snapshot_decoder_new_buf(0, decoderOut, dataPtr, length));
-      decoder = readU32(ex.memory, decoderOut);
-      checkResult("ghostty_snapshot_decoder_decode", ex.ghostty_snapshot_decoder_decode(decoder, terminalOut));
-      const handle = readU32(ex.memory, terminalOut);
-      checkResult(
-        "ghostty_snapshot_decoder_get(SOURCE_OFFSET)",
-        ex.ghostty_snapshot_decoder_get(decoder, SNAPSHOT_DECODER_DATA_SOURCE_OFFSET, offsetOut),
-      );
-      // size_t is 32-bit on wasm32.
-      const consumed = readU32(ex.memory, offsetOut);
-      return { terminal: Terminal.adopt(this, handle), consumed };
-    } finally {
-      if (decoder) ex.ghostty_snapshot_decoder_free(decoder);
-      ex.ghostty_wasm_free_usize(offsetOut);
-      ex.ghostty_wasm_free_opaque(terminalOut);
-      ex.ghostty_wasm_free_opaque(decoderOut);
-      ex.ghostty_wasm_free_u8_array(dataPtr, length);
-    }
+    return withMemory(ex, length, (dataPtr) => {
+      new Uint8Array(ex.memory.buffer).set(bytes, dataPtr);
+      const decoder = createHandle(ex, "ghostty_snapshot_decoder_new_buf", (slot) => ex.ghostty_snapshot_decoder_new_buf(0, slot, dataPtr, length));
+      try {
+        const handle = createHandle(ex, "ghostty_snapshot_decoder_decode", (slot) => ex.ghostty_snapshot_decoder_decode(decoder, slot));
+        // size_t is 32-bit on wasm32.
+        const consumed = getScalar(ex, "ghostty_snapshot_decoder_get(SOURCE_OFFSET)", "u32", (out) =>
+          ex.ghostty_snapshot_decoder_get(decoder, GhosttySnapshotDecoderData.SOURCE_OFFSET, out));
+        return { terminal: Terminal.adopt(this, handle), consumed };
+      } finally {
+        ex.ghostty_snapshot_decoder_free(decoder);
+      }
+    });
   }
 }
-
-/** `GHOSTTY_SNAPSHOT_DECODER_DATA_SOURCE_OFFSET` (`snapshot.h`): bytes consumed; at FINISH, the first byte after the snapshot. */
-const SNAPSHOT_DECODER_DATA_SOURCE_OFFSET = 2;
 
 // =============================================================================
 // Terminal — wraps a `GhosttyTerminal` handle
@@ -249,30 +224,13 @@ export class Terminal {
       return;
     }
 
-    // ── ghostty_terminal_new ─────────────────────────────────────────────
-    // VT_NOTE: as of vendor/ghostty@6ad1fe7d8 the signature is
-    // `(allocator, &handle, uint16 cols, uint16 rows)`. The old
-    // `GhosttyTerminalOptions` struct was REMOVED upstream (libghostty-vt is
-    // pre-1.0 and `vt.h:25` warns the API is unstable), and scrollback moved to
-    // `ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)` — applied below.
-    const memory = ghostty.exports.memory;
-    const outPtr = ghostty.exports.ghostty_wasm_alloc_opaque();
-    const result = ghostty.exports.ghostty_terminal_new(0, outPtr, opts.cols, opts.rows);
-    if (result !== GhosttyResult.SUCCESS) {
-      ghostty.exports.ghostty_wasm_free_opaque(outPtr);
-      throw new Error(`ghostty_terminal_new failed: ${result} (cols=${opts.cols}, rows=${opts.rows})`);
-    }
-    this.handle = readU32(memory, outPtr);
-    ghostty.exports.ghostty_wasm_free_opaque(outPtr);
+    // ── ghostty_terminal_new(allocator, &handle, cols, rows) ─────────────
+    this.handle = createHandle(ghostty.exports, "ghostty_terminal_new", (slot) => ghostty.exports.ghostty_terminal_new(0, slot, opts.cols, opts.rows));
 
-    // Scrollback is an option now, not a constructor field. `size_t*` input;
-    // 0 means "no history", which the engine treats as no limit removal — we
-    // only set it when a limit was asked for.
+    // Scrollback is an option (`size_t*`): there is no line limit by default, so set one only when asked.
     if (opts.maxScrollback > 0) {
-      withBytes(ghostty.exports, 4, (ptr) => {
-        writeU32(memory, ptr, opts.maxScrollback);
-        ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.SCROLLBACK_MAX_LINES, ptr);
-      });
+      setScalar(ghostty.exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", opts.maxScrollback, (ptr) =>
+        ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.SCROLLBACK_MAX_LINES, ptr));
     }
   }
 
@@ -431,11 +389,9 @@ export class Terminal {
 
   /** Run `fn` with a filled `GhosttyTerminalModeConfig` in WASM memory. */
   private withModeConfig<T>(mode: VtMode, value: boolean, fn: (ptr: number, valueOffset: number) => T): T {
-    const layouts = this.ghostty.typeLayouts;
-    const size = structSize(layouts, "GhosttyTerminalModeConfig");
-    const modeOffset = fieldOffset(layouts, "GhosttyTerminalModeConfig", "mode");
-    const valueOffset = fieldOffset(layouts, "GhosttyTerminalModeConfig", "value");
-    return withBytes(this.ghostty.exports, size, (ptr) => {
+    const modeOffset = offsetOf("GhosttyTerminalModeConfig", "mode");
+    const valueOffset = offsetOf("GhosttyTerminalModeConfig", "value");
+    return withBytes(this.ghostty.exports, sizeOf("GhosttyTerminalModeConfig"), (ptr) => {
       const view = new DataView(this.ghostty.exports.memory.buffer);
       view.setUint16(ptr + modeOffset, mode, true);
       view.setUint8(ptr + valueOffset, value ? 1 : 0);
@@ -485,23 +441,15 @@ export class Terminal {
    * Returns `""` for `len == 0` (the API's "no value" signal for these kinds).
    */
   private getString(kind: number): string {
-    const layouts = this.ghostty.typeLayouts;
-    const size = structSize(layouts, "GhosttyString");
-    const outPtr = allocZeroed(this.ghostty.exports, size);
-    try {
-      checkResult(
-        "ghostty_terminal_get",
-        this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr),
-      );
-      const view = new DataView(this.ghostty.exports.memory.buffer, outPtr, size);
-      const ptr = view.getUint32(fieldOffset(layouts, "GhosttyString", "ptr"), true);
-      const len = view.getUint32(fieldOffset(layouts, "GhosttyString", "len"), true);
+    const ex = this.ghostty.exports;
+    return withMemory(ex, sizeOf("GhosttyString"), (outPtr) => {
+      checkResult("ghostty_terminal_get", ex.ghostty_terminal_get(this.handle, kind, outPtr));
+      const view = new DataView(ex.memory.buffer);
+      const ptr = view.getUint32(outPtr + offsetOf("GhosttyString", "ptr"), true);
+      const len = view.getUint32(outPtr + offsetOf("GhosttyString", "len"), true);
       if (len === 0 || ptr === 0) return "";
-      const bytes = new Uint8Array(this.ghostty.exports.memory.buffer, ptr, len);
-      return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    } finally {
-      this.ghostty.exports.ghostty_wasm_free_u8_array(outPtr, size);
-    }
+      return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(ex.memory.buffer, ptr, len));
+    });
   }
 
   /** True if any mouse-tracking mode is enabled. */
@@ -545,15 +493,8 @@ export class Terminal {
    */
   scrollViewportDelta(delta: number): void {
     this.assertAlive();
-    const layouts = this.ghostty.typeLayouts;
-    const size = structSize(layouts, "GhosttyTerminalScrollViewport");
-    const ptr = allocZeroed(this.ghostty.exports, size);
-    const view = new DataView(this.ghostty.exports.memory.buffer, ptr, size);
-    view.setUint32(fieldOffset(layouts, "GhosttyTerminalScrollViewport", "tag"), ScrollViewportTag.DELTA, true);
-    // The value union has `delta: intptr_t` at offset 8 in the wasm32 ABI.
-    view.setInt32(fieldOffset(layouts, "GhosttyTerminalScrollViewport", "value"), delta, true);
-    this.ghostty.exports.ghostty_terminal_scroll_viewport(this.handle, ptr);
-    this.ghostty.exports.ghostty_wasm_free_u8_array(ptr, size);
+    // The value union is at offset 8 on wasm32; DELTA is an intptr_t, so it is written signed.
+    this.writeScrollViewport(ScrollViewportTag.DELTA, (view, valuePtr) => view.setInt32(valuePtr, delta, true));
   }
 
   /**
@@ -575,14 +516,18 @@ export class Terminal {
   }
 
   private scrollViewport(tag: number, value: number): void {
-    const layouts = this.ghostty.typeLayouts;
-    const size = structSize(layouts, "GhosttyTerminalScrollViewport");
-    const ptr = allocZeroed(this.ghostty.exports, size);
-    const view = new DataView(this.ghostty.exports.memory.buffer, ptr, size);
-    view.setUint32(fieldOffset(layouts, "GhosttyTerminalScrollViewport", "tag"), tag, true);
-    view.setUint32(fieldOffset(layouts, "GhosttyTerminalScrollViewport", "value"), value, true);
-    this.ghostty.exports.ghostty_terminal_scroll_viewport(this.handle, ptr);
-    this.ghostty.exports.ghostty_wasm_free_u8_array(ptr, size);
+    this.writeScrollViewport(tag, (view, valuePtr) => view.setUint32(valuePtr, value, true));
+  }
+
+  /** Fill a `GhosttyTerminalScrollViewport` (passed by pointer on wasm32) and scroll. */
+  private writeScrollViewport(tag: number, writeValue: (view: DataView, valuePtr: number) => void): void {
+    const ex = this.ghostty.exports;
+    withMemory(ex, sizeOf("GhosttyTerminalScrollViewport"), (ptr) => {
+      const view = new DataView(ex.memory.buffer);
+      view.setUint32(ptr + offsetOf("GhosttyTerminalScrollViewport", "tag"), tag, true);
+      writeValue(view, ptr + offsetOf("GhosttyTerminalScrollViewport", "value"));
+      checkResult("ghostty_terminal_scroll_viewport", ex.ghostty_terminal_scroll_viewport(this.handle, ptr));
+    });
   }
 
   // ─── Grid Ref ──────────────────────────────────────────────────────────
@@ -640,37 +585,37 @@ export class Terminal {
   setPalette(palette: RGB[] | null): void {
     this.assertAlive();
     if (palette === null) {
-      this.ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.COLOR_PALETTE, 0);
+      checkResult("ghostty_terminal_set(OPT_COLOR_PALETTE)", this.ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.COLOR_PALETTE, 0));
       return;
     }
     if (palette.length !== 256) {
       throw new Error(`Palette must have 256 entries, got ${palette.length}`);
     }
-    const ptr = this.ghostty.exports.ghostty_wasm_alloc_u8_array(256 * 3);
-    const bytes = new Uint8Array(this.ghostty.exports.memory.buffer);
-    for (let i = 0; i < 256; i++) {
-      const c = palette[i];
-      bytes[ptr + i * 3] = c.r & 0xff;
-      bytes[ptr + i * 3 + 1] = c.g & 0xff;
-      bytes[ptr + i * 3 + 2] = c.b & 0xff;
-    }
-    this.ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.COLOR_PALETTE, ptr);
-    this.ghostty.exports.ghostty_wasm_free_u8_array(ptr, 256 * 3);
+    withMemory(this.ghostty.exports, 256 * 3, (ptr) => {
+      const bytes = new Uint8Array(this.ghostty.exports.memory.buffer);
+      for (let i = 0; i < 256; i++) {
+        const c = palette[i];
+        bytes[ptr + i * 3] = c.r & 0xff;
+        bytes[ptr + i * 3 + 1] = c.g & 0xff;
+        bytes[ptr + i * 3 + 2] = c.b & 0xff;
+      }
+      checkResult("ghostty_terminal_set(OPT_COLOR_PALETTE)", this.ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.COLOR_PALETTE, ptr));
+    });
   }
 
   private setColorOption(option: number, rgb: RGB | null): void {
     this.assertAlive();
     if (rgb === null) {
-      this.ghostty.exports.ghostty_terminal_set(this.handle, option, 0);
+      checkResult("ghostty_terminal_set(color)", this.ghostty.exports.ghostty_terminal_set(this.handle, option, 0));
       return;
     }
-    const ptr = this.ghostty.exports.ghostty_wasm_alloc_u8_array(3);
-    const bytes = new Uint8Array(this.ghostty.exports.memory.buffer);
-    bytes[ptr] = rgb.r & 0xff;
-    bytes[ptr + 1] = rgb.g & 0xff;
-    bytes[ptr + 2] = rgb.b & 0xff;
-    this.ghostty.exports.ghostty_terminal_set(this.handle, option, ptr);
-    this.ghostty.exports.ghostty_wasm_free_u8_array(ptr, 3);
+    withMemory(this.ghostty.exports, 3, (ptr) => {
+      const bytes = new Uint8Array(this.ghostty.exports.memory.buffer);
+      bytes[ptr] = rgb.r & 0xff;
+      bytes[ptr + 1] = rgb.g & 0xff;
+      bytes[ptr + 2] = rgb.b & 0xff;
+      checkResult("ghostty_terminal_set(color)", this.ghostty.exports.ghostty_terminal_set(this.handle, option, ptr));
+    });
   }
 
   // ─── RenderState (lazy) ────────────────────────────────────────────────
@@ -681,10 +626,7 @@ export class Terminal {
    */
   get renderState(): RenderState {
     if (!this._renderState) {
-      this._renderState = new RenderState({
-        exports: this.ghostty.exports,
-        typeLayouts: this.ghostty.typeLayouts,
-      });
+      this._renderState = new RenderState({ exports: this.ghostty.exports });
     }
     return this._renderState;
   }
@@ -1096,33 +1038,25 @@ export class GridRef {
    * Returns `null` if the point is out of bounds (matches C `INVALID_VALUE`).
    */
   static fromPoint(terminal: Terminal, point: Point): GridRef | null {
-    const ghostty = terminal._ghostty;
-    const layouts = ghostty.typeLayouts;
-    const exports = ghostty.exports;
+    const exports = terminal._ghostty.exports;
 
-    // Build GhosttyPoint in WASM memory.
-    const pointSize = structSize(layouts, "GhosttyPoint");
-    const pointPtr = allocZeroed(exports, pointSize);
-    const view = new DataView(exports.memory.buffer);
-    view.setUint32(pointPtr + fieldOffset(layouts, "GhosttyPoint", "tag"), point.tag, true);
-    // GhosttyPointCoordinate is the first union member at the value offset.
-    const valueOff = fieldOffset(layouts, "GhosttyPoint", "value");
-    view.setUint16(pointPtr + valueOff + fieldOffset(layouts, "GhosttyPointCoordinate", "x"), point.x, true);
-    view.setUint32(pointPtr + valueOff + fieldOffset(layouts, "GhosttyPointCoordinate", "y"), point.y, true);
-
-    // Allocate output GhosttyGridRef and set its size field.
-    const refSize = structSize(layouts, "GhosttyGridRef");
+    // GhosttyGridRef has no size field since 1.0 ("drop the size field from GridRef and Selection").
+    const refSize = sizeOf("GhosttyGridRef");
     const refPtr = allocZeroed(exports, refSize);
-    view.setUint32(refPtr + fieldOffset(layouts, "GhosttyGridRef", "size"), refSize, true);
-
-    const result = exports.ghostty_terminal_grid_ref(terminal.handle, pointPtr, refPtr);
-    exports.ghostty_wasm_free_u8_array(pointPtr, pointSize);
-
+    const result = withMemory(exports, sizeOf("GhosttyPoint"), (pointPtr) => {
+      const view = new DataView(exports.memory.buffer);
+      view.setUint32(pointPtr + offsetOf("GhosttyPoint", "tag"), point.tag, true);
+      // GhosttyPointCoordinate is the union member every tag uses, at the value offset.
+      const valueOff = offsetOf("GhosttyPoint", "value");
+      view.setUint16(pointPtr + valueOff + offsetOf("GhosttyPointCoordinate", "x"), point.x, true);
+      view.setUint32(pointPtr + valueOff + offsetOf("GhosttyPointCoordinate", "y"), point.y, true);
+      return exports.ghostty_terminal_grid_ref(terminal.handle, pointPtr, refPtr);
+    });
     if (result !== GhosttyResult.SUCCESS) {
-      exports.ghostty_wasm_free_u8_array(refPtr, refSize);
+      exports.ghostty_wasm_free(refPtr, refSize);
       return null;
     }
-    return new GridRef(ghostty, refPtr, refSize);
+    return new GridRef(terminal._ghostty, refPtr, refSize);
   }
 
   /**
@@ -1131,15 +1065,8 @@ export class GridRef {
    */
   rawCell(): bigint | null {
     this.assertAlive();
-    const outPtr = this.ghostty.exports.ghostty_wasm_alloc_u8_array(8);
-    const result = this.ghostty.exports.ghostty_grid_ref_cell(this.ptr, outPtr);
-    if (result !== GhosttyResult.SUCCESS) {
-      this.ghostty.exports.ghostty_wasm_free_u8_array(outPtr, 8);
-      return null;
-    }
-    const value = readU64(this.ghostty.exports.memory, outPtr);
-    this.ghostty.exports.ghostty_wasm_free_u8_array(outPtr, 8);
-    return value;
+    const ex = this.ghostty.exports;
+    return withMemory(ex, 8, (outPtr) => (ex.ghostty_grid_ref_cell(this.ptr, outPtr) === GhosttyResult.SUCCESS ? readU64(ex.memory, outPtr) : null));
   }
 
   /**
@@ -1148,15 +1075,8 @@ export class GridRef {
    */
   rawRow(): bigint | null {
     this.assertAlive();
-    const outPtr = this.ghostty.exports.ghostty_wasm_alloc_u8_array(8);
-    const result = this.ghostty.exports.ghostty_grid_ref_row(this.ptr, outPtr);
-    if (result !== GhosttyResult.SUCCESS) {
-      this.ghostty.exports.ghostty_wasm_free_u8_array(outPtr, 8);
-      return null;
-    }
-    const value = readU64(this.ghostty.exports.memory, outPtr);
-    this.ghostty.exports.ghostty_wasm_free_u8_array(outPtr, 8);
-    return value;
+    const ex = this.ghostty.exports;
+    return withMemory(ex, 8, (outPtr) => (ex.ghostty_grid_ref_row(this.ptr, outPtr) === GhosttyResult.SUCCESS ? readU64(ex.memory, outPtr) : null));
   }
 
   /**
@@ -1178,33 +1098,13 @@ export class GridRef {
    */
   hyperlinkUri(): string | null {
     this.assertAlive();
-    const exports = this.ghostty.exports;
-    const memory = exports.memory;
-    let cap = 256;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const buf = exports.ghostty_wasm_alloc_u8_array(cap);
-      const lenPtr = exports.ghostty_wasm_alloc_usize();
-      writeU32(memory, lenPtr, 0);
-      const result = exports.ghostty_grid_ref_hyperlink_uri(this.ptr, buf, cap, lenPtr);
-      const len = readU32(memory, lenPtr);
-      exports.ghostty_wasm_free_usize(lenPtr);
-      if (result === GhosttyResult.SUCCESS) {
-        if (len === 0) {
-          exports.ghostty_wasm_free_u8_array(buf, cap);
-          return null;
-        }
-        const decoded = new TextDecoder().decode(new Uint8Array(memory.buffer, buf, len));
-        exports.ghostty_wasm_free_u8_array(buf, cap);
-        return decoded;
-      }
-      exports.ghostty_wasm_free_u8_array(buf, cap);
-      if (result === GhosttyResult.OUT_OF_SPACE && len > cap) {
-        cap = Math.max(cap * 2, len);
-        continue;
-      }
+    const ex = this.ghostty.exports;
+    try {
+      const bytes = readOutput(ex, "ghostty_grid_ref_hyperlink_uri", (buf, len, written) => ex.ghostty_grid_ref_hyperlink_uri(this.ptr, buf, len, written));
+      return bytes.length === 0 ? null : new TextDecoder().decode(bytes);
+    } catch {
       return null;
     }
-    return null;
   }
 
   /**
@@ -1212,18 +1112,9 @@ export class GridRef {
    */
   style(): Style | null {
     this.assertAlive();
-    const layouts = this.ghostty.typeLayouts;
-    const size = structSize(layouts, "GhosttyStyle");
-    const ptr = allocZeroed(this.ghostty.exports, size);
-    writeU32(this.ghostty.exports.memory, ptr + fieldOffset(layouts, "GhosttyStyle", "size"), size);
-    const result = this.ghostty.exports.ghostty_grid_ref_style(this.ptr, ptr);
-    if (result !== GhosttyResult.SUCCESS) {
-      this.ghostty.exports.ghostty_wasm_free_u8_array(ptr, size);
-      return null;
-    }
-    const style = readStyle(this.ghostty.exports.memory, layouts, ptr);
-    this.ghostty.exports.ghostty_wasm_free_u8_array(ptr, size);
-    return style;
+    const ex = this.ghostty.exports;
+    // GhosttyStyle is a frozen 16-byte struct since 1.0, with no size field.
+    return withMemory(ex, sizeOf("GhosttyStyle"), (ptr) => (ex.ghostty_grid_ref_style(this.ptr, ptr) === GhosttyResult.SUCCESS ? readStyle(ex.memory, ptr) : null));
   }
 
   /**
@@ -1233,46 +1124,37 @@ export class GridRef {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
-    this.ghostty.exports.ghostty_wasm_free_u8_array(this.ptr, this.size);
+    this.ghostty.exports.ghostty_wasm_free(this.ptr, this.size);
   }
 
   private assertAlive(): void {
     if (this._disposed) throw new Error("GridRef has been disposed");
   }
 
+  /** `ghostty_grid_ref_graphemes`: both `buf_len` and `out_written` count codepoints, not bytes (`grid_ref.h`). */
   private readGraphemesAsString(): string {
-    const exports = this.ghostty.exports;
-    const memory = exports.memory;
-    let cap = 8;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const buf = exports.ghostty_wasm_alloc_u8_array(cap * 4);
-      const lenPtr = exports.ghostty_wasm_alloc_usize();
-      writeU32(memory, lenPtr, 0);
-      const result = exports.ghostty_grid_ref_graphemes(this.ptr, buf, cap, lenPtr);
-      const len = readU32(memory, lenPtr);
-      exports.ghostty_wasm_free_usize(lenPtr);
-      if (result === GhosttyResult.SUCCESS) {
-        if (len === 0) {
-          exports.ghostty_wasm_free_u8_array(buf, cap * 4);
-          return "";
-        }
-        let s = "";
-        const view = new DataView(memory.buffer);
-        for (let i = 0; i < len; i++) {
-          const cp = view.getUint32(buf + i * 4, true);
-          if (cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)) {
-            s += String.fromCodePoint(cp);
+    const ex = this.ghostty.exports;
+    let count = 8;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const text = withMemory(ex, 4, (writtenPtr) =>
+        withMemory(ex, count * 4, (buf) => {
+          const result = ex.ghostty_grid_ref_graphemes(this.ptr, buf, count, writtenPtr);
+          const written = readU32(ex.memory, writtenPtr);
+          if (result === GhosttyResult.OUT_OF_SPACE) {
+            count = written;
+            return null;
           }
-        }
-        exports.ghostty_wasm_free_u8_array(buf, cap * 4);
-        return s;
-      }
-      exports.ghostty_wasm_free_u8_array(buf, cap * 4);
-      if (result === GhosttyResult.OUT_OF_SPACE && len > cap) {
-        cap = len;
-        continue;
-      }
-      return "";
+          if (result !== GhosttyResult.SUCCESS) return "";
+          let s = "";
+          const view = new DataView(ex.memory.buffer);
+          for (let i = 0; i < written; i++) {
+            const cp = view.getUint32(buf + i * 4, true);
+            if (cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)) s += String.fromCodePoint(cp);
+          }
+          return s;
+        }),
+      );
+      if (text !== null) return text;
     }
     return "";
   }
@@ -1293,149 +1175,86 @@ export class GridRef {
  */
 export class KeyEncoder {
   private readonly ghostty: Ghostty;
-  private handle: number;
+  private readonly handle: number;
   private _disposed = false;
-
-  /** Reusable scratch slots for setopt and the encode buffer. */
-  private optionScratch?: number;
-  private encodeBuf?: { ptr: number; capacity: number };
-  private writtenScratch?: number;
 
   constructor(ghostty: Ghostty) {
     this.ghostty = ghostty;
-    const outPtr = ghostty.exports.ghostty_wasm_alloc_opaque();
-    const result = ghostty.exports.ghostty_key_encoder_new(0, outPtr);
-    if (result !== GhosttyResult.SUCCESS) {
-      ghostty.exports.ghostty_wasm_free_opaque(outPtr);
-      throw new Error(`ghostty_key_encoder_new failed: ${result}`);
-    }
-    this.handle = readU32(ghostty.exports.memory, outPtr);
-    ghostty.exports.ghostty_wasm_free_opaque(outPtr);
+    this.handle = createHandle(ghostty.exports, "ghostty_key_encoder_new", (slot) => ghostty.exports.ghostty_key_encoder_new(0, slot));
   }
 
   /**
-   * Set an encoder option. Mirrors `ghostty_key_encoder_setopt(encoder, opt, &value)`
-   * from `key/encoder.h`.
-   *
-   * Booleans are passed as a single byte; numbers are passed as a single u8
-   * (matches the typed options in the header — Kitty flags are u8, cursor
-   * key application is bool, etc.).
+   * Set an encoder option. Mirrors `ghostty_key_encoder_set(encoder, opt, &value)` from `key/encoder.h`, with each
+   * option's value type: `KITTY_FLAGS` is a `GhosttyKittyKeyFlags` (`uint8_t`), `MACOS_OPTION_AS_ALT` a
+   * `GhosttyOptionAsAlt` enum, and the rest are `bool`.
    */
   setOption(option: number, value: boolean | number): void {
     this.assertAlive();
-    const ptr = this.ensureOptionScratch();
-    new Uint8Array(this.ghostty.exports.memory.buffer)[ptr] =
-      typeof value === "boolean" ? (value ? 1 : 0) : value & 0xff;
-    this.ghostty.exports.ghostty_key_encoder_setopt(this.handle, option, ptr);
+    const type = option === GhosttyKeyEncoderOption.MACOS_OPTION_AS_ALT ? "u32" : option === GhosttyKeyEncoderOption.KITTY_FLAGS ? "u8" : "bool";
+    setScalar(this.ghostty.exports, "ghostty_key_encoder_set", type, value, (ptr) => this.ghostty.exports.ghostty_key_encoder_set(this.handle, option, ptr));
   }
 
   /**
    * Sync this encoder's options from a live terminal's mode state.
    *
-   * Mirrors `ghostty_key_encoder_setopt_from_terminal(encoder, terminal)` from
+   * Mirrors `ghostty_key_encoder_set_from_terminal(encoder, terminal)` from
    * `key/encoder.h`. Useful when terminal modes change at runtime (cursor
    * keys, keypad app mode, Kitty flags).
    */
   setoptFromTerminal(terminal: Terminal): void {
     this.assertAlive();
-    this.ghostty.exports.ghostty_key_encoder_setopt_from_terminal(this.handle, terminal.handle);
+    checkResult("ghostty_key_encoder_set_from_terminal", this.ghostty.exports.ghostty_key_encoder_set_from_terminal(this.handle, terminal.handle));
   }
 
   /**
    * Encode a key event into bytes. Mirrors `ghostty_key_encoder_encode(...)`
-   * from `key/encoder.h` plus the key-event setters from `key/event.h`.
+   * from `key/encoder.h` plus the key-event setters from `key/event.h`, each
+   * of which returns a `GhosttyResult` since 1.0.
    *
    * Returns a freshly-allocated `Uint8Array` (caller owns).
    */
   encode(event: KeyEventInput): Uint8Array {
     this.assertAlive();
-    const exports = this.ghostty.exports;
-    const memory = exports.memory;
-
-    // Allocate a key event handle, populate setters, encode, free.
-    const evtOutPtr = exports.ghostty_wasm_alloc_opaque();
-    const newResult = exports.ghostty_key_event_new(0, evtOutPtr);
-    if (newResult !== GhosttyResult.SUCCESS) {
-      exports.ghostty_wasm_free_opaque(evtOutPtr);
-      throw new Error(`ghostty_key_event_new failed: ${newResult}`);
-    }
-    const evt = readU32(memory, evtOutPtr);
-    exports.ghostty_wasm_free_opaque(evtOutPtr);
-
+    const ex = this.ghostty.exports;
+    const evt = createHandle(ex, "ghostty_key_event_new", (slot) => ex.ghostty_key_event_new(0, slot));
     try {
-      exports.ghostty_key_event_set_action(evt, event.action);
-      exports.ghostty_key_event_set_key(evt, event.key);
-      exports.ghostty_key_event_set_mods(evt, event.mods);
-      if (event.consumedMods !== undefined) exports.ghostty_key_event_set_consumed_mods(evt, event.consumedMods);
-      if (event.composing !== undefined) exports.ghostty_key_event_set_composing(evt, event.composing ? 1 : 0);
-      if (event.unshiftedCodepoint !== undefined)
-        exports.ghostty_key_event_set_unshifted_codepoint(evt, event.unshiftedCodepoint);
-
-      let utf8Ptr = 0;
-      let utf8Len = 0;
-      if (event.utf8) {
-        const bytes = new TextEncoder().encode(event.utf8);
-        utf8Ptr = exports.ghostty_wasm_alloc_u8_array(bytes.length);
-        new Uint8Array(memory.buffer).set(bytes, utf8Ptr);
-        utf8Len = bytes.length;
-        exports.ghostty_key_event_set_utf8(evt, utf8Ptr, utf8Len);
+      checkResult("ghostty_key_event_set_action", ex.ghostty_key_event_set_action(evt, event.action));
+      checkResult("ghostty_key_event_set_key", ex.ghostty_key_event_set_key(evt, event.key));
+      checkResult("ghostty_key_event_set_mods", ex.ghostty_key_event_set_mods(evt, event.mods));
+      if (event.consumedMods !== undefined) checkResult("ghostty_key_event_set_consumed_mods", ex.ghostty_key_event_set_consumed_mods(evt, event.consumedMods));
+      if (event.composing !== undefined) checkResult("ghostty_key_event_set_composing", ex.ghostty_key_event_set_composing(evt, event.composing ? 1 : 0));
+      if (event.unshiftedCodepoint !== undefined) {
+        checkResult("ghostty_key_event_set_unshifted_codepoint", ex.ghostty_key_event_set_unshifted_codepoint(evt, event.unshiftedCodepoint));
       }
-
-      // Encode loop with growing buffer.
-      const writtenPtr = this.ensureWrittenScratch();
-      let cap = 64;
-      let buf = this.ensureEncodeBuf(cap);
-      writeU32(memory, writtenPtr, 0);
-      let result = exports.ghostty_key_encoder_encode(this.handle, evt, buf, cap, writtenPtr);
-      if (result === GhosttyResult.OUT_OF_SPACE) {
-        cap = readU32(memory, writtenPtr);
-        buf = this.ensureEncodeBuf(cap);
-        result = exports.ghostty_key_encoder_encode(this.handle, evt, buf, cap, writtenPtr);
-      }
-      if (utf8Ptr !== 0) exports.ghostty_wasm_free_u8_array(utf8Ptr, utf8Len);
-      if (result !== GhosttyResult.SUCCESS) {
-        throw new Error(`ghostty_key_encoder_encode failed: ${result}`);
-      }
-      const written = readU32(memory, writtenPtr);
-      return new Uint8Array(memory.buffer, buf, written).slice();
+      const utf8 = event.utf8 ? new TextEncoder().encode(event.utf8) : new Uint8Array(0);
+      // The event borrows the text until it is encoded, so the bytes live for the whole encode.
+      return withMemory(ex, utf8.length, (utf8Ptr) => {
+        if (utf8.length > 0) {
+          new Uint8Array(ex.memory.buffer).set(utf8, utf8Ptr);
+          // `GhosttyString` by value is passed by pointer on wasm32 (abi.ts).
+          withMemory(ex, sizeOf("GhosttyString"), (stringPtr) => {
+            const view = new DataView(ex.memory.buffer);
+            view.setUint32(stringPtr + offsetOf("GhosttyString", "ptr"), utf8Ptr, true);
+            view.setUint32(stringPtr + offsetOf("GhosttyString", "len"), utf8.length, true);
+            checkResult("ghostty_key_event_set_utf8", ex.ghostty_key_event_set_utf8(evt, stringPtr));
+          });
+        }
+        return readOutput(ex, "ghostty_key_encoder_encode", (buf, len, written) => ex.ghostty_key_encoder_encode(this.handle, evt, buf, len, written), 64);
+      });
     } finally {
-      exports.ghostty_key_event_free(evt);
+      ex.ghostty_key_event_free(evt);
     }
   }
 
-  /** Free the WASM encoder handle and any scratch slots. */
+  /** Free the WASM encoder handle. */
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
-    if (this.optionScratch !== undefined) this.ghostty.exports.ghostty_wasm_free_u8(this.optionScratch);
-    if (this.encodeBuf) this.ghostty.exports.ghostty_wasm_free_u8_array(this.encodeBuf.ptr, this.encodeBuf.capacity);
-    if (this.writtenScratch !== undefined) this.ghostty.exports.ghostty_wasm_free_usize(this.writtenScratch);
     this.ghostty.exports.ghostty_key_encoder_free(this.handle);
   }
 
   private assertAlive(): void {
     if (this._disposed) throw new Error("KeyEncoder has been disposed");
-  }
-
-  private ensureOptionScratch(): number {
-    if (this.optionScratch === undefined) this.optionScratch = this.ghostty.exports.ghostty_wasm_alloc_u8();
-    return this.optionScratch;
-  }
-
-  private ensureWrittenScratch(): number {
-    if (this.writtenScratch === undefined) this.writtenScratch = this.ghostty.exports.ghostty_wasm_alloc_usize();
-    return this.writtenScratch;
-  }
-
-  private ensureEncodeBuf(capacity: number): number {
-    if (!this.encodeBuf || this.encodeBuf.capacity < capacity) {
-      if (this.encodeBuf) {
-        this.ghostty.exports.ghostty_wasm_free_u8_array(this.encodeBuf.ptr, this.encodeBuf.capacity);
-      }
-      const ptr = this.ghostty.exports.ghostty_wasm_alloc_u8_array(capacity);
-      this.encodeBuf = { ptr, capacity };
-    }
-    return this.encodeBuf.ptr;
   }
 }
 
