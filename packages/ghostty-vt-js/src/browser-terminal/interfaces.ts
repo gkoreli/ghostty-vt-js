@@ -6,6 +6,7 @@
  * xterm.js-compatible interfaces
  */
 
+import type { AllowClipboardWrite } from './clipboard.ts';
 import type { Ghostty } from './ghostty.ts';
 
 export type TerminalRendererPreference = 'canvas' | 'gpu' | 'auto';
@@ -58,6 +59,15 @@ export interface ITerminalOptions {
    * (vendor/ghostty@38e891e6c).
    */
   titleReport?: boolean;
+
+  /**
+   * Decide whether a program may write the clipboard (OSC 52, iTerm2's OSC 1337 Copy, kitty's OSC 5522). Default:
+   * none, and no write happens. Return true to write now, false to refuse, or a promise to ask the person first: the
+   * value is written when it resolves true, and a click that resolves it is the user activation Firefox and Safari
+   * require. While this is set and the page has `navigator.clipboard`, DA1 reports the clipboard feature (52).
+   * A program can set the clipboard to text the person later pastes, so allow it only for programs you trust.
+   */
+  allowClipboardWrite?: AllowClipboardWrite;
 
   // Phase 1 additions
   convertEol?: boolean; // Convert \n to \r\n (default: false)

@@ -14,7 +14,7 @@ the engine sends mode 2048's report. `test/terminal-queries.test.ts` pins every 
 
 - Left: mode 2031 color scheme reports, which need theme changes after `open()` (not supported yet; the
   `Terminal` warns). `ghostty_color_scheme_report_encode` encodes the report.
-- When OSC 52 lands, DA1 advertises the clipboard feature (`DEVICE_ATTRIBUTES`).
+- DA1 advertises the clipboard feature (52) while a clipboard write can be allowed: done with clipboard writes.
 
 ## 2. Kitty graphics protocol — inline images (blocked upstream for WebAssembly)
 
@@ -43,8 +43,10 @@ biggest visible gap (capability map: ❌).
 
 - Focus: done (2026-12-04). `Terminal.focusReport()` in `ghostty.ts`,
   `focus.ts`, `test/focus-reporting.test.ts`.
-- Clipboard: `GhosttyTerminalOption.CLIPBOARD_WRITE` effect (value-producing) →
-  `navigator.clipboard.writeText` behind a permission/consent gate.
+- Clipboard writes: done (2026-12-04). `ITerminalOptions.allowClipboardWrite`,
+  `clipboard.ts`, `vt/clipboard.ts`, `test/clipboard.test.ts`. Clipboard reads
+  (OSC 52 `?`, `CLIPBOARD_READ`) are not wired: they need a consent design of
+  their own, since a read sends the program what the person copied.
 
 ## 4. Test the DOM half of browser-terminal
 

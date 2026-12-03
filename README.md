@@ -69,7 +69,7 @@ Pick ghostty-vt-js for Ghostty's engine at its latest stable release, a GPU rend
 
 Browser: WebAssembly + Canvas; WebGL2 enables acceleration. Server: Node.js 22+ or Bun 1.4.2+. React: optional, 18+.
 
-Some Ghostty capabilities still need browser integration, including OSC 52 clipboard effects. Kitty inline graphics is in no WebAssembly build of libghostty-vt, ours included. Replay restores the screen with its styles, the terminal's modes and its cursor. See [compatibility](docs/getting-started.md#scope-and-compatibility) before migrating.
+Some Ghostty capabilities still need browser integration, including clipboard reads (OSC 52 `?`). Kitty inline graphics is in no WebAssembly build of libghostty-vt, ours included. Replay restores the screen with its styles, the terminal's modes and its cursor. See [compatibility](docs/getting-started.md#scope-and-compatibility) before migrating.
 
 This monorepo also publishes the independent [`@gkoreli/ghostty-mcp`](packages/ghostty-mcp), a macOS CLI/MCP adapter for the Ghostty desktop app.
 

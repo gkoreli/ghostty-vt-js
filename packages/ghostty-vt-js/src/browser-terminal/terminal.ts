@@ -64,6 +64,8 @@ import { colorSchemeOf, type TerminalSizeReport } from './vt/reports.ts';
 import { pasteEncode, pasteIsSafe } from './vt/paste.ts';
 import { watchFocus } from './focus.ts';
 import { ProgressIndicator, type TerminalProgress } from './vt/progress.ts';
+import { decideClipboardWrite, systemClipboard } from './clipboard.ts';
+import { GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD } from '../wasm/abi.ts';
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
 import { WriteBuffer } from './write-buffer.ts';
@@ -237,6 +239,7 @@ export class Terminal implements ITerminalCore {
       disableStdin: options.disableStdin ?? false,
       smoothScrollDuration: options.smoothScrollDuration ?? 100, // Default: 100ms smooth scroll
       titleReport: options.titleReport ?? false,
+      allowClipboardWrite: options.allowClipboardWrite,
       linkSchemes: options.linkSchemes,
     };
 
@@ -890,6 +893,11 @@ export class Terminal implements ITerminalCore {
         colorSchemeOf(this.parseColorToRgb({ ...DEFAULT_THEME, ...this.options.theme }.background) ?? this.parseColorToRgb(DEFAULT_THEME.background)!),
       // OSC 9;4. The indicator decides what shows and tells onProgress when that changes.
       onProgressReport: (progress) => this.progressIndicator.report(progress),
+      // OSC 52 / OSC 1337 Copy / OSC 5522: the page decides (ITerminalOptions.allowClipboardWrite, clipboard.ts).
+      onClipboardWrite: (write) => decideClipboardWrite(write, this.options.allowClipboardWrite, systemClipboard()),
+      // DA1 says the terminal has a clipboard (52) only while a write can be allowed; otherwise the engine's answer.
+      reportDeviceFeatures: () =>
+        this.options.allowClipboardWrite !== undefined && systemClipboard() ? [GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD] : null,
     });
   }
 

@@ -27,6 +27,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   agent CLIs send it. Each event has a `state` (`set`, `error`, `indeterminate`, `pause`, or `remove` for none) and a
   `value` from 0 through 100 or null. As in the Ghostty app, progress with no new report for 15 seconds is removed,
   and `reset()` removes it. The React `GhosttyTerminal` takes an `onProgress` prop.
+- Clipboard writes from programs (OSC 52, iTerm2's OSC 1337 Copy, kitty's OSC 5522) behind the page's consent:
+  `ITerminalOptions.allowClipboardWrite(request)` returns true to write now, false to refuse, or a promise to ask the
+  person first. Without it nothing is written, as before. While it is set and the page has `navigator.clipboard`, DA1
+  reports the clipboard feature (`CSI ? 62 ; 22 ; 52 c`). Writes to the X11 selection or primary clipboard are
+  unsupported; text/plain, text/html and image/png are written, together.
 
 ### Changed
 

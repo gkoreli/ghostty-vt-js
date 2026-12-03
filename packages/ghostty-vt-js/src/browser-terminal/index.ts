@@ -116,6 +116,8 @@ export type {
 } from './types.ts';
 
 export type { ProgressState, TerminalProgress } from './vt/progress.ts';
+export type { AllowClipboardWrite, ClipboardWriteRequest } from './clipboard.ts';
+export type { ClipboardContent } from './vt/clipboard.ts';
 
 // ─── Opt-in themes (library defaults remain engine-neutral) ──────────────────
 export { ggTheme, ggThemeLight } from '../themes/index.ts';

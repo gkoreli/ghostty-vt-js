@@ -139,7 +139,7 @@ Use explicit entry points; there is no root JavaScript export. Importing the bro
 
 ## Scope and compatibility
 
-The library directly integrates Ghostty's VT stream, render state, key/mouse encoders, paste handling, modes, and selected effects. The browser integration does not yet expose every upstream capability: OSC 52 clipboard effects remain unwired. Kitty inline graphics is in no WebAssembly build of libghostty-vt, because it needs an operating system's clock (`features.md` in Ghostty's libghostty-vt documentation). There is no equivalent to xterm.js's screen-reader mode today.
+The library directly integrates Ghostty's VT stream, render state, key/mouse encoders, paste handling, modes, and selected effects. The browser integration does not yet expose every upstream capability: clipboard reads (OSC 52 `?`) remain unwired, and clipboard writes need the page's consent (`allowClipboardWrite`). Kitty inline graphics is in no WebAssembly build of libghostty-vt, because it needs an operating system's clock (`features.md` in Ghostty's libghostty-vt documentation). There is no equivalent to xterm.js's screen-reader mode today.
 
 The API uses familiar `Terminal`, `write`, and `onData` concepts, but geometry is explicit and xterm.js addon compatibility is not guaranteed. Consult the [capability map](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/src/browser-terminal/AGENTS.md) and [comparison](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md) before migrating an existing integration.
 
