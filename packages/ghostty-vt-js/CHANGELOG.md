@@ -11,6 +11,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-04
+
+A terminal drawn under a CSS transform, such as a Devboard pane at board zoom, now measures and maps the pointer as
+it is laid out. One member of `InputHandler`'s mouse configuration is renamed, below; it ships in a patch version,
+as 1.1.0's changes shipped in a minor one.
+
 ### Fixed
 
 - A terminal drawn under a CSS transform (a board's zoom) measures and maps the pointer as it is laid out. Its first
