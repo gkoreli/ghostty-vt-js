@@ -14,6 +14,7 @@ import {
   GhosttyPointTag,
   GhosttyResult,
   GhosttySelectionGestureAutoscroll,
+  GhosttySelectionGestureBehavior,
   GhosttySelectionGestureData,
   GhosttySelectionGestureEventOption as EventOption,
   GhosttySelectionGestureEventType as EventType,
@@ -128,6 +129,12 @@ const autoscrollNames = new Map<number, GestureAutoscroll>(
   Object.entries(GhosttySelectionGestureAutoscroll).map(([name, value]) => [value, name.toLowerCase() as GestureAutoscroll]),
 );
 
+/**
+ * What a press selects and how its drag extends (`GhosttySelectionGestureBehavior`): by cell, word, line or command
+ * output. Ghostty's table is cell for a single click, word for a double and line for a triple.
+ */
+export type GestureBehavior = Lowercase<keyof typeof GhosttySelectionGestureBehavior>;
+
 /** When repeat clicks count, as the Ghostty app sets them (`src/Surface.zig`). */
 export interface RepeatClicks {
   /** Longest gap between clicks, in nanoseconds: Ghostty's `click-repeat-interval`, 500 ms by default. */
@@ -153,10 +160,21 @@ export class SelectionGesture {
     this.events = { press: event(EventType.PRESS), drag: event(EventType.DRAG), release: event(EventType.RELEASE) };
   }
 
-  /** A primary-button press on `cell`. Returns the word or line a double or triple press selects, else null. */
-  press(terminal: number, cell: ScreenCell, at: SurfacePoint, timeNs: bigint, repeat: RepeatClicks): ScreenRange | null {
+  /**
+   * A primary-button press on `cell`. Returns the word or line a double or triple press selects, else null. `single`
+   * is what a single press does (`GHOSTTY_SELECTION_GESTURE_EVENT_OPT_BEHAVIORS`): `'word'` selects the word under it
+   * and extends its drag by word, as a touch's long press does (ADR-034 decision 4). Double and triple presses keep
+   * Ghostty's word and line.
+   */
+  press(terminal: number, cell: ScreenCell, at: SurfacePoint, timeNs: bigint, repeat: RepeatClicks, single: GestureBehavior = 'cell'): ScreenRange | null {
     const event = this.events.press;
     this.setPosition(event, at);
+    this.setScalar(event, EventOption.BEHAVIORS, sizeOf("GhosttySelectionGestureBehaviors"), (p) => {
+      const memory = this.exports.memory;
+      writeU32(memory, p + offsetOf("GhosttySelectionGestureBehaviors", "single_click"), GhosttySelectionGestureBehavior[single.toUpperCase() as Uppercase<GestureBehavior>]);
+      writeU32(memory, p + offsetOf("GhosttySelectionGestureBehaviors", "double_click"), GhosttySelectionGestureBehavior.WORD);
+      writeU32(memory, p + offsetOf("GhosttySelectionGestureBehaviors", "triple_click"), GhosttySelectionGestureBehavior.LINE);
+    });
     this.setScalar(event, EventOption.TIME_NS, 8, (p) => new DataView(this.exports.memory.buffer).setBigUint64(p, timeNs, true));
     this.setScalar(event, EventOption.REPEAT_INTERVAL_NS, 8, (p) => new DataView(this.exports.memory.buffer).setBigUint64(p, repeat.intervalNs, true));
     this.setScalar(event, EventOption.REPEAT_DISTANCE, 8, (p) => new DataView(this.exports.memory.buffer).setFloat64(p, repeat.distance, true));

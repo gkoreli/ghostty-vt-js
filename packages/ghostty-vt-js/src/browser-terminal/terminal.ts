@@ -28,9 +28,10 @@ import {
 import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
 import { VtModes, type RGB } from './types.ts';
 import { getGhostty } from './index.ts';
-import { InputHandler, type InputSource, type MouseTrackingConfig } from './input-handler.ts';
+import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
-import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute } from '../domain/wheel.ts';
+import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute, type WheelRoute } from '../domain/wheel.ts';
+import { pinchFontSize } from '../domain/touch.ts';
 import { scrollbarPartAt, scrollbarShape, scrolledRowsAfterDrag, scrolledRowsAtTrack, type ScrollbarShape } from '../domain/scrollbar.ts';
 import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.ts';
 import type {
@@ -56,6 +57,7 @@ import { DEFAULT_THEME, DEFAULT_FONT_FAMILY } from './renderer.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
 import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import { TerminalSelection } from './selection.ts';
+import { TerminalTouch } from './touch.ts';
 import { CompositionView } from './composition.ts';
 import { codepointWidth } from '../wasm/unicode.ts';
 import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText } from '../wasm/terminal.ts';
@@ -125,6 +127,8 @@ export class Terminal implements ITerminalCore {
   private inputHandler?: InputHandler;
   /** The engine's selection, as pointers make and copy it (selection.ts, ADR-031). */
   private selection?: TerminalSelection;
+  /** Touch: pans, flings, taps, long presses and pinches (touch.ts, ADR-034). */
+  private touch?: TerminalTouch;
   /** The input method's composition: the textarea at the cursor and the preedit over it (ADR-032 decision 3). */
   private composition?: CompositionView;
   /** The find bar's search, made on first use and freed before its engine terminal (wasm/search.ts). */
@@ -579,13 +583,8 @@ export class Terminal implements ITerminalCore {
       // Focus textarea on interaction - preventDefault before focus. Pointer listeners go on the root, not the canvas,
       // so a canvas replaced after a lost WebGL context (`fallBackToCanvas`) keeps them.
       const textarea = this.textarea;
-      // Desktop: mousedown
+      // A mouse press focuses the textarea; a finger's tap does in touch.ts (ADR-034 decision 3).
       this.root.addEventListener('mousedown', (ev) => {
-        ev.preventDefault();
-        textarea.focus();
-      });
-      // Mobile: touchend with preventDefault to suppress iOS caret
-      this.root.addEventListener('touchend', (ev) => {
         ev.preventDefault();
         textarea.focus();
       });
@@ -786,6 +785,25 @@ export class Terminal implements ITerminalCore {
         () => this.selectionChangeEmitter.fire(),
       );
       this.renderer.setSelectionSource(this.selection);
+
+      // Touch: a finger scrolls, taps, selects and zooms by the platforms' gestures, on the wheel's routes (ADR-034).
+      const noKeys = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+      this.touch = new TerminalTouch(this.root, {
+        scrollRoute: () => this.scrollRoute() ?? 'viewport',
+        scroll: (pixels, clientX, clientY) => this.scrollAsWheel(pixels * this.surfaceScale(), 0, { clientX, clientY, ...noKeys }, false),
+        flingLimit: (route) => (route === 'viewport' ? Infinity : ((this.rows / 2) * this.geometry!.metrics.height) / this.surfaceScale()),
+        tap: (clientX, clientY) => {
+          this.selection?.select(null);
+          if (this.wasmTerm?.hasMouseTracking()) this.inputHandler?.reportClick({ clientX, clientY, ...noKeys });
+          this.textarea?.focus();
+        },
+        selection: this.selection,
+        zoom: (steps) => {
+          const size = this.options.fontSize ?? 15;
+          const next = pinchFontSize(size, steps);
+          if (next !== size) this.options.fontSize = next;
+        },
+      });
 
       // Initialize link detection system
       this.linkDetector = new LinkDetector(this);
@@ -1692,6 +1710,8 @@ export class Terminal implements ITerminalCore {
     this.stopFocusWatch = undefined;
 
     // The selection's gesture and the search hold state in the engine terminal, freed below.
+    this.touch?.dispose();
+    this.touch = undefined;
     this.selection?.dispose();
     this.selection = undefined;
     this.search?.free();
@@ -1995,6 +2015,8 @@ export class Terminal implements ITerminalCore {
    * Handle mouse click for link activation
    */
   private handleClick = async (e: MouseEvent): Promise<void> => {
+    // A finger's click opens a link only after a tap, not after a long press or a pan (touch.ts).
+    if (this.touch && !this.touch.clickFromTap(e)) return;
     // For more reliable clicking, detect the link at click time
     // rather than relying on cached hover state (avoids async races)
     if (!this.canvas || !this.renderer || !this.linkDetector || !this.wasmTerm) return;
@@ -2047,37 +2069,64 @@ export class Terminal implements ITerminalCore {
     e.preventDefault();
     e.stopPropagation();
     if (this.customWheelEventHandler?.(e)) return;
-
-    const term = this.wasmTerm;
-    if (!term || !this.geometry) return;
+    if (!this.geometry) return;
     const cell = this.geometry.metrics;
-    const route = wheelRoute({
-      alternateScreen: term.isAlternateScreen(),
-      mouseTracking: term.hasMouseTracking(),
-      alternateScroll: term.getMode(VtModes.ALTERNATE_SCROLL),
-    });
+    this.scrollAsWheel(wheelPixels(e.deltaY, e.deltaMode, cell.height, this.rows), wheelPixels(e.deltaX, e.deltaMode, cell.width, this.cols), e, true);
+  };
+
+  /** Where a wheel's or a finger's scroll goes now (`wheelRoute`), or null before the terminal opened. */
+  private scrollRoute(): WheelRoute | null {
+    const term = this.wasmTerm;
+    if (!term) return null;
+    return wheelRoute({ alternateScreen: term.isAlternateScreen(), mouseTracking: term.hasMouseTracking(), alternateScroll: term.getMode(VtModes.ALTERNATE_SCROLL) });
+  }
+
+  /**
+   * Scroll by surface pixels as a precise wheel does, positive toward the newest output: cursor keys or mouse reports
+   * for the program, one for each whole row, the rest kept for the next scroll; or the viewport by the pixel, eased for
+   * a wheel (ADR-026) and at once for a finger, so the content stays under it (ADR-034 decision 2). False when the
+   * viewport could not move.
+   */
+  private scrollAsWheel(dy: number, dx: number, at: PointerPosition, ease: boolean): boolean {
+    const term = this.wasmTerm;
+    const route = this.scrollRoute();
+    if (!term || !route || !this.geometry) return false;
+    const cell = this.geometry.metrics;
 
     if (route === 'viewport') {
-      const rows = wheelPixels(e.deltaY, e.deltaMode, cell.height, this.rows) / cell.height;
-      // deltaY > 0 scrolls down, toward the newest output, where viewportY is 0.
-      if (rows !== 0) this.scroller.smoothScrollTo(this.scroller.currentTarget - rows);
-      return;
+      // dy > 0 scrolls down, toward the newest output, where viewportY is 0.
+      const rows = dy / cell.height;
+      if (rows === 0) return true;
+      if (ease) {
+        this.scroller.smoothScrollTo(this.scroller.currentTarget - rows);
+        return true;
+      }
+      const before = this.scroller.y;
+      this.scroller.cancelAnimation();
+      this.scroller.scrollLines(rows);
+      return this.scroller.y !== before;
     }
 
-    const y = accumulateScroll(this.wheelPending.y, wheelPixels(e.deltaY, e.deltaMode, cell.height, this.rows), cell.height);
-    const x = accumulateScroll(this.wheelPending.x, wheelPixels(e.deltaX, e.deltaMode, cell.width, this.cols), cell.width);
+    const y = accumulateScroll(this.wheelPending.y, dy, cell.height);
+    const x = accumulateScroll(this.wheelPending.x, dx, cell.width);
     this.wheelPending = { x: x.pending, y: y.pending };
-    if (y.cells === 0 && x.cells === 0) return;
+    if (y.cells === 0 && x.cells === 0) return true;
 
-    // The wheel goes to the program, and Ghostty clears the selection when it does.
+    // The scroll goes to the program, and Ghostty clears the selection when it does.
     this.selection?.select(null);
     if (route === 'cursor-keys') {
       // Alternate scroll is vertical only.
       if (y.cells !== 0) this.sendInput(alternateScrollKeys(y.cells, term.getMode(VtModes.DECCKM)), 'mouse');
-      return;
+      return true;
     }
-    this.inputHandler?.reportWheel(e, y.cells, x.cells);
-  };
+    this.inputHandler?.reportWheel(at, y.cells, x.cells);
+    return true;
+  }
+
+  /** Surface pixels per pixel on screen, vertically: 1 unless the page draws the terminal under a scale. */
+  private surfaceScale(): number {
+    return this.surfacePoint(0, 1).y - this.surfacePoint(0, 0).y;
+  }
 
   /**
    * Where a pointer is on the surface, in its own CSS pixels, whatever transform the page draws the terminal under

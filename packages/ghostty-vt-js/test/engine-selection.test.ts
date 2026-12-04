@@ -112,6 +112,29 @@ test("Ghostty's gesture: a drag selects by cell, a double press the word, a trip
   term.free();
 });
 
+test("a press with word behavior selects the word at once and drags by word, as a touch's long press (ADR-034)", () => {
+  const term = terminal("alpha beta gamma delta", 30, 3);
+  const ex = ghostty.exports;
+  const gesture = new SelectionGesture(ex);
+  const geometry = { columns: 30, cellWidth: 10, height: 30 };
+  const repeat = { intervalNs: 500_000_000n, distance: 10 };
+  const at = (x: number) => ({ x: x * 10 + 5, y: 5 });
+
+  const word = gesture.press(term.handle, { x: 7, y: 0 }, at(7), 1_000_000_000n, repeat, "word")!;
+  expect(rangeText(ex, term.handle, word)).toBe("beta");
+  // Into "gamma": the selection grows to its end; back into "beta", to that word only.
+  const grown = gesture.drag(term.handle, { x: 12, y: 0 }, at(12), geometry, false)!;
+  expect(rangeText(ex, term.handle, grown)).toBe("beta gamma");
+  const back = gesture.drag(term.handle, { x: 6, y: 0 }, at(6), geometry, false)!;
+  expect(rangeText(ex, term.handle, back)).toBe("beta");
+  gesture.release(term.handle, { x: 6, y: 0 });
+
+  // The table is set on every press: a plain press after it selects nothing again.
+  expect(gesture.press(term.handle, { x: 1, y: 0 }, at(1), 5_000_000_000n, repeat)).toBeNull();
+  gesture.free(term.handle);
+  term.free();
+});
+
 test("search steps through matches in scrollback, oldest last, and keeps its place for the same needle", () => {
   const term = terminal(["needle one", "hay", "needle two", "hay", "hay", "needle three"].join("\r\n"), 20, 3);
   const ex = ghostty.exports;
