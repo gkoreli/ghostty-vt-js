@@ -3,6 +3,14 @@
 All notable changes to `@gkoreli/ghostty-mcp` are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Built on zod 4 and MCP SDK 1.32.2, with the SDK's `registerTool`. Every tool now refuses an argument it does not
+  take, as its schema has always said (`additionalProperties: false`); with zod 3 such an argument was dropped
+  without a word, so a misspelled optional one was ignored. `list_terminals` and `inspect_layout` now say it too.
+
 ## [0.6.0] - 2026-10-06
 
 ### Added
