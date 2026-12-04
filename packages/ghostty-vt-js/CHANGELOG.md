@@ -11,6 +11,35 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+Keys and the wheel by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
+
+### Added
+
+- `macOptionIsMeta` (`ITerminalOptions`): which macOS Option keys are Alt, as Ghostty's `macos-option-as-alt`
+  (`true`, `'left'`, `'right'`; xterm.js takes the boolean under the same name). By default Option types the
+  characters macOS gives it, as in Ghostty and Terminal.app.
+- `KeyEncoder.encodeFor(terminal, event)`: sync the encoder from the terminal's modes and kitty flags, then encode.
+
+### Fixed
+
+- Every key goes through Ghostty's key encoder, synced from the terminal right before it encodes. Alt+letter sends ESC
+  and the letter, so readline's Alt+B and Alt+F work; under the kitty keyboard protocol Escape sends `CSI 27 u`, flag 8
+  reports every key, flag 2 reports repeats and releases, and Ctrl+Shift+1 sends `CSI 49;6 u`. The engine gets the
+  unshifted codepoint (from the Keyboard Map API where the browser has it) and the modifiers that made the text.
+- The wheel follows Ghostty's `scrollCallback`: with mouse tracking, one button 4 or 5 report per row (6 or 7 per
+  column) at the pointer, where none reached the program before; on the alternate screen without tracking, cursor keys
+  only while the program keeps mode 1007, in its cursor-key mode (DECCKM). Pixels accumulate across events, so a
+  trackpad's small deltas scroll a program as far as a mouse's. The wheel to the program clears the selection.
+
+### Changed
+
+- **Breaking:** `InputHandler` takes `(ghostty, container, options)`, one `InputHandlerOptions` object in place of ten
+  positional parameters; it no longer takes `onBell` or `getMode`.
+- **Breaking:** on macOS, Cmd shortcuts stay with the browser (Cmd+A sent `a` before) and Ctrl+V reaches the program,
+  as in Ghostty; Cmd+V pastes. Elsewhere Ctrl+V and Ctrl+Shift+V still paste.
+- **Breaking:** on the alternate screen the wheel sends one cursor key per row it moved, where it sent one per 33 px,
+  at most five an event.
+
 ## [1.2.0] - 2026-12-04
 
 A page can keep the terminal from reporting focus, as it can for title reports, clipboard writes and unsafe pastes.

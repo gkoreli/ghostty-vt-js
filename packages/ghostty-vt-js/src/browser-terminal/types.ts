@@ -31,6 +31,7 @@ import {
   GHOSTTY_MODE_CURSOR_VISIBLE,
   GHOSTTY_MODE_FOCUS_EVENT,
   GHOSTTY_MODE_INSERT,
+  GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL,
   GHOSTTY_MODE_MOUSE_EVENT_ANY,
   GHOSTTY_MODE_MOUSE_EVENT_BUTTON,
   GHOSTTY_MODE_MOUSE_EVENT_NORMAL,
@@ -165,6 +166,8 @@ export const VtModes = {
   FOCUS_EVENT: GHOSTTY_MODE_FOCUS_EVENT,
   /** DEC private mode 1006 — SGR mouse format. */
   MOUSE_SGR: GHOSTTY_MODE_MOUSE_FORMAT_SGR,
+  /** DEC private mode 1007 — alternate scroll: the wheel sends cursor keys on the alternate screen. */
+  ALTERNATE_SCROLL: GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL,
   /** DEC private mode 1047 — alternate screen (legacy). */
   ALT_SCREEN: GHOSTTY_MODE_ALT_SCREEN,
   /** DEC private mode 1049 — alt screen + save cursor + clear. */

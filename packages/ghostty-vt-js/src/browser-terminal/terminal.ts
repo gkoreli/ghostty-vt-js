@@ -29,6 +29,8 @@ import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
 import { VtModes, type RGB } from './types.ts';
 import { getGhostty } from './index.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig } from './input-handler.ts';
+import { runsOnMac } from './keyboard.ts';
+import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute } from '../domain/wheel.ts';
 import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.ts';
 import type {
   ITheme,
@@ -220,6 +222,8 @@ export class Terminal implements ITerminalCore {
     },
   });
   private customWheelEventHandler?: (event: WheelEvent) => boolean;
+  /** What wheel events bound for the program left under a cell, per axis (`accumulateScroll`). */
+  private wheelPending = { x: 0, y: 0 };
   private lastCursorY: number = 0; // Track cursor position for onCursorMove
 
   // Scrollbar drag geometry (hit-testing needs canvas metrics, so it stays here)
@@ -711,38 +715,18 @@ export class Terminal implements ITerminalCore {
       };
 
       // Create input handler
-      this.inputHandler = new InputHandler(
-        this.ghostty!,
-        parent,
-        (data: string, source: InputSource) => {
-          // Check if stdin is disabled
-          if (this.options.disableStdin) {
-            return;
-          }
-          // Typing clears the selection, as Ghostty's selection-clear-on-typing does by default; a mouse report
-          // does not (keyCallback in Ghostty's src/Surface.zig).
-          if (source === 'keyboard') this.selection?.select(null);
-          // Input handler fires data events
-          this.dataEmitter.fire(data);
-        },
-        () => {
-          // Input handler can also fire bell
-          this.bellEmitter.fire();
-        },
-        (keyEvent: IKeyEvent) => {
-          // Forward key events
-          this.keyEmitter.fire(keyEvent);
-        },
-        this.customKeyEventHandler,
-        (mode: number) => {
-          // Query terminal mode state (e.g., mode 1 for application cursor mode)
-          return this.wasmTerm?.getMode(mode, false) ?? false;
-        },
+      const mac = runsOnMac(globalThis.navigator);
+      this.inputHandler = new InputHandler(this.ghostty!, parent, {
+        onData: (data: string, source: InputSource) => this.sendInput(data, source),
+        terminal: () => this.wasmTerm ?? null,
+        platform: () => ({ mac, macOptionIsMeta: this.options.macOptionIsMeta ?? false }),
+        onKey: (keyEvent: IKeyEvent) => this.keyEmitter.fire(keyEvent),
+        customKeyEventHandler: this.customKeyEventHandler,
         // Every paste the browser delivers goes through the engine (wasm/paste.ts).
-        (text: string) => this.pasteFrom(text, 'clipboard'),
-        this.textarea,
-        mouseConfig
-      );
+        onPaste: (text: string) => this.pasteFrom(text, 'clipboard'),
+        inputElement: this.textarea,
+        mouse: mouseConfig,
+      });
 
       // The selection: pointers make it, the engine holds it, the renderer reads it each frame.
       this.selection = new TerminalSelection(
@@ -995,6 +979,17 @@ export class Terminal implements ITerminalCore {
    */
   isPasteSafe(data: string): boolean {
     return pasteIsSafe(this.ghostty!.exports, data);
+  }
+
+  /**
+   * Input for the pty from the person: keys, text, mouse reports, the wheel's cursor keys. Nothing when stdin is
+   * disabled. Typing clears the selection, as Ghostty's `selection-clear-on-typing` does by default; a mouse report
+   * does not (`keyCallback` in Ghostty's `src/Surface.zig`).
+   */
+  private sendInput(data: string, source: InputSource): void {
+    if (this.options.disableStdin) return;
+    if (source === 'keyboard') this.selection?.select(null);
+    this.dataEmitter.fire(data);
   }
 
   /** Every paste, from the API or the browser: through the engine, and to the page's consent when it is refused. */
@@ -1903,65 +1898,44 @@ export class Terminal implements ITerminalCore {
   };
 
   /**
-   * Handle wheel events for scrolling (Phase 2)
+   * The wheel, by Ghostty's rules (`domain/wheel.ts`, ADR-032 decision 2): cursor keys or mouse reports for the
+   * program, one for each row it moved, or the viewport, which scrolls smoothly by the pixel (ADR-026). The page never
+   * scrolls under the terminal.
    */
   private handleWheel = (e: WheelEvent): void => {
-    // Always prevent default browser scrolling
     e.preventDefault();
     e.stopPropagation();
+    if (this.customWheelEventHandler?.(e)) return;
 
-    // Allow custom handler to override
-    if (this.customWheelEventHandler && this.customWheelEventHandler(e)) {
+    const term = this.wasmTerm;
+    if (!term || !this.geometry) return;
+    const cell = this.geometry.metrics;
+    const route = wheelRoute({
+      alternateScreen: term.isAlternateScreen(),
+      mouseTracking: term.hasMouseTracking(),
+      alternateScroll: term.getMode(VtModes.ALTERNATE_SCROLL),
+    });
+
+    if (route === 'viewport') {
+      const rows = wheelPixels(e.deltaY, e.deltaMode, cell.height, this.rows) / cell.height;
+      // deltaY > 0 scrolls down, toward the newest output, where viewportY is 0.
+      if (rows !== 0) this.scroller.smoothScrollTo(this.scroller.currentTarget - rows);
       return;
     }
 
-    // Check if in alternate screen mode (vim, less, htop, etc.)
-    const isAltScreen = this.wasmTerm?.isAlternateScreen() ?? false;
+    const y = accumulateScroll(this.wheelPending.y, wheelPixels(e.deltaY, e.deltaMode, cell.height, this.rows), cell.height);
+    const x = accumulateScroll(this.wheelPending.x, wheelPixels(e.deltaX, e.deltaMode, cell.width, this.cols), cell.width);
+    this.wheelPending = { x: x.pending, y: y.pending };
+    if (y.cells === 0 && x.cells === 0) return;
 
-    if (isAltScreen) {
-      // Alternate screen: send arrow keys to the application
-      // Applications like vim handle scrolling internally
-      // Standard: ~3 arrow presses per wheel "click"
-      const direction = e.deltaY > 0 ? 'down' : 'up';
-      const count = Math.min(Math.abs(Math.round(e.deltaY / 33)), 5); // Cap at 5
-
-      for (let i = 0; i < count; i++) {
-        if (direction === 'up') {
-          this.dataEmitter.fire('\x1B[A'); // Up arrow
-        } else {
-          this.dataEmitter.fire('\x1B[B'); // Down arrow
-        }
-      }
-    } else {
-      // Normal screen: scroll viewport through history with smooth scrolling
-      // Handle different deltaMode values for better trackpad/mouse support
-      let deltaLines: number;
-
-      if (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
-        // Pixel mode (trackpads): convert pixels to lines
-        // Use actual line height from renderer for accurate conversion
-        const lineHeight = this.renderer?.getMetrics()?.height ?? 20;
-        deltaLines = e.deltaY / lineHeight;
-      } else if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
-        // Line mode (some mice): use directly
-        deltaLines = e.deltaY;
-      } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
-        // Page mode (rare): convert pages to lines
-        deltaLines = e.deltaY * this.rows;
-      } else {
-        // Fallback: assume pixel mode with legacy divisor
-        deltaLines = e.deltaY / 33;
-      }
-
-      // Use smooth scrolling for any amount (no rounding needed)
-      if (deltaLines !== 0) {
-        // Calculate target position
-        // deltaY > 0 = scroll down (decrease viewportY)
-        // deltaY < 0 = scroll up (increase viewportY)
-        const targetY = this.scroller.currentTarget - deltaLines;
-        this.scroller.smoothScrollTo(targetY);
-      }
+    // The wheel goes to the program, and Ghostty clears the selection when it does.
+    this.selection?.select(null);
+    if (route === 'cursor-keys') {
+      // Alternate scroll is vertical only.
+      if (y.cells !== 0) this.sendInput(alternateScrollKeys(y.cells, term.getMode(VtModes.DECCKM)), 'mouse');
+      return;
     }
+    this.inputHandler?.reportWheel(e, y.cells, x.cells);
   };
 
   /**

@@ -1264,6 +1264,16 @@ export class KeyEncoder {
     }
   }
 
+  /**
+   * Encode a key event for a terminal as it is now: sync the options from its modes and kitty flags, then encode
+   * (`guides/input.md`: "an encoder has to follow the terminal's modes", synced right before encoding). Empty when
+   * the event produces nothing, such as a release the program did not ask for.
+   */
+  encodeFor(terminal: Terminal, event: KeyEventInput): Uint8Array {
+    this.setoptFromTerminal(terminal);
+    return this.encode(event);
+  }
+
   /** Free the WASM encoder handle. */
   dispose(): void {
     if (this._disposed) return;
