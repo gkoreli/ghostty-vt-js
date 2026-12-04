@@ -39,7 +39,12 @@ export interface SelectionHost {
   layout(): GridLayout;
   /** Whether the program reports the mouse. */
   programTracksMouse(): boolean;
-  /** Whether a press at this canvas position belongs to something else, such as the scrollbar. */
+  /**
+   * Where a point on screen (a pointer event's clientX/clientY) is on the surface, in the CSS pixels the layout is in,
+   * whatever transform the page draws the terminal under (`TerminalGeometry.surfacePoint`).
+   */
+  surfacePoint(clientX: number, clientY: number): { x: number; y: number };
+  /** Whether a press at this surface position belongs to something else, such as the scrollbar. */
   claimedElsewhere(cssX: number, cssY: number): boolean;
   /** Scroll the displayed viewport by rows, negative into history, at once. */
   scrollRows(rows: number): void;
@@ -174,9 +179,9 @@ export class TerminalSelection implements SelectionSource {
     return this.gesture.gesture;
   }
 
+  /** Where the pointer is on the surface, in its own CSS pixels, whatever transform the page draws it under. */
   private position(event: MouseEvent): { x: number; y: number } {
-    const rect = this.canvas.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    return this.host.surfacePoint(event.clientX, event.clientY);
   }
 
   private pointerDown(event: PointerEvent): void {

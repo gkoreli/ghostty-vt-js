@@ -177,40 +177,50 @@ test("padding: reserved before division, coalesced into centred insets", () => {
   assert.equal(nudge.proposal.rows, Math.floor((691 - 8) / 15), "default padding costs no extra row here");
 });
 
-// ─── readHostContentBox: border box → content box (borders AND padding) ─────
-// getBoundingClientRect() returns the BORDER box. If borders are not
-// subtracted, the canvas (which fills this box, inside the border) grows the
-// host by the border width, the host ResizeObserver re-fires, and the height
-// diverges — "ResizeObserver loop completed with undelivered notifications".
-test("readHostContentBox: subtracts borders alongside padding", () => {
-  const element = {
-    getBoundingClientRect: () => ({ width: 576, height: 256 }),
-  } as unknown as HTMLElement;
-  const style = {
+// ─── readHostContentBox: the box as laid out, not as drawn ──────────────────
+// A transform above the host (a board's zoom) scales getBoundingClientRect() but not the layout the canvas fills or
+// the ResizeObserver reports. And with box-sizing: border-box, a border left in grows the host on every notification:
+// "ResizeObserver loop completed with undelivered notifications".
+test("readHostContentBox: the laid-out content box, whatever transform the host is drawn under", () => {
+  // Drawn at zoom 0.59: the rect is 425x283 while the host is laid out at 720x480.
+  const drawn = { getBoundingClientRect: () => ({ width: 424.8, height: 283.2 }) } as unknown as HTMLElement;
+  const edges = {
     paddingLeft: "4px", paddingRight: "4px", paddingTop: "2px", paddingBottom: "2px",
     borderLeftWidth: "1px", borderRightWidth: "1px", borderTopWidth: "1px", borderBottomWidth: "1px",
   };
   const globals = globalThis as { window?: unknown };
   const previous = globals.window;
-  globals.window = { getComputedStyle: () => style };
+  const read = (style: Record<string, string>) => {
+    globals.window = { getComputedStyle: () => ({ ...edges, ...style }) };
+    return readHostContentBox(drawn)();
+  };
   try {
-    const read = readHostContentBox(element);
-    assert.deepEqual(read(), { width: 576 - 8 - 2, height: 256 - 4 - 2 },
-      "borders and padding both excluded from the content box");
-
-    // The loop-gain check: a host that grows by exactly its border width must
-    // NOT produce a larger content box than the pre-growth border box did.
-    const grown = {
-      getBoundingClientRect: () => ({ width: 578, height: 258 }),
-    } as unknown as HTMLElement;
-    const before = read();
-    const after = readHostContentBox(grown)();
-    assert.equal(after.height - before.height, 2, "content box tracks the rect linearly");
-    assert.ok(before.height < 256, "content box strictly inside the border box");
+    assert.deepEqual(read({ boxSizing: "content-box", width: "712.5px", height: "474px" }), { width: 712.5, height: 474 },
+      "content-box: the used size is the content box, fractions kept");
+    assert.deepEqual(read({ boxSizing: "border-box", width: "720px", height: "480px" }), { width: 720 - 8 - 2, height: 480 - 4 - 2 },
+      "border-box: borders and padding both excluded");
+    assert.deepEqual(read({ boxSizing: "content-box", width: "auto", height: "auto" }), { width: 0, height: 0 },
+      "a host not laid out as a box reads 0, and the observer decides");
   } finally {
     if (previous === undefined) delete globals.window;
     else globals.window = previous;
   }
+});
+
+// ─── surfacePoint: a pointer on screen, in the surface's own pixels ─────────
+test("surfacePoint: scales a screen offset back by the surface's layout size over its drawn size", () => {
+  const { geom } = make({ host: { width: 720, height: 480 }, cell: cell(8, 16) });
+  geom.applyDecision({ cols: 90, rows: 30 });
+  const box = geom.canvasBox();
+  // Drawn at zoom 0.5 at (100, 50) on the page: the surface's (40, 32) is on screen at (120, 66).
+  const drawn = { left: 100, top: 50, width: box.cssWidth * 0.5, height: box.cssHeight * 0.5 };
+  assert.deepEqual(geom.surfacePoint(drawn, 120, 66), { x: 40, y: 32 });
+  assert.deepEqual(geom.cellAt(40, 32), { col: 5, row: 2 }, "and that point is the cell under the pointer");
+  // A non-uniform scale is undone per axis; an unscaled surface is an offset alone.
+  assert.deepEqual(geom.surfacePoint({ left: 0, top: 0, width: box.cssWidth * 2, height: box.cssHeight }, 80, 32), { x: 40, y: 32 });
+  assert.deepEqual(geom.surfacePoint({ left: 10, top: 20, width: box.cssWidth, height: box.cssHeight }, 50, 52), { x: 40, y: 32 });
+  // A surface not drawn yet (no size on screen) is taken as unscaled rather than divided by zero.
+  assert.deepEqual(geom.surfacePoint({ left: 10, top: 20, width: 0, height: 0 }, 50, 52), { x: 40, y: 32 });
 });
 
 test("deviceSpan: fills land on device pixels, and neighbouring cells share each edge exactly", () => {
