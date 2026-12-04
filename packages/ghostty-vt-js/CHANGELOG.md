@@ -26,6 +26,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Changed
 
+- The textarea asks an on-screen keyboard for no suggestions: `autocomplete="off"`, which Chromium on Android turns
+  into `TYPE_TEXT_FLAG_NO_SUGGESTIONS`, and `writingsuggestions="false"`, beside the autocorrect, autocapitalize and
+  spellcheck it already turned off (ADR-034 decision 6).
 - The terminal no longer cancels `touchend` on its root. Touch pointers are handled by `touch.ts`, which cancels
   their `pointerdown` (no compatibility mouse events) and sets `touch-action: none` on the root, so the page does
   not scroll or zoom under a finger on the terminal.

@@ -81,6 +81,21 @@ import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
 import { WriteBuffer } from './write-buffer.ts';
 
+/**
+ * What the hidden textarea tells an on-screen keyboard (ADR-034 decision 6): a terminal's input is no prose, so no
+ * corrections, capitals, spelling marks, dictionary suggestions or writing suggestions. `autocomplete="off"` is what
+ * Chromium on Android turns into `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (`ImeUtils.java`), the flag Termux's char-based input
+ * also sets; `autocorrect="off"` keeps `TYPE_TEXT_FLAG_AUTO_CORRECT` off. `writingsuggestions` turns off Chrome's and
+ * Safari's inline suggestions.
+ */
+const KEYBOARD_ATTRIBUTES = {
+  autocomplete: 'off',
+  autocorrect: 'off',
+  autocapitalize: 'off',
+  spellcheck: 'false',
+  writingsuggestions: 'false',
+} as const;
+
 /** The element the renderer paints, out of the layout flow (the layout-isolation design). */
 function createPaintCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
@@ -555,9 +570,7 @@ export class Terminal implements ITerminalCore {
 
       // Create hidden textarea for keyboard input (must be inside parent for event bubbling)
       this.textarea = document.createElement('textarea');
-      this.textarea.setAttribute('autocorrect', 'off');
-      this.textarea.setAttribute('autocapitalize', 'off');
-      this.textarea.setAttribute('spellcheck', 'false');
+      for (const [name, value] of Object.entries(KEYBOARD_ATTRIBUTES)) this.textarea.setAttribute(name, value);
       this.textarea.setAttribute('tabindex', '0'); // Allow focus for mobile keyboard
       this.textarea.setAttribute('aria-label', 'Terminal input');
       // Use clip-path to completely hide the textarea and its caret
