@@ -269,6 +269,20 @@ export class TerminalGeometry {
   }
 
   /**
+   * Where a point on screen (a pointer event's `clientX`/`clientY`) is on the surface, in the surface's own CSS
+   * pixels, the ones {@link cellAt} and {@link canvasBox} speak. `surfaceRect` is the canvas's
+   * `getBoundingClientRect()`: the box as drawn, which a CSS transform above the terminal (a board's zoom) scales,
+   * while the surface is laid out at `canvasBox()`'s size. The offset is scaled back by the one over the other.
+   * Translation and scale only: the bounding rect of a rotated canvas is not its box.
+   */
+  surfacePoint(surfaceRect: { left: number; top: number; width: number; height: number }, clientX: number, clientY: number): { x: number; y: number } {
+    const box = this.canvasBox();
+    const scaleX = surfaceRect.width > 0 ? box.cssWidth / surfaceRect.width : 1;
+    const scaleY = surfaceRect.height > 0 ? box.cssHeight / surfaceRect.height : 1;
+    return { x: (clientX - surfaceRect.left) * scaleX, y: (clientY - surfaceRect.top) * scaleY };
+  }
+
+  /**
    * Unused host space below/right of the decided grid, in CSS px. Always
    * sub-cell: a cell grid cannot fill an arbitrary box exactly. Exposed so
    * consumers can center or letterbox instead of guessing.
@@ -324,37 +338,30 @@ export class TerminalGeometry {
 }
 
 /**
- * Read an element's content box (borders and padding excluded) in CSS pixels.
+ * Read an element's content box (borders and padding excluded) in CSS pixels, as laid out.
  *
- * Uses `getBoundingClientRect()` (fractional) rather than `clientWidth`
- * (integer-rounded): rounding here compounds into the cell division below.
+ * The used `width` and `height` from computed style: fractional, so no rounding compounds into the cell division,
+ * and free of CSS transforms. A transform on the host or above it (a board drawn under `scale(zoom)`) changes how the
+ * box is drawn, which is what `getBoundingClientRect()` reports, not the size it is laid out at, which is what the
+ * terminal fills and what the host's `ResizeObserver` reports (`contentBoxSize`). Measuring the drawn box made the
+ * first proposal of a 720x480 host at zoom 0.59 a 49x17 grid, until the observer's first report a frame later.
  *
- * `getBoundingClientRect()` returns the BORDER box, so borders must be
- * subtracted alongside padding. Skipping them is not a cosmetic off-by-two:
- * the canvas surface fills this box (`canvasBox()`), the canvas lives inside
- * the border, and a `ResizeObserver` watches the host — so a border-inclusive
- * read makes the canvas 2px taller than the space inside the border, which
- * grows the host, which re-fires the observer with a larger box, indefinitely
- * ("ResizeObserver loop completed with undelivered notifications").
+ * With `box-sizing: border-box` the used size includes borders and padding, which are subtracted. Leaving the border
+ * in is no cosmetic off-by-two: the canvas fills this box inside the border and the observer watches the host, so a
+ * border-inclusive read grows the host by its border on every notification ("ResizeObserver loop completed with
+ * undelivered notifications"). The host must be laid out as a box (not `display: inline` or `contents`); otherwise
+ * the read is 0 and the observer's first report decides.
  */
 export function readHostContentBox(element: HTMLElement): () => { width: number; height: number } {
   return () => {
-    const rect = element.getBoundingClientRect();
     const style = window.getComputedStyle(element);
     const px = (v: string): number => Number.parseFloat(v) || 0;
+    const inset = style.boxSizing === 'border-box';
+    const horizontal = px(style.borderLeftWidth) + px(style.borderRightWidth) + px(style.paddingLeft) + px(style.paddingRight);
+    const vertical = px(style.borderTopWidth) + px(style.borderBottomWidth) + px(style.paddingTop) + px(style.paddingBottom);
     return {
-      width: Math.max(
-        0,
-        rect.width
-          - px(style.borderLeftWidth) - px(style.borderRightWidth)
-          - px(style.paddingLeft) - px(style.paddingRight),
-      ),
-      height: Math.max(
-        0,
-        rect.height
-          - px(style.borderTopWidth) - px(style.borderBottomWidth)
-          - px(style.paddingTop) - px(style.paddingBottom),
-      ),
+      width: Math.max(0, px(style.width) - (inset ? horizontal : 0)),
+      height: Math.max(0, px(style.height) - (inset ? vertical : 0)),
     };
   };
 }

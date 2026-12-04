@@ -180,8 +180,11 @@ export interface MouseTrackingConfig {
   getTerminalHandle: () => number | undefined;
   /** Get cell dimensions for the encoder's pixel→cell mapping (`OPT_SIZE`) */
   getCellDimensions: () => { width: number; height: number };
-  /** Get canvas/container offset for surface-space position calculation */
-  getCanvasOffset: () => { left: number; top: number };
+  /**
+   * Where a point on screen (a pointer event's clientX/clientY) is on the grid, in the same CSS pixels as the cell
+   * dimensions, whatever transform the page draws the terminal under.
+   */
+  gridPoint: (clientX: number, clientY: number) => { x: number; y: number };
   /** Get canvas surface size in the same pixel units as cell dimensions (`OPT_SIZE`) */
   getScreenSize: () => { width: number; height: number };
 }
@@ -744,8 +747,7 @@ export class InputHandler {
    */
   private surfacePixels(event: MouseEvent): { x: number; y: number } | null {
     if (!this.mouseConfig) return null;
-    const offset = this.mouseConfig.getCanvasOffset();
-    return { x: event.clientX - offset.left, y: event.clientY - offset.top };
+    return this.mouseConfig.gridPoint(event.clientX, event.clientY);
   }
 
   /**

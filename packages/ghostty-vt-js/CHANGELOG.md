@@ -11,6 +11,20 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Fixed
+
+- A terminal drawn under a CSS transform (a board's zoom) measures and maps the pointer as it is laid out. Its first
+  proposal used the host's size as drawn, so a 720x480 host at zoom 0.59 proposed 49x17 until its first frame, and a
+  session host that heard it then resized the pty to it. Selection, links, the scrollbar and mouse reports were off
+  by the same factor: a click on cell (6, 3) was reported as (4, 2). `readHostContentBox` reads the laid-out box, and
+  `TerminalGeometry.surfacePoint` converts a point on screen to the surface's pixels (docs/adr/027, amendment
+  2026-12-04).
+
+### Changed
+
+- `InputHandler`'s mouse configuration gives `gridPoint(clientX, clientY)`, a point on the grid in layout pixels,
+  instead of `getCanvasOffset()`, a screen offset that could not account for a transform.
+
 ## [1.1.0] - 2026-12-04
 
 Selection, search and paste are libghostty-vt's own (docs/adr/031). This minor version breaks the public API, the

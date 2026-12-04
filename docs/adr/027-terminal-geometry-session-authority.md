@@ -363,6 +363,32 @@ module. The replay sets `GHOSTTY_FORMATTER_OPT_EXTRAS` to `GHOSTTY_FORMATTER_EXT
 so tab stops are carried, and still writes the cursor's CUP itself, last. The round trips in `test/replay.test.mts`
 pass unchanged on it.
 
+## Amendment (2026-12-04): geometry is measured as laid out, not as drawn
+
+**Symptom.** On a Devboard, a pane is laid out at its own size and drawn under `transform: scale(zoom)`. A terminal
+that attached before any frame ran (a tab not in view) told the session host a 47-column grid for a host 78 columns
+wide, and the host resized the pty to it; the first frame corrected it. Reported by the Devboard's builder
+(msg6041), measured here in Chromium: a 720x480 host at zoom 0.59 proposed 49x17 before its first frame and 84x30
+after.
+
+**Cause.** The first read of the host, `readHostContentBox`, took `getBoundingClientRect()`, which is the box as
+drawn, transforms applied; the `ResizeObserver` that takes over a frame later reports `contentBoxSize`, the box as
+laid out. The same mix was in every pointer path: selection, links, the scrollbar and mouse reports subtracted the
+canvas's drawn rect from `clientX`/`clientY` and divided by cell sizes in layout pixels. At zoom 0.59 a drag to the
+fifth cell selected two, and a click on cell (6, 3) was reported to the program as (4, 2).
+
+**Decision.** Geometry is in layout pixels everywhere, and the screen is converted at one place.
+`readHostContentBox` reads the used `width` and `height` from computed style (fractional, transform-free; padding
+and border subtracted under `box-sizing: border-box`), which is what the observer reports.
+`TerminalGeometry.surfacePoint(surfaceRect, clientX, clientY)` turns a point on screen into the surface's own pixels
+by the surface's layout size (`canvasBox()`) over its drawn size, per axis, and every pointer path goes through
+`Terminal.surfacePoint`; the input handler's mouse configuration gives `gridPoint(clientX, clientY)` instead of a
+screen offset. Translation and scale are covered; a rotated terminal's bounding rect is not its box, and nothing
+here handles one.
+
+**Verified** in Chromium on Canvas 2D and WebGL2 at zoom 1 and 0.59: the first proposal, a drag, a double click, a
+tracked click's report, link hover and a scrollbar press are the same at both zooms.
+
 ## Re-evaluation triggers
 
 - We host multiple simultaneous attachers routinely → revisit arbitration

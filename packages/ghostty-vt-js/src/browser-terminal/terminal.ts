@@ -698,10 +698,10 @@ export class Terminal implements ITerminalCore {
         // whole pane with the grid inset within it — so both closures answer
         // from the geometry authority rather than the canvas rect alone. The
         // input handler stays a pipe: it never learns where the grid sits.
-        getCanvasOffset: () => {
-          const rect = canvas.getBoundingClientRect();
+        gridPoint: (clientX, clientY) => {
+          const point = this.surfacePoint(clientX, clientY);
           const box = this.geometry!.canvasBox();
-          return { left: rect.left + box.gridOriginX, top: rect.top + box.gridOriginY };
+          return { x: point.x - box.gridOriginX, y: point.y - box.gridOriginY };
         },
         getScreenSize: () => {
           const box = this.geometry!.canvasBox();
@@ -755,6 +755,7 @@ export class Terminal implements ITerminalCore {
             return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols, rows: this.rows, topRow };
           },
           programTracksMouse: () => this.wasmTerm?.hasMouseTracking() ?? false,
+          surfacePoint: (clientX, clientY) => this.surfacePoint(clientX, clientY),
           claimedElsewhere: (cssX) => this.onScrollbar(cssX),
           scrollRows: (rows) => this.scroller.scrollLines(rows),
         },
@@ -1689,8 +1690,8 @@ export class Terminal implements ITerminalCore {
     // Pixel→cell goes through the geometry authority: the mouse has event
     // coordinates and needs a cell — where the grid sits on the surface
     // (padding, coalesced slack) is the grid model's business, nobody else's.
-    const rect = this.canvas.getBoundingClientRect();
-    const { col: x, row: y } = this.geometry!.cellAt(e.clientX - rect.left, e.clientY - rect.top);
+    const point = this.surfacePoint(e.clientX, e.clientY);
+    const { col: x, row: y } = this.geometry!.cellAt(point.x, point.y);
 
     // Get hyperlink_id directly from the cell at this position
     // Must account for viewportY (scrollback position)
@@ -1860,8 +1861,8 @@ export class Terminal implements ITerminalCore {
     if (!this.canvas || !this.renderer || !this.linkDetector || !this.wasmTerm) return;
 
     // Get click position
-    const rect = this.canvas.getBoundingClientRect();
-    const { col: x, row: y } = this.geometry!.cellAt(e.clientX - rect.left, e.clientY - rect.top);
+    const point = this.surfacePoint(e.clientX, e.clientY);
+    const { col: x, row: y } = this.geometry!.cellAt(point.x, point.y);
 
     // Calculate buffer row (same logic as processMouseMove)
     const viewportRow = y;
@@ -1961,12 +1962,21 @@ export class Terminal implements ITerminalCore {
   };
 
   /**
-   * Whether `cssX`, in CSS pixels from the canvas's left edge, is on the scrollbar: 8 px wide and 4 px from the right
-   * edge, as the overlay draws it, and there only while there is scrollback.
+   * Where a pointer is on the surface, in its own CSS pixels, whatever transform the page draws the terminal under
+   * (`TerminalGeometry.surfacePoint`). Every pointer position goes through here: selection, links, the scrollbar and
+   * mouse reports.
+   */
+  private surfacePoint(clientX: number, clientY: number): { x: number; y: number } {
+    return this.geometry!.surfacePoint(this.canvas!.getBoundingClientRect(), clientX, clientY);
+  }
+
+  /**
+   * Whether `cssX`, in the surface's CSS pixels (`surfacePoint`), is on the scrollbar: 8 px wide and 4 px from the
+   * right edge, as the overlay draws it, and there only while there is scrollback.
    */
   private onScrollbar(cssX: number): boolean {
     if (!this.canvas || !this.wasmTerm || this.wasmTerm.getScrollbackLength() === 0) return false;
-    const right = this.canvas.getBoundingClientRect().width - 4;
+    const right = this.geometry!.canvasBox().cssWidth - 4;
     return cssX >= right - 8 && cssX <= right;
   }
 
@@ -1977,10 +1987,8 @@ export class Terminal implements ITerminalCore {
     if (!this.canvas || !this.renderer || !this.wasmTerm) return;
 
     const scrollbackLength = this.wasmTerm.getScrollbackLength();
-    const rect = this.canvas.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-    const canvasHeight = rect.height;
+    const { x: mouseX, y: mouseY } = this.surfacePoint(e.clientX, e.clientY);
+    const canvasHeight = this.geometry!.canvasBox().cssHeight;
     const scrollbarPadding = 4;
 
     if (this.onScrollbar(mouseX)) {
@@ -2047,15 +2055,13 @@ export class Terminal implements ITerminalCore {
     const scrollbackLength = this.wasmTerm.getScrollbackLength();
     if (scrollbackLength === 0) return;
 
-    const rect = this.canvas.getBoundingClientRect();
-    const mouseY = e.clientY - rect.top;
+    const { y: mouseY } = this.surfacePoint(e.clientX, e.clientY);
 
     // Calculate how much the mouse moved
     const deltaY = mouseY - this.scrollbarDragStart;
 
-    // Convert mouse delta to viewport delta
-    // Use rect height which is already in CSS pixels
-    const canvasHeight = rect.height;
+    // Convert mouse delta to viewport delta, in the surface's own CSS pixels (surfacePoint)
+    const canvasHeight = this.geometry!.canvasBox().cssHeight;
     const scrollbarPadding = 4;
     const scrollbarTrackHeight = canvasHeight - scrollbarPadding * 2;
     const visibleRows = this.rows;
