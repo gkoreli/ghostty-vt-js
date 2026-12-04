@@ -89,7 +89,7 @@ What we had instead:
 
 - `selection-manager.ts`, `selection-text.ts` and the JavaScript paste bracketing are deleted. The selection follows
   its text through scrolling output and pruned scrollback, and word, line and drag behave as in Ghostty.
-- Breaking, so the next release is 2.0.0: `SelectionManager` and `SelectionCoordinates` are no longer exported;
+- Breaking. It ships in 1.1.0, not 2.0.0: the package has one consumer, and its owner chose to keep the 1.x line. `SelectionManager` and `SelectionCoordinates` are no longer exported;
   `select(column, row, length)`, `selectLines(start, end)` and `getSelectionPosition()` use buffer rows, as xterm.js
   documents; `selectAll()` selects everything, scrollback included; a paste that could inject commands is refused
   unless `allowUnsafePaste` allows it; `InputHandler`'s eighth parameter is `onPaste(text)` instead of `onCopy()`, and

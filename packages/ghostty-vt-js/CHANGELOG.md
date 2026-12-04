@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
+Selection, search and paste are libghostty-vt's own (docs/adr/031). This minor version breaks the public API, the
+changes marked **Breaking** below: the selection API counts buffer rows, `SelectionManager` is gone, and a paste that
+could run commands is refused by default. The package has one consumer so far, and its owner chose to keep the 1.x
+line rather than take a major version. The engine stays libghostty-vt 1.0.2.
+
 ### Added
 
 - The browser terminal answers size queries: XTWINOPS `CSI 14 t`, `16 t`, `18 t` and `19 t` report the grid and
@@ -84,6 +91,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - A paste through the browser's paste event (Ctrl+V, Cmd+V, the context menu, a mobile keyboard) was bracketed without
   sanitizing, so clipboard text holding `ESC[201~` ended the bracket and the rest ran as typed input. Every paste now
   goes through `ghostty_terminal_paste()`, which refuses it.
+
 ## [1.0.0] - 2026-12-03
 
 The first stable release, on the first stable libghostty-vt. From here a breaking change to this package's public API
