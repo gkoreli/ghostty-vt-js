@@ -21,6 +21,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - No warning when the decided grid is larger than the terminal's host. That is a normal state under the session's
   geometry authority: another client's size won, the session is watched, or this terminal's own proposal is not yet
   decided. The warning fired on every frame at every attach.
+- A viewport scrolled up into history follows the history when a program erases it. After `clear` (`CSI 3 J`) or a
+  reset, it stayed as many rows up as before, in a history that no longer had them, and a press to select there threw
+  `GHOSTTY_INVALID_VALUE`. Now it goes to the top of what is left, or to the live screen when nothing is, as Ghostty's
+  viewport does.
 
 ## [1.3.0] - 2026-12-04
 
