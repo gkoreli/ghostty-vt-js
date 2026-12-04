@@ -14,7 +14,7 @@ tags: [agentic-engineering, terminal-automation, ghostty, mcp]
 
 ## Context
 
-AI coding agents (Claude Code, kiro-cli, Codex, etc.) currently operate **inside** a terminal but are blind to what happens in other terminals. They can't:
+AI coding agents (Claude Code, Codex, etc.) currently operate **inside** a terminal but are blind to what happens in other terminals. They can't:
 
 - See the output of a build running in another split
 - React when a dev server crashes in a background tab
@@ -47,7 +47,7 @@ Build **ghostty-mcp** — a CLI tool and MCP server that bridges AI agents to Gh
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                   AI Agent (kiro-cli, Claude, etc.)  │
+│                   AI Agent (Claude, Codex, etc.)     │
 └──────────────┬──────────────────────┬───────────────┘
                │ MCP Protocol         │ Shell exec
                ▼                      ▼
@@ -579,18 +579,18 @@ Ghostty declares its minimum Zig version in `build.zig.zon`. The repository curr
 - [x] Rebuild and update through root mise tasks
 - [x] Publish the runtime through `@gkoreli/ghostty-vt-js` subpath exports
 
-### Phase 2: Integration with kiro-cli
+### Phase 2: Integration with agent CLIs
 
-- Register ghostty-mcp as an MCP server in kiro-cli config
+- Register ghostty-mcp as an MCP server in an agent CLI's config
 - AI agent gains terminal orchestration tools automatically
 - Test: "run the build in a new split and tell me if it passes"
 
 ### Phase 3: OSC 133 for AI CLIs (Upstream Contribution)
 
-- Add OSC 133;A/B/C/D emission to kiro-cli
+- Add OSC 133;A/B/C/D emission to AI CLIs
 - Each user input = prompt (A→B), each AI response = output (C→D)
 - Enables `jump_to_prompt` between conversation turns
-- File issue / PR on kiro-cli
+- File issues / PRs on AI CLIs
 
 ### Phase 4: libghostty-vt Integration (Done)
 

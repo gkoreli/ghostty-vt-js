@@ -200,17 +200,16 @@ Each is decided as written above; each has a named alternative.
    Ghostty's own documentation names the cost: `unicode` "may result in cursor-desync issues with some programs (such
    as shells) that may use a legacy method such as `wcswidth`" (`src/config/Config.zig`, `grapheme-width-method`).
    `graphemeWidthMethod: 'legacy'` restores 1.2.0's widths for such a program. Whether a given program is one is read
-   from its code and measured, not assumed; the Kiro CLI, the program the Devboard hosts, is the opposite case:
-   - Kiro CLI 3.8.2's interface (`~/.local/share/kiro-cli/tui.js`) measures text by grapheme cluster with
-     `Intl.Segmenter` and counts each emoji cluster as two cells. It asks the terminal (`CSI ? 2027 $ p`), sets mode
-     2027 and measures seven emoji with cursor reports only for terminals it recognises by `TERM_PROGRAM` or `TERM`
-     (iTerm, Alacritty, WezTerm, contour, foot, kitty, Ghostty). The Devboard starts it with `TERM=xterm-256color`
-     (KiroDevTools `src/devboard/terminal-sessions/bun-pty.ts`), so there it asks nothing and assumes two.
-   - Measured with the real `kiro-cli chat --v3` in a PTY, connected as a Devboard client is (its output into the
-     terminal, the terminal's answers back), typing `ab👨‍👩‍👧‍👦🇸🇪👋🏽❤️cd` into its prompt: on 1.2.0 the prompt reads
-     `ab👨‍🇸👋❤️ cd`, the CLI's cursors overwriting the emoji it placed by its own widths; on this ADR's default it
-     reads as typed, and Left three times then Z puts the Z before the heart. With `TERM_PROGRAM=ghostty` the CLI
-     sets 2027 itself and both methods draw it right.
+   from its code and measured, not assumed. A TUI framework used by agent CLIs is the opposite case:
+   - It measures text by grapheme cluster with `Intl.Segmenter` and counts each emoji cluster as two cells. It asks
+     the terminal (`CSI ? 2027 $ p`), sets mode 2027 and measures seven emoji with cursor reports only for terminals it
+     recognises by `TERM_PROGRAM` or `TERM` (iTerm, Alacritty, WezTerm, contour, foot, kitty, Ghostty). Under a plain
+     `TERM=xterm-256color`, as a web terminal's PTY is often started, it asks nothing and assumes two.
+   - Measured with such a CLI in a PTY, connected as a browser client is (its output into the terminal, the terminal's
+     answers back), typing `ab👨‍👩‍👧‍👦🇸🇪👋🏽❤️cd` into its prompt: on 1.2.0 the prompt reads `ab👨‍🇸👋❤️ cd`, the
+     program's cursor overwriting the emoji it placed by its own widths; on this ADR's default it reads as typed, and
+     Left three times then Z puts the Z before the heart. With `TERM_PROGRAM=ghostty` the program sets 2027 itself and
+     both methods draw it right.
 8. **Snapshots only between equal engine versions**, because the format has no compatibility promise. Different
    versions fall back to the VT replay.
 9. **`InputHandler` takes one options object** in place of ten positional parameters. It breaks code that builds an

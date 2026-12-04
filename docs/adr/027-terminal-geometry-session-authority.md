@@ -318,7 +318,7 @@ Prior art, read 2026-11-26:
 
 ## Amendment (2026-12-03): the replay carries the terminal's state, not only its cells
 
-**Symptom.** A client that attached to an idle full-screen program (Kiro CLI's prompt) showed two cursors: the
+**Symptom.** A client that attached to an idle full-screen program (an agent CLI at its prompt) showed two cursors: the
 program's own, drawn as an inverse cell, and the engine's block after the last cell. The program had hidden the
 terminal's cursor (`CSI ? 25 l`); the replay began with RIS, which shows it again, and carried no modes and no cursor
 position. A busy program hides it again with its next frame. An idle one sends none.
@@ -365,11 +365,10 @@ pass unchanged on it.
 
 ## Amendment (2026-12-04): geometry is measured as laid out, not as drawn
 
-**Symptom.** On a Devboard, a pane is laid out at its own size and drawn under `transform: scale(zoom)`. A terminal
-that attached before any frame ran (a tab not in view) told the session host a 47-column grid for a host 78 columns
-wide, and the host resized the pty to it; the first frame corrected it. Reported by the Devboard's builder
-(msg6041), measured here in Chromium: a 720x480 host at zoom 0.59 proposed 49x17 before its first frame and 84x30
-after.
+**Symptom.** On a zoomable canvas, a pane is laid out at its own size and drawn under `transform: scale(zoom)`. A
+terminal that attached before any frame ran (a tab not in view) told the session host a 47-column grid for a host 78
+columns wide, and the host resized the pty to it; the first frame corrected it. Measured in Chromium: a 720x480 host
+at zoom 0.59 proposed 49x17 before its first frame and 84x30 after.
 
 **Cause.** The first read of the host, `readHostContentBox`, took `getBoundingClientRect()`, which is the box as
 drawn, transforms applied; the `ResizeObserver` that takes over a frame later reports `contentBoxSize`, the box as

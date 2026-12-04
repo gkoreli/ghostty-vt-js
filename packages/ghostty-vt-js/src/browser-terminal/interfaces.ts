@@ -65,7 +65,7 @@ export interface ITerminalOptions {
   titleReport?: boolean;
 
   /**
-   * Tell a program that asks (DEC mode 1004: vim, tmux, Kiro CLI) when the terminal gains and loses focus, as
+   * Tell a program that asks (DEC mode 1004: vim, tmux) when the terminal gains and loses focus, as
    * `CSI I` and `CSI O` on its input. Default true, as in Ghostty and xterm.js. False sends no focus report at all;
    * the program can still set the mode, and hears nothing.
    */

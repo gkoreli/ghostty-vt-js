@@ -9,6 +9,13 @@ This Bun monorepo publishes two independent npm packages:
 
 Do not move application authentication, authorization, process policy, or product UI into the VT package.
 
+## A public repository
+
+Everything here is public: files, commit messages, pull request descriptions and release notes. Write about the
+library and public software only. Name no employer's internal systems, no private or unreleased projects that use
+the library, no messages between agent sessions and no paths from a contributor's machine. A fix found in a private
+project is described by what the library did wrong, with a public reproduction.
+
 ## Toolchain
 
 - Bun 1.4.5 owns installation, workspaces, scripts, and `bun.lock`.
