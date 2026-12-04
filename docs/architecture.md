@@ -52,7 +52,7 @@ For attached PTY sessions, clients propose geometry and the server decides. The 
 
 The protocol carries attach, viewport proposal, input, output, geometry decision, exit, and error frames. Geometry decisions share the ordered output channel so terminal bytes are parsed under the dimensions that produced them.
 
-A host maintains a headless mirror terminal. New clients receive a self-contained rendered screen prefixed by a terminal reset rather than an arbitrary suffix of historical bytes. This prevents replay from starting inside an escape sequence or relying on discarded mode and style state.
+A host maintains a headless mirror terminal. A new client that runs the host's libghostty-vt version, and says so in its attach frame, receives the mirror's snapshot: the terminal's complete state, which `Terminal.restore()` shows exactly (ADR-032 decision 4). Any other client receives a self-contained rendered screen prefixed by a terminal reset rather than an arbitrary suffix of historical bytes. Both prevent a reattach from starting inside an escape sequence or relying on discarded mode and style state.
 
 Replay is `TerminalScreen.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, the scrolling region, keyboard modes, the working directory, the cursor's style, hyperlink, protection, Kitty keyboard state and character sets), the cells, and the cursor's position last. It leaves out the palette, which the viewer's theme owns, the primary screen while the alternate one is active, and scrollback. ADR-027's amendment of 2026-12-03 has the reasons and the upstream fixes they wait on.
 

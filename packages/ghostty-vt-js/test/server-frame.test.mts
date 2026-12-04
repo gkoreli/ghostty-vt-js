@@ -9,12 +9,17 @@ import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
 import { applyServerFrame } from "../src/react/server-frame.ts";
+import { snapshotToWire } from "../src/protocol/index.ts";
 
 const record = () => {
   const done: string[] = [];
   return {
     done,
-    terminal: { applyGeometry: (g: { cols: number; rows: number }) => done.push(`geometry ${g.cols}x${g.rows}`), write: (data: string) => done.push(`write ${JSON.stringify(data)}`) },
+    terminal: {
+      applyGeometry: (g: { cols: number; rows: number }) => done.push(`geometry ${g.cols}x${g.rows}`),
+      write: (data: string) => done.push(`write ${JSON.stringify(data)}`),
+      restore: (snapshot: Uint8Array) => done.push(`restore ${[...snapshot].join(",")}`),
+    },
     callbacks: { onAttach: () => done.push("onAttach"), onExit: (code: number | null) => done.push(`onExit ${code}`), onError: (message: string) => done.push(`onError ${message}`) },
   };
 };
@@ -24,6 +29,13 @@ test("attached: the grid, the screen, then onAttach", () => {
   const attached = applyServerFrame({ kind: "attached", sessionId: "s", geometry: { cols: 80, rows: 24 }, replay: "\x1bcscreen" }, terminal, callbacks);
   assert.equal(attached, true, "an attach says so, so the backoff starts again");
   assert.deepEqual(done, ["geometry 80x24", `write ${JSON.stringify("\x1bcscreen")}`, "onAttach"], "the grid, then the screen, then onAttach");
+});
+
+test("attached with a snapshot: the grid, the snapshot's bytes restored, then onAttach", () => {
+  const { done, terminal, callbacks } = record();
+  const attached = applyServerFrame({ kind: "attached", sessionId: "s", geometry: { cols: 80, rows: 24 }, snapshot: snapshotToWire(new Uint8Array([71, 0, 255, 1])) }, terminal, callbacks);
+  assert.equal(attached, true);
+  assert.deepEqual(done, ["geometry 80x24", "restore 71,0,255,1", "onAttach"]);
 });
 
 test("other frames: as before, and never onAttach", () => {

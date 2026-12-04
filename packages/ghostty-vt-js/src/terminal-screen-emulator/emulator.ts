@@ -11,6 +11,7 @@
  *       → write()   ghostty_terminal_vt_write
  *       → render()  a formatter: plain text, VT or HTML, cells only
  *       → replay()  a formatter with the extras a reconstruction needs, then the cursor
+ *       → snapshot() ghostty_snapshot_encode_buf: the whole state, for the same engine version
  *       → dispose() ghostty_terminal_free
  * ```
  *
@@ -37,6 +38,7 @@ import { getScalar, withMemory } from "../wasm/conventions.ts";
 import { formatTerminal } from "../wasm/formatter.ts";
 import { check } from "../wasm/result.ts";
 import { newTerminal } from "../wasm/terminal.ts";
+import { encodeSnapshot, engineVersion, trackContinuation } from "../wasm/snapshot.ts";
 
 // ─── Formatter extras ────────────────────────────────────────────────────────
 
@@ -101,6 +103,8 @@ export async function createTerminalScreen(
 
   const { exports } = await instantiateEmulator();
   const terminal = newTerminal(exports, columns, rows, maxScrollbackLines);
+  // Before any write, so a snapshot taken between writes carries the input a write left unfinished.
+  trackContinuation(exports, terminal);
 
   let isDisposed = false;
 
@@ -142,6 +146,13 @@ export async function createTerminalScreen(
       const state = formatTerminal(exports, terminal, { format: OutputFormat.AnsiEscapes, unwrap: false, trim: true, extras: REPLAY_EXTRAS });
       return `\x1bc${state}${cursorPosition(exports, terminal)}`;
     },
+
+    snapshot(): Uint8Array {
+      assertAlive();
+      return encodeSnapshot(exports, terminal);
+    },
+
+    engineVersion: engineVersion(exports),
 
     resize(newColumns: number, newRows: number): void {
       assertAlive();

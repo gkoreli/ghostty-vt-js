@@ -4,12 +4,13 @@
  * resize where it belongs among the bytes around it.
  */
 
-import type { TerminalGrid, TerminalServerFrame } from '../protocol/index.ts';
+import { snapshotFromWire, type TerminalGrid, type TerminalServerFrame } from '../protocol/index.ts';
 
 /** The part of a terminal a frame acts on. */
 export interface ServerFrameTarget {
   applyGeometry(geometry: TerminalGrid): void;
   write(data: string): void;
+  restore(snapshot: Uint8Array): void;
 }
 
 /** What the caller of `<GhosttyTerminal>` is told of a frame. */
@@ -28,8 +29,9 @@ export function applyServerFrame(frame: TerminalServerFrame, terminal: ServerFra
     case 'attached':
       // The host's decision wins over our proposal, always.
       terminal.applyGeometry(frame.geometry);
-      // Self-contained screen state (RIS-prefixed), not a byte fragment.
-      terminal.write(frame.replay);
+      // The host's terminal, exactly (a snapshot), or its screen rebuilt (a RIS-prefixed replay); never a byte fragment.
+      if (frame.snapshot !== undefined) terminal.restore(snapshotFromWire(frame.snapshot));
+      else terminal.write(frame.replay);
       callbacks.onAttach?.();
       return true;
     case 'geometry':

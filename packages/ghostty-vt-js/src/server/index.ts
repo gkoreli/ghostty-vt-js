@@ -9,9 +9,11 @@
  *   (Decision 1, tmux model).
  * - **A mirror engine.** Every byte the pty emits is also fed to a headless VT
  *   engine, so the host knows the *current screen*, not just a byte log.
- * - **Serialized replay.** On attach, the screen is serialized to a
- *   self-contained escape sequence (Decision 4) instead of replaying a raw
- *   scrollback slice, which can start mid-sequence and carries none of the
+ * - **The terminal as a value.** On attach, a client that runs the host's
+ *   libghostty-vt version gets the mirror's snapshot, its complete state
+ *   (ADR-032 decision 4); any other gets the screen serialized to a
+ *   self-contained escape sequence (Decision 4 of ADR-027). Neither replays a
+ *   raw scrollback slice, which can start mid-sequence and carries none of the
  *   state its discarded prefix established.
  * - **Send ordering.** The host performs the sends, so the `attached` frame
  *   cannot be overtaken by live output — the interleaving window is closed by
@@ -28,6 +30,7 @@
 import {
   arbitrateGeometry,
   gridEquals,
+  snapshotToWire,
   type GeometryPolicy,
   type TerminalClientFrame,
   type TerminalGrid,
@@ -128,7 +131,7 @@ export class TerminalSessionHost {
    * send happen in one uninterrupted step, so no `output` frame can land
    * between them.
    */
-  attach(client: TerminalClient, viewport: TerminalGrid, watch = false): void {
+  attach(client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string): void {
     if (this.disposed) return;
     // Whether a client watches is its first attach's: attaching again cannot make a watcher type (rule 5).
     const attached = this.clients.get(client);
@@ -139,12 +142,24 @@ export class TerminalSessionHost {
     // frame below, and a `geometry` frame arriving *before* `attached` would be
     // the very out-of-order delivery this design exists to prevent.
     this.rearbitrate(client);
-    client.send({
-      kind: "attached",
-      sessionId: this.sessionId,
-      geometry: this.geometry,
-      replay: this.serialize(),
-    });
+    const snapshot = engine === this.screen.engineVersion ? this.snapshot() : null;
+    client.send(
+      snapshot === null
+        ? { kind: "attached", sessionId: this.sessionId, geometry: this.geometry, replay: this.serialize() }
+        : { kind: "attached", sessionId: this.sessionId, geometry: this.geometry, snapshot: snapshotToWire(snapshot) },
+    );
+  }
+
+  /**
+   * The mirror's snapshot (`TerminalScreen.snapshot`), or null while it cannot make one: a write left an escape
+   * sequence unfinished that is longer than the mirror keeps. The client then gets the replay.
+   */
+  private snapshot(): Uint8Array | null {
+    try {
+      return this.screen.snapshot();
+    } catch {
+      return null;
+    }
   }
 
   /** Detach a client and re-arbitrate (its proposal no longer constrains). */
@@ -163,7 +178,7 @@ export class TerminalSessionHost {
     if (this.disposed) return;
     switch (frame.kind) {
       case "attach":
-        this.attach(client, frame.viewport, frame.watch === true);
+        this.attach(client, frame.viewport, frame.watch === true, frame.engine);
         return;
       case "viewport": {
         const attached = this.clients.get(client);

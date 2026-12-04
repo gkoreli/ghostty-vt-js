@@ -144,11 +144,16 @@ Probes in Chromium 1248 against 1.2.0, the same terminal programs Ghostty is jud
    when output moves the cursor. A preedit that starts, changes or ends clears the selection. While composing, keydown
    belongs to the input method. The composition and paste time windows stay until a probe of Android's event order
    shows what they guard against.
-4. **Reattach sends a snapshot.** The session host's mirror keeps track of unfinished input
-   (`GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES`) and encodes a snapshot for a client that asks for one in its
-   `attach` frame and runs the same libghostty-vt version (`GHOSTTY_BUILD_INFO_VERSION_STRING`); the browser terminal
-   restores its engine from it. A client that does not ask still gets the VT replay, which keeps its fixes for origin
-   mode and pending wrap where the formatter allows them.
+4. **Reattach sends a snapshot.** The session host's mirror keeps up to 64 KiB of unfinished input
+   (`GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES`, set before its first write) and encodes a snapshot
+   (`TerminalScreen.snapshot()`, `src/wasm/snapshot.ts`) for a client whose `attach` frame names the host's
+   libghostty-vt version (`engine`, read with `GHOSTTY_BUILD_INFO_VERSION_STRING`). `attached` then carries it as
+   base64 in place of `replay`. `Terminal.restore(snapshot)` replaces the browser terminal's engine with the restored
+   one in order with `write`, through the write buffer, and keeps the terminal's own size, scrollback limit, theme and
+   options. A client that names no engine or another one gets the VT replay, which cannot carry origin mode, a pending
+   wrap, the saved cursor or unfinished input; so does any client while the mirror holds an unfinished sequence longer
+   than it keeps. Measured with the default mirror (no scrollback): an 80x24 snapshot is 8.6 KB (11.4 KB as base64,
+   1.0 KB deflated) against a 2.3 KB replay (0.2 KB deflated), encoded in 2.2 ms.
 5. **Under `renderer: 'auto'`, a lost WebGL context falls back to Canvas** at once, on a new canvas element, and the
    terminal stays on Canvas. A terminal that asked for `webgl2` keeps today's wait for restoration and
    `onRendererFailure`.
