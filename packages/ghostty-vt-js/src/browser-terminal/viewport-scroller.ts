@@ -121,17 +121,21 @@ export class ViewportScroller {
   }
 
   /**
-   * Shift position (and any in-flight animation anchors) after new output
-   * grew the scrollback while scrolled up — keeps the content the user is
-   * reading visually stable. No-op when `delta <= 0`.
+   * Follow the scrollback after a write while scrolled up. When output grew it by `delta` lines, the position (and any
+   * in-flight animation's target) moves up by as much, so the content the user is reading stays put. When it shrank,
+   * erased or pruned from the top (`CSI 3 J`, a reset), the rows still in it keep their place, and a viewport above
+   * what is left goes to the top of it, or to the live screen when nothing is left: Ghostty's `fixupViewport`
+   * (`src/terminal/PageList.zig` 4147-4186).
    */
   shiftAnchor(delta: number): void {
-    if (delta <= 0 || this._y === 0) return;
+    if (this._y === 0) return;
     const maxScroll = this.deps.getScrollbackLength();
-    this._y = Math.min(maxScroll, this._y + delta);
-    if (this.animationFrame !== undefined) {
-      this.targetY = Math.min(maxScroll, this.targetY + delta);
-    }
+    const grown = Math.max(0, delta);
+    const y = Math.min(maxScroll, this._y + grown);
+    const target = Math.min(maxScroll, this.targetY + grown);
+    if (y === this._y && target === this.targetY) return;
+    this._y = y;
+    if (this.animationFrame !== undefined) this.targetY = target;
     this.deps.onScroll(Math.floor(this._y));
   }
 
