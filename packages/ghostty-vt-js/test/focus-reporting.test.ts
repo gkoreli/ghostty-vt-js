@@ -8,7 +8,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { watchFocus, type FocusHost } from "../src/browser-terminal/focus.ts";
+import { focusReportOf, watchFocus, type FocusHost } from "../src/browser-terminal/focus.ts";
 import { Ghostty } from "../src/browser-terminal/ghostty.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 
@@ -25,6 +25,18 @@ test("a focus change is reported only while the program has turned on mode 1004"
   expect([term.focusReport(true), term.focusReport(false)]).toEqual(["\x1b[I", "\x1b[O"]);
   term.write("\x1b[?1004l");
   expect([term.focusReport(true), term.focusReport(false)]).toEqual(["", ""]);
+  term.free();
+});
+
+test("the page decides whether a focus change reaches the program: focusReport and disableStdin", () => {
+  const term = ghostty.createTerminal({ cols: 80, rows: 24 });
+  term.write("\x1b[?1004h");
+  const encode = (focused: boolean) => term.focusReport(focused);
+  const send = (focusReport: boolean, disableStdin: boolean) =>
+    [true, false].map((focused) => focusReportOf(encode, focused, { focusReport, disableStdin }));
+  expect(send(true, false)).toEqual(["\x1b[I", "\x1b[O"]);
+  expect(send(false, false)).toEqual(["", ""]);
+  expect(send(true, true)).toEqual(["", ""]);
   term.free();
 });
 

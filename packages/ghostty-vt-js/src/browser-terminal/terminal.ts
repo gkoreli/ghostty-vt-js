@@ -64,7 +64,7 @@ import {
 } from './geometry.ts';
 import { installEffects, type InstalledEffects } from './vt/effects.ts';
 import { colorSchemeOf, type TerminalSizeReport } from './vt/reports.ts';
-import { watchFocus } from './focus.ts';
+import { focusReportOf, watchFocus } from './focus.ts';
 import { ProgressIndicator, type TerminalProgress } from './vt/progress.ts';
 import { decideClipboardWrite, systemClipboard } from './clipboard.ts';
 import { GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD } from '../wasm/abi.ts';
@@ -247,6 +247,7 @@ export class Terminal implements ITerminalCore {
       disableStdin: options.disableStdin ?? false,
       smoothScrollDuration: options.smoothScrollDuration ?? 100, // Default: 100ms smooth scroll
       titleReport: options.titleReport ?? false,
+      focusReport: options.focusReport ?? true,
       allowClipboardWrite: options.allowClipboardWrite,
       allowUnsafePaste: options.allowUnsafePaste,
       linkSchemes: options.linkSchemes,
@@ -794,10 +795,12 @@ export class Terminal implements ITerminalCore {
       this.startRenderLoop();
 
       // Focus reporting (DEC 1004): a program that asked hears when the
-      // terminal gains or loses focus, as CSI I and CSI O on its input.
+      // terminal gains or loses focus, as CSI I and CSI O on its input,
+      // unless the page turned focus reports off (focus.ts, focusReportOf).
       this.stopFocusWatch = watchFocus(parent, (focused) => {
-        if (this.options.disableStdin) return;
-        const report = this.wasmTerm?.focusReport(focused);
+        const term = this.wasmTerm;
+        if (!term) return;
+        const report = focusReportOf((next) => term.focusReport(next), focused, this.options);
         if (report) this.dataEmitter.fire(report);
       });
 

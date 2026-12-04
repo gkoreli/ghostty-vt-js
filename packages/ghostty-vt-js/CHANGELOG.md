@@ -11,6 +11,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- `ITerminalOptions.focusReport`: false keeps the terminal from reporting focus to a program that set mode 1004.
+  Default true, as before and as in Ghostty and xterm.js. A page whose rules say a terminal reports nothing beyond
+  its screen (a Devboard's) can now say so, as it can for title reports, clipboard writes and unsafe pastes.
+
 ## [1.1.1] - 2026-12-04
 
 A terminal drawn under a CSS transform, such as a Devboard pane at board zoom, now measures and maps the pointer as
