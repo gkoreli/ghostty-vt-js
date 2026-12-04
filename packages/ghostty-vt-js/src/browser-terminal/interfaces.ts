@@ -80,6 +80,15 @@ export interface ITerminalOptions {
   macOptionIsMeta?: boolean | 'left' | 'right';
 
   /**
+   * How text is measured, as Ghostty's `grapheme-width-method`. Default `'unicode'`, Ghostty's: grapheme clusters
+   * (mode 2027), so an emoji ZWJ sequence, a flag or a skin-tone emoji takes two cells. `'legacy'` measures each
+   * codepoint on its own, as `wcswidth` does; a shell that measures with `wcswidth` then puts its cursor where the
+   * terminal does after such text. A program can still switch mode 2027 itself until the next reset. A session host's
+   * mirror should use the same (`TerminalSessionHostOptions.graphemeWidthMethod`).
+   */
+  graphemeWidthMethod?: 'unicode' | 'legacy';
+
+  /**
    * Decide whether a program may write the clipboard (OSC 52, iTerm2's OSC 1337 Copy, kitty's OSC 5522). Default:
    * none, and no write happens. Return true to write now, false to refuse, or a promise to ask the person first: the
    * value is written when it resolves true, and a click that resolves it is the user activation Firefox and Safari

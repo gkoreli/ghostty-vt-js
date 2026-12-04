@@ -163,7 +163,12 @@ Probes in Chromium 1248 against 1.2.0, the same terminal programs Ghostty is jud
    took keys; none asked to be remounted, where on 1.2.0 the four stayed blank and asked after ten seconds.
 6. **Grapheme widths by default.** Mode 2027 is on through `GHOSTTY_TERMINAL_OPT_MODE_DEFAULT` in the browser terminal
    and in the headless screen, so RIS keeps it and the host's mirror measures as its clients do.
-   `graphemeWidthMethod: 'unicode' | 'legacy'`, named after Ghostty's `grapheme-width-method`, chooses it for both.
+   `graphemeWidthMethod: 'unicode' | 'legacy'`, named after Ghostty's `grapheme-width-method`, chooses it for both
+   (`ITerminalOptions`, `TerminalScreenConfig`, `TerminalSessionHostOptions`); one function sets it,
+   `measureText` in `src/wasm/terminal.ts`, which made every terminal before. A program can still set or reset the
+   mode until the next reset, and a restored terminal keeps the mode its snapshot had while taking this terminal's
+   default. Measured: a ZWJ family, a flag, a skin-tone emoji, a VS16 heart and 日 take 2, 2, 2, 2, 2 cells, and 6, 4,
+   4, 1, 2 under `legacy`; a program asking with DECRQM hears `CSI ? 2027 ; 1 $ y`.
 
 They land in that order, one pull request each; the first carries this record.
 

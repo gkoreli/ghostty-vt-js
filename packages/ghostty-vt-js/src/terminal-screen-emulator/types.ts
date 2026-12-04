@@ -148,6 +148,15 @@ export interface TerminalScreenConfig {
    * @default 0
    */
   maxScrollbackLines?: number;
+
+  /**
+   * How text is measured, as Ghostty's `grapheme-width-method`: `unicode` by grapheme cluster (mode 2027, an emoji
+   * ZWJ sequence takes two cells), `legacy` by codepoint. Use the browser terminal's `graphemeWidthMethod`, so a
+   * session host's mirror lays out text as its clients do.
+   *
+   * @default "unicode"
+   */
+  graphemeWidthMethod?: "unicode" | "legacy";
 }
 
 // ─── Terminal Screen Interface ────────────────────────────────────────────────

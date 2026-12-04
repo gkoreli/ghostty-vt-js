@@ -30,6 +30,7 @@ import {
   GHOSTTY_MODE_CURSOR_KEYS,
   GHOSTTY_MODE_CURSOR_VISIBLE,
   GHOSTTY_MODE_FOCUS_EVENT,
+  GHOSTTY_MODE_GRAPHEME_CLUSTER,
   GHOSTTY_MODE_INSERT,
   GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL,
   GHOSTTY_MODE_MOUSE_EVENT_ANY,
@@ -176,6 +177,8 @@ export const VtModes = {
   BRACKETED_PASTE: GHOSTTY_MODE_BRACKETED_PASTE,
   /** DEC private mode 2026 — synchronized output. */
   SYNC_OUTPUT: GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
+  /** DEC private mode 2027 — grapheme clustering: text measured by grapheme cluster (`graphemeWidthMethod`). */
+  GRAPHEME_CLUSTER: GHOSTTY_MODE_GRAPHEME_CLUSTER,
 } as const;
 
 // =============================================================================

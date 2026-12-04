@@ -67,6 +67,8 @@ export interface TerminalSessionHostOptions {
   policy?: GeometryPolicy;
   /** Mirror-engine scrollback (lines). Default 0 — replay restores the screen. */
   mirrorScrollback?: number;
+  /** How the mirror measures text: the clients' `graphemeWidthMethod`. Default `unicode`, as theirs. */
+  graphemeWidthMethod?: "unicode" | "legacy";
 }
 
 export class TerminalSessionHost {
@@ -94,6 +96,7 @@ export class TerminalSessionHost {
       columns: opts.initialGeometry.cols,
       rows: opts.initialGeometry.rows,
       maxScrollbackLines: opts.mirrorScrollback ?? 0,
+      graphemeWidthMethod: opts.graphemeWidthMethod,
     });
     return new TerminalSessionHost(opts, screen);
   }

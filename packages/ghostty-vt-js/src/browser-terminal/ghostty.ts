@@ -39,7 +39,7 @@ import {
 } from "../wasm/abi.ts";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.ts";
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.ts";
-import { newTerminal } from "../wasm/terminal.ts";
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, newTerminal, type GraphemeWidthMethod } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
 import { ptyString } from "./encoding.ts";
@@ -107,11 +107,12 @@ export class Ghostty {
    *
    * Wraps `ghostty_terminal_new(allocator, &handle, options)` from `terminal.h`.
    */
-  createTerminal(opts: { cols: number; rows: number; maxScrollback?: number } = { cols: 80, rows: 24 }): Terminal {
+  createTerminal(opts: { cols: number; rows: number; maxScrollback?: number; graphemeWidthMethod?: GraphemeWidthMethod } = { cols: 80, rows: 24 }): Terminal {
     return new Terminal(this, {
       cols: opts.cols,
       rows: opts.rows,
       maxScrollback: opts.maxScrollback ?? 0,
+      graphemeWidthMethod: opts.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD,
     });
   }
 
@@ -209,7 +210,7 @@ export class Terminal {
    */
   private readonly scratch: ScratchPool;
 
-  constructor(ghostty: Ghostty, opts: { cols: number; rows: number; maxScrollback: number }, adoptHandle?: number) {
+  constructor(ghostty: Ghostty, opts: { cols: number; rows: number; maxScrollback: number; graphemeWidthMethod?: GraphemeWidthMethod }, adoptHandle?: number) {
     this.ghostty = ghostty;
     this._cols = opts.cols;
     this._rows = opts.rows;
@@ -220,7 +221,7 @@ export class Terminal {
     }
 
     // ghostty_terminal_new with the scrollback in lines, the same rule as the headless emulator's (wasm/terminal.ts).
-    this.handle = newTerminal(ghostty.exports, opts.cols, opts.rows, opts.maxScrollback);
+    this.handle = newTerminal(ghostty.exports, opts.cols, opts.rows, opts.maxScrollback, opts.graphemeWidthMethod);
   }
 
   /**

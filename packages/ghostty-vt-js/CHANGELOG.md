@@ -11,13 +11,15 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
-Keys, the wheel, IME composition, reattach and many terminals by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
+Keys, the wheel, IME composition, reattach, many terminals and grapheme widths by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
 
 ### Added
 
 - `macOptionIsMeta` (`ITerminalOptions`): which macOS Option keys are Alt, as Ghostty's `macos-option-as-alt`
   (`true`, `'left'`, `'right'`; xterm.js takes the boolean under the same name). By default Option types the
   characters macOS gives it, as in Ghostty and Terminal.app.
+- `graphemeWidthMethod` (`ITerminalOptions`, `TerminalScreenConfig`, `TerminalSessionHostOptions`): `'unicode'`, the
+  default, as Ghostty's `grapheme-width-method`, or `'legacy'`, the widths of 1.2.0.
 - `KeyEncoder.encodeFor(terminal, event)`: sync the encoder from the terminal's modes and kitty flags, then encode.
 - Reattach by engine snapshot. `TerminalScreen.snapshot()` encodes the terminal's complete state, and
   `TerminalScreen.engineVersion` and `Terminal.engineVersion` name the libghostty-vt version that restores it.
@@ -38,6 +40,8 @@ Keys, the wheel, IME composition, reattach and many terminals by Ghostty's rules
 - Reattaching to a session keeps what a replay loses: origin mode, a pending wrap, the saved cursor and an escape
   sequence the program left unfinished, for a client of the host's engine version ([xterm.js#6232](https://github.com/xtermjs/xterm.js/issues/6232)
   and [xterm.js#6233](https://github.com/xtermjs/xterm.js/issues/6233) report the same losses).
+- Every option given to `new Terminal()` is kept. The constructor copied a list of keys, which dropped `padding`,
+  `lineHeight` and `macOptionIsMeta`, so a page's padding and line height were never applied.
 - Many terminals on one page: under `renderer: 'auto'` (the default), a terminal whose WebGL context the browser takes
   goes on with the Canvas renderer at once, where it stayed blank for ten seconds and then asked to be remounted
   through `onRendererFailure`. With `renderer: 'gpu'` it still waits and asks.
@@ -48,6 +52,9 @@ Keys, the wheel, IME composition, reattach and many terminals by Ghostty's rules
 
 ### Changed
 
+- **Breaking:** text is measured by grapheme cluster (mode 2027 as the reset default), as in Ghostty: an emoji ZWJ
+  sequence, a flag or a skin-tone emoji takes two cells, where it took four or six. A shell that measures with
+  `wcswidth` can put its cursor elsewhere after such text; `graphemeWidthMethod: 'legacy'` keeps 1.2.0's widths.
 - **Breaking:** `attached` carries either `replay` or `snapshot` (`TerminalServerFrame` is a union of the two), and
   `ServerFrameTarget` needs `restore(snapshot)`. A client that sends no `engine` still gets `replay` alone.
 - **Breaking:** `InputHandler` takes `(ghostty, container, options)`, one `InputHandlerOptions` object in place of ten
