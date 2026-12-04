@@ -69,6 +69,14 @@ export interface ITerminalOptions {
    */
   allowClipboardWrite?: AllowClipboardWrite;
 
+  /**
+   * Decide whether to paste text that could run commands: a newline when the program has not asked for bracketed
+   * paste, or the bracket terminator `ESC[201~` when it has (`ghostty_terminal_paste`, `paste.h`). Default: none, and
+   * such a paste is refused with a console warning. Return true to paste it, false to drop it, or a promise to ask the
+   * person first, as Ghostty's `clipboard-paste-protection` does.
+   */
+  allowUnsafePaste?: (text: string) => boolean | Promise<boolean>;
+
   // Phase 1 additions
   convertEol?: boolean; // Convert \n to \r\n (default: false)
   disableStdin?: boolean; // Disable keyboard input (default: false)
@@ -150,6 +158,12 @@ export interface ITerminalCore {
 export interface IBufferRange {
   start: { x: number; y: number };
   end: { x: number; y: number };
+}
+
+/** Where a search stands: `total` matches, the selected one at `index` (0 the newest), null when none is selected. */
+export interface SearchResults {
+  readonly index: number | null;
+  readonly total: number;
 }
 
 /**

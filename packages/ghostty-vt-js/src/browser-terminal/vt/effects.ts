@@ -54,7 +54,7 @@
  * Plain DSR (`ESC[6n` / `ESC[5n`) arrives fully encoded through `WRITE_PTY`.
  */
 
-import { FnTable, type InstalledFn } from "../../wasm/fn-table.ts";
+import { fnTableFor, type InstalledFn } from "../../wasm/fn-table.ts";
 import { GhosttyColorScheme, GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
 import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
@@ -122,17 +122,6 @@ export interface InstalledEffects {
   dispose(): void;
 }
 
-/** One FnTable per WASM instance (fn-table.ts rule 2), shared across terminals. */
-const fnTables = new WeakMap<WebAssembly.Table, FnTable>();
-
-function fnTableFor(exports: GhosttyExports): FnTable {
-  let ft = fnTables.get(exports.__indirect_function_table);
-  if (!ft) {
-    ft = new FnTable(exports.__indirect_function_table);
-    fnTables.set(exports.__indirect_function_table, ft);
-  }
-  return ft;
-}
 
 /**
  * Install effect callbacks on a terminal.

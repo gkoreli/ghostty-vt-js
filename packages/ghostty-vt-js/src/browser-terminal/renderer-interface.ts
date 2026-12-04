@@ -21,7 +21,12 @@
 import type { TerminalRendererBackend } from './interfaces.ts';
 import type { GhosttyCell } from './types.ts';
 import type { FontMetrics, IRenderable, IScrollbackProvider } from './renderer.ts';
-import type { SelectionManager } from './selection-manager.ts';
+import type { ScreenRange } from '../domain/screen-range.ts';
+
+/** Where a renderer reads the selection, once per frame: the engine's, in screen coordinates (ADR-031). */
+export interface SelectionSource {
+  current(): ScreenRange | null;
+}
 
 export interface ITerminalRenderer {
   /** Actual backend after preference resolution and fallback. */
@@ -63,7 +68,7 @@ export interface ITerminalRenderer {
   setCursorBlink(blink: boolean): void;
 
   // ── Collaborators that influence painting ──
-  setSelectionManager(manager: SelectionManager): void;
+  setSelectionSource(source: SelectionSource): void;
   setHoveredHyperlinkId(hyperlinkId: number): void;
   setHoveredLinkRange(range: { startX: number; startY: number; endX: number; endY: number } | null): void;
 }

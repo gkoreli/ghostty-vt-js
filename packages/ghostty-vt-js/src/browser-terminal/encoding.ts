@@ -1,21 +1,22 @@
 /**
- * Byte ↔ string encoding helpers for PTY-bound data.
+ * Bytes bound for the pty, as the string `onData` carries.
  *
- * Terminal data on the JS side is conventionally represented as "binary
- * strings" — one JS char per byte, charCode == byte value (latin1). This is
- * xterm.js's representation for `onData`/`onBinary` payloads, and we keep it
- * for API compatibility. NOT UTF-8: a TextDecoder would mangle bytes >= 0x80,
- * and VT query responses / mouse reports must reach the process byte-exact.
+ * `onData` carries a JavaScript string that the host writes to the pty as UTF-8, as xterm.js's does; our server writes
+ * `frame.data` with `pty.write`. So the engine's output that is UTF-8 (a paste, a key, a title report) decodes as
+ * UTF-8, and the pty receives the bytes the engine wrote. Output that is not UTF-8, which only an X10 mouse report past
+ * column 95 makes, keeps one char per byte (latin1); xterm.js sends those through `onBinary`, which this terminal does
+ * not have yet (NEXT.md).
  */
 
-/**
- * Decode bytes as latin1 (charCode == byte value).
- *
- * Used for engine-produced PTY-bound payloads (query responses from the
- * `WRITE_PTY` effect, encoder outputs) before firing them through `onData`.
- */
-export function decodeLatin1(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
-  return out;
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/** The `onData` string for bytes bound for the pty. */
+export function ptyString(bytes: Uint8Array): string {
+  try {
+    return utf8.decode(bytes);
+  } catch {
+    let out = '';
+    for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]!);
+    return out;
+  }
 }

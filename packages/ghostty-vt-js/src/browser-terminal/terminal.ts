@@ -28,12 +28,13 @@ import {
 import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
 import { VtModes, type RGB } from './types.ts';
 import { getGhostty } from './index.ts';
-import { InputHandler, type MouseTrackingConfig } from './input-handler.ts';
+import { InputHandler, type InputSource, type MouseTrackingConfig } from './input-handler.ts';
 import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.ts';
 import type {
   ITheme,
   IBufferNamespace,
   IBufferRange,
+  SearchResults,
   IDisposable,
   IEvent,
   IKeyEvent,
@@ -50,9 +51,11 @@ import { UrlRegexProvider } from './providers/url-regex-provider.ts';
 import { DEFAULT_THEME, DEFAULT_FONT_FAMILY } from './renderer.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
 import { createTerminalRenderer } from './gpu/create-renderer.ts';
-import { SelectionManager } from './selection-manager.ts';
+import { TerminalSelection } from './selection.ts';
+import { pasteIsSafe, pasteText, type PasteRequest } from '../wasm/paste.ts';
+import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
 import type { ILink, ILinkProvider } from './types.ts';
-import { decodeLatin1 } from './encoding.ts';
+import { ptyString } from './encoding.ts';
 import {
   measureCellWithCanvas,
   readHostContentBox,
@@ -61,7 +64,6 @@ import {
 } from './geometry.ts';
 import { installEffects, type InstalledEffects } from './vt/effects.ts';
 import { colorSchemeOf, type TerminalSizeReport } from './vt/reports.ts';
-import { pasteEncode, pasteIsSafe } from './vt/paste.ts';
 import { watchFocus } from './focus.ts';
 import { ProgressIndicator, type TerminalProgress } from './vt/progress.ts';
 import { decideClipboardWrite, systemClipboard } from './clipboard.ts';
@@ -103,7 +105,10 @@ export class Terminal implements ITerminalCore {
    */
   public renderer?: ITerminalRenderer;
   private inputHandler?: InputHandler;
-  private selectionManager?: SelectionManager;
+  /** The engine's selection, as pointers make and copy it (selection.ts, ADR-031). */
+  private selection?: TerminalSelection;
+  /** The find bar's search, made on first use and freed before its engine terminal (wasm/search.ts). */
+  private search?: TerminalSearch;
   /** Stops the focus watch that sends focus reports (DEC 1004). */
   private stopFocusWatch?: () => void;
   private canvas?: HTMLCanvasElement;
@@ -123,6 +128,7 @@ export class Terminal implements ITerminalCore {
   private proposalEmitter = new EventEmitter<GridSize>();
   private bellEmitter = new EventEmitter<void>();
   private selectionChangeEmitter = new EventEmitter<void>();
+  private searchResultsEmitter = new EventEmitter<SearchResults>();
   private keyEmitter = new EventEmitter<IKeyEvent>();
   private titleChangeEmitter = new EventEmitter<string>();
   private pwdChangeEmitter = new EventEmitter<string>();
@@ -144,6 +150,8 @@ export class Terminal implements ITerminalCore {
   public readonly onProposal: IEvent<GridSize> = this.proposalEmitter.event;
   public readonly onBell: IEvent<void> = this.bellEmitter.event;
   public readonly onSelectionChange: IEvent<void> = this.selectionChangeEmitter.event;
+  /** A search's count and selected index, after each {@link findNext}, {@link findPrevious} and {@link clearSearch}. */
+  public readonly onSearchResults: IEvent<SearchResults> = this.searchResultsEmitter.event;
   public readonly onKey: IEvent<IKeyEvent> = this.keyEmitter.event;
   public readonly onTitleChange: IEvent<string> = this.titleChangeEmitter.event;
   public readonly onPwdChange: IEvent<string> = this.pwdChangeEmitter.event;
@@ -240,6 +248,7 @@ export class Terminal implements ITerminalCore {
       smoothScrollDuration: options.smoothScrollDuration ?? 100, // Default: 100ms smooth scroll
       titleReport: options.titleReport ?? false,
       allowClipboardWrite: options.allowClipboardWrite,
+      allowUnsafePaste: options.allowUnsafePaste,
       linkSchemes: options.linkSchemes,
     };
 
@@ -332,10 +341,6 @@ export class Terminal implements ITerminalCore {
     // The cell changed size in pixels: the engine's size reports follow (mode 2048 hears it).
     this.wasmTerm.resize(this.cols, this.rows, this.cellPixels());
 
-    // Clear any active selection since pixel positions have changed
-    if (this.selectionManager) {
-      this.selectionManager.clearSelection();
-    }
 
     // Resize the surface via the geometry owner. NOTHING else may touch
     // canvas.width/height: the grid×cell sizing that used to follow here was a
@@ -708,13 +713,14 @@ export class Terminal implements ITerminalCore {
       this.inputHandler = new InputHandler(
         this.ghostty!,
         parent,
-        (data: string) => {
+        (data: string, source: InputSource) => {
           // Check if stdin is disabled
           if (this.options.disableStdin) {
             return;
           }
-          // Clear selection when user types
-          this.selectionManager?.clearSelection();
+          // Typing clears the selection, as Ghostty's selection-clear-on-typing does by default; a mouse report
+          // does not (keyCallback in Ghostty's src/Surface.zig).
+          if (source === 'keyboard') this.selection?.select(null);
           // Input handler fires data events
           this.dataEmitter.fire(data);
         },
@@ -731,29 +737,31 @@ export class Terminal implements ITerminalCore {
           // Query terminal mode state (e.g., mode 1 for application cursor mode)
           return this.wasmTerm?.getMode(mode, false) ?? false;
         },
-        () => {
-          // Handle Cmd+C copy - returns true if there was a selection to copy
-          return this.copySelection();
-        },
+        // Every paste the browser delivers goes through the engine (wasm/paste.ts).
+        (text: string) => this.pasteFrom(text, 'clipboard'),
         this.textarea,
         mouseConfig
       );
 
-      // Create selection manager (pass textarea for context menu positioning)
-      this.selectionManager = new SelectionManager(
-        this,
-        this.renderer,
-        this.wasmTerm,
-        this.textarea
+      // The selection: pointers make it, the engine holds it, the renderer reads it each frame.
+      this.selection = new TerminalSelection(
+        {
+          exports: this.ghostty!.exports,
+          terminal: () => this.wasmTerm?.handle ?? null,
+          layout: () => {
+            const box = this.geometry!.canvasBox();
+            const { width, height } = this.geometry!.metrics;
+            const topRow = this.wasmTerm!.getScrollbackLength() - Math.floor(this.viewportY);
+            return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols, rows: this.rows, topRow };
+          },
+          programTracksMouse: () => this.wasmTerm?.hasMouseTracking() ?? false,
+          claimedElsewhere: (cssX) => this.onScrollbar(cssX),
+          scrollRows: (rows) => this.scroller.scrollLines(rows),
+        },
+        { canvas: this.canvas, textarea: this.textarea, container: parent },
+        () => this.selectionChangeEmitter.fire(),
       );
-
-      // Connect selection manager to renderer
-      this.renderer.setSelectionManager(this.selectionManager);
-
-      // Forward selection change events
-      this.selectionManager.onSelectionChange(() => {
-        this.selectionChangeEmitter.fire();
-      });
+      this.renderer.setSelectionSource(this.selection);
 
       // Initialize link detection system
       this.linkDetector = new LinkDetector(this);
@@ -765,7 +773,7 @@ export class Terminal implements ITerminalCore {
       this.linkDetector.registerProvider(new UrlRegexProvider(this));
 
       // Setup mouse event handling for links and scrollbar
-      // Use capture phase to intercept scrollbar clicks before SelectionManager
+      // Capture phase, so a scrollbar press is the scrollbar's
       parent.addEventListener('mousedown', this.handleMouseDown, { capture: true });
       parent.addEventListener('mousemove', this.handleMouseMove);
       parent.addEventListener('mouseleave', this.handleMouseLeave);
@@ -856,7 +864,7 @@ export class Terminal implements ITerminalCore {
       // closes synchronously. Bytes are decoded latin1 (byte == charCode),
       // matching how xterm.js represents PTY-bound bytes in `onData` strings.
       onWritePty: (bytes) => {
-        this.dataEmitter.fire(decodeLatin1(bytes));
+        this.dataEmitter.fire(ptyString(bytes));
       },
       // Real BEL from the parser — replaces the old input byte-sniff, which
       // false-positived on 0x07 inside OSC payloads (BEL doubles as an OSC
@@ -967,46 +975,42 @@ export class Terminal implements ITerminalCore {
   }
 
   /**
-   * Paste text into terminal (triggers bracketed paste if supported)
-   */
-  /**
-   * Paste text into terminal.
-   *
-   * Encoded through the engine's paste utilities (`paste.h` via
-   * `vt/paste.ts`), not naive string concatenation: unsafe control bytes are
-   * stripped (including an embedded `ESC[201~` — the bracket-escape paste
-   * injection our old hand-rolled wrap let straight through), the payload is
-   * bracket-wrapped when DEC mode 2004 is active, and newlines become
-   * carriage returns when it isn't.
-   *
-   * For a UI-level warning *before* pasting (e.g. "this paste contains a
-   * newline and will execute"), use {@link isPasteSafe} first — this method
-   * sanitizes but doesn't ask.
+   * Paste text, as the person's paste: the engine decides it from the terminal's modes (`ghostty_terminal_paste`,
+   * wasm/paste.ts). Unsafe control bytes become spaces, mode 2004 brackets the text, and newlines become carriage
+   * returns without it. Text that could run commands is pasted only when {@link ITerminalOptions.allowUnsafePaste}
+   * allows it; {@link isPasteSafe} tells beforehand.
    */
   paste(data: string): void {
     this.assertOpen();
-
-    // Don't paste if stdin is disabled
-    if (this.options.disableStdin) {
-      return;
-    }
-
-    const encoded = pasteEncode(
-      this.ghostty!.exports,
-      data,
-      this.wasmTerm!.hasBracketedPaste(),
-    );
-    this.dataEmitter.fire(encoded);
+    this.pasteFrom(data, 'clipboard');
   }
 
   /**
-   * Conservative pre-check for paste data (`ghostty_paste_is_safe`,
-   * `paste.h`): `false` if the data contains newlines or the bracketed-paste
-   * end sequence, regardless of terminal state. Lets embedders implement a
-   * confirmation prompt before calling {@link paste}.
+   * Whether `data` is safe to paste whatever the terminal's modes (`ghostty_paste_is_safe`, `paste.h`): false when
+   * it holds a newline or the bracket terminator `ESC[201~`.
    */
   isPasteSafe(data: string): boolean {
     return pasteIsSafe(this.ghostty!.exports, data);
+  }
+
+  /** Every paste, from the API or the browser: through the engine, and to the page's consent when it is refused. */
+  private pasteFrom(text: string, source: PasteRequest['source']): void {
+    const term = this.wasmTerm;
+    if (this.options.disableStdin || !this.ghostty || !term) return;
+    const exports = this.ghostty.exports;
+    if (pasteText(exports, term.handle, { text, source, allowUnsafe: false }) !== 'refused') return;
+    const allow = this.options.allowUnsafePaste;
+    if (allow === undefined) {
+      console.warn('browser-terminal: paste refused, it could run commands; set allowUnsafePaste to ask the person');
+      return;
+    }
+    const confirmed = (allowed: boolean): void => {
+      // The person may answer after a reset or dispose: paste only into the terminal they were asked about.
+      if (allowed && this.wasmTerm === term && !this.options.disableStdin) pasteText(exports, term.handle, { text, source, allowUnsafe: true });
+    };
+    const answer = allow(text);
+    if (typeof answer === 'boolean') confirmed(answer);
+    else answer.then(confirmed, () => confirmed(false));
   }
 
   /**
@@ -1119,6 +1123,9 @@ export class Terminal implements ITerminalCore {
     // vt/effects.ts contract), then re-install on the new handle below.
     this.effects?.dispose();
     this.effects = undefined;
+    // The selection's gesture and the search hold state in the old terminal.
+    this.selection?.detachTerminal();
+    this.clearSearch();
     if (this.wasmTerm) {
       this.wasmTerm.free();
     }
@@ -1179,59 +1186,55 @@ export class Terminal implements ITerminalCore {
   // Selection API (xterm.js compatible)
   // ==========================================================================
 
-  /**
-   * Get the selected text as a string
-   */
+  /** The selected text, as the engine formats it: soft-wrapped rows joined, trailing blanks trimmed. */
   public getSelection(): string {
-    return this.selectionManager?.getSelection() || '';
+    return this.selection?.text() ?? '';
   }
 
-  /**
-   * Check if there's an active selection
-   */
+  /** Whether anything is selected. */
   public hasSelection(): boolean {
-    return this.selectionManager?.hasSelection() || false;
+    return (this.selection?.current() ?? null) !== null;
   }
 
-  /**
-   * Clear the current selection
-   */
+  /** Clear the selection. */
   public clearSelection(): void {
-    this.selectionManager?.clearSelection();
+    this.selection?.select(null);
   }
 
   /**
-   * Copy the current selection to clipboard
-   * @returns true if there was text to copy, false otherwise
+   * Copy the selection to the system clipboard, as plain text and HTML.
+   * @returns whether there was a selection to copy
    */
   public copySelection(): boolean {
-    return this.selectionManager?.copySelection() || false;
+    return this.selection?.copy() ?? false;
   }
 
-  /**
-   * Select all text in the terminal
-   */
+  /** Select everything, scrollback included. */
   public selectAll(): void {
-    this.selectionManager?.selectAll();
+    this.selection?.selectAll();
   }
 
   /**
-   * Select text at specific column and row with length
+   * Select `length` cells from `column` of buffer row `row` (0 the oldest scrollback row), going on to the rows below
+   * as text does. A length below 1 clears the selection.
    */
   public select(column: number, row: number, length: number): void {
-    this.selectionManager?.select(column, row, length);
+    if (length < 1) return this.clearSelection();
+    const last = row * this.cols + column + length - 1;
+    this.selection?.select({ start: { x: column, y: row }, end: { x: last % this.cols, y: Math.floor(last / this.cols) }, rectangle: false });
   }
 
-  /**
-   * Select entire lines from start to end
-   */
+  /** Select whole buffer rows `start` to `end`, both included. */
   public selectLines(start: number, end: number): void {
-    this.selectionManager?.selectLines(start, end);
+    this.selection?.select({ start: { x: 0, y: Math.min(start, end) }, end: { x: this.cols - 1, y: Math.max(start, end) }, rectangle: false });
   }
 
-  /**
-   * Get selection position as buffer range
-   */
+  /** The selection's first and last cells, both included, in buffer coordinates; undefined without a selection. */
+  public getSelectionPosition(): IBufferRange | undefined {
+    const range = this.selection?.current();
+    return range ? { start: { ...range.start }, end: { ...range.end } } : undefined;
+  }
+
   /**
    * Get the current viewport Y position.
    *
@@ -1242,8 +1245,55 @@ export class Terminal implements ITerminalCore {
     return this.viewportY;
   }
 
-  public getSelectionPosition(): IBufferRange | undefined {
-    return this.selectionManager?.getSelectionPosition();
+  // ==========================================================================
+  // Search (the engine's: wasm/search.ts, ADR-031)
+  // ==========================================================================
+
+  /**
+   * Find `needle` in the screen and scrollback and select the next match up into history, scrolled into view, as
+   * Ghostty's "next" goes. The same needle again steps on. ASCII letters match either case; an empty needle ends the
+   * search. `onSearchResults` reports the count and the index.
+   * @returns whether a match is selected
+   */
+  public findNext(needle: string): boolean {
+    return this.find(needle, 'older');
+  }
+
+  /** As {@link findNext}, stepping back down toward the newest match. */
+  public findPrevious(needle: string): boolean {
+    return this.find(needle, 'newer');
+  }
+
+  /** End the search. The match it selected stays selected. */
+  public clearSearch(): void {
+    if (!this.search) return;
+    this.search.free();
+    this.search = undefined;
+    this.searchResultsEmitter.fire({ index: null, total: 0 });
+  }
+
+  private find(needle: string, direction: SearchDirection): boolean {
+    this.assertOpen();
+    if (needle === '') {
+      this.clearSearch();
+      return false;
+    }
+    this.search ??= new TerminalSearch(this.ghostty!.exports, this.wasmTerm!.handle);
+    const { total, index, match } = this.search.find(needle, direction);
+    if (match) {
+      this.selection?.select(match);
+      this.showRow(match.start.y);
+    }
+    this.searchResultsEmitter.fire({ index, total });
+    return match !== null;
+  }
+
+  /** Scroll as little as shows buffer row `row`. */
+  private showRow(row: number): void {
+    const scrollback = this.wasmTerm!.getScrollbackLength();
+    const top = scrollback - Math.floor(this.viewportY);
+    if (row < top) this.scroller.scrollToLine(scrollback - row);
+    else if (row > top + this.rows - 1) this.scroller.scrollToLine(scrollback - (row - this.rows + 1));
   }
 
   // ==========================================================================
@@ -1401,6 +1451,7 @@ export class Terminal implements ITerminalCore {
     this.proposalEmitter.dispose();
     this.bellEmitter.dispose();
     this.selectionChangeEmitter.dispose();
+    this.searchResultsEmitter.dispose();
     this.keyEmitter.dispose();
     this.titleChangeEmitter.dispose();
     this.pwdChangeEmitter.dispose();
@@ -1502,11 +1553,11 @@ export class Terminal implements ITerminalCore {
     this.stopFocusWatch?.();
     this.stopFocusWatch = undefined;
 
-    // Dispose selection manager
-    if (this.selectionManager) {
-      this.selectionManager.dispose();
-      this.selectionManager = undefined;
-    }
+    // The selection's gesture and the search hold state in the engine terminal, freed below.
+    this.selection?.dispose();
+    this.selection = undefined;
+    this.search?.free();
+    this.search = undefined;
 
     // Dispose input handler
     if (this.inputHandler) {
@@ -1910,32 +1961,33 @@ export class Terminal implements ITerminalCore {
   };
 
   /**
+   * Whether `cssX`, in CSS pixels from the canvas's left edge, is on the scrollbar: 8 px wide and 4 px from the right
+   * edge, as the overlay draws it, and there only while there is scrollback.
+   */
+  private onScrollbar(cssX: number): boolean {
+    if (!this.canvas || !this.wasmTerm || this.wasmTerm.getScrollbackLength() === 0) return false;
+    const right = this.canvas.getBoundingClientRect().width - 4;
+    return cssX >= right - 8 && cssX <= right;
+  }
+
+  /**
    * Handle mouse down for scrollbar interaction
    */
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.canvas || !this.renderer || !this.wasmTerm) return;
 
     const scrollbackLength = this.wasmTerm.getScrollbackLength();
-    if (scrollbackLength === 0) return; // No scrollbar if no scrollback
-
     const rect = this.canvas.getBoundingClientRect();
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
-
-    // Calculate scrollbar dimensions (match renderer's logic)
-    // Use rect dimensions which are already in CSS pixels
-    const canvasWidth = rect.width;
     const canvasHeight = rect.height;
-    const scrollbarWidth = 8;
-    const scrollbarX = canvasWidth - scrollbarWidth - 4;
     const scrollbarPadding = 4;
 
-    // Check if click is in scrollbar area
-    if (mouseX >= scrollbarX && mouseX <= scrollbarX + scrollbarWidth) {
-      // Prevent default and stop propagation to prevent text selection
+    if (this.onScrollbar(mouseX)) {
+      // The press is the scrollbar's: no text selection, no mouse report to the program.
       e.preventDefault();
       e.stopPropagation();
-      e.stopImmediatePropagation(); // Stop SelectionManager from seeing this event
+      e.stopImmediatePropagation();
 
       // Calculate scrollbar thumb position and size
       const scrollbarTrackHeight = canvasHeight - scrollbarPadding * 2;

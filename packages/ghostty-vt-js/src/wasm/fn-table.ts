@@ -210,3 +210,15 @@ export class FnTable {
 }
 
 const VALUE_TYPE_CODES = { i32: WasmValType.I32, i64: WasmValType.I64, f32: WasmValType.F32, f64: WasmValType.F64 } as const;
+
+const tables = new WeakMap<WebAssembly.Table, FnTable>();
+
+/** The one `FnTable` of the instance `exports` belong to (rule 2), made on first use and shared by every caller. */
+export function fnTableFor(exports: { readonly __indirect_function_table: WebAssembly.Table }): FnTable {
+  let table = tables.get(exports.__indirect_function_table);
+  if (!table) {
+    table = new FnTable(exports.__indirect_function_table);
+    tables.set(exports.__indirect_function_table, table);
+  }
+  return table;
+}

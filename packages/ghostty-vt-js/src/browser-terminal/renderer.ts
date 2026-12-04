@@ -17,7 +17,8 @@ import { deviceSpan, type CellMetrics, type TerminalGeometry } from './geometry.
 
 import type { ITheme, RendererFailure } from './interfaces.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
-import type { SelectionManager } from './selection-manager.ts';
+import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
+import type { SelectionSource } from './renderer-interface.ts';
 import type { GhosttyCell, ILink } from './types.ts';
 import { CellFlags } from './types.ts';
 
@@ -210,15 +211,13 @@ export class CanvasRenderer implements ITerminalRenderer {
   // Current buffer being rendered (for grapheme lookups)
   private currentBuffer: IRenderable | null = null;
 
-  // Selection manager (for rendering selection)
-  private selectionManager?: SelectionManager;
-  // Cached selection coordinates for current render pass (viewport-relative)
-  private currentSelectionCoords: {
-    startCol: number;
-    startRow: number;
-    endCol: number;
-    endRow: number;
-  } | null = null;
+  // The selection, read once per frame (ADR-031), and what this frame needs to place it.
+  private selectionSource?: SelectionSource;
+  private frameSelection: ScreenRange | null = null;
+  private lastSelection: ScreenRange | null = null;
+  /** The screen row of the first displayed row: scrollback length minus the rows scrolled back. */
+  private frameTopRow = 0;
+  private frameColumns = 0;
 
   // Link rendering state
   private hoveredHyperlinkId: number = 0;
@@ -422,32 +421,21 @@ export class CanvasRenderer implements ITerminalRenderer {
       }
     }
 
-    // Check if we need to redraw selection-related lines
-    const hasSelection = this.selectionManager && this.selectionManager.hasSelection();
+    // The engine's selection, once per frame. Displayed row y is screen row frameTopRow + y, on both branches of
+    // the row fetch below. When the selection changed, the rows it covers now and covered last frame are redrawn.
+    const selection = this.selectionSource?.current() ?? null;
+    this.frameSelection = selection;
+    this.frameTopRow = scrollbackLength - Math.floor(viewportY);
+    this.frameColumns = dims.cols;
     const selectionRows = new Set<number>();
-
-    // Cache selection coordinates for use during cell rendering
-    // This is used by isInSelection() to determine if a cell needs selection colors
-    this.currentSelectionCoords = hasSelection ? this.selectionManager!.getSelectionCoords() : null;
-
-    // Mark current selection rows for redraw (includes programmatic selections)
-    if (this.currentSelectionCoords) {
-      const coords = this.currentSelectionCoords;
-      for (let row = coords.startRow; row <= coords.endRow; row++) {
-        selectionRows.add(row);
+    if (!sameRange(selection, this.lastSelection)) {
+      for (const range of [selection, this.lastSelection]) {
+        if (!range) continue;
+        const first = Math.max(range.start.y - this.frameTopRow, 0);
+        const last = Math.min(range.end.y - this.frameTopRow, dims.rows - 1);
+        for (let row = first; row <= last; row++) selectionRows.add(row);
       }
-    }
-
-    // Always mark dirty selection rows for redraw (to clear old overlay)
-    if (this.selectionManager) {
-      const dirtyRows = this.selectionManager.getDirtySelectionRows();
-      if (dirtyRows.size > 0) {
-        for (const row of dirtyRows) {
-          selectionRows.add(row);
-        }
-        // Clear the dirty rows tracking after marking for redraw
-        this.selectionManager.clearDirtySelectionRows();
-      }
+      this.lastSelection = selection;
     }
 
     // Track rows with hyperlinks that need redraw when hover changes
@@ -1051,18 +1039,14 @@ export class CanvasRenderer implements ITerminalRenderer {
     return { ...this.metrics };
   }
 
-  /**
-   * Get canvas element (needed by SelectionManager)
-   */
+  /** The canvas element. */
   public getCanvas(): HTMLCanvasElement {
     return this.canvas;
   }
 
-  /**
-   * Set selection manager (for rendering selection)
-   */
-  public setSelectionManager(manager: SelectionManager): void {
-    this.selectionManager = manager;
+  /** Where the selection is read each frame. */
+  public setSelectionSource(source: SelectionSource): void {
+    this.selectionSource = source;
   }
 
   /**
@@ -1070,29 +1054,8 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Uses cached selection coordinates for performance.
    */
   private isInSelection(x: number, y: number): boolean {
-    const sel = this.currentSelectionCoords;
-    if (!sel) return false;
-
-    const { startCol, startRow, endCol, endRow } = sel;
-
-    // Single line selection
-    if (startRow === endRow) {
-      return y === startRow && x >= startCol && x <= endCol;
-    }
-
-    // Multi-line selection
-    if (y === startRow) {
-      // First line: from startCol to end of line
-      return x >= startCol;
-    } else if (y === endRow) {
-      // Last line: from start of line to endCol
-      return x <= endCol;
-    } else if (y > startRow && y < endRow) {
-      // Middle lines: entire line is selected
-      return true;
-    }
-
-    return false;
+    const columns = rangeColumns(this.frameSelection, this.frameTopRow + y, this.frameColumns);
+    return columns !== null && x >= columns[0] && x <= columns[1];
   }
 
   /**

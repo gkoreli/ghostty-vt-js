@@ -1,0 +1,77 @@
+/**
+ * Ghostty's formatter over a terminal's active screen (`formatter.h`): plain text, VT sequences or HTML, of the whole
+ * screen or of one range. The headless emulator renders and replays with it, and the browser terminal copies with it:
+ * the text of a selection, unwrapped and trimmed, is what Ghostty puts on the clipboard (`guides/selection.md`,
+ * "Copying it out").
+ */
+
+import { GHOSTTY_FORMATTER_EXTRA_PALETTE, GhosttyFormatterFormat, GhosttyFormatterOption, type GhosttyExports } from "./abi.ts";
+import { createHandle, setScalar, takeAllocated, withMemory } from "./conventions.ts";
+import { sizeOf } from "./memory.ts";
+import { check } from "./result.ts";
+import type { ScreenRange } from "../domain/screen-range.ts";
+import { writeRange } from "./selection.ts";
+
+/** One format call: the `GHOSTTY_FORMATTER_OPT_*` values. */
+export interface FormatRequest {
+  /** `GhosttyFormatterFormat`: PLAIN, VT or HTML. */
+  readonly format: (typeof GhosttyFormatterFormat)[keyof typeof GhosttyFormatterFormat];
+  /** Join soft-wrapped rows into one line. */
+  readonly unwrap: boolean;
+  /** Drop trailing blanks. */
+  readonly trim: boolean;
+  /** `GHOSTTY_FORMATTER_EXTRA_*` bits: the state a VT replay carries besides the cells. 0 for none. */
+  readonly extras?: number;
+  /** Format only this range of the screen. */
+  readonly range?: ScreenRange;
+}
+
+/**
+ * Format the terminal's active screen: create a formatter for it, set the options, format into a buffer the library
+ * allocates, and free both. A range whose ends are not on the screen formats nothing.
+ *
+ * @throws {GhosttyError} If any call fails.
+ */
+export function formatTerminal(exports: GhosttyExports, terminal: number, request: FormatRequest): string {
+  const formatter = createHandle(exports, "ghostty_formatter_terminal_new", (slot) => exports.ghostty_formatter_terminal_new(0, slot, terminal));
+  try {
+    const set = (option: number, type: "u32" | "bool", value: number | boolean) =>
+      setScalar(exports, "ghostty_formatter_set", type, value, (pointer) => exports.ghostty_formatter_set(formatter, option, pointer));
+    set(GhosttyFormatterOption.EMIT, "u32", request.format);
+    set(GhosttyFormatterOption.UNWRAP, "bool", request.unwrap);
+    set(GhosttyFormatterOption.TRIM, "bool", request.trim);
+    set(GhosttyFormatterOption.EXTRAS, "u32", request.extras ?? 0);
+    const range = request.range;
+    if (range) {
+      // The formatter copies the selection; the copy holds until the terminal next changes, after this call.
+      const selected = withMemory(exports, sizeOf("GhosttySelection"), (pointer) => {
+        if (!writeRange(exports, terminal, range, pointer)) return false;
+        check("ghostty_formatter_set", exports.ghostty_formatter_set(formatter, GhosttyFormatterOption.SELECTION, pointer));
+        return true;
+      });
+      if (!selected) return "";
+    }
+    const bytes = withMemory(exports, 8, (out) => {
+      check("ghostty_formatter_format_alloc", exports.ghostty_formatter_format_alloc(formatter, 0, out, out + 4));
+      const view = new DataView(exports.memory.buffer);
+      return takeAllocated(exports, view.getUint32(out, true), view.getUint32(out + 4, true));
+    });
+    return new TextDecoder().decode(bytes);
+  } finally {
+    exports.ghostty_formatter_free(formatter);
+  }
+}
+
+/** A range's text as Ghostty copies it: plain, soft wraps joined, trailing blanks dropped. */
+export function rangeText(exports: GhosttyExports, terminal: number, range: ScreenRange): string {
+  return formatTerminal(exports, terminal, { format: GhosttyFormatterFormat.PLAIN, unwrap: true, trim: true, range });
+}
+
+/**
+ * A range as HTML with its styles, for the text/html representation of a copy. Palette colors are CSS variables, so
+ * the palette extra defines them in a `<style>` first: the HTML carries the terminal's colors wherever it is pasted,
+ * as Ghostty's own copy passes its current palette to the formatter (`copySelectionToClipboards`, `src/Surface.zig`).
+ */
+export function rangeHtml(exports: GhosttyExports, terminal: number, range: ScreenRange): string {
+  return formatTerminal(exports, terminal, { format: GhosttyFormatterFormat.HTML, unwrap: true, trim: true, extras: GHOSTTY_FORMATTER_EXTRA_PALETTE, range });
+}

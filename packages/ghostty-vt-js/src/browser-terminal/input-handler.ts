@@ -19,7 +19,8 @@
 
 import type { Ghostty } from './ghostty.ts';
 import type { KeyEncoder } from './ghostty.ts';
-import { decodeLatin1 } from './encoding.ts';
+import { ptyString } from './encoding.ts';
+import { mouseGoesToProgram } from './pointer.ts';
 import type { IKeyEvent } from './interfaces.ts';
 import { Key, KeyAction, KeyEncoderOption, Mods } from './types.ts';
 import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from './vt/mouse.ts';
@@ -185,18 +186,24 @@ export interface MouseTrackingConfig {
   getScreenSize: () => { width: number; height: number };
 }
 
+/**
+ * Where input bound for the pty came from: the keyboard (keys, IME composition, a keyboard's inserted text) or a mouse
+ * report. Ghostty clears the selection for typing but not for mouse reports (`keyCallback` in `src/Surface.zig`).
+ */
+export type InputSource = 'keyboard' | 'mouse';
+
 export class InputHandler {
   private encoder: KeyEncoder;
   /** Engine mouse encoder (`vt/mouse.ts`) — replaces hand-rolled SGR/X10 encoding. */
   private mouseEncoder: MouseEncoder;
   private container: HTMLElement;
   private inputElement?: HTMLElement;
-  private onDataCallback: (data: string) => void;
+  private onDataCallback: (data: string, source: InputSource) => void;
   private onBellCallback: () => void;
   private onKeyCallback?: (keyEvent: IKeyEvent) => void;
   private customKeyEventHandler?: (event: KeyboardEvent) => boolean;
   private getModeCallback?: (mode: number) => boolean;
-  private onCopyCallback?: () => boolean;
+  private onPasteCallback?: (text: string) => void;
   private mouseConfig?: MouseTrackingConfig;
   private keydownListener: ((e: KeyboardEvent) => void) | null = null;
   private keypressListener: ((e: KeyboardEvent) => void) | null = null;
@@ -227,24 +234,24 @@ export class InputHandler {
    * Create a new InputHandler
    * @param ghostty - Ghostty instance (for creating KeyEncoder)
    * @param container - DOM element to attach listeners to
-   * @param onData - Callback for terminal data (escape sequences to send to PTY)
+   * @param onData - Receives input bound for the pty (escape sequences and text) and where it came from
    * @param onBell - Callback for bell/beep event
    * @param onKey - Optional callback for raw key events
    * @param customKeyEventHandler - Optional custom key event handler
    * @param getMode - Optional callback to query terminal mode state (for application cursor mode)
-   * @param onCopy - Optional callback to handle copy (Cmd+C/Ctrl+C with selection)
+   * @param onPaste - Receives every paste the browser delivers (the paste event, a keyboard's insertFromPaste) for the engine
    * @param inputElement - Optional input element for beforeinput events
    * @param mouseConfig - Optional mouse tracking configuration
    */
   constructor(
     ghostty: Ghostty,
     container: HTMLElement,
-    onData: (data: string) => void,
+    onData: (data: string, source: InputSource) => void,
     onBell: () => void,
     onKey?: (keyEvent: IKeyEvent) => void,
     customKeyEventHandler?: (event: KeyboardEvent) => boolean,
     getMode?: (mode: number) => boolean,
-    onCopy?: () => boolean,
+    onPaste?: (text: string) => void,
     inputElement?: HTMLElement,
     mouseConfig?: MouseTrackingConfig
   ) {
@@ -257,7 +264,7 @@ export class InputHandler {
     this.onKeyCallback = onKey;
     this.customKeyEventHandler = customKeyEventHandler;
     this.getModeCallback = getMode;
-    this.onCopyCallback = onCopy;
+    this.onPasteCallback = onPaste;
     this.mouseConfig = mouseConfig;
 
     // Attach event listeners
@@ -406,15 +413,9 @@ export class InputHandler {
       return;
     }
 
-    // Handle Cmd+C for copy (on Mac, Cmd+C should copy, not send interrupt)
-    // Note: Ctrl+C on all platforms sends interrupt signal (0x03)
+    // Cmd+C copies on macOS: the browser's copy event fires and the selection fills it (selection.ts).
+    // Ctrl+C sends the interrupt (0x03) on every platform.
     if (event.metaKey && event.code === 'KeyC') {
-      // Try to copy selection via callback
-      // If there's a selection and copy succeeds, prevent default
-      // If no selection, let it fall through (browser may have other text selected)
-      if (this.onCopyCallback && this.onCopyCallback()) {
-        event.preventDefault();
-      }
       return;
     }
 
@@ -422,7 +423,7 @@ export class InputHandler {
     // This handles: a-z, A-Z (with shift), 0-9, punctuation, etc.
     if (this.isPrintableCharacter(event)) {
       event.preventDefault();
-      this.onDataCallback(event.key);
+      this.onDataCallback(event.key, 'keyboard');
       this.recordKeyDownData(event.key);
       return;
     }
@@ -519,7 +520,7 @@ export class InputHandler {
 
       if (simpleOutput !== null) {
         event.preventDefault();
-        this.onDataCallback(simpleOutput);
+        this.onDataCallback(simpleOutput, 'keyboard');
         this.recordKeyDownData(simpleOutput);
         return;
       }
@@ -552,9 +553,7 @@ export class InputHandler {
         utf8,
       });
 
-      // Convert Uint8Array to string
-      const decoder = new TextDecoder();
-      const data = decoder.decode(encoded);
+      const data = ptyString(encoded);
 
       // Prevent default browser behavior
       event.preventDefault();
@@ -562,7 +561,7 @@ export class InputHandler {
 
       // Emit the data
       if (data.length > 0) {
-        this.onDataCallback(data);
+        this.onDataCallback(data, 'keyboard');
         this.recordKeyDownData(data);
       }
     } catch (error) {
@@ -600,7 +599,7 @@ export class InputHandler {
       return;
     }
 
-    this.emitPasteData(text);
+    this.onPasteCallback?.(text);
     this.recordPasteData(text, 'paste');
   }
 
@@ -645,7 +644,7 @@ export class InputHandler {
         }
         event.preventDefault();
         event.stopPropagation();
-        this.emitPasteData(data);
+        this.onPasteCallback?.(data);
         this.recordPasteData(data, 'beforeinput');
         return;
       default:
@@ -670,7 +669,7 @@ export class InputHandler {
 
     event.preventDefault();
     event.stopPropagation();
-    this.onDataCallback(output);
+    this.onDataCallback(output, 'keyboard');
     if (data) {
       this.recordBeforeInputData(data);
     }
@@ -707,7 +706,7 @@ export class InputHandler {
         this.cleanupCompositionTextNodes();
         return;
       }
-      this.onDataCallback(data);
+      this.onDataCallback(data, 'keyboard');
       this.recordCompositionData(data);
     }
 
@@ -811,7 +810,7 @@ export class InputHandler {
     this.mouseEncoder.setAnyButtonPressed(this.mouseButtonsPressed !== 0);
 
     const report = this.mouseEncoder.encode(input);
-    if (report) this.onDataCallback(decodeLatin1(report));
+    if (report) this.onDataCallback(ptyString(report), 'mouse');
   }
 
   /**
@@ -819,7 +818,7 @@ export class InputHandler {
    */
   private handleMouseDown(event: MouseEvent): void {
     if (this.isDisposed) return;
-    if (!this.mouseConfig?.hasMouseTracking()) return;
+    if (!mouseGoesToProgram(event, this.mouseConfig?.hasMouseTracking() ?? false)) return;
 
     const pos = this.surfacePixels(event);
     if (!pos) return;
@@ -838,9 +837,7 @@ export class InputHandler {
       y: pos.y,
     });
 
-    // Don't prevent default - let SelectionManager handle selection
-    // Only prevent if we actually handled the event
-    // event.preventDefault();
+    // No preventDefault: the press still focuses the terminal. The selection leaves it alone (pointer.ts).
   }
 
   /**
@@ -848,16 +845,15 @@ export class InputHandler {
    */
   private handleMouseUp(event: MouseEvent): void {
     if (this.isDisposed) return;
-    if (!this.mouseConfig?.hasMouseTracking()) return;
+    // Clear the button first, whoever the release goes to, so ANY_BUTTON_PRESSED stays true to the hardware.
+    this.mouseButtonsPressed &= ~(1 << event.button);
+    if (!mouseGoesToProgram(event, this.mouseConfig?.hasMouseTracking() ?? false)) return;
 
     const pos = this.surfacePixels(event);
     if (!pos) return;
 
     const button = InputHandler.BROWSER_BUTTON_MAP[event.button];
     if (button === undefined) return;
-
-    // Clear pressed button BEFORE encoding so ANY_BUTTON_PRESSED is accurate
-    this.mouseButtonsPressed &= ~(1 << event.button);
 
     // Releases are always reported regardless of position (mouse_encode.zig);
     // legacy formats encode release as button 3 — the engine handles both.
@@ -881,7 +877,7 @@ export class InputHandler {
    */
   private handleMouseMove(event: MouseEvent): void {
     if (this.isDisposed) return;
-    if (!this.mouseConfig?.hasMouseTracking()) return;
+    if (!mouseGoesToProgram(event, this.mouseConfig?.hasMouseTracking() ?? false)) return;
 
     const pos = this.surfacePixels(event);
     if (!pos) return;
@@ -919,19 +915,6 @@ export class InputHandler {
 
     // Prevent default scrolling when mouse tracking is active
     event.preventDefault();
-  }
-
-  /**
-   * Emit paste data with bracketed paste support
-   */
-  private emitPasteData(text: string): void {
-    const hasBracketedPaste = this.getModeCallback?.(2004) ?? false;
-
-    if (hasBracketedPaste) {
-      this.onDataCallback('\x1b[200~' + text + '\x1b[201~');
-    } else {
-      this.onDataCallback(text);
-    }
   }
 
   /**

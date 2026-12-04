@@ -32,9 +32,31 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   person first. Without it nothing is written, as before. While it is set and the page has `navigator.clipboard`, DA1
   reports the clipboard feature (`CSI ? 62 ; 22 ; 52 c`). Writes to the X11 selection or primary clipboard are
   unsupported; text/plain, text/html and image/png are written, together.
+- Search with libghostty-vt's own search, over the screen and the scrollback: `Terminal.findNext(needle)` steps up into
+  history, `findPrevious(needle)` back down, and `clearSearch()` ends it. The selected match becomes the selection and
+  is scrolled into view; `onSearchResults` reports `{ index, total }`. ASCII letters match either case.
+- Copy puts plain text and HTML, with the theme's palette, on the clipboard: through the browser's copy event (Cmd+C on
+  macOS, the context menu), on select, and from `copySelection()`. The text is Ghostty's: soft-wrapped rows joined,
+  trailing blanks dropped, wide characters and graphemes whole.
+- `ITerminalOptions.allowUnsafePaste(text)` decides a paste that could run commands: true pastes it, false drops it, a
+  promise asks the person first.
+- Types `ScreenRange`, `ScreenCell`, `SearchResults` and `InputSource` are exported.
 
 ### Changed
 
+- **Breaking:** the selection is libghostty-vt's (docs/adr/031). Ghostty's rules decide what a pointer selects: click
+  counts by time and distance, words and lines, a cell once a drag passes 60% of it, Alt for a block, and scrolling
+  while a drag is past the top or bottom edge. The selection stays on its text as output scrolls and as scrollback is
+  pruned.
+- **Breaking:** `select(column, row, length)`, `selectLines(start, end)` and `getSelectionPosition()` use buffer rows
+  (0 is the oldest scrollback row), as xterm.js documents, instead of rows of the viewport. Both ends of
+  `getSelectionPosition()` are included. `selectAll()` selects the scrollback too.
+- **Breaking:** a paste that could run commands (a newline without bracketed paste, `ESC[201~` with it) is refused and
+  a console warning says why, unless `allowUnsafePaste` allows it. `Terminal.paste()` used to send it with newlines
+  turned into carriage returns.
+- **Breaking:** `InputHandler`'s eighth parameter is `onPaste(text)` instead of `onCopy()`, and its `onData` callback
+  receives where the input came from.
+- While a program reports the mouse, a press is the program's and selects nothing; Shift selects. It used to do both.
 - `OutputFormat` and `UnderlineStyle` (`terminal-screen-emulator`) and `CellFlags` (`browser-terminal`) are const
   objects instead of TypeScript enums, as the other `browser-terminal` enums became in 1.0.0. The names and values are
   the same, and `OutputFormat` is still the type of a format; a numeric enum's reverse lookup (`OutputFormat[0]`) is
@@ -42,13 +64,26 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - Built with TypeScript 7.0.2. The sources run as written: Node 24 and Bun execute `src/` with no build step
   (docs/adr/030).
 
+### Removed
+
+- **Breaking:** `SelectionManager` and `SelectionCoordinates` are no longer exported; the selection lives in the
+  engine.
+
 ### Fixed
 
 - Canvas 2D no longer leaves faint lines where cleared rows were, after `ESC[2J` or any redraw, at device pixel ratios
   where a row is a fractional number of pixels (1x and 1.25x with the default line height). Every fill now lands on
   device pixels, as the WebGL2 renderer's do. In Chromium, a cleared screen of truecolor rows kept 4,754 visible pixels
   at 1x and keeps none.
+- Text the engine writes for the pty reaches `onData` as text: a paste of non-ASCII text and a title report with
+  non-ASCII characters used to arrive one char per UTF-8 byte, which a host writing the string as UTF-8 mangled.
+- A mouse report no longer clears the selection; only typing does, as in Ghostty.
 
+### Security
+
+- A paste through the browser's paste event (Ctrl+V, Cmd+V, the context menu, a mobile keyboard) was bracketed without
+  sanitizing, so clipboard text holding `ESC[201~` ended the bracket and the rest ran as typed input. Every paste now
+  goes through `ghostty_terminal_paste()`, which refuses it.
 ## [1.0.0] - 2026-12-03
 
 The first stable release, on the first stable libghostty-vt. From here a breaking change to this package's public API

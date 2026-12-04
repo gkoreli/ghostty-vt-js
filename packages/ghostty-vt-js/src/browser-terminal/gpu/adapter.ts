@@ -2,7 +2,7 @@
  * Ghostty-facing adapter for the engine-blind WebGL2 core.
  *
  * This is the only GPU module allowed to know about TerminalGeometry,
- * RenderState, SelectionManager, or the Ghostty terminal wrapper.
+ * RenderState, the selection source, or the Ghostty terminal wrapper.
  */
 
 import type { TerminalGeometry } from '../geometry.ts';
@@ -15,7 +15,8 @@ import {
   type IRenderable,
   type IScrollbackProvider,
 } from '../renderer.ts';
-import type { SelectionManager } from '../selection-manager.ts';
+import { rangeFrom, sameRange } from '../../domain/screen-range.ts';
+import type { SelectionSource } from '../renderer-interface.ts';
 import type { RenderState } from '../vt/render-state.ts';
 import { GpuFrame, packRgba } from './core/frame.ts';
 import {
@@ -32,18 +33,6 @@ export interface GpuRendererOptions {
   theme?: ITheme;
   devicePixelRatio?: number;
   onBackendFailure?: (failure: RendererFailure) => void;
-}
-
-function selectionsEqual(
-  left: GpuFrame['selection'],
-  right: GpuFrame['selection'],
-): boolean {
-  return (
-    left?.startCol === right?.startCol &&
-    left?.startRow === right?.startRow &&
-    left?.endCol === right?.endCol &&
-    left?.endRow === right?.endRow
-  );
 }
 
 function parseCssColor(color: string): number {
@@ -80,7 +69,7 @@ export class GpuRenderer implements ITerminalRenderer {
   private cursorBlink: boolean;
   private cursorVisible = true;
   private cursorBlinkInterval?: number;
-  private selectionManager?: SelectionManager;
+  private selectionSource?: SelectionSource;
   private hoveredHyperlinkId = 0;
   private hoveredLinkRange: { startX: number; startY: number; endX: number; endY: number } | null =
     null;
@@ -143,14 +132,11 @@ export class GpuRenderer implements ITerminalRenderer {
       if (scrolledRows > 0) terminal.scrollViewportBottom();
     }
 
-    const selection = this.selectionManager?.getSelectionCoords() ?? null;
-    if (!selectionsEqual(this.frame.selection, selection)) {
-      this.frame.selection = selection ? { ...selection } : null;
+    // The engine's selection, its rows counted from the frame's first row: screen row scrollback - scrolled rows.
+    const selection = rangeFrom(this.selectionSource?.current() ?? null, scrollbackLength - scrolledRows);
+    if (!sameRange(this.frame.selection, selection)) {
+      this.frame.selection = selection;
       this.visualDirty = true;
-    }
-    if ((this.selectionManager?.getDirtySelectionRows().size ?? 0) > 0) {
-      this.visualDirty = true;
-      this.selectionManager!.clearDirtySelectionRows();
     }
     if (viewportY !== this.lastViewportY) {
       this.visualDirty = true;
@@ -250,8 +236,8 @@ export class GpuRenderer implements ITerminalRenderer {
     this.visualDirty = true;
   }
 
-  setSelectionManager(manager: SelectionManager): void {
-    this.selectionManager = manager;
+  setSelectionSource(source: SelectionSource): void {
+    this.selectionSource = source;
     this.visualDirty = true;
   }
 
