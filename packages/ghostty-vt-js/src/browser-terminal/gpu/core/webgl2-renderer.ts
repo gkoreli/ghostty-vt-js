@@ -13,6 +13,7 @@ import { ContextLossWatchdog } from './context-loss-watchdog.ts';
 import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
 import { GlyphAtlas, type GlyphAtlasUpdate } from './glyph-atlas.ts';
 import { emitProceduralShape } from './procedural-shapes.ts';
+import { scrollbarShape } from '../../../domain/scrollbar.ts';
 
 const GLYPH_STRIDE = 40;
 const RECT_STRIDE = 20;
@@ -739,44 +740,27 @@ export class WebGl2RendererCore {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, glyphs.length);
   }
 
+  /**
+   * The overlay scrollbar (`src/domain/scrollbar.ts`), drawn only while it shows: translucent over the cells, which
+   * every frame paints whole, so nothing of it stays once it has faded and it never covers a cell then.
+   */
   private buildScrollbar(rectangles: Rect[], frame: GpuFrame, view: GpuRenderView): void {
-    if (view.scrollbackLength <= 0) return;
-    const dpr = this.geometry.devicePixelRatio;
-    const width = 8 * dpr;
-    const x = this.geometry.deviceWidth - width - 4 * dpr;
-    const padding = 4 * dpr;
-    const trackHeight = this.geometry.deviceHeight - padding * 2;
-    rectangles.push({
-      x: x - 2 * dpr,
-      y: 0,
-      width: width + 6 * dpr,
-      height: this.geometry.deviceHeight,
-      color: frame.defaultBackground,
-    });
     if (view.scrollbarOpacity <= 0) return;
-    const totalLines = view.scrollbackLength + frame.rows;
-    const thumbHeight = Math.max(20 * dpr, (frame.rows / totalLines) * trackHeight);
-    const position = view.viewportY / view.scrollbackLength;
-    const thumbY = padding + (trackHeight - thumbHeight) * (1 - position);
-    rectangles.push({
-      x,
-      y: padding,
-      width,
-      height: trackHeight,
-      color: packRgba(128, 128, 128, Math.round(255 * 0.1 * view.scrollbarOpacity)),
-    });
-    rectangles.push({
-      x,
-      y: thumbY,
-      width,
-      height: thumbHeight,
-      color: packRgba(
-        128,
-        128,
-        128,
-        Math.round(255 * (view.viewportY > 0 ? 0.5 : 0.3) * view.scrollbarOpacity),
-      ),
-    });
+    const dpr = this.geometry.devicePixelRatio;
+    const shape = scrollbarShape(
+      { width: this.geometry.deviceWidth / dpr, height: this.geometry.deviceHeight / dpr },
+      { rows: frame.rows, scrollback: view.scrollbackLength, scrolledRows: view.viewportY },
+    );
+    if (!shape) return;
+    for (const [box, alpha] of [[shape.track, shape.trackAlpha], [shape.thumb, shape.thumbAlpha]] as const) {
+      rectangles.push({
+        x: box.x * dpr,
+        y: box.y * dpr,
+        width: box.width * dpr,
+        height: box.height * dpr,
+        color: packRgba(128, 128, 128, Math.round(255 * alpha * view.scrollbarOpacity)),
+      });
+    }
   }
 
   private inLinkRange(

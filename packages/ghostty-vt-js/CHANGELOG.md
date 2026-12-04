@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Fixed
+
+- The scrollbar no longer covers the last column. It overlays the cells only while it shows, as Ghostty's does, and
+  the column is whole again once it fades. Before, the right part of the last column was covered: under WebGL as long
+  as the terminal had history, under Canvas from the first scroll on.
+- The Canvas renderer paints the whole screen after it is resized between frames. A resize just after the first
+  output left the screen blank until its rows changed.
 ## [1.3.0] - 2026-12-04
 
 Keys, the wheel, IME composition, reattach, many terminals and grapheme widths by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).

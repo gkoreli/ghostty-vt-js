@@ -18,6 +18,7 @@ import { deviceSpan, type CellMetrics, type TerminalGeometry } from './geometry.
 import type { ITheme, RendererFailure } from './interfaces.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
+import { scrollbarShape, type ScrollbarShape, type SurfaceSize } from '../domain/scrollbar.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 import type { GhosttyCell, ILink } from './types.ts';
 import { CellFlags } from './types.ts';
@@ -210,6 +211,13 @@ export class CanvasRenderer implements ITerminalRenderer {
   // Viewport tracking (for scrolling)
   private lastViewportY: number = 0;
 
+  // Set by whatever clears the surface (resize, clear): the next frame paints every row, as the GPU renderer's
+  // restoreNeedsFrame does. Without it, a resize between frames left the screen blank until its rows changed.
+  private surfaceCleared = true;
+
+  // Whether the last frame drew the overlay scrollbar (renderScrollbar).
+  private scrollbarDrawn = false;
+
   // Current buffer being rendered (for grapheme lookups)
   private currentBuffer: IRenderable | null = null;
 
@@ -346,6 +354,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.ctx.fillStyle = this.theme.background;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     this.ctx.restore();
+    this.surfaceCleared = true;
   }
 
   // ==========================================================================
@@ -397,6 +406,17 @@ export class CanvasRenderer implements ITerminalRenderer {
       forceAll = true;
       this.lastViewportY = viewportY;
     }
+
+    // A cleared surface is painted whole: the resize above, or resize() or clear() called between frames.
+    if (this.surfaceCleared) forceAll = true;
+
+    // The overlay scrollbar lies on freshly painted cells. A frame that draws it, and the first that no longer does,
+    // paints every row and the margin under it, so no row keeps an old thumb and no strip covers a cell.
+    const scrollbar = scrollbackProvider && scrollbarOpacity > 0
+      ? scrollbarShape(this.surfaceSize(), { rows: dims.rows, scrollback: scrollbackLength, scrolledRows: viewportY })
+      : null;
+    const scrollbarRepaint = scrollbar !== null || this.scrollbarDrawn;
+    if (scrollbarRepaint) forceAll = true;
 
     this.withGridClip(dims, () => {
 
@@ -583,10 +603,10 @@ export class CanvasRenderer implements ITerminalRenderer {
     }
     });
 
-    // Render scrollbar if scrolled or scrollback exists (with opacity for fade effect)
-    if (scrollbackProvider && scrollbarOpacity > 0) {
-      this.renderScrollbar(viewportY, scrollbackLength, dims.rows, scrollbarOpacity);
-    }
+    if (scrollbarRepaint) this.paintMargin(dims);
+    if (scrollbar) this.renderScrollbar(scrollbar, scrollbarOpacity);
+    this.scrollbarDrawn = scrollbar !== null;
+    this.surfaceCleared = false;
 
     // Update last cursor position
     this.lastCursorPosition = { x: cursor.x, y: cursor.y };
@@ -981,60 +1001,41 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Get current font metrics
    */
 
+  /** The surface's size in CSS pixels, which the overlay scrollbar is laid out on. */
+  private surfaceSize(): SurfaceSize {
+    return { width: this.canvas.width / this.devicePixelRatio, height: this.canvas.height / this.devicePixelRatio };
+  }
+
   /**
-   * Render scrollbar (Phase 2)
-   * Shows scroll position and allows click/drag interaction
-   * @param opacity Opacity level (0-1) for fade in/out effect
+   * Fill the surface outside the grid with the background: the margin the overlay scrollbar also lies on, which no
+   * row repaints. In grid space (the base transform), the surface's rectangle less the grid's, whose edges are on
+   * device pixels (`columns`, `rows`), so the fill meets the cells without a seam.
    */
-  private renderScrollbar(
-    viewportY: number,
-    scrollbackLength: number,
-    visibleRows: number,
-    opacity: number = 1
-  ): void {
+  private paintMargin(dims: { cols: number; rows: number }): void {
+    const box = this.geometry.canvasBox();
+    const dpr = this.devicePixelRatio;
     const ctx = this.ctx;
-    // The scrollbar belongs to the SURFACE (it hugs the pane's right edge),
-    // not to the grid — draw it in surface space, outside the grid transform.
+    ctx.save();
+    ctx.fillStyle = this.theme.background;
+    ctx.beginPath();
+    ctx.rect(-Math.round(box.gridOriginX * dpr) / dpr, -Math.round(box.gridOriginY * dpr) / dpr, this.canvas.width / dpr, this.canvas.height / dpr);
+    ctx.rect(0, 0, this.columns(0, dims.cols).size, this.rows(0, dims.rows).size);
+    ctx.fill('evenodd');
+    ctx.restore();
+  }
+
+  /**
+   * Draw the overlay scrollbar (`src/domain/scrollbar.ts`) over the painted cells, in surface space: it belongs to the
+   * pane's right edge, not to the grid. `opacity` is the overlay's fade.
+   */
+  private renderScrollbar(shape: ScrollbarShape, opacity: number): void {
+    const ctx = this.ctx;
     ctx.save();
     ctx.setTransform(this.devicePixelRatio, 0, 0, this.devicePixelRatio, 0, 0);
-    const canvasHeight = this.canvas.height / this.devicePixelRatio;
-    const canvasWidth = this.canvas.width / this.devicePixelRatio;
-
-    // Scrollbar dimensions
-    const scrollbarWidth = 8;
-    const scrollbarX = canvasWidth - scrollbarWidth - 4;
-    const scrollbarPadding = 4;
-    const scrollbarTrackHeight = canvasHeight - scrollbarPadding * 2;
-
-    // Reset the strip with an opaque background fill (covers the faded thumb
-    // without clearRect — punching alpha leaves translucent seams at the
-    // strip's antialiased edges, same defect as the per-line path).
-    ctx.fillStyle = this.theme.background;
-    ctx.fillRect(scrollbarX - 2, 0, scrollbarWidth + 6, canvasHeight);
-
-    // Don't draw scrollbar if fully transparent or no scrollback
-    if (opacity <= 0 || scrollbackLength === 0) {
-      ctx.restore();
-      return;
+    for (const [box, alpha] of [[shape.track, shape.trackAlpha], [shape.thumb, shape.thumbAlpha]] as const) {
+      ctx.fillStyle = `rgba(128, 128, 128, ${alpha * opacity})`;
+      ctx.fillRect(box.x, box.y, box.width, box.height);
     }
-
-    // Calculate scrollbar thumb size and position
-    const totalLines = scrollbackLength + visibleRows;
-    const thumbHeight = Math.max(20, (visibleRows / totalLines) * scrollbarTrackHeight);
-
-    // Position: 0 = at bottom, scrollbackLength = at top
-    const scrollPosition = viewportY / scrollbackLength; // 0 to 1
-    const thumbY = scrollbarPadding + (scrollbarTrackHeight - thumbHeight) * (1 - scrollPosition);
-
-    // Draw scrollbar track (subtle background) with opacity
-    ctx.fillStyle = `rgba(128, 128, 128, ${0.1 * opacity})`;
-    ctx.fillRect(scrollbarX, scrollbarPadding, scrollbarWidth, scrollbarTrackHeight);
-
-    // Draw scrollbar thumb with opacity
-    const isScrolled = viewportY > 0;
-    const baseOpacity = isScrolled ? 0.5 : 0.3;
-    ctx.fillStyle = `rgba(128, 128, 128, ${baseOpacity * opacity})`;
-    ctx.fillRect(scrollbarX, thumbY, scrollbarWidth, thumbHeight);
     ctx.restore();
   }
   public getMetrics(): FontMetrics {
@@ -1109,6 +1110,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.ctx.fillStyle = this.theme.background;
     this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     this.ctx.restore();
+    this.surfaceCleared = true;
   }
 
   /**
