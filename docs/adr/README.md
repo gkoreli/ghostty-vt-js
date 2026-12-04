@@ -15,5 +15,6 @@
 | [030](030-typescript-7-bun-check-bun-test.md) | Accepted | TypeScript 7, with `bun check`, `bun test` and sources that run as written |
 | [031](031-selection-search-paste-from-the-engine.md) | Accepted | Selection, search and paste from the engine |
 | [028.2](028.2-synchronized-output-frame-hold.md) | Accepted | Honor synchronized-output mode in the frame scheduler |
+| [032](032-input-widths-reattach-by-ghosttys-rules.md) | Accepted | Keyboard, wheel, IME, widths, reattach and many terminals by Ghostty's rules |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.
