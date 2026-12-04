@@ -11,6 +11,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
+A page can keep the terminal from reporting focus, as it can for title reports, clipboard writes and unsafe pastes.
+
 ### Added
 
 - `ITerminalOptions.focusReport`: false keeps the terminal from reporting focus to a program that set mode 1004.
