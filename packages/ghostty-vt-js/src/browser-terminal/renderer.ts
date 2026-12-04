@@ -84,6 +84,8 @@ export interface RendererOptions {
   devicePixelRatio?: number; // Default: window.devicePixelRatio
   /** Receives an actionable backend failure after initial selection. */
   onBackendFailure?: (failure: RendererFailure) => void;
+  /** The browser took the GPU backend's context (Chromium drops the oldest past its limit). Canvas never calls it. */
+  onContextLost?: () => void;
 }
 
 export interface FontMetrics {

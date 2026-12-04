@@ -33,6 +33,7 @@ export interface GpuRendererOptions {
   theme?: ITheme;
   devicePixelRatio?: number;
   onBackendFailure?: (failure: RendererFailure) => void;
+  onContextLost?: () => void;
 }
 
 function parseCssColor(color: string): number {
@@ -100,6 +101,7 @@ export class GpuRenderer implements ITerminalRenderer {
       geometry: renderGeometry,
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
+      onContextLost: options.onContextLost,
       onContextLossTimeout: (message) => {
         options.onBackendFailure?.({
           backend: this.backend,

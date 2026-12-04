@@ -11,7 +11,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
-Keys, the wheel, IME composition and reattach by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
+Keys, the wheel, IME composition, reattach and many terminals by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
 
 ### Added
 
@@ -38,6 +38,9 @@ Keys, the wheel, IME composition and reattach by Ghostty's rules ([ADR-032](../.
 - Reattaching to a session keeps what a replay loses: origin mode, a pending wrap, the saved cursor and an escape
   sequence the program left unfinished, for a client of the host's engine version ([xterm.js#6232](https://github.com/xtermjs/xterm.js/issues/6232)
   and [xterm.js#6233](https://github.com/xtermjs/xterm.js/issues/6233) report the same losses).
+- Many terminals on one page: under `renderer: 'auto'` (the default), a terminal whose WebGL context the browser takes
+  goes on with the Canvas renderer at once, where it stayed blank for ten seconds and then asked to be remounted
+  through `onRendererFailure`. With `renderer: 'gpu'` it still waits and asks.
 - IME composition happens at the cursor. The textarea that receives it follows the cursor's cell, so the candidate
   window opens there instead of at the terminal's top-left corner, and the text being composed is drawn over the
   cursor as Ghostty draws it: each codepoint in the cells the engine gives it, underlined, shifted left at the last

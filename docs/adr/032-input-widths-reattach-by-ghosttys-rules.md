@@ -155,8 +155,12 @@ Probes in Chromium 1248 against 1.2.0, the same terminal programs Ghostty is jud
    than it keeps. Measured with the default mirror (no scrollback): an 80x24 snapshot is 8.6 KB (11.4 KB as base64,
    1.0 KB deflated) against a 2.3 KB replay (0.2 KB deflated), encoded in 2.2 ms.
 5. **Under `renderer: 'auto'`, a lost WebGL context falls back to Canvas** at once, on a new canvas element, and the
-   terminal stays on Canvas. A terminal that asked for `webgl2` keeps today's wait for restoration and
-   `onRendererFailure`.
+   terminal stays on Canvas. The GPU core reports the loss (`onContextLost`); the terminal disposes the GPU renderer,
+   which stops its wait, puts a new canvas in the old one's place and draws it with `CanvasRenderer`. Pointer
+   listeners (the selection's, the press that focuses the textarea) sit on the terminal's root, so they outlive the
+   swap. A terminal that asked for `gpu` keeps the wait for restoration and `onRendererFailure`. Measured with twenty
+   terminals on a page: Chromium took four contexts, and the four went on with Canvas, drew their text, selected and
+   took keys; none asked to be remounted, where on 1.2.0 the four stayed blank and asked after ten seconds.
 6. **Grapheme widths by default.** Mode 2027 is on through `GHOSTTY_TERMINAL_OPT_MODE_DEFAULT` in the browser terminal
    and in the headless screen, so RIS keeps it and the host's mirror measures as its clients do.
    `graphemeWidthMethod: 'unicode' | 'legacy'`, named after Ghostty's `grapheme-width-method`, chooses it for both.

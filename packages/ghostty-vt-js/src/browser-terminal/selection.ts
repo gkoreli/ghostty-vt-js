@@ -79,7 +79,8 @@ export function surface(layout: GridLayout, cssX: number, cssY: number): { cell:
 
 export class TerminalSelection implements SelectionSource {
   private readonly host: SelectionHost;
-  private readonly canvas: HTMLCanvasElement;
+  /** Where pointers are heard: the terminal's root, around a canvas the renderer may replace. */
+  private readonly surface: HTMLElement;
   private readonly textarea: HTMLTextAreaElement;
   private readonly container: HTMLElement;
   private readonly onChange: () => void;
@@ -89,17 +90,17 @@ export class TerminalSelection implements SelectionSource {
   private autoscrollTimer?: ReturnType<typeof setInterval>;
   private readonly listeners: Array<() => void> = [];
 
-  constructor(host: SelectionHost, elements: { canvas: HTMLCanvasElement; textarea: HTMLTextAreaElement; container: HTMLElement }, onChange: () => void) {
+  constructor(host: SelectionHost, elements: { surface: HTMLElement; textarea: HTMLTextAreaElement; container: HTMLElement }, onChange: () => void) {
     this.host = host;
-    this.canvas = elements.canvas;
+    this.surface = elements.surface;
     this.textarea = elements.textarea;
     this.container = elements.container;
     this.onChange = onChange;
-    this.listen(this.canvas, 'pointerdown', (event) => this.pointerDown(event as PointerEvent));
-    this.listen(this.canvas, 'pointermove', (event) => this.pointerMove(event as PointerEvent));
-    this.listen(this.canvas, 'pointerup', (event) => this.pointerUp(event as PointerEvent));
-    this.listen(this.canvas, 'pointercancel', (event) => this.pointerUp(event as PointerEvent));
-    this.listen(this.canvas, 'contextmenu', (event) => this.contextMenu(event as MouseEvent));
+    this.listen(this.surface, 'pointerdown', (event) => this.pointerDown(event as PointerEvent));
+    this.listen(this.surface, 'pointermove', (event) => this.pointerMove(event as PointerEvent));
+    this.listen(this.surface, 'pointerup', (event) => this.pointerUp(event as PointerEvent));
+    this.listen(this.surface, 'pointercancel', (event) => this.pointerUp(event as PointerEvent));
+    this.listen(this.surface, 'contextmenu', (event) => this.contextMenu(event as MouseEvent));
     this.listen(this.container, 'copy', (event) => this.copyEvent(event as ClipboardEvent));
     // A press anywhere else on the page clears the selection, as before.
     this.listen(document, 'pointerdown', (event) => {
@@ -196,7 +197,7 @@ export class TerminalSelection implements SelectionSource {
       this.select(null);
       return;
     }
-    this.canvas.setPointerCapture(event.pointerId);
+    this.surface.setPointerCapture(event.pointerId);
     const { cell, at, geometry } = surface(this.host.layout(), x, y);
     const timeNs = BigInt(Math.round(event.timeStamp * 1e6));
     const range = gesture.press(terminal, cell, at, timeNs, { intervalNs: REPEAT_INTERVAL_NS, distance: geometry.cellWidth });
