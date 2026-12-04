@@ -10,6 +10,21 @@
  * https://html.spec.whatwg.org/multipage/interaction.html#focus-update-steps).
  */
 
+/** Whether the page lets a focus change reach the program: `ITerminalOptions.focusReport` and `disableStdin`. */
+export interface FocusReportPolicy {
+  readonly focusReport: boolean;
+  readonly disableStdin: boolean;
+}
+
+/**
+ * What a focus change sends the program: the report the engine encodes while the program asked for one (mode 1004),
+ * or nothing when the page turned focus reports off or takes no input.
+ */
+export function focusReportOf(encode: (focused: boolean) => string, focused: boolean, policy: FocusReportPolicy): string {
+  if (!policy.focusReport || policy.disableStdin) return "";
+  return encode(focused);
+}
+
 /** What {@link watchFocus} needs of the host element. */
 export type FocusHost = Pick<HTMLElement, "addEventListener" | "removeEventListener" | "contains" | "ownerDocument">;
 

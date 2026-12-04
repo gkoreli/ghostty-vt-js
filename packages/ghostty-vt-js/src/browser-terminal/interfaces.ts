@@ -61,6 +61,13 @@ export interface ITerminalOptions {
   titleReport?: boolean;
 
   /**
+   * Tell a program that asks (DEC mode 1004: vim, tmux, Kiro CLI) when the terminal gains and loses focus, as
+   * `CSI I` and `CSI O` on its input. Default true, as in Ghostty and xterm.js. False sends no focus report at all;
+   * the program can still set the mode, and hears nothing.
+   */
+  focusReport?: boolean;
+
+  /**
    * Decide whether a program may write the clipboard (OSC 52, iTerm2's OSC 1337 Copy, kitty's OSC 5522). Default:
    * none, and no write happens. Return true to write now, false to refuse, or a promise to ask the person first: the
    * value is written when it resolves true, and a click that resolves it is the user activation Firefox and Safari
