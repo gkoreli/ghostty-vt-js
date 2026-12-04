@@ -241,3 +241,22 @@ test("deviceSpan: fills land on device pixels, and neighbouring cells share each
   }
 });
 
+// ─── a decision larger than the host is a state, not a fault (ADR-027) ──────
+test("a decision made for another viewport covers it and the host clips it, with nothing reported", () => {
+  const { geom } = make({ host: { width: 400, height: 200 }, cell: cell(10, 20) });
+  assert.deepEqual(geom.proposal, { cols: 40, rows: 10 });
+  const warnings: unknown[] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args); };
+  try {
+    geom.applyDecision({ cols: 120, rows: 32 }); // another client's, or the session's before this one's proposal
+    for (let frame = 0; frame < 5; frame++) {
+      const box = geom.canvasBox();
+      assert.deepEqual([box.cssWidth, box.cssHeight, box.gridOriginX, box.gridOriginY], [1200, 640, 0, 0], "the canvas covers the grid from the top left");
+    }
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.deepEqual(warnings, [], "nothing is reported, on any frame");
+});
+

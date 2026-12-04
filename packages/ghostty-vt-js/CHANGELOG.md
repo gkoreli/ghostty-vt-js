@@ -18,6 +18,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   as the terminal had history, under Canvas from the first scroll on.
 - The Canvas renderer paints the whole screen after it is resized between frames. A resize just after the first
   output left the screen blank until its rows changed.
+- No warning when the decided grid is larger than the terminal's host. That is a normal state under the session's
+  geometry authority: another client's size won, the session is watched, or this terminal's own proposal is not yet
+  decided. The warning fired on every frame at every attach.
+
 ## [1.3.0] - 2026-12-04
 
 Keys, the wheel, IME composition, reattach, many terminals and grapheme widths by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).

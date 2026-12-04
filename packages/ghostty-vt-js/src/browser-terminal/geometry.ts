@@ -211,27 +211,12 @@ export class TerminalGeometry {
     const gridCssWidth = decided.cols * this._metrics.width;
     const gridCssHeight = decided.rows * this._metrics.height;
 
-    // Invariant: the grid can never be larger than the box it was measured
-    // from. If it is, one of the INPUTS is wrong (stale cell metrics, a host
-    // box read while the element was detached/unlaid-out, or a decision from an
-    // authority that measured a different viewport) — not the arithmetic here.
-    // Report the inputs loudly instead of silently painting a canvas many times
-    // the pane, which reads as "the terminal is enormous and off-centre".
+    // The decided grid can be larger than this host, and that is not a fault (ADR-027): another client's proposal
+    // won the arbitration, the session is one this terminal only watches, or the session's size is still in use for
+    // the round trip before this terminal's own proposal is decided. A proposal of this host always fits it, since it
+    // is the host less its padding divided by the cell, floored, unless the host is smaller than the minimum grid. The
+    // canvas then covers the grid and the host clips it; nothing is reported.
     const host = this.opts.readHostBox();
-    if (host.width > 0 && (gridCssWidth > host.width + 1 || gridCssHeight > host.height + 1)) {
-      console.warn(
-        '[ghostty-vt] geometry invariant violated: grid exceeds its host.',
-        {
-          decided,
-          cell: this._metrics,
-          host,
-          padding: this.padding,
-          gridCss: { width: gridCssWidth, height: gridCssHeight },
-          devicePixelRatio: dpr,
-          proposal: this._proposal,
-        },
-      );
-    }
     const cssWidth = Math.max(gridCssWidth, host.width);
     const cssHeight = Math.max(gridCssHeight, host.height);
     return {
