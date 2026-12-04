@@ -54,6 +54,8 @@ import { DEFAULT_THEME, DEFAULT_FONT_FAMILY } from './renderer.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
 import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import { TerminalSelection } from './selection.ts';
+import { CompositionView } from './composition.ts';
+import { codepointWidth } from '../wasm/unicode.ts';
 import { pasteIsSafe, pasteText, type PasteRequest } from '../wasm/paste.ts';
 import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
 import type { ILink, ILinkProvider } from './types.ts';
@@ -109,6 +111,8 @@ export class Terminal implements ITerminalCore {
   private inputHandler?: InputHandler;
   /** The engine's selection, as pointers make and copy it (selection.ts, ADR-031). */
   private selection?: TerminalSelection;
+  /** The input method's composition: the textarea at the cursor and the preedit over it (ADR-032 decision 3). */
+  private composition?: CompositionView;
   /** The find bar's search, made on first use and freed before its engine terminal (wasm/search.ts). */
   private search?: TerminalSearch;
   /** Stops the focus watch that sends focus reports (DEC 1004). */
@@ -726,7 +730,35 @@ export class Terminal implements ITerminalCore {
         onPaste: (text: string) => this.pasteFrom(text, 'clipboard'),
         inputElement: this.textarea,
         mouse: mouseConfig,
+        // Ghostty clears the selection when a preedit starts, changes or ends (`preeditCallback`, `src/Surface.zig`).
+        onComposition: (text) => {
+          if (text || this.composition?.composing) this.selection?.select(null);
+          this.composition?.compose(text);
+        },
       });
+      if (this.textarea) {
+        this.composition = new CompositionView(this.root!, this.textarea, {
+          cursorCell: () => {
+            const term = this.wasmTerm;
+            if (!term) return null;
+            const cursor = term.getCursor();
+            // Rows scrolled back push the screen down by whole rows (the renderers floor viewportY).
+            const row = cursor.y + Math.floor(this.viewportY);
+            return row < this.rows ? { x: Math.min(cursor.x, this.cols - 1), y: row } : null;
+          },
+          grid: () => {
+            const box = this.geometry!.canvasBox();
+            const { width, height } = this.geometry!.metrics;
+            return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols };
+          },
+          font: () => ({ family: this.options.fontFamily ?? DEFAULT_FONT_FAMILY, size: this.options.fontSize ?? 15 }),
+          colors: () => {
+            const { foreground, background } = this.wasmTerm!.getColors();
+            return { foreground: `rgb(${foreground.r} ${foreground.g} ${foreground.b})`, background: `rgb(${background.r} ${background.g} ${background.b})` };
+          },
+          codepointWidth: (codepoint) => codepointWidth(this.ghostty!.exports, codepoint),
+        });
+      }
 
       // The selection: pointers make it, the engine holds it, the renderer reads it each frame.
       this.selection = new TerminalSelection(
@@ -1515,6 +1547,8 @@ export class Terminal implements ITerminalCore {
           this.lastCursorY = cursor.y;
           this.cursorMoveEmitter.fire();
         }
+        // The textarea, and a preedit, stay on the cursor's cell.
+        this.composition?.follow();
 
         // Note: onRender event is intentionally not fired in the render loop
         // to avoid performance issues. For now, consumers can use requestAnimationFrame
@@ -1562,6 +1596,8 @@ export class Terminal implements ITerminalCore {
     if (this.inputHandler) {
       this.inputHandler.dispose();
       this.inputHandler = undefined;
+      this.composition?.dispose();
+      this.composition = undefined;
     }
 
     // Dispose renderer

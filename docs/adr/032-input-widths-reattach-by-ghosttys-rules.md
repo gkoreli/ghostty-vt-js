@@ -134,11 +134,16 @@ Probes in Chromium 1248 against 1.2.0, the same terminal programs Ghostty is jud
    (`DOM_DELTA_LINE` is a row, `DOM_DELTA_PAGE` a screen), the accumulation, which keeps the remainder as
    `scrollCallback`'s comment says, and the two cursor-key sequences. One listener owns the wheel. Reports go through the mouse encoder at the pointer; cursor keys
    and reports clear the selection. The viewport keeps its smooth pixel scrolling (ADR-026).
-3. **The IME composes at the cursor.** The textarea follows the cursor cell, so the operating system opens the
-   candidate window there. The preedit text is drawn over the cursor in the terminal's font, sized in cells with
-   `ghostty_unicode_grapheme_width()` (or the codepoint widths when mode 2027 is off), the measure the engine will use
-   when the text is committed. While composing, keydown belongs to the input method. The composition and paste time
-   windows stay until a probe of Android's event order shows what they guard against.
+3. **The IME composes at the cursor.** The textarea follows the cursor cell after every frame, so the operating
+   system opens the candidate window there. The preedit is laid out as Ghostty's app lays it out
+   (`src/domain/preedit.ts`): each codepoint in the cells `ghostty_unicode_codepoint_width()` gives it, zero-width
+   ones left out (`preeditCallback`, `src/Surface.zig` 2671-2740), placed at the cursor and shifted left at the last
+   column, keeping the codepoint that crosses the edge and the ones after it (`Preedit.range`,
+   `src/renderer/State.zig` 152-196). `composition.ts` draws it over the cells it covers, in the screen's colors and
+   the terminal's font, underlined, as `addPreeditCell` does (`src/renderer/generic.zig` 3628-3672), and moves it
+   when output moves the cursor. A preedit that starts, changes or ends clears the selection. While composing, keydown
+   belongs to the input method. The composition and paste time windows stay until a probe of Android's event order
+   shows what they guard against.
 4. **Reattach sends a snapshot.** The session host's mirror keeps track of unfinished input
    (`GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES`) and encodes a snapshot for a client that asks for one in its
    `attach` frame and runs the same libghostty-vt version (`GHOSTTY_BUILD_INFO_VERSION_STRING`); the browser terminal

@@ -11,7 +11,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
-Keys and the wheel by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
+Keys, the wheel and IME composition by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
 
 ### Added
 
@@ -30,6 +30,10 @@ Keys and the wheel by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths
   column) at the pointer, where none reached the program before; on the alternate screen without tracking, cursor keys
   only while the program keeps mode 1007, in its cursor-key mode (DECCKM). Pixels accumulate across events, so a
   trackpad's small deltas scroll a program as far as a mouse's. The wheel to the program clears the selection.
+- IME composition happens at the cursor. The textarea that receives it follows the cursor's cell, so the candidate
+  window opens there instead of at the terminal's top-left corner, and the text being composed is drawn over the
+  cursor as Ghostty draws it: each codepoint in the cells the engine gives it, underlined, shifted left at the last
+  column, following the cursor when output moves it. Starting, changing or ending a composition clears the selection.
 
 ### Changed
 

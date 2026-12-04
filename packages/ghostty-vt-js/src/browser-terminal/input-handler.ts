@@ -78,6 +78,8 @@ export interface InputHandlerOptions {
   readonly inputElement?: HTMLElement;
   /** Mouse reports. Without it no mouse event is reported. */
   readonly mouse?: MouseTrackingConfig;
+  /** What an input method is composing, as it changes, and null when it commits or cancels. */
+  readonly onComposition?: (text: string | null) => void;
 }
 
 export class InputHandler {
@@ -149,6 +151,7 @@ export class InputHandler {
     if (input && input !== this.container) this.listen(input, 'paste', this.handlePaste);
     if (input) this.listen(input, 'beforeinput', this.handleBeforeInput);
     this.listen(this.container, 'compositionstart', this.handleCompositionStart);
+    this.listen(this.container, 'compositionupdate', this.handleCompositionUpdate);
     this.listen(this.container, 'compositionend', this.handleCompositionEnd);
     this.listen(this.container, 'mousedown', this.handleMouseDown);
     this.listen(this.container, 'mouseup', this.handleMouseUp);
@@ -341,14 +344,21 @@ export class InputHandler {
     }
   }
 
-  private handleCompositionStart(_event: CompositionEvent): void {
+  private handleCompositionStart(event: CompositionEvent): void {
     if (this.isDisposed) return;
     this.isComposing = true;
+    this.options.onComposition?.(event.data);
+  }
+
+  private handleCompositionUpdate(event: CompositionEvent): void {
+    if (this.isDisposed) return;
+    this.options.onComposition?.(event.data);
   }
 
   private handleCompositionEnd(event: CompositionEvent): void {
     if (this.isDisposed) return;
     this.isComposing = false;
+    this.options.onComposition?.(null);
 
     const data = event.data;
     if (data && data.length > 0) {
