@@ -11,7 +11,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-04
+
 Keys, the wheel, IME composition, reattach, many terminals and grapheme widths by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
+This minor version breaks the public API, the changes marked **Breaking** below, as 1.1.0 did: the owner keeps the
+1.x line rather than take a major version. The engine stays libghostty-vt 1.0.2.
 
 ### Added
 
@@ -42,6 +46,9 @@ Keys, the wheel, IME composition, reattach, many terminals and grapheme widths b
   and [xterm.js#6233](https://github.com/xtermjs/xterm.js/issues/6233) report the same losses).
 - Every option given to `new Terminal()` is kept. The constructor copied a list of keys, which dropped `padding`,
   `lineHeight` and `macOptionIsMeta`, so a page's padding and line height were never applied.
+- Emoji stay whole in a program that measures by grapheme cluster without asking for mode 2027. The Kiro CLI 3.8.2,
+  started with `TERM=xterm-256color` as the Devboard starts it, turned `ab👨‍👩‍👧‍👦🇸🇪👋🏽❤️cd` typed into its prompt
+  into `ab👨‍🇸👋❤️ cd`; it now shows as typed (measured with the real CLI, ADR-032 judgment call 7).
 - Many terminals on one page: under `renderer: 'auto'` (the default), a terminal whose WebGL context the browser takes
   goes on with the Canvas renderer at once, where it stayed blank for ten seconds and then asked to be remounted
   through `onRendererFailure`. With `renderer: 'gpu'` it still waits and asks.
@@ -53,8 +60,9 @@ Keys, the wheel, IME composition, reattach, many terminals and grapheme widths b
 ### Changed
 
 - **Breaking:** text is measured by grapheme cluster (mode 2027 as the reset default), as in Ghostty: an emoji ZWJ
-  sequence, a flag or a skin-tone emoji takes two cells, where it took four or six. A shell that measures with
-  `wcswidth` can put its cursor elsewhere after such text; `graphemeWidthMethod: 'legacy'` keeps 1.2.0's widths.
+  sequence, a flag or a skin-tone emoji takes two cells, where it took four or six. As Ghostty's documentation says of
+  this default, a program that measures with `wcswidth` can put its cursor elsewhere after such text;
+  `graphemeWidthMethod: 'legacy'` keeps 1.2.0's widths.
 - **Breaking:** `attached` carries either `replay` or `snapshot` (`TerminalServerFrame` is a union of the two), and
   `ServerFrameTarget` needs `restore(snapshot)`. A client that sends no `engine` still gets `replay` alone.
 - **Breaking:** `InputHandler` takes `(ghostty, container, options)`, one `InputHandlerOptions` object in place of ten
