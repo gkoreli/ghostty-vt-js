@@ -24,6 +24,25 @@ test("MCP advertises the shared workspace operations", async () => {
   }
 });
 
+/** What a client is told about arguments is what the server does with them (server.ts: strict objects). */
+test("every tool takes only the arguments its schema names, and refuses any other", async () => {
+  const transport = new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dir, "../src/cli.ts"), "serve"], stderr: "pipe" });
+  const client = new Client({ name: "ghostty-mcp-test", version: "1" });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    expect(tools.map(t => [t.name, t.inputSchema.additionalProperties])).toEqual(tools.map(t => [t.name, false]));
+    const change = tools.find(t => t.name === "change_tab")!.inputSchema.properties!.change as { anyOf?: Array<{ additionalProperties?: boolean }> };
+    expect(change.anyOf?.map(branch => branch.additionalProperties)).toEqual([false, false, false]);
+    // A misspelled optional argument is refused before anything reaches Ghostty, not silently dropped.
+    const misspelled = await client.callTool({ name: "read_terminal", arguments: { terminalId: "t", scop: "scrollback" } });
+    expect(misspelled.isError).toBe(true);
+    expect(JSON.stringify(misspelled.content)).toContain("scop");
+  } finally {
+    await client.close();
+  }
+});
+
 test("domain and application dependency direction stays inward", () => {
   for (const path of ["domain/workspace.ts", "domain/spawn.ts", "application/workspace.ts"]) {
     const source = readFileSync(join(import.meta.dir, "../src", path), "utf8");

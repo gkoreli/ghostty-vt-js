@@ -23,3 +23,8 @@ updates:
     groups:
       dependencies:
         patterns: ["*"]
+    ignore:
+      # Node's types follow the oldest Node both packages support (engines.node ">=22"), so the typecheck refuses an
+      # API that Node 22 lacks. Their major moves with engines, by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
