@@ -53,6 +53,8 @@ export interface WebGl2RendererOptions {
   atlasPages?: number;
   contextLossTimeoutMs?: number;
   onContextLossTimeout?: (message: string) => void;
+  /** The browser took the context. An owner that moves to another backend disposes this one, which stops the wait. */
+  onContextLost?: () => void;
 }
 
 export const WEBGL2_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
@@ -236,6 +238,7 @@ export class WebGl2RendererCore {
     this.contextLost = true;
     this.restorationFailed = false;
     this.contextLossWatchdog.arm();
+    this.contextLostCallback?.();
   };
 
   private readonly onContextRestored = (): void => {
@@ -254,8 +257,11 @@ export class WebGl2RendererCore {
     }
   };
 
+  private readonly contextLostCallback?: () => void;
+
   constructor(canvas: HTMLCanvasElement, options: WebGl2RendererOptions) {
     this.canvas = canvas;
+    this.contextLostCallback = options.onContextLost;
     const gl = canvas.getContext('webgl2', WEBGL2_CONTEXT_ATTRIBUTES);
     if (!gl) throw new Error('WebGL2 is unavailable');
     this.gl = gl;

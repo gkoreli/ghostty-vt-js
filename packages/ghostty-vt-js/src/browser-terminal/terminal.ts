@@ -45,6 +45,7 @@ import type {
   ITerminalOptions,
   IUnicodeVersionProvider,
   RendererFailure,
+  TerminalRendererPreference,
 } from './interfaces.ts';
 import { LinkDetector } from './link-detector.ts';
 import { linkOpens } from './link-policy.ts';
@@ -76,6 +77,17 @@ import { GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD } from '../
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
 import { WriteBuffer } from './write-buffer.ts';
+
+/** The element the renderer paints, out of the layout flow (the layout-isolation design). */
+function createPaintCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.style.display = 'block';
+  canvas.style.position = 'absolute';
+  canvas.style.left = '0';
+  canvas.style.top = '0';
+  canvas.style.cursor = 'text';
+  return canvas;
+}
 
 // ============================================================================
 // Terminal Class
@@ -529,12 +541,7 @@ export class Terminal implements ITerminalCore {
       this.root.style.overflow = 'hidden';
       parent.appendChild(this.root);
 
-      this.canvas = document.createElement('canvas');
-      this.canvas.style.display = 'block';
-      this.canvas.style.position = 'absolute';
-      this.canvas.style.left = '0';
-      this.canvas.style.top = '0';
-      this.canvas.style.cursor = 'text';
+      this.canvas = createPaintCanvas();
       this.root.appendChild(this.canvas);
 
       // Create hidden textarea for keyboard input (must be inside parent for event bubbling)
@@ -564,15 +571,16 @@ export class Terminal implements ITerminalCore {
       this.textarea.style.caretColor = 'transparent';
       this.root.appendChild(this.textarea);
 
-      // Focus textarea on interaction - preventDefault before focus
+      // Focus textarea on interaction - preventDefault before focus. Pointer listeners go on the root, not the canvas,
+      // so a canvas replaced after a lost WebGL context (`fallBackToCanvas`) keeps them.
       const textarea = this.textarea;
       // Desktop: mousedown
-      this.canvas.addEventListener('mousedown', (ev) => {
+      this.root.addEventListener('mousedown', (ev) => {
         ev.preventDefault();
         textarea.focus();
       });
       // Mobile: touchend with preventDefault to suppress iOS caret
-      this.canvas.addEventListener('touchend', (ev) => {
+      this.root.addEventListener('touchend', (ev) => {
         ev.preventDefault();
         textarea.focus();
       });
@@ -619,15 +627,7 @@ export class Terminal implements ITerminalCore {
       // Create the requested backend behind the renderer seam. Auto is
       // GPU-first with synchronous Canvas fallback before the canvas is
       // claimed by WebGL2.
-      this.renderer = createTerminalRenderer(this.canvas, {
-        geometry: this.geometry,
-        fontSize: this.options.fontSize,
-        fontFamily: this.options.fontFamily,
-        cursorStyle: this.options.cursorStyle,
-        cursorBlink: this.options.cursorBlink,
-        theme: this.options.theme,
-        onBackendFailure: (failure) => this.rendererFailureEmitter.fire(failure),
-      }, this.options.renderer);
+      this.renderer = this.createRenderer(this.canvas, this.options.renderer ?? DEFAULT_RENDERER_PREFERENCE);
 
       this.renderer.resize(this.cols, this.rows);
 
@@ -693,16 +693,14 @@ export class Terminal implements ITerminalCore {
       this.hostObserver.observe(root);
 
       // Create mouse tracking configuration
-      const canvas = this.canvas;
-      const renderer = this.renderer;
       const mouseConfig: MouseTrackingConfig = {
         hasMouseTracking: () => this.wasmTerm?.hasMouseTracking() ?? false,
         // Live handle getter (not a captured reference): reset() recreates
         // the wasm terminal, and the encoder must sync against the current one.
         getTerminalHandle: () => this.wasmTerm?.handle,
         getCellDimensions: () => ({
-          width: renderer.charWidth,
-          height: renderer.charHeight,
+          width: this.renderer!.charWidth,
+          height: this.renderer!.charHeight,
         }),
         // The VT mouse protocol wants coordinates in GRID space (pixel
         // reporting is relative to cell (0,0), and screen size is the grid's
@@ -779,7 +777,7 @@ export class Terminal implements ITerminalCore {
           claimedElsewhere: (cssX) => this.onScrollbar(cssX),
           scrollRows: (rows) => this.scroller.scrollLines(rows),
         },
-        { canvas: this.canvas, textarea: this.textarea, container: parent },
+        { surface: this.root, textarea: this.textarea, container: parent },
         () => this.selectionChangeEmitter.fire(),
       );
       this.renderer.setSelectionSource(this.selection);
@@ -879,6 +877,44 @@ export class Terminal implements ITerminalCore {
    * Replace the engine terminal with the one a snapshot holds, as `reset()` replaces it with a new one. Runs from the
    * write buffer, so no parse is on the stack.
    */
+  /**
+   * The paint backend for `canvas` (ADR-028). Under `auto`, a WebGL context the browser takes is replaced by Canvas at
+   * once (`fallBackToCanvas`, ADR-032 decision 5); under `gpu` the renderer waits for it to come back and fails to the
+   * page after `WEBGL2_CONTEXT_LOSS_TIMEOUT_MS` (`onRendererFailure`).
+   */
+  private createRenderer(canvas: HTMLCanvasElement, preference: TerminalRendererPreference): ITerminalRenderer {
+    return createTerminalRenderer(canvas, {
+      geometry: this.geometry!,
+      fontSize: this.options.fontSize,
+      fontFamily: this.options.fontFamily,
+      cursorStyle: this.options.cursorStyle,
+      cursorBlink: this.options.cursorBlink,
+      theme: this.options.theme,
+      onBackendFailure: (failure) => this.rendererFailureEmitter.fire(failure),
+      onContextLost: preference === 'auto' ? () => this.fallBackToCanvas() : undefined,
+    }, preference);
+  }
+
+  /**
+   * Go on drawing with Canvas after the browser took the WebGL context, as Chromium does to the oldest contexts past
+   * its limit (twenty terminals on a page lost four): the terminal stays visible, where waiting for a restoration left it blank and then asked the
+   * page to remount it. A canvas that held a WebGL context cannot give a 2D one, so a new one takes its place; every
+   * pointer listener is on the root, and the renderer is the only thing that held the old canvas.
+   */
+  private fallBackToCanvas(): void {
+    if (this.isDisposed || !this.canvas || !this.renderer || this.renderer.backend === 'canvas') return;
+    console.warn('[ghostty-vt] The browser took the WebGL2 context; this terminal goes on with the Canvas renderer.');
+    const next = createPaintCanvas();
+    next.style.cursor = this.canvas.style.cursor;
+    this.renderer.dispose();
+    this.canvas.replaceWith(next);
+    this.canvas = next;
+    this.renderer = this.createRenderer(next, 'canvas');
+    if (this.selection) this.renderer.setSelectionSource(this.selection);
+    this.renderer.resize(this.cols, this.rows);
+    if (this.wasmTerm) this.renderer.render(this.wasmTerm, true, this.viewportY, this, this.scrollbar.opacity);
+  }
+
   private restoreFrom(snapshot: Uint8Array): void {
     let restored: GhosttyTerminal;
     try {

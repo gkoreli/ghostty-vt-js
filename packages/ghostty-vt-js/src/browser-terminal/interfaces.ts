@@ -47,7 +47,11 @@ export interface ITerminalOptions {
   fontSize?: number; // Default: 15
   fontFamily?: string; // Default: 'monospace'
   allowTransparency?: boolean;
-  /** Paint backend preference. GPU/auto may fall back; default is auto. */
+  /**
+   * Paint backend preference; default auto. Auto and gpu fall back to Canvas when WebGL2 is unavailable. Under auto a
+   * WebGL context the browser takes later (Chromium drops the oldest past its limit) also falls back, at once; under
+   * gpu the terminal waits for it to return and reports `onRendererFailure` when it does not.
+   */
   renderer?: TerminalRendererPreference;
   /** Scheduler-owned per-frame renderer timing instrumentation. */
   rendererTiming?: RendererTimingHooks;
