@@ -7,7 +7,9 @@
  *   Shift is not held (`pointer.ts`). A drag that reaches the grid's edge scrolls the displayed viewport a row every
  *   15 ms (`guides/selection.md`, "Dragging past the edge") and continues.
  * - The gesture measures positions in surface units where a cell is a whole number of units (see `surface`).
- * - A selection a press or drag made is copied when the button is released, as before.
+ * - A touch's long press selects the word under it, and the finger extends it by word (ADR-034 decision 4); the touch
+ *   adapter (`touch.ts`) calls {@link TerminalSelection.longPress} and the two after it.
+ * - A selection a press or drag made is copied when the button is released, or the finger lifted, as before.
  * - The browser's copy event (Ctrl+C, Cmd+C, the context menu) gets text/plain and text/html synchronously.
  */
 
@@ -85,8 +87,8 @@ export class TerminalSelection implements SelectionSource {
   private readonly container: HTMLElement;
   private readonly onChange: () => void;
   private gesture?: { readonly terminal: number; readonly gesture: SelectionGesture };
-  /** The press being dragged: its pointer, where it last was, and whether it made a selection. */
-  private press?: { readonly pointer: number; x: number; y: number; altKey: boolean; made: boolean };
+  /** The press being dragged: its pointer (or a touch's long press), where it last was, and whether it made a selection. */
+  private press?: { readonly pointer: number | 'long-press'; x: number; y: number; altKey: boolean; made: boolean };
   private autoscrollTimer?: ReturnType<typeof setInterval>;
   private readonly listeners: Array<() => void> = [];
 
@@ -143,6 +145,36 @@ export class TerminalSelection implements SelectionSource {
     if (!contents || !clipboard) return contents !== null;
     void writeToClipboard(clipboard, contents);
     return true;
+  }
+
+  /**
+   * A touch's long press at a point on screen (a pointer's clientX and clientY): the engine's gesture selects the word
+   * under it and extends by word from there (`GHOSTTY_SELECTION_GESTURE_BEHAVIOR_WORD`). It selects whether or not the
+   * program tracks the mouse, as Termux does: a finger has no Shift to ask for it.
+   */
+  longPress(clientX: number, clientY: number, timeMs: number): void {
+    const terminal = this.host.terminal();
+    if (terminal === null) return;
+    this.stopAutoscroll();
+    const { x, y } = this.host.surfacePoint(clientX, clientY);
+    const { cell, at, geometry } = surface(this.host.layout(), x, y);
+    const timeNs = BigInt(Math.round(timeMs * 1e6));
+    const range = this.gestureFor(terminal).press(terminal, cell, at, timeNs, { intervalNs: REPEAT_INTERVAL_NS, distance: geometry.cellWidth }, 'word');
+    this.press = { pointer: 'long-press', x, y, altKey: false, made: range !== null };
+    this.select(range);
+  }
+
+  /** The finger after a long press moved to a point on screen: extend the selection there, by word. */
+  longPressMove(clientX: number, clientY: number): void {
+    if (this.press?.pointer !== 'long-press') return;
+    Object.assign(this.press, this.host.surfacePoint(clientX, clientY));
+    this.drag();
+  }
+
+  /** The finger after a long press lifted at a point on screen: end the gesture and copy what it selected. */
+  longPressEnd(clientX: number, clientY: number): void {
+    if (this.press?.pointer !== 'long-press') return;
+    this.release(this.host.surfacePoint(clientX, clientY));
   }
 
   /**
@@ -213,13 +245,18 @@ export class TerminalSelection implements SelectionSource {
   }
 
   private pointerUp(event: PointerEvent): void {
+    if (!this.press || event.pointerId !== this.press.pointer) return;
+    this.release(this.position(event));
+  }
+
+  /** End the press at a surface position: the gesture records the release, and what the press selected is copied. */
+  private release({ x, y }: { x: number; y: number }): void {
     const press = this.press;
-    if (!press || event.pointerId !== press.pointer) return;
+    if (!press) return;
     this.press = undefined;
     this.stopAutoscroll();
     const terminal = this.host.terminal();
     if (terminal === null || !this.gesture) return;
-    const { x, y } = this.position(event);
     this.gesture.gesture.release(terminal, surface(this.host.layout(), x, y).cell);
     if (press.made) this.copy();
   }

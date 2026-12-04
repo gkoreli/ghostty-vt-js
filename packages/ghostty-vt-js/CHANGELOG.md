@@ -11,6 +11,26 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- Touch, by the platforms' gestures on the terminal's rules
+  ([ADR-034](../../docs/adr/034-touch-by-the-platforms-gestures.md)). A finger's pan scrolls as a precise wheel does:
+  the viewport follows it by the pixel, and on the alternate screen or under a program that tracks the mouse it sends
+  cursor keys or wheel reports. A pan lifted while moving flings, decaying at UIKit's rate; on a program's route a
+  fling goes at most half the screen's rows. A tap is a click for a program that tracks the mouse and opens the
+  on-screen keyboard. A long press selects the word under it, the finger extends the selection by word, and lifting
+  copies it, whether or not the program tracks the mouse. A pinch changes the font size, one pixel per 10% of the
+  fingers' distance, from 4 to 255. Touch sends a program no drag reports. Thresholds are Android's: 8 px of slop,
+  400 ms for a long press, flings from 50 to 8000 px/s.
+- `SelectionGesture.press` takes what a single press does (`'cell'`, `'word'`, `'line'` or `'output'`).
+
+### Changed
+
+- The terminal no longer cancels `touchend` on its root. Touch pointers are handled by `touch.ts`, which cancels
+  their `pointerdown` (no compatibility mouse events) and sets `touch-action: none` on the root, so the page does
+  not scroll or zoom under a finger on the terminal.
+- `InputHandler.reportWheel` takes any pointer position with its modifiers, not only a `WheelEvent`, and
+  `InputHandler.reportClick` reports a left press and release.
 ### Fixed
 
 - The scrollbar no longer covers the last column. It overlays the cells only while it shows, as Ghostty's does, and

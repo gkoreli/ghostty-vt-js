@@ -55,6 +55,12 @@ export interface MouseTrackingConfig {
 }
 
 /**
+ * Where a pointer is on screen and which modifiers are held: what a mouse report needs of an event. A `MouseEvent` is
+ * one; a touch's tap is one with no modifiers.
+ */
+export type PointerPosition = Pick<MouseEvent, 'clientX' | 'clientY' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
+
+/**
  * Where input bound for the pty came from: the keyboard (keys, IME composition, a keyboard's inserted text) or a mouse
  * report. Ghostty clears the selection for typing but not for mouse reports (`keyCallback` in `src/Surface.zig`).
  */
@@ -401,7 +407,7 @@ export class InputHandler {
    * in {@link sendMouseEvent}, including viewport clamping and out-of-bounds
    * suppression (`input/mouse_encode.zig`).
    */
-  private surfacePixels(event: MouseEvent): { x: number; y: number } | null {
+  private surfacePixels(event: PointerPosition): { x: number; y: number } | null {
     if (!this.options.mouse) return null;
     return this.options.mouse.gridPoint(event.clientX, event.clientY);
   }
@@ -411,7 +417,7 @@ export class InputHandler {
    * mods (`key.h`); the *engine* translates these into the protocol's wire
    * bits (shift+4 / meta+8 / ctrl+16).
    */
-  private getMouseMods(event: MouseEvent): Mods {
+  private getMouseMods(event: PointerPosition): Mods {
     let mods = Mods.NONE;
     if (event.shiftKey) mods |= Mods.SHIFT;
     if (event.ctrlKey) mods |= Mods.CTRL;
@@ -537,7 +543,7 @@ export class InputHandler {
    * press per row, up or down, and one button 6 or 7 press per column, left or right, at the pointer. The terminal
    * decides that the wheel goes to the program and how many rows it moved (`domain/wheel.ts`).
    */
-  reportWheel(event: WheelEvent, rows: number, columns: number): void {
+  reportWheel(event: PointerPosition, rows: number, columns: number): void {
     if (this.isDisposed) return;
     const pos = this.surfacePixels(event);
     if (!pos) return;
@@ -547,6 +553,21 @@ export class InputHandler {
     };
     press(rows < 0 ? MouseButton.FOUR : MouseButton.FIVE, Math.abs(rows));
     press(columns < 0 ? MouseButton.SIX : MouseButton.SEVEN, Math.abs(columns));
+  }
+
+  /**
+   * Report a left click to a program that tracks the mouse: a press and a release at the point, as Termux reports a tap
+   * (ADR-034 decision 3). The engine decides whether the program hears it, as for any mouse event.
+   */
+  reportClick(event: PointerPosition): void {
+    if (this.isDisposed) return;
+    const pos = this.surfacePixels(event);
+    if (!pos) return;
+    const mods = this.getMouseMods(event);
+    this.mouseButtonsPressed |= 1;
+    this.sendMouseEvent({ action: MouseAction.PRESS, button: MouseButton.LEFT, mods, x: pos.x, y: pos.y });
+    this.mouseButtonsPressed &= ~1;
+    this.sendMouseEvent({ action: MouseAction.RELEASE, button: MouseButton.LEFT, mods, x: pos.x, y: pos.y });
   }
 
   /**
