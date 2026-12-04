@@ -31,6 +31,7 @@ import { getGhostty } from './index.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
 import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute } from '../domain/wheel.ts';
+import { scrollbarPartAt, scrollbarShape, scrolledRowsAfterDrag, scrolledRowsAtTrack, type ScrollbarShape } from '../domain/scrollbar.ts';
 import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.ts';
 import type {
   ITheme,
@@ -778,7 +779,7 @@ export class Terminal implements ITerminalCore {
           },
           programTracksMouse: () => this.wasmTerm?.hasMouseTracking() ?? false,
           surfacePoint: (clientX, clientY) => this.surfacePoint(clientX, clientY),
-          claimedElsewhere: (cssX) => this.onScrollbar(cssX),
+          claimedElsewhere: (cssX, cssY) => this.onScrollbar(cssX, cssY),
           scrollRows: (rows) => this.scroller.scrollLines(rows),
         },
         { surface: this.root, textarea: this.textarea, container: parent },
@@ -2087,60 +2088,47 @@ export class Terminal implements ITerminalCore {
     return this.geometry!.surfacePoint(this.canvas!.getBoundingClientRect(), clientX, clientY);
   }
 
-  /**
-   * Whether `cssX`, in the surface's CSS pixels (`surfacePoint`), is on the scrollbar: 8 px wide and 4 px from the
-   * right edge, as the overlay draws it, and there only while there is scrollback.
-   */
-  private onScrollbar(cssX: number): boolean {
-    if (!this.canvas || !this.wasmTerm || this.wasmTerm.getScrollbackLength() === 0) return false;
-    const right = this.geometry!.canvasBox().cssWidth - 4;
-    return cssX >= right - 8 && cssX <= right;
+  /** The overlay scrollbar as the renderers draw it now (`src/domain/scrollbar.ts`), or null with no history. */
+  private scrollbarShape(): ScrollbarShape | null {
+    if (!this.geometry || !this.wasmTerm) return null;
+    const box = this.geometry.canvasBox();
+    return scrollbarShape(
+      { width: box.cssWidth, height: box.cssHeight },
+      { rows: this.rows, scrollback: this.wasmTerm.getScrollbackLength(), scrolledRows: this.viewportY },
+    );
+  }
+
+  /** Whether a press at (`cssX`, `cssY`), in the surface's CSS pixels (`surfacePoint`), is on the scrollbar. */
+  private onScrollbar(cssX: number, cssY: number): boolean {
+    const shape = this.scrollbarShape();
+    return shape !== null && scrollbarPartAt(shape, cssX, cssY) !== null;
   }
 
   /**
-   * Handle mouse down for scrollbar interaction
+   * A press on the scrollbar: on the thumb it starts a drag, elsewhere in its column it scrolls to that place.
    */
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.canvas || !this.renderer || !this.wasmTerm) return;
+    const shape = this.scrollbarShape();
+    if (!shape) return;
+    const { x, y } = this.surfacePoint(e.clientX, e.clientY);
+    const part = scrollbarPartAt(shape, x, y);
+    if (!part) return;
 
-    const scrollbackLength = this.wasmTerm.getScrollbackLength();
-    const { x: mouseX, y: mouseY } = this.surfacePoint(e.clientX, e.clientY);
-    const canvasHeight = this.geometry!.canvasBox().cssHeight;
-    const scrollbarPadding = 4;
+    // The press is the scrollbar's: no text selection, no mouse report to the program.
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
 
-    if (this.onScrollbar(mouseX)) {
-      // The press is the scrollbar's: no text selection, no mouse report to the program.
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-
-      // Calculate scrollbar thumb position and size
-      const scrollbarTrackHeight = canvasHeight - scrollbarPadding * 2;
-      const visibleRows = this.rows;
-      const totalLines = scrollbackLength + visibleRows;
-      const thumbHeight = Math.max(20, (visibleRows / totalLines) * scrollbarTrackHeight);
-      const scrollPosition = this.viewportY / scrollbackLength;
-      const thumbY = scrollbarPadding + (scrollbarTrackHeight - thumbHeight) * (1 - scrollPosition);
-
-      // Check if click is on thumb
-      if (mouseY >= thumbY && mouseY <= thumbY + thumbHeight) {
-        // Start dragging thumb (suppresses scrollbar auto-hide)
-        this.scrollbar.beginDrag();
-        this.scrollbarDragStart = mouseY;
-        this.scrollbarDragStartViewportY = this.viewportY;
-
-        // Prevent text selection during drag
-        if (this.canvas) {
-          this.canvas.style.userSelect = 'none';
-          this.canvas.style.webkitUserSelect = 'none';
-        }
-      } else {
-        // Click on track - jump to position
-        const relativeY = mouseY - scrollbarPadding;
-        const scrollFraction = 1 - relativeY / scrollbarTrackHeight; // Inverted: top = 1, bottom = 0
-        const targetViewportY = Math.round(scrollFraction * scrollbackLength);
-        this.scrollToLine(Math.max(0, Math.min(scrollbackLength, targetViewportY)));
-      }
+    if (part === 'thumb') {
+      // Start dragging the thumb (suppresses the scrollbar's auto-hide)
+      this.scrollbar.beginDrag();
+      this.scrollbarDragStart = y;
+      this.scrollbarDragStartViewportY = this.viewportY;
+      this.canvas.style.userSelect = 'none';
+      this.canvas.style.webkitUserSelect = 'none';
+    } else {
+      this.scrollToLine(scrolledRowsAtTrack(shape, y));
     }
   };
 
@@ -2166,32 +2154,12 @@ export class Terminal implements ITerminalCore {
    * Process scrollbar drag movement
    */
   private processScrollbarDrag(e: MouseEvent): void {
-    if (!this.canvas || !this.renderer || !this.wasmTerm || this.scrollbarDragStart === null)
-      return;
-
-    const scrollbackLength = this.wasmTerm.getScrollbackLength();
-    if (scrollbackLength === 0) return;
-
-    const { y: mouseY } = this.surfacePoint(e.clientX, e.clientY);
-
-    // Calculate how much the mouse moved
-    const deltaY = mouseY - this.scrollbarDragStart;
-
-    // Convert mouse delta to viewport delta, in the surface's own CSS pixels (surfacePoint)
-    const canvasHeight = this.geometry!.canvasBox().cssHeight;
-    const scrollbarPadding = 4;
-    const scrollbarTrackHeight = canvasHeight - scrollbarPadding * 2;
-    const visibleRows = this.rows;
-    const totalLines = scrollbackLength + visibleRows;
-    const thumbHeight = Math.max(20, (visibleRows / totalLines) * scrollbarTrackHeight);
-
-    // Calculate scroll fraction from thumb movement
-    // Note: thumb moves in opposite direction to viewport (thumb down = scroll down = viewportY decreases)
-    const scrollFraction = -deltaY / (scrollbarTrackHeight - thumbHeight);
-    const viewportDelta = Math.round(scrollFraction * scrollbackLength);
-
-    const newViewportY = this.scrollbarDragStartViewportY + viewportDelta;
-    this.scrollToLine(Math.max(0, Math.min(scrollbackLength, newViewportY)));
+    if (!this.canvas || !this.renderer || this.scrollbarDragStart === null) return;
+    const shape = this.scrollbarShape();
+    if (!shape) return;
+    // The pointer's travel in the surface's own CSS pixels (surfacePoint), from where the drag began.
+    const { y } = this.surfacePoint(e.clientX, e.clientY);
+    this.scrollToLine(scrolledRowsAfterDrag(shape, this.scrollbarDragStartViewportY, y - this.scrollbarDragStart));
   }
 
   // ============================================================================

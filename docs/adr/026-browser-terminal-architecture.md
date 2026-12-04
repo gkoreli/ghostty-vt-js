@@ -131,6 +131,28 @@ At the time of `dae44d6`, `ghostty.ts` shrank from 2034 → 1258 lines (~38% red
 - Viewport sizes routinely exceed 250 cols × 80 rows → Decision 3's `FrameArena` initial 256-byte capacity is fine (grows on demand) but we may want a higher floor.
 - `vendor/ghostty` adds a new C header (e.g. semantic regions, kitty graphics) → Decision 4 makes the path obvious: new `vt/<header>.ts`, plus enum constants in `vt/enums.ts`.
 
+## Amendment (2026-12-04): the overlay scrollbar lies on freshly painted cells
+
+**Symptom.** With history, the right part of the last column was covered: under WebGL whenever there was history,
+under Canvas from the first scroll on, also long after the scrollbar had faded. Both renderers painted an opaque
+background strip, 14 px wide, at the surface's right edge before drawing the scrollbar, and the grid reaches into it.
+The Canvas renderer also left the screen blank after a resize between frames: `resize()` clears the canvas, and the
+frames after it repainted only rows that changed.
+
+**Rule.** The scrollbar is an overlay, as Ghostty's is by default (`scrollbar = system`, `src/config/Config.zig`:
+on macOS "we only show scrollbars while actively scrolling or hovering the gutter"; a GTK scrollbar that is not an
+overlay takes its own width instead, `src/apprt/gtk/class/render_surface.zig`). It is drawn translucent over cells
+that were just painted, only while it shows, and covers nothing once hidden. Its shape and what a press on it means
+are one pure module, `src/domain/scrollbar.ts`, which both renderers draw and `terminal.ts` hit-tests, in place of
+three copies of the arithmetic. The WebGL renderer paints every cell of every frame it draws, so it only adds the
+shape. The Canvas renderer repaints every row and the margin outside the grid on a frame that draws the scrollbar and
+on the first that no longer does, and anything that clears its surface (`resize`, `clear`) makes the next frame a
+full one, as the WebGL renderer's `restoreNeedsFrame` does.
+
+**Measured** in Chromium at 2x, a 700x400 host with every row a ruler of 88 digits, comparing the right edge with and
+without history: before, Canvas and WebGL each failed with history and after the fade, and Canvas never painted the
+first screen; after, both match, the scrollbar shows over the edge while scrolling, and a press near the track's top
+and a drag of the thumb to the bottom scroll to the oldest and newest rows.
 ## References
 
 - [vendor/ghostty/include/ghostty/vt/terminal.h](https://github.com/ghostty-org/ghostty/blob/main/include/ghostty/vt/terminal.h) — canonical effect-callback list and data-kind enums
