@@ -46,9 +46,9 @@ This minor version breaks the public API, the changes marked **Breaking** below,
   and [xterm.js#6233](https://github.com/xtermjs/xterm.js/issues/6233) report the same losses).
 - Every option given to `new Terminal()` is kept. The constructor copied a list of keys, which dropped `padding`,
   `lineHeight` and `macOptionIsMeta`, so a page's padding and line height were never applied.
-- Emoji stay whole in a program that measures by grapheme cluster without asking for mode 2027. The Kiro CLI 3.8.2,
-  started with `TERM=xterm-256color` as the Devboard starts it, turned `ab👨‍👩‍👧‍👦🇸🇪👋🏽❤️cd` typed into its prompt
-  into `ab👨‍🇸👋❤️ cd`; it now shows as typed (measured with the real CLI, ADR-032 judgment call 7).
+- Emoji stay whole in a program that measures by grapheme cluster without asking for mode 2027, as some TUI
+  frameworks do in a terminal they don't recognise by `TERM_PROGRAM`: `ab👨‍👩‍👧‍👦🇸🇪👋🏽❤️cd` typed into such a prompt
+  showed as `ab👨‍🇸👋❤️ cd` on 1.2.0 and now shows as typed (ADR-032 judgment call 7).
 - Many terminals on one page: under `renderer: 'auto'` (the default), a terminal whose WebGL context the browser takes
   goes on with the Canvas renderer at once, where it stayed blank for ten seconds and then asked to be remounted
   through `onRendererFailure`. With `renderer: 'gpu'` it still waits and asks.
@@ -80,11 +80,11 @@ A page can keep the terminal from reporting focus, as it can for title reports, 
 
 - `ITerminalOptions.focusReport`: false keeps the terminal from reporting focus to a program that set mode 1004.
   Default true, as before and as in Ghostty and xterm.js. A page whose rules say a terminal reports nothing beyond
-  its screen (a Devboard's) can now say so, as it can for title reports, clipboard writes and unsafe pastes.
+  its screen can now say so, as it can for title reports, clipboard writes and unsafe pastes.
 
 ## [1.1.1] - 2026-12-04
 
-A terminal drawn under a CSS transform, such as a Devboard pane at board zoom, now measures and maps the pointer as
+A terminal drawn under a CSS transform, such as a pane on a zoomed canvas, now measures and maps the pointer as
 it is laid out. One member of `InputHandler`'s mouse configuration is renamed, below; it ships in a patch version,
 as 1.1.0's changes shipped in a minor one.
 
@@ -117,7 +117,7 @@ line rather than take a major version. The engine stays libghostty-vt 1.0.2.
   background. Device attributes, XTVERSION and the other queries libghostty-vt answers itself are pinned by a test.
 - `Terminal.resize(cols, rows, cellPixels)` in `browser-terminal/ghostty` takes one cell in device pixels, which the
   engine keeps for size reports. Without it the pixels are 0, as before.
-- Focus reporting: a program that sets mode 1004 (vim, tmux, Kiro CLI) hears `CSI I` through `onData` when the
+- Focus reporting: a program that sets mode 1004 (vim, tmux) hears `CSI I` through `onData` when the
   terminal gains focus and `CSI O` when it loses it, including to another window or tab. Focus moving between the
   host element and the terminal's hidden textarea is not a change. `Terminal.focusReport(focused)` in
   `browser-terminal/ghostty` returns those bytes, or an empty string while the mode is off.
