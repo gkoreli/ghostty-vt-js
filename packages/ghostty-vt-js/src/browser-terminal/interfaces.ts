@@ -68,6 +68,14 @@ export interface ITerminalOptions {
   focusReport?: boolean;
 
   /**
+   * Which Option keys are Alt on macOS, as Ghostty's `macos-option-as-alt` (and, as a boolean, xterm.js's option of
+   * this name). Default false: Option types the characters macOS gives it (Option+B is ∫), as in Ghostty, Terminal.app
+   * and xterm.js. True makes both Alt, so Option+B sends ESC b (readline's back-word); `'left'` or `'right'` makes
+   * that one Alt and leaves the other typing characters. Other platforms ignore it: Alt is always Alt there.
+   */
+  macOptionIsMeta?: boolean | 'left' | 'right';
+
+  /**
    * Decide whether a program may write the clipboard (OSC 52, iTerm2's OSC 1337 Copy, kitty's OSC 5522). Default:
    * none, and no write happens. Return true to write now, false to refuse, or a promise to ask the person first: the
    * value is written when it resolves true, and a click that resolves it is the user activation Firefox and Safari

@@ -61,8 +61,8 @@ deps (no DOM needed for ViewportScroller).
 - Start: unit tests for `viewport-scroller.ts` (anchor shifting, steer-don't-
   restart, clamping) and `scrollbar-overlay.ts` (timer/fade lifecycle) —
   pure logic, tsx-runnable.
-- Then: happy-dom harness for input-handler (key/mouse encode paths against
-  real wasm).
+- The keyboard's rules and the wheel's are pure functions with tests (`test/keyboard.test.ts`, which encodes them
+  with the real wasm, and `test/wheel.test.ts`); what is left is the DOM wiring in `input-handler.ts`.
 
 ## 5. Public distribution
 

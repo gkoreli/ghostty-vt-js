@@ -3,168 +3,33 @@
 // Substantially rewritten since; this file is ours and does not track that project.
 
 /**
- * InputHandler - Converts browser keyboard events to terminal input
+ * InputHandler: the browser's keyboard, text input, paste and mouse events, turned into input for the pty.
  *
- * Handles:
- * - Keyboard event listening on a container element
- * - Mapping KeyboardEvent.code to USB HID Key codes
- * - Extracting modifier keys (Ctrl, Alt, Shift, Meta)
- * - Encoding keys using Ghostty's KeyEncoder
- * - Emitting data for Terminal to send to PTY
- *
- * Limitations:
- * - Does not handle IME/composition events (CJK input) - to be added later
- * - Captures all keyboard input (preventDefault on everything)
+ * - Keys go through Ghostty's key encoder, every one of them, synced from the terminal's modes right before each
+ *   encode (`KeyEncoder.encodeFor`). What a browser event means as an engine event is `keyboard.ts`'s to say
+ *   (ADR-032 decision 1).
+ * - Text that arrives without a key the terminal took (a mobile keyboard, dictation, an input method's commit) is
+ *   sent as it is.
+ * - Pastes go to `onPaste`, which hands them to the engine's paste (`wasm/paste.ts`).
+ * - Mouse presses, releases, motion and wheel reports go through Ghostty's mouse encoder.
  */
 
-import type { Ghostty } from './ghostty.ts';
-import type { KeyEncoder } from './ghostty.ts';
+import type { Ghostty, KeyEncoder, Terminal as EngineTerminal } from './ghostty.ts';
 import { ptyString } from './encoding.ts';
+import {
+  browserKeeps,
+  keyEventOf,
+  readKeyboardLayout,
+  sideOf,
+  UNKNOWN_LAYOUT,
+  type KeyboardLayout,
+  type KeyboardPlatform,
+} from './keyboard.ts';
 import { mouseGoesToProgram } from './pointer.ts';
 import type { IKeyEvent } from './interfaces.ts';
-import { Key, KeyAction, KeyEncoderOption, Mods } from './types.ts';
+import { KeyAction, Mods, type KeyEvent } from './types.ts';
 import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from './vt/mouse.ts';
 
-/**
- * Map KeyboardEvent.code values to USB HID Key enum values
- * Based on: https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/code
- */
-const KEY_MAP: Record<string, Key> = {
-  // Letters
-  KeyA: Key.A,
-  KeyB: Key.B,
-  KeyC: Key.C,
-  KeyD: Key.D,
-  KeyE: Key.E,
-  KeyF: Key.F,
-  KeyG: Key.G,
-  KeyH: Key.H,
-  KeyI: Key.I,
-  KeyJ: Key.J,
-  KeyK: Key.K,
-  KeyL: Key.L,
-  KeyM: Key.M,
-  KeyN: Key.N,
-  KeyO: Key.O,
-  KeyP: Key.P,
-  KeyQ: Key.Q,
-  KeyR: Key.R,
-  KeyS: Key.S,
-  KeyT: Key.T,
-  KeyU: Key.U,
-  KeyV: Key.V,
-  KeyW: Key.W,
-  KeyX: Key.X,
-  KeyY: Key.Y,
-  KeyZ: Key.Z,
-
-  // Numbers
-  Digit1: Key.DIGIT_1,
-  Digit2: Key.DIGIT_2,
-  Digit3: Key.DIGIT_3,
-  Digit4: Key.DIGIT_4,
-  Digit5: Key.DIGIT_5,
-  Digit6: Key.DIGIT_6,
-  Digit7: Key.DIGIT_7,
-  Digit8: Key.DIGIT_8,
-  Digit9: Key.DIGIT_9,
-  Digit0: Key.DIGIT_0,
-
-  // Special keys
-  Enter: Key.ENTER,
-  Escape: Key.ESCAPE,
-  Backspace: Key.BACKSPACE,
-  Tab: Key.TAB,
-  Space: Key.SPACE,
-
-  // Punctuation
-  Minus: Key.MINUS,
-  Equal: Key.EQUAL,
-  BracketLeft: Key.BRACKET_LEFT,
-  BracketRight: Key.BRACKET_RIGHT,
-  Backslash: Key.BACKSLASH,
-  Semicolon: Key.SEMICOLON,
-  Quote: Key.QUOTE,
-  Backquote: Key.BACKQUOTE,
-  Comma: Key.COMMA,
-  Period: Key.PERIOD,
-  Slash: Key.SLASH,
-
-  // Function keys
-  CapsLock: Key.CAPS_LOCK,
-  F1: Key.F1,
-  F2: Key.F2,
-  F3: Key.F3,
-  F4: Key.F4,
-  F5: Key.F5,
-  F6: Key.F6,
-  F7: Key.F7,
-  F8: Key.F8,
-  F9: Key.F9,
-  F10: Key.F10,
-  F11: Key.F11,
-  F12: Key.F12,
-
-  // Special function keys
-  PrintScreen: Key.PRINT_SCREEN,
-  ScrollLock: Key.SCROLL_LOCK,
-  Pause: Key.PAUSE,
-  Insert: Key.INSERT,
-  Home: Key.HOME,
-  PageUp: Key.PAGE_UP,
-  Delete: Key.DELETE,
-  End: Key.END,
-  PageDown: Key.PAGE_DOWN,
-
-  // Arrow keys
-  ArrowRight: Key.ARROW_RIGHT,
-  ArrowLeft: Key.ARROW_LEFT,
-  ArrowDown: Key.ARROW_DOWN,
-  ArrowUp: Key.ARROW_UP,
-
-  // Keypad
-  NumLock: Key.NUM_LOCK,
-  NumpadDivide: Key.NUMPAD_DIVIDE,
-  NumpadMultiply: Key.NUMPAD_MULTIPLY,
-  NumpadSubtract: Key.NUMPAD_SUBTRACT,
-  NumpadAdd: Key.NUMPAD_ADD,
-  NumpadEnter: Key.NUMPAD_ENTER,
-  Numpad1: Key.NUMPAD_1,
-  Numpad2: Key.NUMPAD_2,
-  Numpad3: Key.NUMPAD_3,
-  Numpad4: Key.NUMPAD_4,
-  Numpad5: Key.NUMPAD_5,
-  Numpad6: Key.NUMPAD_6,
-  Numpad7: Key.NUMPAD_7,
-  Numpad8: Key.NUMPAD_8,
-  Numpad9: Key.NUMPAD_9,
-  Numpad0: Key.NUMPAD_0,
-  NumpadDecimal: Key.NUMPAD_DECIMAL,
-
-  // International
-  IntlBackslash: Key.INTL_BACKSLASH,
-  ContextMenu: Key.CONTEXT_MENU,
-
-  // Additional function keys
-  F13: Key.F13,
-  F14: Key.F14,
-  F15: Key.F15,
-  F16: Key.F16,
-  F17: Key.F17,
-  F18: Key.F18,
-  F19: Key.F19,
-  F20: Key.F20,
-  F21: Key.F21,
-  F22: Key.F22,
-  F23: Key.F23,
-  F24: Key.F24,
-};
-
-/**
- * InputHandler class
- * Attaches keyboard event listeners to a container and converts
- * keyboard events to terminal input data
- */
 /**
  * Mouse tracking configuration
  */
@@ -195,35 +60,43 @@ export interface MouseTrackingConfig {
  */
 export type InputSource = 'keyboard' | 'mouse';
 
+/** What an {@link InputHandler} reports to, and reads from, the terminal it serves. */
+export interface InputHandlerOptions {
+  /** Input for the pty, as text (`ptyString`), and where it came from. */
+  readonly onData: (data: string, source: InputSource) => void;
+  /** The engine terminal keys are encoded for, its modes and kitty flags; null while there is none. */
+  readonly terminal: () => EngineTerminal | null;
+  /** What the platform's modifiers mean, read for each key so a changed option applies at once. */
+  readonly platform: () => KeyboardPlatform;
+  /** Every keydown, before anything else handles it (xterm.js's `onKey`). */
+  readonly onKey?: (event: IKeyEvent) => void;
+  /** Return true to take a keydown from the terminal; it is then `preventDefault`ed and goes nowhere else. */
+  readonly customKeyEventHandler?: (event: KeyboardEvent) => boolean;
+  /** Every paste the browser delivers (the paste event, a keyboard's `insertFromPaste`), for the engine's paste. */
+  readonly onPaste?: (text: string) => void;
+  /** The element that receives text input and composition: the terminal's textarea. */
+  readonly inputElement?: HTMLElement;
+  /** Mouse reports. Without it no mouse event is reported. */
+  readonly mouse?: MouseTrackingConfig;
+}
+
 export class InputHandler {
-  private encoder: KeyEncoder;
-  /** Engine mouse encoder (`vt/mouse.ts`) — replaces hand-rolled SGR/X10 encoding. */
-  private mouseEncoder: MouseEncoder;
-  private container: HTMLElement;
-  private inputElement?: HTMLElement;
-  private onDataCallback: (data: string, source: InputSource) => void;
-  private onBellCallback: () => void;
-  private onKeyCallback?: (keyEvent: IKeyEvent) => void;
+  private readonly encoder: KeyEncoder;
+  /** Engine mouse encoder (`vt/mouse.ts`). */
+  private readonly mouseEncoder: MouseEncoder;
+  private readonly container: HTMLElement;
+  private readonly options: InputHandlerOptions;
   private customKeyEventHandler?: (event: KeyboardEvent) => boolean;
-  private getModeCallback?: (mode: number) => boolean;
-  private onPasteCallback?: (text: string) => void;
-  private mouseConfig?: MouseTrackingConfig;
-  private keydownListener: ((e: KeyboardEvent) => void) | null = null;
-  private keypressListener: ((e: KeyboardEvent) => void) | null = null;
-  private pasteListener: ((e: ClipboardEvent) => void) | null = null;
-  private beforeInputListener: ((e: InputEvent) => void) | null = null;
-  private compositionStartListener: ((e: CompositionEvent) => void) | null = null;
-  private compositionUpdateListener: ((e: CompositionEvent) => void) | null = null;
-  private compositionEndListener: ((e: CompositionEvent) => void) | null = null;
-  private mousedownListener: ((e: MouseEvent) => void) | null = null;
-  private mouseupListener: ((e: MouseEvent) => void) | null = null;
-  private mousemoveListener: ((e: MouseEvent) => void) | null = null;
-  private wheelListener: ((e: WheelEvent) => void) | null = null;
+  private readonly listeners: Array<[EventTarget, string, EventListener, AddEventListenerOptions?]> = [];
+  /** The layout the Keyboard Map API reported when the terminal last gained focus. */
+  private layout: KeyboardLayout = UNKNOWN_LAYOUT;
+  /** The `*_SIDE` bits of the modifier keys held on the right. */
+  private sides = 0;
+  /** Keys whose press the terminal took: only they send a release. */
+  private readonly pressed = new Set<string>();
   private isComposing = false;
   private isDisposed = false;
-  private mouseButtonsPressed = 0; // Track which buttons are pressed for motion reporting
-  private lastKeyDownData: string | null = null;
-  private lastKeyDownTime = 0;
+  private mouseButtonsPressed = 0; // Track which buttons are pressed for motion reports
   private lastPasteData: string | null = null;
   private lastPasteTime = 0;
   private lastPasteSource: 'paste' | 'beforeinput' | null = null;
@@ -234,43 +107,16 @@ export class InputHandler {
   private static readonly BEFORE_INPUT_IGNORE_MS = 100;
 
   /**
-   * Create a new InputHandler
-   * @param ghostty - Ghostty instance (for creating KeyEncoder)
-   * @param container - DOM element to attach listeners to
-   * @param onData - Receives input bound for the pty (escape sequences and text) and where it came from
-   * @param onBell - Callback for bell/beep event
-   * @param onKey - Optional callback for raw key events
-   * @param customKeyEventHandler - Optional custom key event handler
-   * @param getMode - Optional callback to query terminal mode state (for application cursor mode)
-   * @param onPaste - Receives every paste the browser delivers (the paste event, a keyboard's insertFromPaste) for the engine
-   * @param inputElement - Optional input element for beforeinput events
-   * @param mouseConfig - Optional mouse tracking configuration
+   * @param ghostty - The engine, for its key and mouse encoders
+   * @param container - The element that receives keyboard, composition and mouse events
+   * @param options - Where input goes and what it is encoded for
    */
-  constructor(
-    ghostty: Ghostty,
-    container: HTMLElement,
-    onData: (data: string, source: InputSource) => void,
-    onBell: () => void,
-    onKey?: (keyEvent: IKeyEvent) => void,
-    customKeyEventHandler?: (event: KeyboardEvent) => boolean,
-    getMode?: (mode: number) => boolean,
-    onPaste?: (text: string) => void,
-    inputElement?: HTMLElement,
-    mouseConfig?: MouseTrackingConfig
-  ) {
+  constructor(ghostty: Ghostty, container: HTMLElement, options: InputHandlerOptions) {
     this.encoder = ghostty.createKeyEncoder();
     this.mouseEncoder = ghostty.createMouseEncoder();
     this.container = container;
-    this.inputElement = inputElement;
-    this.onDataCallback = onData;
-    this.onBellCallback = onBell;
-    this.onKeyCallback = onKey;
-    this.customKeyEventHandler = customKeyEventHandler;
-    this.getModeCallback = getMode;
-    this.onPasteCallback = onPaste;
-    this.mouseConfig = mouseConfig;
-
-    // Attach event listeners
+    this.options = options;
+    this.customKeyEventHandler = options.customKeyEventHandler;
     this.attach();
   }
 
@@ -281,296 +127,119 @@ export class InputHandler {
     this.customKeyEventHandler = handler;
   }
 
-  /**
-   * Attach keyboard event listeners to container
-   */
+  private listen<E extends Event>(target: EventTarget, type: string, listener: (event: E) => void, options?: AddEventListenerOptions): void {
+    const bound = listener.bind(this) as EventListener;
+    target.addEventListener(type, bound, options);
+    this.listeners.push([target, type, bound, options]);
+  }
+
   private attach(): void {
     // Make container focusable so it can receive keyboard events (browser only)
-    if (
-      typeof this.container.hasAttribute === 'function' &&
-      typeof this.container.setAttribute === 'function'
-    ) {
-      if (!this.container.hasAttribute('tabindex')) {
-        this.container.setAttribute('tabindex', '0');
-      }
-
-      // Add visual focus indication (only if style exists - for browser environments)
-      if (this.container.style) {
-        this.container.style.outline = 'none'; // Remove default outline
-      }
+    if (typeof this.container.hasAttribute === 'function' && typeof this.container.setAttribute === 'function') {
+      if (!this.container.hasAttribute('tabindex')) this.container.setAttribute('tabindex', '0');
+      if (this.container.style) this.container.style.outline = 'none';
     }
 
-    this.keydownListener = this.handleKeyDown.bind(this);
-    this.container.addEventListener('keydown', this.keydownListener);
-
-    this.pasteListener = this.handlePaste.bind(this);
-    this.container.addEventListener('paste', this.pasteListener);
-    if (this.inputElement && this.inputElement !== this.container) {
-      this.inputElement.addEventListener('paste', this.pasteListener);
-    }
-
-    if (this.inputElement) {
-      this.beforeInputListener = this.handleBeforeInput.bind(this);
-      this.inputElement.addEventListener('beforeinput', this.beforeInputListener);
-    }
-
-    this.compositionStartListener = this.handleCompositionStart.bind(this);
-    this.container.addEventListener('compositionstart', this.compositionStartListener);
-
-    this.compositionUpdateListener = this.handleCompositionUpdate.bind(this);
-    this.container.addEventListener('compositionupdate', this.compositionUpdateListener);
-
-    this.compositionEndListener = this.handleCompositionEnd.bind(this);
-    this.container.addEventListener('compositionend', this.compositionEndListener);
-
-    // Mouse event listeners (for terminal mouse tracking)
-    this.mousedownListener = this.handleMouseDown.bind(this);
-    this.container.addEventListener('mousedown', this.mousedownListener);
-
-    this.mouseupListener = this.handleMouseUp.bind(this);
-    this.container.addEventListener('mouseup', this.mouseupListener);
-
-    this.mousemoveListener = this.handleMouseMove.bind(this);
-    this.container.addEventListener('mousemove', this.mousemoveListener);
-
-    this.wheelListener = this.handleWheel.bind(this);
-    this.container.addEventListener('wheel', this.wheelListener, { passive: false });
+    const input = this.options.inputElement;
+    this.listen(this.container, 'keydown', this.handleKeyDown);
+    this.listen(this.container, 'keyup', this.handleKeyUp);
+    this.listen(this.container, 'focusin', this.handleFocusIn);
+    this.listen(this.container, 'focusout', this.handleFocusOut);
+    this.listen(this.container, 'paste', this.handlePaste);
+    if (input && input !== this.container) this.listen(input, 'paste', this.handlePaste);
+    if (input) this.listen(input, 'beforeinput', this.handleBeforeInput);
+    this.listen(this.container, 'compositionstart', this.handleCompositionStart);
+    this.listen(this.container, 'compositionend', this.handleCompositionEnd);
+    this.listen(this.container, 'mousedown', this.handleMouseDown);
+    this.listen(this.container, 'mouseup', this.handleMouseUp);
+    this.listen(this.container, 'mousemove', this.handleMouseMove);
+    this.refreshLayout();
   }
 
-  /**
-   * Map KeyboardEvent.code to USB HID Key enum value
-   * @param code - KeyboardEvent.code value
-   * @returns Key enum value or null if unmapped
-   */
-  private mapKeyCode(code: string): Key | null {
-    return KEY_MAP[code] ?? null;
+  /** Read the layout again: the person may have switched it while the terminal was not focused. */
+  private refreshLayout(): void {
+    void readKeyboardLayout(globalThis.navigator).then((layout) => {
+      if (!this.isDisposed) this.layout = layout;
+    });
   }
 
-  /**
-   * Extract modifier flags from KeyboardEvent
-   * @param event - KeyboardEvent
-   * @returns Mods flags
-   */
-  private extractModifiers(event: KeyboardEvent): Mods {
-    let mods = Mods.NONE;
-
-    if (event.shiftKey) mods |= Mods.SHIFT;
-    if (event.ctrlKey) mods |= Mods.CTRL;
-    if (event.altKey) mods |= Mods.ALT;
-    if (event.metaKey) mods |= Mods.SUPER;
-
-    // Note: CapsLock and NumLock are not in KeyboardEvent modifiers
-    // They would need to be tracked separately if needed
-    // For now, we don't set CAPSLOCK or NUMLOCK flags
-
-    return mods;
+  private handleFocusIn(): void {
+    this.refreshLayout();
   }
 
-  /**
-   * Check if this is a printable character with no special modifiers
-   * @param event - KeyboardEvent
-   * @returns true if printable character
-   */
-  private isPrintableCharacter(event: KeyboardEvent): boolean {
-    // If Ctrl, Alt, or Meta (Cmd on Mac) is pressed, it's not a simple printable character
-    // Exception: AltGr (Ctrl+Alt on some keyboards) can produce printable characters
-    if (event.ctrlKey && !event.altKey) return false;
-    if (event.altKey && !event.ctrlKey) return false;
-    if (event.metaKey) return false; // Cmd key on Mac
-
-    // If key produces a single printable character
-    return event.key.length === 1;
+  /** Keys released while the terminal is not focused never send keyup to it, so nothing is held any more. */
+  private handleFocusOut(): void {
+    this.sides = 0;
+    this.pressed.clear();
   }
 
-  /**
-   * Handle keydown event
-   * @param event - KeyboardEvent
-   */
+  /** Track which side each held modifier is on, for `macOptionIsMeta: 'left' | 'right'`. */
+  private trackSide(event: KeyboardEvent, down: boolean): void {
+    const side = sideOf(event.code);
+    if (side) this.sides = down ? this.sides | side : this.sides & ~side;
+  }
+
   private handleKeyDown(event: KeyboardEvent): void {
     if (this.isDisposed) return;
+    this.trackSide(event, true);
 
-    // Ignore keydown events during composition
-    // Note: Some browsers send keyCode 229 for all keys during composition
-    if (this.isComposing || event.isComposing || event.keyCode === 229) {
-      return;
-    }
+    // While composing, keys are the input method's; the text arrives with compositionend.
+    if (this.isComposing) return;
 
-    // Emit onKey event first (before any processing)
-    if (this.onKeyCallback) {
-      this.onKeyCallback({ key: event.key, domEvent: event });
-    }
+    this.options.onKey?.({ key: event.key, domEvent: event });
 
-    // Check custom key event handler
-    if (this.customKeyEventHandler) {
-      const handled = this.customKeyEventHandler(event);
-      if (handled) {
-        // Custom handler consumed the event
-        event.preventDefault();
-        return;
-      }
-    }
-
-    // Allow Ctrl+V and Cmd+V to trigger paste event (don't preventDefault)
-    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyV') {
-      // Let the browser's native paste event fire
-      return;
-    }
-
-    // Cmd+C copies on macOS: the browser's copy event fires and the selection fills it (selection.ts).
-    // Ctrl+C sends the interrupt (0x03) on every platform.
-    if (event.metaKey && event.code === 'KeyC') {
-      return;
-    }
-
-    // For printable characters without modifiers, send the character directly
-    // This handles: a-z, A-Z (with shift), 0-9, punctuation, etc.
-    if (this.isPrintableCharacter(event)) {
+    if (this.customKeyEventHandler?.(event)) {
       event.preventDefault();
-      this.onDataCallback(event.key, 'keyboard');
-      this.recordKeyDownData(event.key);
       return;
     }
 
-    // Map the physical key code
-    const key = this.mapKeyCode(event.code);
-    if (key === null) {
-      // Unknown key - ignore it
-      return;
-    }
+    const platform = this.options.platform();
+    if (browserKeeps(event, platform)) return;
 
-    // Extract modifiers
-    const mods = this.extractModifiers(event);
+    const keyEvent = keyEventOf(event, event.repeat ? KeyAction.REPEAT : KeyAction.PRESS, {
+      platform,
+      layout: this.layout,
+      sides: this.sides,
+    });
+    // An input method or a dead key has it.
+    if (!keyEvent) return;
 
-    // Handle simple special keys that produce standard sequences
-    if (mods === Mods.NONE || mods === Mods.SHIFT) {
-      let simpleOutput: string | null = null;
-
-      switch (key) {
-        case Key.ENTER:
-          simpleOutput = '\r'; // Carriage return
-          break;
-        case Key.TAB:
-          if (mods === Mods.SHIFT) {
-            simpleOutput = '\x1b[Z'; // Backtab
-          } else {
-            simpleOutput = '\t'; // Tab
-          }
-          break;
-        case Key.BACKSPACE:
-          simpleOutput = '\x7F'; // DEL (most terminals use 0x7F for backspace)
-          break;
-        case Key.ESCAPE:
-          simpleOutput = '\x1B'; // ESC
-          break;
-        // Arrow keys are handled by the encoder (respects application cursor mode)
-        // Navigation keys
-        case Key.HOME:
-          simpleOutput = '\x1B[H';
-          break;
-        case Key.END:
-          simpleOutput = '\x1B[F';
-          break;
-        case Key.INSERT:
-          simpleOutput = '\x1B[2~';
-          break;
-        case Key.DELETE:
-          simpleOutput = '\x1B[3~';
-          break;
-        case Key.PAGE_UP:
-          simpleOutput = '\x1B[5~';
-          break;
-        case Key.PAGE_DOWN:
-          simpleOutput = '\x1B[6~';
-          break;
-        // Function keys
-        case Key.F1:
-          simpleOutput = '\x1BOP';
-          break;
-        case Key.F2:
-          simpleOutput = '\x1BOQ';
-          break;
-        case Key.F3:
-          simpleOutput = '\x1BOR';
-          break;
-        case Key.F4:
-          simpleOutput = '\x1BOS';
-          break;
-        case Key.F5:
-          simpleOutput = '\x1B[15~';
-          break;
-        case Key.F6:
-          simpleOutput = '\x1B[17~';
-          break;
-        case Key.F7:
-          simpleOutput = '\x1B[18~';
-          break;
-        case Key.F8:
-          simpleOutput = '\x1B[19~';
-          break;
-        case Key.F9:
-          simpleOutput = '\x1B[20~';
-          break;
-        case Key.F10:
-          simpleOutput = '\x1B[21~';
-          break;
-        case Key.F11:
-          simpleOutput = '\x1B[23~';
-          break;
-        case Key.F12:
-          simpleOutput = '\x1B[24~';
-          break;
-      }
-
-      if (simpleOutput !== null) {
-        event.preventDefault();
-        this.onDataCallback(simpleOutput, 'keyboard');
-        this.recordKeyDownData(simpleOutput);
-        return;
-      }
-    }
-
-    // Determine action (we only care about PRESS for now, not RELEASE or REPEAT)
-    const action = KeyAction.PRESS;
-
-    // For non-printable keys or keys with modifiers, encode using Ghostty
-    try {
-      // Sync encoder options with terminal mode state
-      // Mode 1 (DECCKM) controls whether arrow keys send CSI or SS3 sequences
-      if (this.getModeCallback) {
-        const appCursorMode = this.getModeCallback(1);
-        this.encoder.setOption(KeyEncoderOption.CURSOR_KEY_APPLICATION, appCursorMode);
-      }
-
-      // For letter/number keys, even with modifiers, pass the base character
-      // This helps the encoder produce correct control sequences (e.g., Ctrl+A = 0x01)
-      // For special keys (Enter, Arrow keys, etc.), don't pass utf8
-      const utf8 =
-        event.key.length === 1 && event.key.charCodeAt(0) < 128
-          ? event.key.toLowerCase() // Use lowercase for consistency
-          : undefined;
-
-      const encoded = this.encoder.encode({
-        action,
-        key,
-        mods,
-        utf8,
-      });
-
-      const data = ptyString(encoded);
-
-      // Prevent default browser behavior
+    if (this.send(keyEvent)) {
+      // Taking the keydown also keeps the browser from firing beforeinput for it.
       event.preventDefault();
       event.stopPropagation();
-
-      // Emit the data
-      if (data.length > 0) {
-        this.onDataCallback(data, 'keyboard');
-        this.recordKeyDownData(data);
-      }
-    } catch (error) {
-      // Encoding failed - log but don't crash
-      console.warn('Failed to encode key:', event.code, error);
+      this.pressed.add(event.code);
     }
+  }
+
+  private handleKeyUp(event: KeyboardEvent): void {
+    if (this.isDisposed) return;
+    this.trackSide(event, false);
+    if (!this.pressed.delete(event.code)) return;
+    const keyEvent = keyEventOf(event, KeyAction.RELEASE, {
+      platform: this.options.platform(),
+      layout: this.layout,
+      sides: this.sides,
+    });
+    if (keyEvent && this.send(keyEvent)) event.preventDefault();
+  }
+
+  /**
+   * Encode a key event for the terminal as it is now and send what it gives: nothing for a release the program did not
+   * ask for. False when there is no terminal or the encoder refused the event, so the browser keeps the key.
+   */
+  private send(keyEvent: KeyEvent): boolean {
+    const terminal = this.options.terminal();
+    if (!terminal) return false;
+    let bytes: Uint8Array;
+    try {
+      bytes = this.encoder.encodeFor(terminal, keyEvent);
+    } catch (error) {
+      console.warn('browser-terminal: the key encoder refused a key', keyEvent, error);
+      return false;
+    }
+    if (bytes.length > 0) this.options.onData(ptyString(bytes), 'keyboard');
+    return true;
   }
 
   /**
@@ -602,13 +271,13 @@ export class InputHandler {
       return;
     }
 
-    this.onPasteCallback?.(text);
+    this.options.onPaste?.(text);
     this.recordPasteData(text, 'paste');
   }
 
   /**
-   * Handle beforeinput event (mobile/IME input)
-   * @param event - InputEvent
+   * Text input that did not come from a key the terminal took: a mobile keyboard, dictation, an emoji picker. A key the
+   * terminal took was `preventDefault`ed, so no `beforeinput` follows it.
    */
   private handleBeforeInput(event: InputEvent): void {
     if (this.isDisposed) return;
@@ -647,7 +316,7 @@ export class InputHandler {
         }
         event.preventDefault();
         event.stopPropagation();
-        this.onPasteCallback?.(data);
+        this.options.onPaste?.(data);
         this.recordPasteData(data, 'beforeinput');
         return;
       default:
@@ -655,12 +324,6 @@ export class InputHandler {
     }
 
     if (!output) {
-      return;
-    }
-
-    if (this.shouldIgnoreBeforeInput(output)) {
-      event.preventDefault();
-      event.stopPropagation();
       return;
     }
 
@@ -672,33 +335,17 @@ export class InputHandler {
 
     event.preventDefault();
     event.stopPropagation();
-    this.onDataCallback(output, 'keyboard');
+    this.options.onData(output, 'keyboard');
     if (data) {
       this.recordBeforeInputData(data);
     }
   }
 
-  /**
-   * Handle compositionstart event
-   */
   private handleCompositionStart(_event: CompositionEvent): void {
     if (this.isDisposed) return;
     this.isComposing = true;
   }
 
-  /**
-   * Handle compositionupdate event
-   */
-  private handleCompositionUpdate(_event: CompositionEvent): void {
-    if (this.isDisposed) return;
-    // We could track the current composition string here if we wanted to
-    // display it in a custom way, but for now we rely on the browser's
-    // input method editor UI.
-  }
-
-  /**
-   * Handle compositionend event
-   */
   private handleCompositionEnd(event: CompositionEvent): void {
     if (this.isDisposed) return;
     this.isComposing = false;
@@ -709,7 +356,7 @@ export class InputHandler {
         this.cleanupCompositionTextNodes();
         return;
       }
-      this.onDataCallback(data, 'keyboard');
+      this.options.onData(data, 'keyboard');
       this.recordCompositionData(data);
     }
 
@@ -720,9 +367,8 @@ export class InputHandler {
    * Cleanup text nodes in container after composition
    */
   private cleanupCompositionTextNodes(): void {
-    // Cleanup text nodes in container (fix for duplicate text display)
-    // When the container is contenteditable, the browser might insert text nodes
-    // upon composition end. We need to remove them to prevent duplicate display.
+    // When the container is contenteditable, the browser might insert text nodes upon composition end. Remove them to
+    // prevent duplicate display.
     if (this.container && this.container.childNodes) {
       for (let i = this.container.childNodes.length - 1; i >= 0; i--) {
         const node = this.container.childNodes[i];
@@ -746,15 +392,14 @@ export class InputHandler {
    * suppression (`input/mouse_encode.zig`).
    */
   private surfacePixels(event: MouseEvent): { x: number; y: number } | null {
-    if (!this.mouseConfig) return null;
-    return this.mouseConfig.gridPoint(event.clientX, event.clientY);
+    if (!this.options.mouse) return null;
+    return this.options.mouse.gridPoint(event.clientX, event.clientY);
   }
 
   /**
    * Build the `GhosttyMods` bitmask for a mouse event. Same layout as key
    * mods (`key.h`); the *engine* translates these into the protocol's wire
-   * bits (shift+4 / meta+8 / ctrl+16) — the old hand-rolled encoder baked
-   * the wire bits directly and silently dropped Alt.
+   * bits (shift+4 / meta+8 / ctrl+16).
    */
   private getMouseMods(event: MouseEvent): Mods {
     let mods = Mods.NONE;
@@ -795,13 +440,14 @@ export class InputHandler {
    * dedup, out-of-viewport) — `encode()` returns `null` for "don't send".
    */
   private sendMouseEvent(input: MouseEventInput): void {
-    const terminalHandle = this.mouseConfig?.getTerminalHandle();
-    if (terminalHandle === undefined) return;
+    const mouse = this.options.mouse;
+    const terminalHandle = mouse?.getTerminalHandle();
+    if (!mouse || terminalHandle === undefined) return;
 
     this.mouseEncoder.syncFromTerminal(terminalHandle);
 
-    const dims = this.mouseConfig!.getCellDimensions();
-    const screen = this.mouseConfig!.getScreenSize();
+    const dims = mouse.getCellDimensions();
+    const screen = mouse.getScreenSize();
     if (dims.width <= 0 || dims.height <= 0) return;
     this.mouseEncoder.setSize({
       screenWidth: Math.max(1, Math.round(screen.width)),
@@ -812,15 +458,16 @@ export class InputHandler {
     this.mouseEncoder.setAnyButtonPressed(this.mouseButtonsPressed !== 0);
 
     const report = this.mouseEncoder.encode(input);
-    if (report) this.onDataCallback(ptyString(report), 'mouse');
+    if (report) this.options.onData(ptyString(report), 'mouse');
   }
 
-  /**
-   * Handle mousedown event
-   */
+  private tracksMouse(event: MouseEvent): boolean {
+    return mouseGoesToProgram(event, this.options.mouse?.hasMouseTracking() ?? false);
+  }
+
   private handleMouseDown(event: MouseEvent): void {
     if (this.isDisposed) return;
-    if (!mouseGoesToProgram(event, this.mouseConfig?.hasMouseTracking() ?? false)) return;
+    if (!this.tracksMouse(event)) return;
 
     const pos = this.surfacePixels(event);
     if (!pos) return;
@@ -831,25 +478,16 @@ export class InputHandler {
     // Track pressed buttons for motion reports (browser button index bits)
     this.mouseButtonsPressed |= 1 << event.button;
 
-    this.sendMouseEvent({
-      action: MouseAction.PRESS,
-      button,
-      mods: this.getMouseMods(event),
-      x: pos.x,
-      y: pos.y,
-    });
+    this.sendMouseEvent({ action: MouseAction.PRESS, button, mods: this.getMouseMods(event), x: pos.x, y: pos.y });
 
     // No preventDefault: the press still focuses the terminal. The selection leaves it alone (pointer.ts).
   }
 
-  /**
-   * Handle mouseup event
-   */
   private handleMouseUp(event: MouseEvent): void {
     if (this.isDisposed) return;
     // Clear the button first, whoever the release goes to, so ANY_BUTTON_PRESSED stays true to the hardware.
     this.mouseButtonsPressed &= ~(1 << event.button);
-    if (!mouseGoesToProgram(event, this.mouseConfig?.hasMouseTracking() ?? false)) return;
+    if (!this.tracksMouse(event)) return;
 
     const pos = this.surfacePixels(event);
     if (!pos) return;
@@ -859,27 +497,17 @@ export class InputHandler {
 
     // Releases are always reported regardless of position (mouse_encode.zig);
     // legacy formats encode release as button 3 — the engine handles both.
-    this.sendMouseEvent({
-      action: MouseAction.RELEASE,
-      button,
-      mods: this.getMouseMods(event),
-      x: pos.x,
-      y: pos.y,
-    });
+    this.sendMouseEvent({ action: MouseAction.RELEASE, button, mods: this.getMouseMods(event), x: pos.x, y: pos.y });
   }
 
   /**
-   * Handle mousemove event
-   *
-   * Motion filtering lives in the engine (`shouldReport`,
-   * input/mouse_encode.zig): normal mode (1000) reports no motion, button
-   * mode (1002) requires a held button (via `OPT_ANY_BUTTON_PRESSED`), any
-   * mode (1003) reports all — plus same-cell dedup via `OPT_TRACK_LAST_CELL`.
-   * No JS-side mode queries needed.
+   * Motion filtering lives in the engine (`shouldReport`, input/mouse_encode.zig): normal mode (1000) reports no
+   * motion, button mode (1002) requires a held button (via `OPT_ANY_BUTTON_PRESSED`), any mode (1003) reports all,
+   * plus same-cell dedup via `OPT_TRACK_LAST_CELL`.
    */
   private handleMouseMove(event: MouseEvent): void {
     if (this.isDisposed) return;
-    if (!mouseGoesToProgram(event, this.mouseConfig?.hasMouseTracking() ?? false)) return;
+    if (!this.tracksMouse(event)) return;
 
     const pos = this.surfacePixels(event);
     if (!pos) return;
@@ -895,36 +523,20 @@ export class InputHandler {
   }
 
   /**
-   * Handle wheel event (scroll)
+   * Report a wheel's rows to the program as Ghostty does (`scrollCallback`, `src/Surface.zig`): one button 4 or 5
+   * press per row, up or down, and one button 6 or 7 press per column, left or right, at the pointer. The terminal
+   * decides that the wheel goes to the program and how many rows it moved (`domain/wheel.ts`).
    */
-  private handleWheel(event: WheelEvent): void {
+  reportWheel(event: WheelEvent, rows: number, columns: number): void {
     if (this.isDisposed) return;
-    if (!this.mouseConfig?.hasMouseTracking()) return;
-
     const pos = this.surfacePixels(event);
     if (!pos) return;
-
-    // Wheel = buttons four/five (engine encodes as 64/65 per xterm ctlseqs)
-    const button = event.deltaY < 0 ? MouseButton.FOUR : MouseButton.FIVE;
-
-    this.sendMouseEvent({
-      action: MouseAction.PRESS,
-      button,
-      mods: this.getMouseMods(event),
-      x: pos.x,
-      y: pos.y,
-    });
-
-    // Prevent default scrolling when mouse tracking is active
-    event.preventDefault();
-  }
-
-  /**
-   * Record keydown data for beforeinput de-duplication
-   */
-  private recordKeyDownData(data: string): void {
-    this.lastKeyDownData = data;
-    this.lastKeyDownTime = this.getNow();
+    const mods = this.getMouseMods(event);
+    const press = (button: MouseButton, count: number) => {
+      for (let i = 0; i < count; i++) this.sendMouseEvent({ action: MouseAction.PRESS, button, mods, x: pos.x, y: pos.y });
+    };
+    press(rows < 0 ? MouseButton.FOUR : MouseButton.FIVE, Math.abs(rows));
+    press(columns < 0 ? MouseButton.SIX : MouseButton.SEVEN, Math.abs(columns));
   }
 
   /**
@@ -934,21 +546,6 @@ export class InputHandler {
     this.lastPasteData = data;
     this.lastPasteTime = this.getNow();
     this.lastPasteSource = source;
-  }
-
-  /**
-   * Check if beforeinput should be ignored due to a recent keydown
-   */
-  private shouldIgnoreBeforeInput(data: string): boolean {
-    if (!this.lastKeyDownData) {
-      return false;
-    }
-    const now = this.getNow();
-    const isDuplicate =
-      now - this.lastKeyDownTime < InputHandler.BEFORE_INPUT_IGNORE_MS &&
-      this.lastKeyDownData === data;
-    this.lastKeyDownData = null;
-    return isDuplicate;
   }
 
   /**
@@ -1035,70 +632,10 @@ export class InputHandler {
    */
   dispose(): void {
     if (this.isDisposed) return;
-
-    if (this.keydownListener) {
-      this.container.removeEventListener('keydown', this.keydownListener);
-      this.keydownListener = null;
-    }
-
-    if (this.keypressListener) {
-      this.container.removeEventListener('keypress', this.keypressListener);
-      this.keypressListener = null;
-    }
-
-    if (this.pasteListener) {
-      this.container.removeEventListener('paste', this.pasteListener);
-      if (this.inputElement && this.inputElement !== this.container) {
-        this.inputElement.removeEventListener('paste', this.pasteListener);
-      }
-      this.pasteListener = null;
-    }
-
-    if (this.beforeInputListener && this.inputElement) {
-      this.inputElement.removeEventListener('beforeinput', this.beforeInputListener);
-      this.beforeInputListener = null;
-    }
-
-    if (this.compositionStartListener) {
-      this.container.removeEventListener('compositionstart', this.compositionStartListener);
-      this.compositionStartListener = null;
-    }
-
-    if (this.compositionUpdateListener) {
-      this.container.removeEventListener('compositionupdate', this.compositionUpdateListener);
-      this.compositionUpdateListener = null;
-    }
-
-    if (this.compositionEndListener) {
-      this.container.removeEventListener('compositionend', this.compositionEndListener);
-      this.compositionEndListener = null;
-    }
-
-    if (this.mousedownListener) {
-      this.container.removeEventListener('mousedown', this.mousedownListener);
-      this.mousedownListener = null;
-    }
-
-    if (this.mouseupListener) {
-      this.container.removeEventListener('mouseup', this.mouseupListener);
-      this.mouseupListener = null;
-    }
-
-    if (this.mousemoveListener) {
-      this.container.removeEventListener('mousemove', this.mousemoveListener);
-      this.mousemoveListener = null;
-    }
-
-    if (this.wheelListener) {
-      this.container.removeEventListener('wheel', this.wheelListener);
-      this.wheelListener = null;
-    }
-
-    // Free the WASM encoder handles. The KeyEncoder was historically never
-    // disposed here — a per-terminal-close handle leak in WASM memory.
+    for (const [target, type, listener, options] of this.listeners) target.removeEventListener(type, listener, options);
+    this.listeners.length = 0;
     this.encoder.dispose();
     this.mouseEncoder.dispose();
-
     this.isDisposed = true;
   }
 
