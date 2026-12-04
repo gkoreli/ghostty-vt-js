@@ -57,7 +57,7 @@ import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import { TerminalSelection } from './selection.ts';
 import { CompositionView } from './composition.ts';
 import { codepointWidth } from '../wasm/unicode.ts';
-import { keepScrollback } from '../wasm/terminal.ts';
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText } from '../wasm/terminal.ts';
 import { pasteIsSafe, pasteText, type PasteRequest } from '../wasm/paste.ts';
 import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
 import type { ILink, ILinkProvider } from './types.ts';
@@ -253,8 +253,11 @@ export class Terminal implements ITerminalCore {
     // Use provided Ghostty instance (for test isolation) or get module-level instance
     this.ghostty = options.ghostty ?? getGhostty();
 
-    // Create base options object with all defaults (excluding ghostty)
+    // Every option given, then the defaults (the engine instance is not an option to keep). Listing keys here dropped
+    // any option the list forgot, as padding, lineHeight and macOptionIsMeta were.
+    const { ghostty: _instance, ...given } = options;
     const baseOptions = {
+      ...given,
       cols: options.cols ?? 80,
       rows: options.rows ?? 24,
       cursorBlink: options.cursorBlink ?? false,
@@ -511,6 +514,7 @@ export class Terminal implements ITerminalCore {
         cols: this.cols,
         rows: this.rows,
         maxScrollback: this.options.scrollback,
+        graphemeWidthMethod: this.options.graphemeWidthMethod,
       });
       this.applyThemeToWasm();
       this.wasmTerm!.setTitleReport(this.options.titleReport);
@@ -932,6 +936,10 @@ export class Terminal implements ITerminalCore {
     this.wasmTerm = restored;
     // The snapshot brings the limits, theme and options of the terminal that made it; this one keeps its own.
     keepScrollback(this.ghostty!.exports, restored.handle, this.options.scrollback ?? 10000);
+    // This terminal's width method becomes the reset default; the mode itself stays as the program left it.
+    const graphemes = restored.getMode(VtModes.GRAPHEME_CLUSTER);
+    measureText(this.ghostty!.exports, restored.handle, this.options.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD);
+    restored.setMode(VtModes.GRAPHEME_CLUSTER, graphemes);
     this.applyThemeToWasm();
     restored.setTitleReport(this.options.titleReport);
     restored.resize(this.cols, this.rows, this.cellPixels());
@@ -1259,6 +1267,7 @@ export class Terminal implements ITerminalCore {
       cols: this.cols,
       rows: this.rows,
       maxScrollback: this.options.scrollback,
+      graphemeWidthMethod: this.options.graphemeWidthMethod,
     });
     this.applyThemeToWasm();
     this.wasmTerm!.setTitleReport(this.options.titleReport);

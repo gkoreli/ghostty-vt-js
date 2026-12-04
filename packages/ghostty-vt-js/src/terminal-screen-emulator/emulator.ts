@@ -99,10 +99,11 @@ export async function createTerminalScreen(
     columns = 80,
     rows = 24,
     maxScrollbackLines = 0,
+    graphemeWidthMethod,
   } = config;
 
   const { exports } = await instantiateEmulator();
-  const terminal = newTerminal(exports, columns, rows, maxScrollbackLines);
+  const terminal = newTerminal(exports, columns, rows, maxScrollbackLines, graphemeWidthMethod);
   // Before any write, so a snapshot taken between writes carries the input a write left unfinished.
   trackContinuation(exports, terminal);
 
