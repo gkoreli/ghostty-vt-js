@@ -16,5 +16,7 @@
 | [031](031-selection-search-paste-from-the-engine.md) | Accepted | Selection, search and paste from the engine |
 | [028.2](028.2-synchronized-output-frame-hold.md) | Accepted | Honor synchronized-output mode in the frame scheduler |
 | [032](032-input-widths-reattach-by-ghosttys-rules.md) | Accepted | Keyboard, wheel, IME, widths, reattach and many terminals by Ghostty's rules |
+| [033](033-headless-terminal-primitives.md) | Proposed | Headless terminals as primitives, with a domain model, for agents, servers and the browser |
+| [033.1](033.1-terminal-as-a-value-north-star.md) | Proposed | North star: the terminal session as a value that lives anywhere |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.
