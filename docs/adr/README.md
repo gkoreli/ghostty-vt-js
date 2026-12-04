@@ -18,5 +18,6 @@
 | [032](032-input-widths-reattach-by-ghosttys-rules.md) | Accepted | Keyboard, wheel, IME, widths, reattach and many terminals by Ghostty's rules |
 | [033](033-headless-terminal-primitives.md) | Proposed | Headless terminals as primitives, with a domain model, for agents, servers and the browser |
 | [033.1](033.1-terminal-as-a-value-north-star.md) | Proposed | North star: the terminal session as a value that lives anywhere |
+| [034](034-touch-by-the-platforms-gestures.md) | Accepted | Touch by the platforms' gestures, on the terminal's rules |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.
