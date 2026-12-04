@@ -42,7 +42,7 @@ import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../w
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.ts";
 import { newTerminal } from "../wasm/terminal.ts";
 import { check } from "../wasm/result.ts";
-import { decodeLatin1 } from "./encoding.ts";
+import { ptyString } from "./encoding.ts";
 import {
   CellWide,
   type GhosttyCell,
@@ -646,7 +646,7 @@ export class Terminal {
   // ─── Renderer-facing convenience ─────────────────────────────────────────────
   //
   // These methods convert the Ghostty-native APIs (RenderState, GridRef, modes)
-  // into the flat shapes that the canvas renderer/buffer/selection-manager
+  // into the flat shapes that the canvas renderer and the buffer API
   // already speak (`GhosttyCell[]`, `{x, y, visible}`, etc.). They are NOT
   // mirrors of any C function; each one cites the underlying calls.
 
@@ -791,7 +791,7 @@ export class Terminal {
     const ex = this.ghostty.exports;
     const event = focused ? GhosttyFocusEvent.GAINED : GhosttyFocusEvent.LOST;
     // Three bytes; the header's own example uses an 8-byte buffer.
-    return decodeLatin1(readOutput(ex, "ghostty_focus_encode", (buf, len, written) => ex.ghostty_focus_encode(event, buf, len, written), 8));
+    return ptyString(readOutput(ex, "ghostty_focus_encode", (buf, len, written) => ex.ghostty_focus_encode(event, buf, len, written), 8));
   }
 
   // ─── Scrollback (gridRef-backed) ─────────────────────────────────────────────

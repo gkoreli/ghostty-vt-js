@@ -82,22 +82,27 @@ test('grapheme sidecar + cell text', () => {
   assert.equal(frame.cellText(1), 'e\u0302\u0303');
 });
 
-test('inclusive single-line and multiline selection geometry', () => {
+test('inclusive single-line, multiline and rectangular selection geometry', () => {
   const frame = new GpuFrame();
+  frame.ensureSize(6, 5);
 
-  frame.selection = { startCol: 2, startRow: 1, endCol: 4, endRow: 1 };
+  frame.selection = { start: { x: 2, y: 1 }, end: { x: 4, y: 1 }, rectangle: false };
   assert.equal(frame.isSelected(1, 1), false);
   assert.equal(frame.isSelected(2, 1), true);
   assert.equal(frame.isSelected(4, 1), true, 'selection endpoints are inclusive');
   assert.equal(frame.isSelected(5, 1), false);
 
-  frame.selection = { startCol: 3, startRow: 1, endCol: 1, endRow: 3 };
+  frame.selection = { start: { x: 3, y: 1 }, end: { x: 1, y: 3 }, rectangle: false };
   assert.equal(frame.isSelected(2, 1), false);
-  assert.equal(frame.isSelected(3, 1), true, 'first row starts at startCol');
+  assert.equal(frame.isSelected(3, 1), true, 'first row starts at the start column');
   assert.equal(frame.isSelected(0, 2), true, 'middle rows are fully selected');
-  assert.equal(frame.isSelected(1, 3), true, 'last row ends at endCol');
+  assert.equal(frame.isSelected(5, 2), true, 'middle rows run to the last column');
+  assert.equal(frame.isSelected(1, 3), true, 'last row ends at the end column');
   assert.equal(frame.isSelected(2, 3), false);
   assert.equal(frame.isSelected(0, 4), false);
+
+  frame.selection = { start: { x: 3, y: 1 }, end: { x: 1, y: 3 }, rectangle: true };
+  assert.deepEqual([0, 1, 2, 3, 4].map((col) => frame.isSelected(col, 2)), [false, true, true, true, false], 'a block covers its columns on every row');
 
   frame.selection = null;
   assert.equal(frame.isSelected(3, 1), false);

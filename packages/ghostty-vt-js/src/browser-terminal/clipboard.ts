@@ -61,24 +61,27 @@ export function decideClipboardWrite(
 
   const decision = allow(request);
   if (decision === true) {
-    void commit(clipboard, request);
+    void writeToClipboard(clipboard, request.contents);
     return "success";
   }
   if (decision !== false) {
     void Promise.resolve(decision).then(
-      (allowed) => (allowed ? commit(clipboard, request) : undefined),
+      (allowed) => (allowed ? writeToClipboard(clipboard, request.contents) : undefined),
       (error: unknown) => console.warn("browser-terminal: allowClipboardWrite failed", error),
     );
   }
   return "denied";
 }
 
-/** Write every representation together: text alone through writeText, more through one ClipboardItem. */
-async function commit(clipboard: SystemClipboard, request: ClipboardWriteRequest): Promise<void> {
+/**
+ * Write every representation of one value together: text alone through writeText, more through one ClipboardItem,
+ * none as a clear. A failure is a warning: the program or the person has nobody else to tell.
+ */
+export async function writeToClipboard(clipboard: SystemClipboard, contents: readonly ClipboardContent[]): Promise<void> {
   try {
-    if (request.contents.length === 0) return await clipboard.writeText("");
-    if (request.contents.length === 1 && request.text !== null) return await clipboard.writeText(request.text);
-    const item = Object.fromEntries(request.contents.map((content) => {
+    if (contents.length === 0) return await clipboard.writeText("");
+    if (contents.length === 1 && essence(contents[0]!.mime) === "text/plain") return await clipboard.writeText(new TextDecoder().decode(contents[0]!.data));
+    const item = Object.fromEntries(contents.map((content) => {
       const type = essence(content.mime);
       return [type, new Blob([content.data as Uint8Array<ArrayBuffer>], { type })];
     }));

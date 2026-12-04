@@ -6,6 +6,8 @@
  * cell. The core converts a cluster to a string only when asking the atlas.
  */
 
+import { rangeColumns, type ScreenRange } from '../../../domain/screen-range.ts';
+
 export const GpuCellFlags = {
   BOLD: 1 << 0,
   ITALIC: 1 << 1,
@@ -24,12 +26,6 @@ export interface GpuCursor {
   visible: boolean;
 }
 
-export interface GpuSelection {
-  startCol: number;
-  startRow: number;
-  endCol: number;
-  endRow: number;
-}
 
 /** Packed little-endian RGBA, convenient for integer vertex attributes. */
 export function packRgba(r: number, g: number, b: number, a: number = 255): number {
@@ -74,7 +70,8 @@ export class GpuFrame {
   defaultBackground = packRgba(0, 0, 0);
   cursorColor = packRgba(255, 255, 255);
   cursor: GpuCursor = { x: 0, y: 0, visible: false };
-  selection: GpuSelection | null = null;
+  /** The selection with its rows counted from the frame's first row (ADR-031). */
+  selection: ScreenRange | null = null;
   selectionForeground = packRgba(0, 0, 0);
   selectionBackground = packRgba(212, 212, 212);
   cursorAccent = packRgba(0, 0, 0);
@@ -159,14 +156,8 @@ export class GpuFrame {
   }
 
   isSelected(col: number, row: number): boolean {
-    const selection = this.selection;
-    if (!selection || row < selection.startRow || row > selection.endRow) return false;
-    if (selection.startRow === selection.endRow) {
-      return col >= selection.startCol && col <= selection.endCol;
-    }
-    if (row === selection.startRow) return col >= selection.startCol;
-    if (row === selection.endRow) return col <= selection.endCol;
-    return true;
+    const columns = rangeColumns(this.selection, row, this.cols);
+    return columns !== null && col >= columns[0] && col <= columns[1];
   }
 
   private ensureGraphemeCapacity(required: number): void {

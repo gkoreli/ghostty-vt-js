@@ -66,6 +66,7 @@ export type {
   IDisposable,
   IEvent,
   IBufferRange,
+  SearchResults,
   IKeyEvent,
   IUnicodeVersionProvider,
 } from './interfaces.ts';
@@ -117,6 +118,7 @@ export type {
 
 export type { ProgressState, TerminalProgress } from './vt/progress.ts';
 export type { AllowClipboardWrite, ClipboardWriteRequest } from './clipboard.ts';
+export type { ScreenCell, ScreenRange } from '../domain/screen-range.ts';
 export type { ClipboardContent } from './vt/clipboard.ts';
 
 // ─── Opt-in themes (library defaults remain engine-neutral) ──────────────────
@@ -126,9 +128,8 @@ export { ggTheme, ggThemeLight } from '../themes/index.ts';
 export { CanvasRenderer, DEFAULT_FONT_FAMILY } from './renderer.ts';
 export type { RendererOptions, FontMetrics, IRenderable } from './renderer.ts';
 export { InputHandler } from './input-handler.ts';
+export type { InputSource } from './input-handler.ts';
 export { EventEmitter } from './event-emitter.ts';
-export { SelectionManager } from './selection-manager.ts';
-export type { SelectionCoordinates } from './selection-manager.ts';
 
 // ─── Addons ──────────────────────────────────────────────────────────────────
 // The old FitAddon is gone (the geometry-authority design): it was a second geometry authority that

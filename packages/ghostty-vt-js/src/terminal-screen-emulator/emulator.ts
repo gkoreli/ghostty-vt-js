@@ -31,10 +31,10 @@ import {
   GHOSTTY_FORMATTER_EXTRAS_NONE,
   GHOSTTY_FORMATTER_EXTRA_CURSOR,
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
-  GhosttyFormatterOption,
   GhosttyTerminalData,
 } from "../wasm/abi.ts";
-import { createHandle, getScalar, setScalar, takeAllocated, withMemory } from "../wasm/conventions.ts";
+import { getScalar, withMemory } from "../wasm/conventions.ts";
+import { formatTerminal } from "../wasm/formatter.ts";
 import { check } from "../wasm/result.ts";
 import { newTerminal } from "../wasm/terminal.ts";
 
@@ -57,42 +57,6 @@ const REPLAY_EXTRAS = GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PA
 function cursorPosition(exports: GhosttyExports, terminal: number): string {
   const read = (key: number) => getScalar(exports, "ghostty_terminal_get", "u16", (out) => exports.ghostty_terminal_get(terminal, key, out));
   return `\x1b[${read(GhosttyTerminalData.CURSOR_Y) + 1};${read(GhosttyTerminalData.CURSOR_X) + 1}H`;
-}
-
-// ─── Screen rendering ────────────────────────────────────────────────────────
-
-/** How one format call is asked: the `GHOSTTY_FORMATTER_OPT_*` values (`formatter.h`). */
-interface FormatRequest {
-  readonly format: number;
-  readonly unwrap: boolean;
-  readonly trim: boolean;
-  readonly extras: number;
-}
-
-/**
- * Format the terminal's active screen with Ghostty's formatter: create one for the terminal, set its options by key,
- * format into a buffer the library allocates, and free both.
- *
- * @throws {GhosttyError} If any call fails.
- */
-function formatScreen(exports: GhosttyExports, terminal: number, request: FormatRequest): string {
-  const formatter = createHandle(exports, "ghostty_formatter_terminal_new", (slot) => exports.ghostty_formatter_terminal_new(0, slot, terminal));
-  try {
-    const set = (option: number, type: "u32" | "bool", value: number | boolean) =>
-      setScalar(exports, "ghostty_formatter_set", type, value, (pointer) => exports.ghostty_formatter_set(formatter, option, pointer));
-    set(GhosttyFormatterOption.EMIT, "u32", request.format);
-    set(GhosttyFormatterOption.UNWRAP, "bool", request.unwrap);
-    set(GhosttyFormatterOption.TRIM, "bool", request.trim);
-    set(GhosttyFormatterOption.EXTRAS, "u32", request.extras);
-    const bytes = withMemory(exports, 8, (out) => {
-      check("ghostty_formatter_format_alloc", exports.ghostty_formatter_format_alloc(formatter, 0, out, out + 4));
-      const view = new DataView(exports.memory.buffer);
-      return takeAllocated(exports, view.getUint32(out, true), view.getUint32(out + 4, true));
-    });
-    return new TextDecoder().decode(bytes);
-  } finally {
-    exports.ghostty_formatter_free(formatter);
-  }
 }
 
 // ─── Factory ─────────────────────────────────────────────────────────────────
@@ -164,7 +128,7 @@ export async function createTerminalScreen(
     render(options?: RenderOptions | OutputFormat): string {
       assertAlive();
       const request: RenderOptions = typeof options === "object" ? options : { format: options ?? OutputFormat.PlainText };
-      return formatScreen(exports, terminal, {
+      return formatTerminal(exports, terminal, {
         format: request.format,
         unwrap: request.unwrapSoftWraps ?? false,
         trim: request.trimTrailingWhitespace ?? true,
@@ -175,7 +139,7 @@ export async function createTerminalScreen(
 
     replay(): string {
       assertAlive();
-      const state = formatScreen(exports, terminal, { format: OutputFormat.AnsiEscapes, unwrap: false, trim: true, extras: REPLAY_EXTRAS });
+      const state = formatTerminal(exports, terminal, { format: OutputFormat.AnsiEscapes, unwrap: false, trim: true, extras: REPLAY_EXTRAS });
       return `\x1bc${state}${cursorPosition(exports, terminal)}`;
     },
 

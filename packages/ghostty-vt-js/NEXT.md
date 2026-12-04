@@ -39,7 +39,7 @@ biggest visible gap (capability map: ❌).
 **Why:** cheap, unblocks real-app behaviors. vim/tmux use focus events
 (mode 1004) for autoread/redraw; OSC 52 lets TUIs set the clipboard
 (needs a UI consent story — see the paste-injection reference in
-`vt/paste.ts` for the threat-model mindset).
+`wasm/paste.ts` and docs/adr/031 for the threat-model mindset).
 
 - Focus: done (2026-12-04). `Terminal.focusReport()` in `ghostty.ts`,
   `focus.ts`, `test/focus-reporting.test.ts`.
@@ -50,9 +50,10 @@ biggest visible gap (capability map: ❌).
 
 ## 4. Test the DOM half of browser-terminal
 
-**Why:** everything platform-agnostic is tested (15 green), but renderer,
-input-handler, selection-manager, viewport-scroller, and scrollbar-overlay
-have zero automated coverage — they're exactly where regressions bit us
+**Why:** everything platform-agnostic is tested, but renderer, input-handler,
+the pointer half of `selection.ts`, viewport-scroller, and scrollbar-overlay
+have no automated coverage (the selection's engine half is,
+`test/engine-selection.test.ts`) — they're exactly where regressions bit us
 historically (viewport anchoring, theme fallbacks). The two modules just
 extracted from terminal.ts are pure-logic and unit-testable TODAY with fake
 deps (no DOM needed for ViewportScroller).
@@ -91,21 +92,22 @@ From the 2026-07-29 bump:
   a byte cap is the more honest bound for memory. Today a line count lifts the byte limit so the
   lines decide (`src/wasm/terminal.ts`).
 
-From libghostty-vt 1.0 (`release-notes.md`):
-
-- `ghostty_terminal_paste()` (`paste.h`): paste that reads the terminal's modes
-  itself, writes through the `write_pty` callback, and answers `GHOSTTY_REJECTED`
-  for text that could inject commands — could replace the `paste_is_safe` +
-  `paste_encode` pair in `vt/paste.ts`. Paste events need
-  `GHOSTTY_SYS_OPT_RANDOM_SECURE` set on wasm32-freestanding, or it answers
-  `GHOSTTY_IO_ERROR`.
-- `ghostty_search_*` (`search.h`): search of the active area and scrollback of
-  both screens, one-shot (`ghostty_search_run`) or incremental for a find bar.
+From libghostty-vt 1.0 (`release-notes.md`): `ghostty_terminal_paste()`, `ghostty_search_*` and the selection gesture
+are wired (docs/adr/031).
 
 ## Beyond (unranked)
 
-- Migrate selection to the engine's selection/gesture API (`selection.h`,
-  new since the bump) — replaces ~1000 lines of JS selection-manager.
+- Paste, search and selection are the engine's (2026-12-04, docs/adr/031). What it leaves:
+  - The engine's viewport as the one on screen, with render-state overscan rows for the sub-row offset of smooth
+    scrolling (ADR-031 decision 7). Then search can highlight every match on screen from
+    `GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES`, not only the selected one, and the engine's own autoscroll tick and search
+    scroll can be used.
+  - Shift+click extends the selection, as Ghostty does (`src/Surface.zig`, `mouseButtonCallback`: a Shift press with a
+    selection, after the repeat interval, continues the last gesture as a drag). Never supported here.
+  - `ghostty_terminal_select_output` for a command's output, once OSC 133 markers are read.
+  - `onBinary` for pty bytes that are not UTF-8 (an X10 mouse report past column 95), as xterm.js has; today they go
+    through `onData` one char per byte (`encoding.ts`).
+  - Paste events (mode 5522) with clipboard reads: a clipboard read callback and `GHOSTTY_SYS_OPT_RANDOM_SECURE`.
 - `unicode.h` width APIs for JS-side measurement consistency.
 - Terminal compression (`ghostty_terminal_compress`) for long-lived
   scrollback memory.

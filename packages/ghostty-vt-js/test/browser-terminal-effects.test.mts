@@ -22,10 +22,9 @@ import { FnTable, WasmValType } from "../src/wasm/fn-table.ts";
 import { Ghostty } from "../src/browser-terminal/ghostty.ts";
 import { decideSynchronizedOutputFrameHold } from "../src/browser-terminal/frame-hold.ts";
 import { VtModes } from "../src/browser-terminal/types.ts";
-import { decodeLatin1 } from "../src/browser-terminal/encoding.ts";
+import { ptyString } from "../src/browser-terminal/encoding.ts";
 import { installEffects } from "../src/browser-terminal/vt/effects.ts";
 import { MouseAction, MouseButton } from "../src/browser-terminal/vt/mouse.ts";
-import { pasteEncode, pasteIsSafe } from "../src/browser-terminal/vt/paste.ts";
 import { WriteBuffer } from "../src/browser-terminal/write-buffer.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -117,7 +116,7 @@ test("effects: DSR/BELL/TITLE end-to-end + dispose", async () => {
   let pwdChanges = 0;
 
   const effects = installEffects(ghostty.exports, term.handle, {
-    onWritePty: (bytes) => responses.push(decodeLatin1(bytes)),
+    onWritePty: (bytes) => responses.push(ptyString(bytes)),
     onBell: () => bells++,
     onTitleChanged: () => titleChanges++,
     onPwdChanged: () => pwdChanges++,
@@ -234,29 +233,6 @@ test("WriteBuffer: dispose drops pending and future writes", async () => {
   assert.deepEqual(parsed, [], "writes after dispose are ignored");
 });
 
-// ─── paste utilities: safety check + engine encoding ────────────────────────
-test("paste: is_safe + engine encode (bracketed, stripping, \\n→\\r)", async () => {
-  const ghostty = await makeGhostty();
-  const ex = ghostty.exports;
-
-  // is_safe — per paste.h: newline or ESC[201~ ⇒ unsafe, state-independent.
-  assert.equal(pasteIsSafe(ex, "hello world"), true, "plain text is safe");
-  assert.equal(pasteIsSafe(ex, ""), true, "empty data is safe");
-  assert.equal(pasteIsSafe(ex, "rm -rf /\n"), false, "newline is unsafe");
-  assert.equal(pasteIsSafe(ex, "evil\x1b[201~code"), false, "bracket-escape sequence is unsafe");
-
-  // encode, bracketed: wrapped and injection-stripped.
-  const bracketed = pasteEncode(ex, "hello", true);
-  assert.equal(bracketed, "\x1b[200~hello\x1b[201~", "bracketed wrap");
-  const attack = pasteEncode(ex, "evil\x1b[201~code", true);
-  assert.ok(!attack.slice(6, -6).includes("\x1b"), "embedded ESC stripped inside bracket");
-
-  // encode, unbracketed: newlines become carriage returns.
-  const unbracketed = pasteEncode(ex, "a\nb", false);
-  assert.equal(unbracketed, "a\rb", "newline → carriage return when unbracketed");
-
-});
-
 // ─── mouse encoder: engine encoding synced from terminal state ──────────────
 test("mouse encoder: synced from terminal, SGR + legacy + motion filtering", async () => {
   const ghostty = await makeGhostty();
@@ -276,9 +252,9 @@ test("mouse encoder: synced from terminal, SGR + legacy + motion filtering", asy
   term.write("\x1b[?1000h\x1b[?1006h");
   encoder.syncFromTerminal(term.handle);
   const sgr = encoder.encode(press);
-  assert.equal(sgr && decodeLatin1(sgr), "\x1b[<0;6;5M", "SGR press report");
+  assert.equal(sgr && ptyString(sgr), "\x1b[<0;6;5M", "SGR press report");
   const release = encoder.encode({ ...press, action: MouseAction.RELEASE });
-  assert.equal(release && decodeLatin1(release), "\x1b[<0;6;5m", "SGR release report");
+  assert.equal(release && ptyString(release), "\x1b[<0;6;5m", "SGR release report");
 
   // Motion in normal mode (1000) is filtered by the engine.
   assert.equal(
@@ -292,7 +268,7 @@ test("mouse encoder: synced from terminal, SGR + legacy + motion filtering", asy
   encoder.syncFromTerminal(term.handle);
   const legacy = encoder.encode({ ...press, action: MouseAction.RELEASE });
   assert.equal(
-    legacy && decodeLatin1(legacy),
+    legacy && ptyString(legacy),
     `\x1b[M${String.fromCharCode(3 + 32)}${String.fromCharCode(6 + 32)}${String.fromCharCode(5 + 32)}`,
     "legacy release encodes button 3",
   );
