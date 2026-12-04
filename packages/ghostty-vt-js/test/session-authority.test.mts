@@ -132,7 +132,7 @@ test("replay: self-contained (RIS-prefixed) screen state, never overtaken by out
   // First frame the client ever sees is its replay — nothing precedes it.
   assert.equal(late.frames[0]?.kind, "attached", "attached is the first frame delivered");
   const first = late.frames[0];
-  assert.ok(first.kind === "attached");
+  assert.ok(first.kind === "attached" && first.replay !== undefined);
   assert.ok(first.replay.startsWith("\x1bc"),
     "replay begins with RIS — a known state, unlike a mid-sequence byte slice");
   assert.ok(first.replay.includes("ERROR"), "replay carries screen content written before attach");
@@ -146,7 +146,7 @@ test("replay: self-contained (RIS-prefixed) screen state, never overtaken by out
   const later = fakeClient();
   h.attach(later.client, { cols: 80, rows: 24 });
   const f = later.frames[0];
-  assert.ok(f.kind === "attached" && f.replay.includes("after attach"),
+  assert.ok(f.kind === "attached" && f.replay !== undefined && f.replay.includes("after attach"),
     "a later attacher's replay includes everything ingested so far");
   h.dispose();
 });

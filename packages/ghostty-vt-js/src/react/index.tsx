@@ -147,7 +147,8 @@ export function GhosttyTerminal({
       socket.onopen = () => {
         // The proposal rides the attach frame — the whole point. There is no
         // "send dimensions once connected" step left to drop.
-        send({ kind: 'attach', sessionId, viewport: terminal!.proposal, ...(watch ? { watch: true } : {}) });
+        // The engine version asks for a snapshot, which a host of the same version sends (ADR-032 decision 4).
+        send({ kind: 'attach', sessionId, viewport: terminal!.proposal, engine: terminal!.engineVersion, ...(watch ? { watch: true } : {}) });
       };
       socket.onmessage = (event) => {
         let frame: TerminalServerFrame;

@@ -55,9 +55,8 @@ const WRITE_TIMEOUT_MS = 12;
 /** Compact the consumed queue head after this many processed chunks (xterm.js value). */
 const CLEAR_THRESHOLD = 50;
 
-type WriteData = string | Uint8Array;
-
-export class WriteBuffer {
+/** What the buffer orders: VT bytes or text by default, or whatever its action takes, such as a snapshot to restore. */
+export class WriteBuffer<WriteData = string | Uint8Array> {
   private queue: (WriteData | undefined)[] = [];
   private callbacks: ((() => void) | undefined)[] = [];
   /** Index of the next unprocessed chunk (avoids `shift()` per chunk). */

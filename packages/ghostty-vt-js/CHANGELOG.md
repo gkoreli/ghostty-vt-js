@@ -11,7 +11,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
-Keys, the wheel and IME composition by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
+Keys, the wheel, IME composition and reattach by Ghostty's rules ([ADR-032](../../docs/adr/032-input-widths-reattach-by-ghosttys-rules.md)).
 
 ### Added
 
@@ -19,6 +19,11 @@ Keys, the wheel and IME composition by Ghostty's rules ([ADR-032](../../docs/adr
   (`true`, `'left'`, `'right'`; xterm.js takes the boolean under the same name). By default Option types the
   characters macOS gives it, as in Ghostty and Terminal.app.
 - `KeyEncoder.encodeFor(terminal, event)`: sync the encoder from the terminal's modes and kitty flags, then encode.
+- Reattach by engine snapshot. `TerminalScreen.snapshot()` encodes the terminal's complete state, and
+  `TerminalScreen.engineVersion` and `Terminal.engineVersion` name the libghostty-vt version that restores it.
+  `Terminal.restore(snapshot)` shows it, in order with `write`, keeping the terminal's own size, scrollback limit,
+  theme and options. The session host sends it to a client whose `attach` frame names the same `engine`, and
+  `<GhosttyTerminal>` asks for it. `snapshotToWire` and `snapshotFromWire` carry it as base64.
 
 ### Fixed
 
@@ -30,6 +35,9 @@ Keys, the wheel and IME composition by Ghostty's rules ([ADR-032](../../docs/adr
   column) at the pointer, where none reached the program before; on the alternate screen without tracking, cursor keys
   only while the program keeps mode 1007, in its cursor-key mode (DECCKM). Pixels accumulate across events, so a
   trackpad's small deltas scroll a program as far as a mouse's. The wheel to the program clears the selection.
+- Reattaching to a session keeps what a replay loses: origin mode, a pending wrap, the saved cursor and an escape
+  sequence the program left unfinished, for a client of the host's engine version ([xterm.js#6232](https://github.com/xtermjs/xterm.js/issues/6232)
+  and [xterm.js#6233](https://github.com/xtermjs/xterm.js/issues/6233) report the same losses).
 - IME composition happens at the cursor. The textarea that receives it follows the cursor's cell, so the candidate
   window opens there instead of at the terminal's top-left corner, and the text being composed is drawn over the
   cursor as Ghostty draws it: each codepoint in the cells the engine gives it, underlined, shifted left at the last
@@ -37,6 +45,8 @@ Keys, the wheel and IME composition by Ghostty's rules ([ADR-032](../../docs/adr
 
 ### Changed
 
+- **Breaking:** `attached` carries either `replay` or `snapshot` (`TerminalServerFrame` is a union of the two), and
+  `ServerFrameTarget` needs `restore(snapshot)`. A client that sends no `engine` still gets `replay` alone.
 - **Breaking:** `InputHandler` takes `(ghostty, container, options)`, one `InputHandlerOptions` object in place of ten
   positional parameters; it no longer takes `onBell` or `getMode`.
 - **Breaking:** on macOS, Cmd shortcuts stay with the browser (Cmd+A sent `a` before) and Ctrl+V reaches the program,

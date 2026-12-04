@@ -26,10 +26,13 @@
  *    `output`. A client applies frames in arrival order, so a resize lands
  *    exactly where it belongs relative to the bytes it applies to — no
  *    separate control channel to race the data.
- * 4. **Replay is state, not a byte fragment.** `attached.replay` is a
- *    self-contained sequence that reconstructs the screen (the replay design).
- *    A raw scrollback slice can begin mid escape sequence and carries none of
- *    the mode/SGR/cursor state its discarded prefix established.
+ * 4. **Replay is state, not a byte fragment.** `attached` carries either an
+ *    engine snapshot, the terminal's complete state, to a client that runs the
+ *    host's libghostty-vt version and asked for one (`attach.engine`, ADR-032
+ *    decision 4), or a `replay`, a self-contained VT sequence that rebuilds
+ *    the screen on any terminal (the replay design). A raw scrollback slice can
+ *    begin mid escape sequence and carries none of the mode/SGR/cursor state
+ *    its discarded prefix established.
  * 5. **A watcher sees and never acts.** A client that attaches with `watch`
  *    receives the decided grid, the replay and every frame after them, and
  *    nothing it sends reaches the pty: its `input` and `kill` are dropped, and
@@ -72,9 +75,17 @@ export type TerminalClientFrame =
    * proposal is mandatory: a host must never have to invent a default
    * (rule 2 above). `watch` attaches a watcher (rule 5), whose proposal
    * never counts. A client's first attach fixes it, so attaching again cannot
-   * make a watcher type.
+   * make a watcher type. `engine` is the libghostty-vt version the client
+   * restores snapshots with (`Terminal.engineVersion`); a host that runs the
+   * same one answers with a snapshot (rule 4).
    */
-  | { readonly kind: 'attach'; readonly sessionId: string; readonly viewport: TerminalGrid; readonly watch?: boolean }
+  | {
+      readonly kind: 'attach';
+      readonly sessionId: string;
+      readonly viewport: TerminalGrid;
+      readonly watch?: boolean;
+      readonly engine?: string;
+    }
   /** A new proposal (host box resized, font changed). Still only a proposal. */
   | { readonly kind: 'viewport'; readonly viewport: TerminalGrid }
   /** Keystrokes and query responses, as text: a JavaScript string, which the host writes to the pty as UTF-8. */
@@ -86,14 +97,25 @@ export type TerminalClientFrame =
 export type TerminalServerFrame =
   /**
    * Attach accepted. `geometry` is the decided grid (already applied to the
-   * pty); `replay` reconstructs the current screen. Both are authoritative —
-   * the client adopts `geometry` even if it disagrees with its own proposal.
+   * pty); `snapshot` or `replay` is the current terminal (rule 4). Both are
+   * authoritative — the client adopts `geometry` even if it disagrees with
+   * its own proposal.
    */
   | {
       readonly kind: 'attached';
       readonly sessionId: string;
       readonly geometry: TerminalGrid;
+      /** A VT sequence that rebuilds the screen, for a client that did not ask for a snapshot or runs another engine. */
       readonly replay: string;
+      readonly snapshot?: undefined;
+    }
+  | {
+      readonly kind: 'attached';
+      readonly sessionId: string;
+      readonly geometry: TerminalGrid;
+      /** Ghostty's snapshot of the host's terminal, base64 ({@link snapshotFromWire}), for `Terminal.restore`. */
+      readonly snapshot: string;
+      readonly replay?: undefined;
     }
   /**
    * The decided grid changed (this client's proposal was accepted, another
@@ -144,6 +166,29 @@ export function arbitrateGeometry(
         rows: Math.min(...proposals.map((p) => p.rows)),
       };
   }
+}
+
+type Base64Bytes = { toBase64?: () => string };
+type Base64Decoder = { fromBase64?: (text: string) => Uint8Array };
+
+/** A snapshot as `attached` carries it: base64, so a frame stays JSON. */
+export function snapshotToWire(bytes: Uint8Array): string {
+  const native = (bytes as Base64Bytes).toBase64;
+  if (typeof native === 'function') return native.call(bytes);
+  let binary = '';
+  // In chunks: String.fromCharCode takes its bytes as arguments.
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** The snapshot bytes `attached.snapshot` carries. */
+export function snapshotFromWire(text: string): Uint8Array {
+  const native = (Uint8Array as Base64Decoder).fromBase64;
+  if (typeof native === 'function') return native(text);
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 /** True when two grids are the same size. */

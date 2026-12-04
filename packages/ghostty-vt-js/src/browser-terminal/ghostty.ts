@@ -32,7 +32,6 @@ import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
 import {
   GhosttyFocusEvent,
   GhosttyKeyEncoderOption,
-  GhosttySnapshotDecoderData,
   GhosttyTerminalData as TerminalData,
   GhosttyTerminalOption as TerminalOption,
   GhosttyTerminalScrollViewportTag as ScrollViewportTag,
@@ -41,6 +40,7 @@ import {
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.ts";
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.ts";
 import { newTerminal } from "../wasm/terminal.ts";
+import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
 import { ptyString } from "./encoding.ts";
 import {
@@ -88,6 +88,7 @@ const checkResult = check;
 export class Ghostty {
   /** @internal Direct access to WASM exports. Avoid using outside this module. */
   readonly exports: GhosttyExports;
+  private cachedVersion?: string;
 
   private constructor(exports: GhosttyExports) {
     this.exports = exports;
@@ -161,24 +162,13 @@ export class Ghostty {
    *   (truncated input returns GHOSTTY_INVALID_VALUE per `snapshot.h`).
    */
   restoreTerminal(bytes: Uint8Array): { terminal: Terminal; consumed: number } {
-    const ex = this.exports;
-    const length = bytes.length;
-    if (length === 0) throw new Error("restoreTerminal: empty snapshot");
-    // The decoder borrows these bytes until FINISH or free; keep them alive
-    // for the whole call and free them after the decoder.
-    return withMemory(ex, length, (dataPtr) => {
-      new Uint8Array(ex.memory.buffer).set(bytes, dataPtr);
-      const decoder = createHandle(ex, "ghostty_snapshot_decoder_new_buf", (slot) => ex.ghostty_snapshot_decoder_new_buf(0, slot, dataPtr, length));
-      try {
-        const handle = createHandle(ex, "ghostty_snapshot_decoder_decode", (slot) => ex.ghostty_snapshot_decoder_decode(decoder, slot));
-        // size_t is 32-bit on wasm32.
-        const consumed = getScalar(ex, "ghostty_snapshot_decoder_get(SOURCE_OFFSET)", "u32", (out) =>
-          ex.ghostty_snapshot_decoder_get(decoder, GhosttySnapshotDecoderData.SOURCE_OFFSET, out));
-        return { terminal: Terminal.adopt(this, handle), consumed };
-      } finally {
-        ex.ghostty_snapshot_decoder_free(decoder);
-      }
-    });
+    const { terminal, consumed } = decodeSnapshot(this.exports, bytes);
+    return { terminal: Terminal.adopt(this, terminal), consumed };
+  }
+
+  /** The libghostty-vt version this instance runs (`GHOSTTY_BUILD_INFO_VERSION_STRING`): snapshots restore only into the same. */
+  get version(): string {
+    return (this.cachedVersion ??= engineVersion(this.exports));
   }
 }
 

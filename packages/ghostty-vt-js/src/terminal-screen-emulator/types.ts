@@ -273,6 +273,23 @@ export interface TerminalScreen {
   replay(): string;
 
   /**
+   * The terminal's complete state as Ghostty's snapshot bytes (`snapshot.h`): the screen, the scrollback, the modes,
+   * the cursor with its pending wrap and origin mode, the saved cursor, character sets, colors, and any escape
+   * sequence a write left unfinished. The browser terminal restores it exactly (`Terminal.restore`).
+   *
+   * Only the same libghostty-vt version restores it ({@link engineVersion}): the format has no compatibility promise
+   * yet. Use {@link replay} for anything else.
+   *
+   * @throws {Error} If the screen has been disposed.
+   * @throws {GhosttyError} If an unfinished escape sequence is longer than the screen keeps (64 KiB), until a later
+   *   write finishes it.
+   */
+  snapshot(): Uint8Array;
+
+  /** The libghostty-vt version this screen runs, such as `1.0.2`: the one that can restore its {@link snapshot}. */
+  readonly engineVersion: string;
+
+  /**
    * Resize the terminal screen to new dimensions.
    *
    * This reflows content exactly as a real terminal would when you drag the

@@ -74,7 +74,7 @@ test("replay: attaching to an idle program does not show a second cursor", async
   const client: TerminalClient = { send: (frame) => frames.push(frame) };
   host.attach(client, { cols: 40, rows: 6 });
   const attached = frames[0];
-  assert.ok(attached?.kind === "attached");
+  assert.ok(attached?.kind === "attached" && attached.replay !== undefined, "a client that asks for no snapshot gets a replay");
   assert.ok(attached.replay.includes("\x1b[?25l") && attached.replay.endsWith("\x1b[1;3H"), "the attach replay hides the cursor and parks it at the caret");
   host.dispose();
 });

@@ -56,6 +56,7 @@ import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import { TerminalSelection } from './selection.ts';
 import { CompositionView } from './composition.ts';
 import { codepointWidth } from '../wasm/unicode.ts';
+import { keepScrollback } from '../wasm/terminal.ts';
 import { pasteIsSafe, pasteText, type PasteRequest } from '../wasm/paste.ts';
 import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
 import type { ILink, ILinkProvider } from './types.ts';
@@ -194,7 +195,9 @@ export class Terminal implements ITerminalCore {
   // Owns the re-entrancy invariant: effect callbacks fire synchronously
   // inside `vt_write`, so a `write()` from any event handler must append,
   // never recurse into the parser. See write-buffer.ts for the full contract.
-  private readonly writeBuffer = new WriteBuffer((data) => this.writeInternal(data));
+  /** Writes and restores, parsed in the order they were asked for, never on a caller's stack. */
+  private readonly writeBuffer = new WriteBuffer<string | Uint8Array | { readonly snapshot: Uint8Array }>((data) =>
+    typeof data === 'object' && 'snapshot' in data ? this.restoreFrom(data.snapshot) : this.writeInternal(data));
 
   /**
    * The geometry owner (the geometry-authority design) — sole source of cell metrics, the grid, and
@@ -850,6 +853,62 @@ export class Terminal implements ITerminalCore {
     }
 
     this.writeBuffer.write(data, callback);
+  }
+
+  /**
+   * Show the terminal a snapshot holds (`TerminalScreen.snapshot`, `attached.snapshot`): its screen, scrollback,
+   * modes, cursor, saved cursor, character sets, colors and any escape sequence a write left unfinished, exactly
+   * (ADR-032 decision 4). It takes effect in order with `write`: what was written before parses first and is
+   * replaced, what is written after lands on the restored terminal. This terminal keeps its own size, scrollback
+   * limit, theme and options.
+   *
+   * Only a snapshot from the same libghostty-vt version restores ({@link engineVersion}). One that does not decode
+   * leaves the terminal as it was and is reported on the console.
+   */
+  restore(snapshot: Uint8Array, callback?: () => void): void {
+    this.assertOpen();
+    this.writeBuffer.write({ snapshot }, callback);
+  }
+
+  /** The libghostty-vt version this terminal runs, such as `1.0.2`: the one whose snapshots it restores. */
+  get engineVersion(): string {
+    return (this.ghostty ?? getGhostty()).version;
+  }
+
+  /**
+   * Replace the engine terminal with the one a snapshot holds, as `reset()` replaces it with a new one. Runs from the
+   * write buffer, so no parse is on the stack.
+   */
+  private restoreFrom(snapshot: Uint8Array): void {
+    let restored: GhosttyTerminal;
+    try {
+      // Decode first: a snapshot that does not decode leaves this terminal as it was.
+      restored = this.ghostty!.restoreTerminal(snapshot).terminal;
+    } catch (error) {
+      console.error('browser-terminal: the snapshot did not restore', error);
+      return;
+    }
+    this.effects?.dispose();
+    this.effects = undefined;
+    this.selection?.detachTerminal();
+    this.clearSearch();
+    this.wasmTerm?.free();
+    this.wasmTerm = restored;
+    // The snapshot brings the limits, theme and options of the terminal that made it; this one keeps its own.
+    keepScrollback(this.ghostty!.exports, restored.handle, this.options.scrollback ?? 10000);
+    this.applyThemeToWasm();
+    restored.setTitleReport(this.options.titleReport);
+    restored.resize(this.cols, this.rows, this.cellPixels());
+    this.installTerminalEffects();
+    this.scroller.scrollToBottom();
+    this.renderer!.clear();
+    this.progressIndicator.clear();
+    this.linkDetector?.invalidateCache();
+    const title = restored.getTitle();
+    if (title !== this.currentTitle) {
+      this.currentTitle = title;
+      this.titleChangeEmitter.fire(title);
+    }
   }
 
   /**

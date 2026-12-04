@@ -23,16 +23,26 @@ const NO_BYTE_LIMIT = 0xffff_ffff;
 export function newTerminal(exports: GhosttyExports, columns: number, rows: number, scrollbackLines: number): number {
   const terminal = createHandle(exports, "ghostty_terminal_new", (slot) => exports.ghostty_terminal_new(0, slot, columns, rows));
   try {
-    const lines = Math.max(0, Math.floor(scrollbackLines));
-    setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_BYTES)", "u32", lines > 0 ? NO_BYTE_LIMIT : 0, (pointer) =>
-      exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_BYTES, pointer));
-    if (lines > 0) {
-      setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", lines, (pointer) =>
-        exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
-    }
+    keepScrollback(exports, terminal, scrollbackLines);
     return terminal;
   } catch (error) {
     exports.ghostty_terminal_free(terminal);
     throw error;
+  }
+}
+
+/**
+ * Keep `scrollbackLines` lines of history, and none for 0, by the rule {@link newTerminal} explains. Also for a
+ * terminal restored from a snapshot, which comes with the limits of the terminal that made it.
+ *
+ * @throws {GhosttyError} If an option is refused.
+ */
+export function keepScrollback(exports: GhosttyExports, terminal: number, scrollbackLines: number): void {
+  const lines = Math.max(0, Math.floor(scrollbackLines));
+  setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_BYTES)", "u32", lines > 0 ? NO_BYTE_LIMIT : 0, (pointer) =>
+    exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_BYTES, pointer));
+  if (lines > 0) {
+    setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", lines, (pointer) =>
+      exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
   }
 }
