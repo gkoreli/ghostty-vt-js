@@ -58,11 +58,32 @@ historically (viewport anchoring, theme fallbacks). The two modules just
 extracted from terminal.ts are pure-logic and unit-testable TODAY with fake
 deps (no DOM needed for ViewportScroller).
 
-- Start: unit tests for `viewport-scroller.ts` (anchor shifting, steer-don't-
-  restart, clamping) and `scrollbar-overlay.ts` (timer/fade lifecycle) —
-  pure logic, tsx-runnable.
-- The keyboard's rules and the wheel's are pure functions with tests (`test/keyboard.test.ts`, which encodes them
-  with the real wasm, and `test/wheel.test.ts`); what is left is the DOM wiring in `input-handler.ts`.
+- `viewport-scroller.ts` has its first unit test (`test/viewport-scroller.test.ts`: the anchor as history grows,
+  and as a program erases it). Left: steer-don't-restart and clamping, and `scrollbar-overlay.ts` (timer/fade
+  lifecycle), pure logic with fake deps.
+- The keyboard's rules, the wheel's and touch's are pure functions with tests (`test/keyboard.test.ts`, which encodes
+  them with the real wasm, `test/wheel.test.ts`, `test/touch.test.ts`); what is left is the DOM wiring in
+  `input-handler.ts` and `touch.ts`, which only Chromium probes outside the repository check today.
+
+## 4b. Touch — done (2026-12-04, docs/adr/034)
+
+A finger pans and flings on the wheel's routes, a tap clicks and opens the keyboard, a long press selects by word, a
+pinch steps the font size (`src/domain/touch.ts`, `src/browser-terminal/touch.ts`). The on-screen keyboard is asked
+for no suggestions. Left, each needing a real phone:
+
+- Gboard's composition around Enter and Backspace (xterm.js#3600): start from a recording of the exact event sequence
+  on a device; CodeMirror's notes (`domobserver.ts` 288-322) and `EditContext` on Chrome for Android are the
+  references.
+- Check on devices what desktop Chromium cannot show: the iOS keyboard opening from a tap, Android's `contextmenu`
+  timing on a long press, how a fling feels.
+- Paste on touch other than the keyboard's clipboard key (ADR-034 judgment call 7).
+
+## 4c. Shell integration (OSC 133) and ligatures — next
+
+- OSC 133: the engine tracks prompt, input and output per cell and row, reports each step through
+  `GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT`, and scrolls by prompt (`GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT`);
+  none of it is exposed yet (xterm.js#5807).
+- Ligatures: the renderers draw one glyph per cell (xterm.js#3303).
 
 ## 5. Public distribution
 
