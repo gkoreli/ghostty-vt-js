@@ -11,6 +11,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+Touch by the platforms' gestures ([ADR-034](../../docs/adr/034-touch-by-the-platforms-gestures.md)), an on-screen
+keyboard asked for no suggestions, and four fixes: the scrollbar over the last column, the Canvas renderer after a
+resize, the geometry warning at every attach, and a scrolled-up viewport after `clear`. Nothing in the public API
+breaks. The engine stays libghostty-vt 1.0.2.
 ### Added
 
 - Touch, by the platforms' gestures on the terminal's rules
