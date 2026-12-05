@@ -218,6 +218,27 @@ pixels as written.
 - **Continuous font scaling during a pinch.** Each size measures the font again, rebuilds the glyph atlas and proposes
   a grid; steps keep that to a few times per pinch.
 
+## Amendment (2026-12-05): a pinch measures the font it set, and the page may keep the pinch
+
+Decision 5 said the new size "goes through `options.fontSize`, so the grid is measured again and proposed as any
+resize is". It was not. The terminal built its cell measurer with the font's size, family and line height as values
+at `open()`, so `remeasure()` measured the first font again: the proposal did not change, none was sent, and the
+renderers drew the larger glyphs on the old cell pitch, each over its neighbour. The same held for any `fontSize`,
+`fontFamily` or `lineHeight` set after `open()`, and the touch probe did not see it because it checked the size
+option, not the cells. Found in a hosted terminal: after a two-finger spread the session host heard no resize, so the
+program's grid and the picture disagreed.
+
+- `measureCellWithCanvas` also takes a function, called at each measurement, and the terminal gives it its options.
+  A font change now measures the cell, proposes the grid that fits (`onProposal`), and a hosted terminal sends it as
+  a viewport frame. A `lineHeight` change after `open()` does the same.
+- **Judgment call 8 changes**: there is now an option, `pinch`. `'font-size'` is the default, as before.
+  `'page'` leaves the pinch to the page: the terminal does nothing with it, and its `touch-action` becomes
+  `pinch-zoom`, judgment call 2's alternative, so the browser may zoom the page while one finger still scrolls the
+  terminal. A page with a zoom of its own, such as a canvas of panes, gets the fingers' pointer events as before. Asked
+  for by a page that has its own zoom.
+- A Chromium probe (12 checks, both renderers, device scale factor 2, the reported gesture) passes 5 on 1.5.0 and all
+  12 with the change; it kills 6 wiring mutants, and a unit test of the measurer kills 2 more.
+
 ## References
 
 - libghostty-vt 1.0.2: `include/ghostty/vt/selection.h`; Ghostty at vt-1.0.2: `src/Surface.zig`,

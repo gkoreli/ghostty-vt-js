@@ -4,7 +4,8 @@
  * its host. Mouse and pen pointers are not its business; they keep the selection's and the input handler's paths.
  *
  * - The root takes `touch-action: none`, so the browser neither scrolls the page nor zooms it under a finger, and
- *   no iOS callout, set through the CSSOM so a strict `style-src` holds.
+ *   no iOS callout, set through the CSSOM so a strict `style-src` holds. With the pinch left to the page
+ *   ({@link PinchAction}), it takes `touch-action: pinch-zoom` instead.
  * - A touch's `pointerdown` is `preventDefault`ed, so the browser sends no compatibility mouse events: a tap is not
  *   also a mouse press. Its `click` still comes, so a tap on a link opens it as a click does. A browser may also send
  *   a `click` after a long press (Chromium's touch emulation does); {@link TerminalTouch.clickFromTap} tells the two
@@ -47,6 +48,14 @@ export function samplesOf(event: Pick<PointerEvent, 'clientX' | 'clientY' | 'tim
 
 const sampleOf = (event: PointerEvent): TouchSample => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
 
+/**
+ * What a two-finger pinch on the terminal does: `'font-size'` changes the terminal's font size (`TouchHost.zoom`);
+ * `'page'` leaves it to the page. The terminal then does nothing with a pinch, and its `touch-action` is
+ * `pinch-zoom`: the browser may zoom the page under two fingers, one finger still scrolls the terminal, and a page
+ * with a zoom of its own handles the fingers' pointer events, which reach it as before.
+ */
+export type PinchAction = 'font-size' | 'page';
+
 export class TerminalTouch {
   private readonly surface: HTMLElement;
   private readonly host: TouchHost;
@@ -56,11 +65,12 @@ export class TerminalTouch {
   /** The last touch gesture was a tap, and no click has claimed it yet. */
   private tapped = false;
   private readonly listeners: Array<() => void> = [];
+  private pinch: PinchAction = 'font-size';
 
-  constructor(surface: HTMLElement, host: TouchHost) {
+  constructor(surface: HTMLElement, host: TouchHost, pinch: PinchAction = 'font-size') {
     this.surface = surface;
     this.host = host;
-    surface.style.touchAction = 'none';
+    this.setPinch(pinch);
     surface.style.setProperty('-webkit-touch-callout', 'none');
     this.listen('pointerdown', (event) => {
       if (event.pointerType !== 'touch') return;
@@ -89,6 +99,12 @@ export class TerminalTouch {
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);
+  }
+
+  /** Change what a pinch does ({@link PinchAction}); it holds from the next touch. */
+  setPinch(pinch: PinchAction): void {
+    this.pinch = pinch;
+    this.surface.style.touchAction = pinch === 'page' ? 'pinch-zoom' : 'none';
   }
 
   /**
@@ -135,7 +151,9 @@ export class TerminalTouch {
       case 'select-start': return host.selection.longPress(intent.at.x, intent.at.y, intent.at.time);
       case 'select-move': return host.selection.longPressMove(intent.at.x, intent.at.y);
       case 'select-end': return host.selection.longPressEnd(intent.at.x, intent.at.y);
-      case 'zoom': return host.zoom(intent.steps);
+      case 'zoom':
+        if (this.pinch === 'font-size') host.zoom(intent.steps);
+        return;
     }
   }
 

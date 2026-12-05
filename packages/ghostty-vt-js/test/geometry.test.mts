@@ -8,7 +8,7 @@
 import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
-import { TerminalGeometry, deviceSpan, readHostContentBox, type CellMetrics } from "../src/browser-terminal/geometry.ts";
+import { TerminalGeometry, deviceSpan, measureCellWithCanvas, readHostContentBox, type CellFont, type CellMetrics } from "../src/browser-terminal/geometry.ts";
 
 
 const cell = (width: number, height: number): CellMetrics => ({ width, height, baseline: height * 0.8 });
@@ -204,6 +204,42 @@ test("readHostContentBox: the laid-out content box, whatever transform the host 
   } finally {
     if (previous === undefined) delete globals.window;
     else globals.window = previous;
+  }
+});
+
+// ─── measureCellWithCanvas: the font as it is at each measurement ──────────
+test("measureCellWithCanvas given a function measures the font it returns now, so remeasure() proposes the cells that fit", () => {
+  // A canvas whose glyphs are 0.6 em wide, 0.8 em above the baseline and 0.2 em below it, at the size ctx.font names.
+  const context = {
+    font: "",
+    measureText(text: string) {
+      const size = Number(/([\d.]+)px/.exec(this.font)?.[1]);
+      return { width: text.length * 0.6 * size, actualBoundingBoxAscent: 0.8 * size, actualBoundingBoxDescent: 0.2 * size };
+    },
+  };
+  const globals = globalThis as { document?: unknown };
+  const previous = globals.document;
+  globals.document = { createElement: () => ({ getContext: () => context }) };
+  try {
+    const font: CellFont = { fontSize: 10, fontFamily: "monospace" };
+    // A new object at each call, as the terminal gives it from its options.
+    const measure = measureCellWithCanvas(() => ({ ...font }));
+    assert.deepEqual(measure(), { width: 6, height: 12, baseline: 9 }, "10 px: 6 px wide, 10 px of ink times 1.2");
+    font.fontSize = 20;
+    font.lineHeight = 1.5;
+    assert.deepEqual(measure(), { width: 12, height: 30, baseline: 21 }, "the same measurer after the font changed: 20 px at 1.5");
+    const geom = new TerminalGeometry({ measureCell: measureCellWithCanvas(() => ({ ...font })), readHostBox: () => ({ width: 120, height: 120 }), padding: 0 });
+    assert.deepEqual(geom.proposal, { cols: 10, rows: 4 });
+    font.fontSize = 10;
+    font.lineHeight = undefined;
+    assert.equal(geom.remeasure(), true, "a smaller font changes the proposal");
+    assert.deepEqual(geom.proposal, { cols: 20, rows: 10 });
+    const fixed = measureCellWithCanvas({ fontSize: 10, fontFamily: "monospace" });
+    font.fontSize = 30;
+    assert.equal(fixed().width, 6, "given an object, it measures that font");
+  } finally {
+    if (previous === undefined) delete globals.document;
+    else globals.document = previous;
   }
 });
 

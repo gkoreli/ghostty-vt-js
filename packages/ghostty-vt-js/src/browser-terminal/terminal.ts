@@ -381,6 +381,14 @@ export class Terminal implements ITerminalCore {
         }
         break;
 
+      case 'lineHeight':
+        if (this.renderer) this.handleFontChange();
+        break;
+
+      case 'pinch':
+        this.touch?.setPinch(this.options.pinch ?? 'font-size');
+        break;
+
       case 'cols':
       case 'rows':
         // Redirect to resize method
@@ -641,11 +649,13 @@ export class Terminal implements ITerminalCore {
         );
       }
       this.geometry = new TerminalGeometry({
-        measureCell: measureCellWithCanvas({
+        // The font as it is at each measurement: fontSize, fontFamily and lineHeight may change after open(), by an
+        // application or by a pinch, and the grid must be measured and proposed in the new one.
+        measureCell: measureCellWithCanvas(() => ({
           fontSize: this.options.fontSize,
           fontFamily: this.options.fontFamily,
           lineHeight: this.options.lineHeight,
-        }),
+        })),
         readHostBox: () => hostBox,
         padding: this.options.padding,
       });
@@ -837,7 +847,7 @@ export class Terminal implements ITerminalCore {
           const next = pinchFontSize(size, steps);
           if (next !== size) this.options.fontSize = next;
         },
-      });
+      }, this.options.pinch ?? 'font-size');
 
       // Initialize link detection system
       this.linkDetector = new LinkDetector(this);

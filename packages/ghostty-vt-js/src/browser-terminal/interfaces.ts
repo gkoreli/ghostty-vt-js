@@ -80,6 +80,15 @@ export interface ITerminalOptions {
   macOptionIsMeta?: boolean | 'left' | 'right';
 
   /**
+   * What a two-finger pinch on the terminal does (ADR-034 decision 5). Default `'font-size'`: it changes the font size,
+   * one pixel per 10% of the fingers' distance, and the terminal measures its cells again and proposes the grid that
+   * fits (`onProposal`). `'page'` leaves the pinch to the page: the terminal does nothing with it, and its
+   * `touch-action` becomes `pinch-zoom`, so the browser may zoom the page under two fingers while one finger still
+   * scrolls the terminal. A page with its own zoom gets the fingers' pointer events as before.
+   */
+  pinch?: 'font-size' | 'page';
+
+  /**
    * How text is measured, as Ghostty's `grapheme-width-method`. Default `'unicode'`, Ghostty's: grapheme clusters
    * (mode 2027), so an emoji ZWJ sequence, a flag or a skin-tone emoji takes two cells. `'legacy'` measures each
    * codepoint on its own, as `wcswidth` does; a shell that measures with `wcswidth` then puts its cursor where the

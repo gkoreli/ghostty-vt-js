@@ -38,6 +38,14 @@
  * (rounding, remainder, DPR, clamping) is unit-testable in Node with no DOM.
  */
 
+/** The font a cell is measured in ({@link measureCellWithCanvas}). */
+export interface CellFont {
+  fontSize: number;
+  fontFamily: string;
+  /** Multiplier on ascent+descent. Default 1.2. */
+  lineHeight?: number;
+}
+
 /** Cell metrics in fractional CSS pixels. Fractional on purpose — see {@link measureCellWithCanvas}. */
 export interface CellMetrics {
   /** Horizontal advance of one cell. */
@@ -366,14 +374,13 @@ export function readHostContentBox(element: HTMLElement): () => { width: number;
  *    per row for glyph overflow — ~70px of lost height over 35 rows. Here the
  *    ratio is a named parameter (default 1.2, the conventional terminal line
  *    height) applied to the font's own ascent+descent.
+ *
+ * Given a function, it measures the font the function returns at each call, so a font that changes after the first
+ * measurement is measured as it is now ({@link TerminalGeometry.remeasure}). Given an object, it measures that font.
  */
-export function measureCellWithCanvas(opts: {
-  fontSize: number;
-  fontFamily: string;
-  /** Multiplier on ascent+descent. Default 1.2. */
-  lineHeight?: number;
-}): () => CellMetrics {
+export function measureCellWithCanvas(font: CellFont | (() => CellFont)): () => CellMetrics {
   return () => {
+    const opts = typeof font === 'function' ? font() : font;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('measureCellWithCanvas: 2D context unavailable');
