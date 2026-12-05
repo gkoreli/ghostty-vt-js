@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-05
+
+Shell integration from the engine's prompt marks
+([ADR-035](../../docs/adr/035-shell-integration-from-the-engines-prompt-marks.md)): commands and their exit codes as
+events, prompt jumps on Ghostty's keys, and a command's output as a selection. One behavior changes: on the primary
+screen the prompt-jump keys no longer reach the program. The engine stays libghostty-vt 1.0.2.
+
 ### Added
 
 - Shell integration from the engine's prompt marks
