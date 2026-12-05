@@ -18,6 +18,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   zoom the page while one finger still scrolls the terminal
   ([ADR-034 amendment](../../docs/adr/034-touch-by-the-platforms-gestures.md)).
 - `measureCellWithCanvas` also takes a function that returns the font, called at each measurement.
+- `autoFocus` option: `false` leaves the keyboard focus where it is when the terminal opens, so a terminal that opens
+  while the person types elsewhere does not take their keys. Default `true`, as before. `attachCustomKeyEventHandler`'s
+  documentation shows how a page names a key that leaves the terminal, since Tab and Escape belong to the program.
 
 ### Fixed
 
@@ -25,6 +28,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   `options`, measured the first font again, so no proposal was sent and the larger glyphs were drawn on the old cell
   pitch, each over its neighbour. The cell is now measured in the font as it is, and the grid that fits is proposed
   (`onProposal`), which a hosted terminal sends to its session host.
+- `blur()` gives up the focus. It blurred the host element, but after a press the input textarea had the focus, which
+  kept it; and `blur()` right after `focus()` was undone by `focus()`'s delayed half. It now blurs whatever inside the
+  terminal has the focus and cancels a pending `focus()`.
 
 ## [1.5.0] - 2026-12-05
 

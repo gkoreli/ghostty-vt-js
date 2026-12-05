@@ -231,6 +231,8 @@ export class Terminal implements ITerminalCore {
 
   // Phase 1: Custom event handlers
   private customKeyEventHandler?: (event: KeyboardEvent) => boolean;
+  /** The delayed half of focus(), cancelled by blur() and dispose(). */
+  private focusTimer?: ReturnType<typeof setTimeout>;
 
   // Title and pwd arrive via TITLE_CHANGED / PWD_CHANGED effect callbacks
   // (vt/effects.ts); these fields cache the last seen value so we emit only
@@ -888,8 +890,8 @@ export class Terminal implements ITerminalCore {
         if (report) this.dataEmitter.fire(report);
       });
 
-      // Focus input (auto-focus so user can start typing immediately)
-      this.focus();
+      // Take the keyboard focus, unless the page keeps it where it is (autoFocus: false).
+      if (this.options.autoFocus !== false) this.focus();
     } catch (error) {
       // Clean up on error
       this.isOpen = false;
@@ -1364,19 +1366,25 @@ export class Terminal implements ITerminalCore {
       this.element.focus();
 
       // Also schedule a delayed focus as backup to ensure it sticks
-      // (some browsers may need this if DOM isn't fully settled)
-      setTimeout(() => {
+      // (some browsers may need this if DOM isn't fully settled). blur() cancels it.
+      clearTimeout(this.focusTimer);
+      this.focusTimer = setTimeout(() => {
+        this.focusTimer = undefined;
         this.element?.focus();
       }, 0);
     }
   }
 
   /**
-   * Blur terminal (remove focus)
+   * Give up the keyboard focus: whatever inside the terminal has it (the host element after `focus()`, the input
+   * textarea after a press) loses it, and a `focus()` still pending is cancelled.
    */
   blur(): void {
-    if (this.isOpen && this.element) {
-      this.element.blur();
+    clearTimeout(this.focusTimer);
+    this.focusTimer = undefined;
+    const active = this.element?.ownerDocument.activeElement;
+    if (this.isOpen && this.element && active instanceof HTMLElement && this.element.contains(active)) {
+      active.blur();
     }
   }
 
@@ -1542,8 +1550,18 @@ export class Terminal implements ITerminalCore {
   // ==========================================================================
 
   /**
-   * Attach a custom keyboard event handler
-   * Returns true to prevent default handling
+   * Attach a custom keyboard event handler. It sees each keydown first; return true to take the key: the terminal
+   * then sends the program nothing and cancels the key's default action. A page can name a key that leaves the
+   * terminal this way, since Tab and Escape belong to the program:
+   *
+   * ```ts
+   * term.attachCustomKeyEventHandler((event) => {
+   *   if (!(event.key === 'F6' && event.shiftKey)) return false;
+   *   term.blur();
+   *   next.focus();
+   *   return true;
+   * });
+   * ```
    */
   public attachCustomKeyEventHandler(
     customKeyEventHandler: (event: KeyboardEvent) => boolean
@@ -1658,6 +1676,7 @@ export class Terminal implements ITerminalCore {
     }
 
     this.isDisposed = true;
+    clearTimeout(this.focusTimer);
     this.isOpen = false;
 
     // Stop render loop and drop unparsed writes

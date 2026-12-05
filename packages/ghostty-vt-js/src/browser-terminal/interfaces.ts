@@ -80,6 +80,13 @@ export interface ITerminalOptions {
   macOptionIsMeta?: boolean | 'left' | 'right';
 
   /**
+   * Whether `open()` takes the keyboard focus. Default true: the terminal can be typed in at once. False leaves the
+   * focus where it is, so a terminal that opens while the person types elsewhere does not take their keys; call
+   * `focus()` when the terminal is to be used. xterm.js's `open()` does not focus.
+   */
+  autoFocus?: boolean;
+
+  /**
    * What a two-finger pinch on the terminal does (ADR-034 decision 5). Default `'font-size'`: it changes the font size,
    * one pixel per 10% of the fingers' distance, and the terminal measures its cells again and proposes the grid that
    * fits (`onProposal`). `'page'` leaves the pinch to the page: the terminal does nothing with it, and its
