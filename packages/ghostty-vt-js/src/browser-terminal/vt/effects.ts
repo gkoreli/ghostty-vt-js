@@ -60,6 +60,8 @@ import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
 import { readClipboardWrite, replyClipboardWrite, type ClipboardWrite, type ClipboardWriteResult } from "./clipboard.ts";
 import { readProgressReport, type TerminalProgress } from "./progress.ts";
+import { readShellStep } from "./shell.ts";
+import type { ShellStep } from "../../domain/shell.ts";
 import { writeDeviceAttributes, writeSizeReportSize, type ColorScheme, type TerminalSizeReport } from "./reports.ts";
 
 /**
@@ -109,6 +111,8 @@ export interface EffectHandlers {
    * The `GHOSTTY_DA_FEATURE_*` list DA1 reports, as a VT220. `null` keeps the engine's own answer (`CSI ? 62 ; 22 c`).
    */
   reportDeviceFeatures?(): readonly number[] | null;
+  /** A step of a command the shell reports with OSC 133 (`vt/shell.ts`), after the engine marked the screen. */
+  onShellStep?(step: ShellStep): void;
 }
 
 /** Handle to installed effects. Dispose BEFORE freeing the terminal. */
@@ -223,6 +227,16 @@ export function installEffects(
       return 1;
     });
     installed.push({ option: GhosttyTerminalOption.DEVICE_ATTRIBUTES, fn });
+  }
+
+  if (handlers.onShellStep) {
+    const onShellStep = handlers.onShellStep;
+    const fn = fnTable.installCallback("GhosttyTerminalSemanticPromptFn", (_term, _userdata, eventPtr) => {
+      // Rule 4: readShellStep copies the event's strings out before the handler runs.
+      const step = readShellStep(exports.memory, eventPtr as number);
+      if (step) onShellStep(step);
+    });
+    installed.push({ option: GhosttyTerminalOption.SEMANTIC_PROMPT, fn });
   }
 
   for (const { option, fn } of installed) {

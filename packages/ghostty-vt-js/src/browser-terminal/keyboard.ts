@@ -176,6 +176,22 @@ export function browserKeeps(event: KeyboardEventFields, platform: KeyboardPlatf
   return event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'KeyV';
 }
 
+/** An action of Ghostty's that a key runs in the terminal instead of reaching the program. */
+export type BoundAction = { readonly action: 'jump_to_prompt'; readonly delta: -1 | 1 };
+
+/**
+ * The action Ghostty's default keybinds give a keydown, or null for a key the program gets. Ghostty binds
+ * `jump_to_prompt` to Ctrl+Shift+Up and Down, and on macOS to Cmd+Shift+Up and Down and to Cmd+Up and Down, "matches
+ * Terminal.app" (`src/config/Config.zig` 7000-7010, 7218-7228 and 7337-7347), with no other modifier held
+ * (ADR-035 decision 4).
+ */
+export function boundAction(event: KeyboardEventFields, platform: KeyboardPlatform): BoundAction | null {
+  const delta = event.code === 'ArrowUp' ? -1 : event.code === 'ArrowDown' ? 1 : 0;
+  if (delta === 0 || event.altKey) return null;
+  const held = platform.mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey;
+  return held ? { action: 'jump_to_prompt', delta } : null;
+}
+
 /**
  * The engine's key event for a browser one, or `null` while it is being composed.
  *

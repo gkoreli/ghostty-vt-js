@@ -32,6 +32,9 @@ import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerP
 import { runsOnMac } from './keyboard.ts';
 import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute, type WheelRoute } from '../domain/wheel.ts';
 import { pinchFontSize } from '../domain/touch.ts';
+import { nextCommand, NO_COMMAND, type Command, type CommandState, type ShellStep } from '../domain/shell.ts';
+import { cursorAtPrompt, promptJump } from '../wasm/prompts.ts';
+import { selectOutput } from '../wasm/selection.ts';
 import { scrollbarPartAt, scrollbarShape, scrolledRowsAfterDrag, scrolledRowsAtTrack, type ScrollbarShape } from '../domain/scrollbar.ts';
 import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.ts';
 import type {
@@ -176,6 +179,10 @@ export class Terminal implements ITerminalCore {
   private cursorMoveEmitter = new EventEmitter<void>();
   private rendererFailureEmitter = new EventEmitter<RendererFailure>();
   private progressEmitter = new EventEmitter<TerminalProgress>();
+  private shellStepEmitter = new EventEmitter<ShellStep>();
+  private commandEndEmitter = new EventEmitter<Command>();
+  /** The command the shell reported running, from its OSC 133 steps (`domain/shell.ts`). */
+  private commandState: CommandState = NO_COMMAND;
   /** OSC 9;4 progress from the program, and Ghostty's 15 s timeout (vt/progress.ts). */
   private readonly progressIndicator = new ProgressIndicator((progress) => this.progressEmitter.fire(progress));
   // Public event accessors (xterm.js compatibility)
@@ -204,6 +211,14 @@ export class Terminal implements ITerminalCore {
    * a report and the progress is removed, as the Ghostty app does. `state: 'remove'` means show nothing.
    */
   public readonly onProgress: IEvent<TerminalProgress> = this.progressEmitter.event;
+  /**
+   * A step of a command, as the shell reports it with OSC 133 (shell integration, ADR-035): a prompt starts, input
+   * starts, the command's output starts (with its command line, when the shell sends it), the command ends (with its
+   * exit code, when it sends one). The engine has marked the screen when this fires.
+   */
+  public readonly onShellStep: IEvent<ShellStep> = this.shellStepEmitter.event;
+  /** A command the shell ran ended: its command line, exit code and times (`Date.now()`), from its OSC 133 steps. */
+  public readonly onCommandEnd: IEvent<Command> = this.commandEndEmitter.event;
 
   // Lifecycle state
   private isOpen = false;
@@ -753,6 +768,12 @@ export class Terminal implements ITerminalCore {
           if (text || this.composition?.composing) this.selection?.select(null);
           this.composition?.compose(text);
         },
+        // Ghostty's jump_to_prompt keybinds, on the primary screen; on the alternate screen the key is the program's.
+        onBoundAction: (bound) => {
+          if (!this.wasmTerm || this.wasmTerm.isAlternateScreen()) return false;
+          this.scrollToPrompt(bound.delta);
+          return true;
+        },
       });
       if (this.textarea) {
         this.composition = new CompositionView(this.root!, this.textarea, {
@@ -1010,6 +1031,7 @@ export class Terminal implements ITerminalCore {
    * WriteBuffer, not on this stack.
    */
   private installTerminalEffects(): void {
+    this.commandState = NO_COMMAND;
     this.effects = installEffects(this.ghostty!.exports, this.wasmTerm!.handle, {
       // Query responses (DSR / DA / ...) → the PTY, through the same channel
       // as keystrokes. Mirrors xterm.js (`CoreService.triggerDataEvent`) and
@@ -1061,6 +1083,13 @@ export class Terminal implements ITerminalCore {
       // DA1 says the terminal has a clipboard (52) only while a write can be allowed; otherwise the engine's answer.
       reportDeviceFeatures: () =>
         this.options.allowClipboardWrite !== undefined && systemClipboard() ? [GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD] : null,
+      // OSC 133: the step, then the command it ended (domain/shell.ts).
+      onShellStep: (step) => {
+        this.shellStepEmitter.fire(step);
+        const { state, ended } = nextCommand(this.commandState, step, Date.now());
+        this.commandState = state;
+        if (ended) this.commandEndEmitter.fire(ended);
+      },
     });
   }
 
@@ -1391,6 +1420,41 @@ export class Terminal implements ITerminalCore {
     this.selection?.select({ start: { x: column, y: row }, end: { x: last % this.cols, y: Math.floor(last / this.cols) }, rectangle: false });
   }
 
+  /**
+   * Select the output of the command buffer row `row` shows (0 the oldest scrollback row), from the shell's OSC 133
+   * marks (`ghostty_terminal_select_output`). False when the row is no command's output.
+   */
+  public selectOutput(row: number): boolean {
+    const term = this.wasmTerm;
+    if (!term || !this.ghostty) return false;
+    const range = selectOutput(this.ghostty.exports, term.handle, { x: 0, y: row });
+    if (!range) return false;
+    this.selection?.select(range);
+    return true;
+  }
+
+  /**
+   * Whether the cursor is at the shell's prompt or its input, from OSC 133 marks: false while a command runs, on the
+   * alternate screen, or without shell integration. Ghostty closes a terminal without a confirmation when it is true.
+   */
+  public isAtPrompt(): boolean {
+    return this.wasmTerm && this.ghostty ? cursorAtPrompt(this.ghostty.exports, this.wasmTerm.handle) : false;
+  }
+
+  /**
+   * Scroll by `delta` shell prompts, back (negative) or forward, putting the prompt at the top, as Ghostty's
+   * `jump_to_prompt` does; past the last prompt, to the newest output. Bound to Ctrl+Shift+Up and Down (on macOS,
+   * Cmd+Shift+Up and Down and Cmd+Up and Down) on the primary screen. Nothing moves without OSC 133 prompt marks.
+   */
+  public scrollToPrompt(delta: number): void {
+    const term = this.wasmTerm;
+    if (!term || !this.ghostty || delta === 0) return;
+    const scrollback = term.getScrollbackLength();
+    const top = promptJump(this.ghostty.exports, term.handle, scrollback - Math.floor(this.viewportY), Math.trunc(delta));
+    this.scroller.cancelAnimation();
+    this.scroller.scrollToLine(scrollback - top);
+  }
+
   /** Select whole buffer rows `start` to `end`, both included. */
   public selectLines(start: number, end: number): void {
     this.selection?.select({ start: { x: 0, y: Math.min(start, end) }, end: { x: this.cols - 1, y: Math.max(start, end) }, rectangle: false });
@@ -1628,6 +1692,8 @@ export class Terminal implements ITerminalCore {
     this.rendererFailureEmitter.dispose();
     this.progressIndicator.dispose();
     this.progressEmitter.dispose();
+    this.shellStepEmitter.dispose();
+    this.commandEndEmitter.dispose();
   }
 
   // ==========================================================================

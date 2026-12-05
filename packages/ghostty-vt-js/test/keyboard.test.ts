@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Ghostty, type KeyEncoder, type Terminal } from '../src/browser-terminal/ghostty.ts';
 import {
+  boundAction,
   browserKeeps,
   composing,
   keyEventOf,
@@ -80,6 +81,19 @@ describe('the rules', () => {
     expect(browserKeeps(press('KeyV', 'V', ['Control', 'Shift']), LINUX)).toBe(true);
     expect(browserKeeps(press('KeyV', 'v', ['Control', 'Alt']), LINUX)).toBe(false);
     expect(browserKeeps(press('KeyC', 'c', ['Control']), LINUX)).toBe(false);
+  });
+
+  test('Ghostty binds jump_to_prompt to Ctrl+Shift+Up and Down, Cmd+Shift and Cmd on macOS, with nothing else held', () => {
+    expect(boundAction(press('ArrowUp', 'ArrowUp', ['Control', 'Shift']), LINUX)).toEqual({ action: 'jump_to_prompt', delta: -1 });
+    expect(boundAction(press('ArrowDown', 'ArrowDown', ['Control', 'Shift']), LINUX)).toEqual({ action: 'jump_to_prompt', delta: 1 });
+    expect(boundAction(press('ArrowUp', 'ArrowUp', ['Meta', 'Shift']), MAC)).toEqual({ action: 'jump_to_prompt', delta: -1 });
+    expect(boundAction(press('ArrowDown', 'ArrowDown', ['Meta']), MAC)).toEqual({ action: 'jump_to_prompt', delta: 1 });
+    expect(boundAction(press('ArrowUp', 'ArrowUp', ['Control', 'Shift']), MAC)).toBeNull();
+    expect(boundAction(press('ArrowUp', 'ArrowUp', ['Meta', 'Alt']), MAC)).toBeNull();
+    expect(boundAction(press('ArrowUp', 'ArrowUp', ['Meta', 'Shift']), LINUX)).toBeNull();
+    expect(boundAction(press('ArrowUp', 'ArrowUp', ['Control', 'Shift', 'Alt']), LINUX)).toBeNull();
+    expect(boundAction(press('ArrowUp', 'ArrowUp', ['Control']), LINUX)).toBeNull();
+    expect(boundAction(press('ArrowLeft', 'ArrowLeft', ['Control', 'Shift']), LINUX)).toBeNull();
   });
 
   test('the event: unshifted codepoint and consumed modifiers', () => {

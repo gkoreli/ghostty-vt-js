@@ -15,6 +15,7 @@ TypeScript bindings to Ghostty's public `libghostty-vt` C ABI, running the lates
 - **Continuous scrolling:** pixel wheel input steers the current animation; new output preserves your position in history.
 - **Keys and the wheel the way Ghostty sends them:** every key goes through Ghostty's encoder, following the program's modes (legacy, modifyOtherKeys and the full kitty keyboard protocol, with repeats and releases), and the wheel reports to programs by Ghostty's own rules.
 - **Touch:** a finger scrolls and flings by the wheel's rules, a tap clicks, a long press selects by word, a pinch changes the font size.
+- **Shell integration:** with OSC 133 prompt marks, jump between prompts with Ghostty's keys, hear each command end with its exit code, and select a command's output.
 - **One engine across the stack:** interactive browser rendering or headless text/HTML/ANSI, plus a shared React/PTY session protocol.
 - **The latest stable engine, unpatched:** libghostty-vt 1.0.2's own signed WebAssembly release (recorded in `wasm/release.json` with its SHA-256), called through its stable C ABI with bindings generated from the release's ABI manifest and headers.
 

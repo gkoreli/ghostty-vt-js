@@ -11,6 +11,26 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- Shell integration from the engine's prompt marks
+  ([ADR-035](../../docs/adr/035-shell-integration-from-the-engines-prompt-marks.md)). With a shell that sends OSC 133,
+  as Ghostty's and kitty's shell scripts make bash, zsh and fish do:
+  - `onShellStep` reports each step as the engine parses it: a prompt (primary, right, continuation or secondary),
+    input, output with the command line when the shell sends one, and the end with its exit code.
+  - `onCommandEnd` reports each command that ran and ended: its command line, exit code, error and start and end
+    times. An end without a command (Ctrl+C at the prompt) reports nothing.
+  - `isAtPrompt()` says whether the shell is waiting for input.
+  - `scrollToPrompt(delta)` and Ghostty's keys for `jump_to_prompt` move the viewport by prompts: Ctrl+Shift+Up
+    and Down, and on macOS Cmd+Shift+Up and Down and Cmd+Up and Down.
+  - `selectOutput(row)` selects the output of the command at a buffer row.
+  - The types `ShellStep`, `PromptKind` and `Command` are exported.
+
+### Changed
+
+- On the primary screen, the `jump_to_prompt` keys no longer reach the program; a shell's line editor received
+  `CSI 1;6A` and `CSI 1;6B` for Ctrl+Shift+Up and Down before. On the alternate screen they still reach it.
+
 ## [1.4.0] - 2026-12-05
 
 Touch by the platforms' gestures ([ADR-034](../../docs/adr/034-touch-by-the-platforms-gestures.md)), an on-screen

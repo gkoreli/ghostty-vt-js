@@ -119,6 +119,7 @@ export type {
 export type { ProgressState, TerminalProgress } from './vt/progress.ts';
 export type { AllowClipboardWrite, ClipboardWriteRequest } from './clipboard.ts';
 export type { ScreenCell, ScreenRange } from '../domain/screen-range.ts';
+export type { Command, PromptKind, ShellStep } from '../domain/shell.ts';
 export type { ClipboardContent } from './vt/clipboard.ts';
 
 // ─── Opt-in themes (library defaults remain engine-neutral) ──────────────────
