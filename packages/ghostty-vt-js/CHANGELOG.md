@@ -11,6 +11,21 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- `pinch` option: what a two-finger pinch does. `'font-size'` (the default) changes the font size; `'page'` leaves
+  the pinch to the page: the terminal does nothing with it and takes `touch-action: pinch-zoom`, so the browser may
+  zoom the page while one finger still scrolls the terminal
+  ([ADR-034 amendment](../../docs/adr/034-touch-by-the-platforms-gestures.md)).
+- `measureCellWithCanvas` also takes a function that returns the font, called at each measurement.
+
+### Fixed
+
+- A font change after `open()` resizes the grid. A pinch, or `fontSize`, `fontFamily` or `lineHeight` set on
+  `options`, measured the first font again, so no proposal was sent and the larger glyphs were drawn on the old cell
+  pitch, each over its neighbour. The cell is now measured in the font as it is, and the grid that fits is proposed
+  (`onProposal`), which a hosted terminal sends to its session host.
+
 ## [1.5.0] - 2026-12-05
 
 Shell integration from the engine's prompt marks
