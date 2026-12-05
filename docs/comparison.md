@@ -21,6 +21,7 @@ Using the public ABI removes this project's need to maintain a custom Ghostty AP
 | Renderer | WebGL2 and Canvas 2D | Canvas 2D ([`lib/renderer.ts`](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/lib/renderer.ts)) | DOM, WebGL2 addon |
 | Headless surface | Included; text, HTML, ANSI, and a replay with modes and cursor | Browser-focused public API, one entry point | Separate `@xterm/headless`; serialize addon |
 | Session integration | Included React adapter, protocol, PTY host, geometry arbitration, watchers | Terminal API and a demo server | Terminal API and addons; application supplies session integration |
+| Shell integration (OSC 133) | The engine's prompt marks: an event for each command that ends, with its exit code; prompt jumps on Ghostty's keys; a command's output as a selection; snapshots keep the marks | No API; "prompt" appears only in its engine patch (GitHub code search, `835eb27`) | Not in the library; applications build it on markers, as VS Code does with its own OSC 633 ([xterm.js#5807](https://github.com/xtermjs/xterm.js/issues/5807)) |
 | API approach | Familiar `Terminal`, `write`, `onData`; explicit geometry protocol | xterm.js API compatibility: "change your import" | Established xterm.js API and addon ecosystem |
 | Screen-reader support | No equivalent screen-reader mode implemented | No equivalent mode documented in reviewed API | Documented screen-reader mode |
 

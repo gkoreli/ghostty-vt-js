@@ -17,7 +17,9 @@
 import type { Ghostty, KeyEncoder, Terminal as EngineTerminal } from './ghostty.ts';
 import { ptyString } from './encoding.ts';
 import {
+  boundAction,
   browserKeeps,
+  type BoundAction,
   keyEventOf,
   readKeyboardLayout,
   sideOf,
@@ -86,6 +88,11 @@ export interface InputHandlerOptions {
   readonly mouse?: MouseTrackingConfig;
   /** What an input method is composing, as it changes, and null when it commits or cancels. */
   readonly onComposition?: (text: string | null) => void;
+  /**
+   * A key bound to one of Ghostty's actions (`boundAction`). True when the terminal ran it, which takes the key;
+   * false lets the key go on to the program.
+   */
+  readonly onBoundAction?: (action: BoundAction) => boolean;
 }
 
 export class InputHandler {
@@ -203,6 +210,12 @@ export class InputHandler {
     }
 
     const platform = this.options.platform();
+    const bound = boundAction(event, platform);
+    if (bound && this.options.onBoundAction?.(bound)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (browserKeeps(event, platform)) return;
 
     const keyEvent = keyEventOf(event, event.repeat ? KeyAction.REPEAT : KeyAction.PRESS, {

@@ -78,12 +78,13 @@ for no suggestions. Left, each needing a real phone:
   timing on a long press, how a fling feels.
 - Paste on touch other than the keyboard's clipboard key (ADR-034 judgment call 7).
 
-## 4c. Shell integration (OSC 133) and ligatures — next
+## 4c. Shell integration (OSC 133) and ligatures
 
-- OSC 133: the engine tracks prompt, input and output per cell and row, reports each step through
-  `GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT`, and scrolls by prompt (`GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT`);
-  none of it is exposed yet (xterm.js#5807).
-- Ligatures: the renderers draw one glyph per cell (xterm.js#3303).
+- Shell integration is the engine's (2026-12-05, docs/adr/035): steps and commands as values, `isAtPrompt`, prompt
+  jumps by Ghostty's keys, a command's output. What it leaves (ADR-035 decision 6): click-to-move at a prompt (the
+  prompt's click mode is not in the C API), injecting Ghostty's shell scripts in the session host, links bounded by a
+  prompt, and the same events from the headless terminal (ADR-033).
+- Ligatures: the renderers draw one glyph per cell (xterm.js#3303). Next.
 
 ## 5. Public distribution
 
@@ -125,7 +126,6 @@ are wired (docs/adr/031).
     scroll can be used.
   - Shift+click extends the selection, as Ghostty does (`src/Surface.zig`, `mouseButtonCallback`: a Shift press with a
     selection, after the repeat interval, continues the last gesture as a drag). Never supported here.
-  - `ghostty_terminal_select_output` for a command's output, once OSC 133 markers are read.
   - `onBinary` for pty bytes that are not UTF-8 (an X10 mouse report past column 95), as xterm.js has; today they go
     through `onData` one char per byte (`encoding.ts`).
   - Paste events (mode 5522) with clipboard reads: a clipboard read callback and `GHOSTTY_SYS_OPT_RANDOM_SECURE`.

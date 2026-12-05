@@ -99,6 +99,17 @@ export function setTerminalSelection(exports: GhosttyExports, terminal: number, 
   });
 }
 
+/**
+ * The output of the command a cell belongs to, as Ghostty selects it (`ghostty_terminal_select_output`, from the
+ * OSC 133 marks), or null when the cell is no command's output (ADR-035 decision 3).
+ */
+export function selectOutput(exports: GhosttyExports, terminal: number, cell: ScreenCell): ScreenRange | null {
+  return withMemory(exports, sizeOf("GhosttyGridRef"), (ref) => {
+    if (!writeRef(exports, terminal, cell, ref)) return null;
+    return produceRange(exports, terminal, "ghostty_terminal_select_output", (out) => exports.ghostty_terminal_select_output(terminal, ref, out));
+  });
+}
+
 /** All selectable content, Ghostty's select-all (`ghostty_terminal_select_all`), or null on an empty screen. */
 export function selectAll(exports: GhosttyExports, terminal: number): ScreenRange | null {
   return produceRange(exports, terminal, "ghostty_terminal_select_all", (out) => exports.ghostty_terminal_select_all(terminal, out));
