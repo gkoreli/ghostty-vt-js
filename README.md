@@ -2,30 +2,49 @@
 
 [![npm](https://img.shields.io/npm/v/@gkoreli/ghostty-vt-js?label=npm&color=cb3837)](https://www.npmjs.com/package/@gkoreli/ghostty-vt-js)
 
-**Ghostty's VT engine. A fast, fluid web terminal.**
+**Ghostty's terminal engine for the web.**
 
-An interactive TypeScript terminal built on Ghostty's **public C ABI**, compiled to WebAssembly. WebGL2 rendering, smooth scrollback, and the same engine on your backend—with React and PTY session integration included.
+The latest stable [libghostty-vt](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2), Ghostty's own signed WebAssembly build, unpatched. A GPU renderer and full input for the browser, and the same engine on your server.
 
 [Try it live](https://gkoreli.github.io/ghostty-vt-js/) · [Get started](docs/getting-started.md) · [Why it's fast](docs/performance.md) · [Compare](docs/comparison.md) · [Develop](docs/development.md)
 
 [![10,000 styled lines, smooth scrolling, animated color, and live redraws—with measured browser cadence and render CPU time](docs/media/terminal-demo.gif)](docs/media/terminal-demo.mp4)
 
-[Watch the video](docs/media/terminal-demo.mp4) · [Run it yourself](docs/development.md) · [What the live metrics mean](docs/performance.md#read-the-live-showcase-metrics)
+## Why it's different
 
-## Why pick this terminal?
+- **Ghostty does the hard part.** Parsing, key encoding, Unicode widths, selection, search, paste safety, shell prompts and snapshots are Ghostty's own code, called through its stable C ABI. None of it is reimplemented in JavaScript, so the terminal behaves as Ghostty does.
+- **It is fast.** It parses output 1.7× to 4.5× faster than xterm.js, and a WebGL2 renderer draws from a glyph atlas with instanced draws. [The numbers ↓](#the-numbers)
+- **It stays current.** One command (`mise run wasm:update`) verifies Ghostty's next release against its signature, regenerates the bindings from its ABI manifest, and a test proves the result.
+- **One engine from browser to server.** The same engine runs headless for text, HTML and ANSI output, behind a PTY session host, and in a React component.
 
-- **Fast output, less repeated work.** Ghostty parses terminal state in WASM. Packed typed arrays feed a GPU glyph cache and instanced drawing; unchanged frames skip GPU drawing. An ordered, time-sliced write queue gives other browser work a turn.
-- **Scrolling that follows your hand.** Pixel-precise wheel input steers an ongoing animation instead of restarting it. New output preserves your position in history. Synchronized output keeps partial application redraws off screen.
-- **Keys and the wheel the way Ghostty sends them.** Every key goes through Ghostty's own encoder and follows the program's modes: legacy, modifyOtherKeys and the full kitty keyboard protocol, with repeats and releases, so Neovim, Helix and fish get the keys they asked for. The wheel reports to tmux and vim, and scrolls less, by the rules of Ghostty's app.
-- **Touch that works like a terminal app.** A finger scrolls and flings by the wheel's rules (the viewport, tmux and vim's mouse reports, less's cursor keys), a tap clicks, a long press selects a word and the finger extends it, and a pinch changes the font size, with Android's and iOS's own thresholds.
-- **Shell integration from the engine.** With a shell that marks its prompts (OSC 133, as Ghostty's and kitty's shell scripts do), Ctrl+Shift+Up and Down jump between prompts as in Ghostty, each command that ends is an event with its exit code, and one call selects a command's output. The engine keeps the marks on every row, so they stay through scrollback and snapshots.
-- **Ligatures in both renderers.** With Fira Code, JetBrains Mono, Cascadia Code or Iosevka, `->`, `=>`, `!=` and `===` draw as the font designs them, on the Canvas and the WebGL renderer alike, and break at a color change, a selection edge and the cursor, as Ghostty breaks its runs.
-- **One engine from browser to backend.** Use the interactive terminal, or run headlessly and export text, HTML, and ANSI. The included PTY host and optional React component share a geometry and session protocol.
-- **The latest stable Ghostty engine, as Ghostty ships it.** The engine is [libghostty-vt 1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2), the newest stable release: Ghostty's own signed WebAssembly build, checked against its signature and checksum, called through its stable public C ABI with no patches. The bindings are generated from that release's ABI manifest and headers, so an upgrade is one command (`mise run wasm:update`) and a test proves the result.
+## What you get
 
-![Why it stays responsive: time-sliced input, Ghostty WASM, cached GPU glyphs, continuous scrolling, and synchronized redraws](docs/media/rendering-pipeline.svg)
+- **Keys:** every key goes through Ghostty's encoder, with the full kitty keyboard protocol, so Neovim, Helix and fish get the keys they ask for. IME composition is drawn at the cursor. Option can act as Meta on macOS.
+- **Scrolling:** pixel-precise wheel and trackpad scrolling. The wheel goes to tmux, vim and less by Ghostty's rules, and new output keeps your place in history.
+- **Touch:** scroll and fling, tap to click, long press to select, pinch to zoom.
+- **Text:** grapheme-cluster widths, so emoji stay whole. Programming ligatures render in both renderers.
+- **Shell integration:** jump between prompts, get an event with the exit code when each command ends, select a command's output (OSC 133).
+- **Sessions:** a PTY host sizes the grid by tmux's rules and serves several clients and read-only watchers. A reconnect restores the whole terminal from Ghostty's own snapshot.
+- **Safe defaults:** pastes that could run commands are refused; a program may write the clipboard or read the title back only when the page allows it; the terminal takes the keyboard focus only when asked. It runs under a strict `style-src 'self'`.
+- **Rendering:** WebGL2, with Canvas 2D when WebGL2 is unavailable. When the browser reclaims a WebGL context, that terminal continues on Canvas, so dozens can share a page.
 
-[See the implementation behind these choices](docs/performance.md). The video shows a paced workload with real capture-time metrics; it does not establish a cross-library speed ranking.
+## Long-standing xterm.js issues, solved here
+
+| xterm.js issue | Here |
+|---|---|
+| Unicode and emoji widths: [#2668](https://github.com/xtermjs/xterm.js/issues/2668), [#2693](https://github.com/xtermjs/xterm.js/issues/2693) (2020) | Ghostty's grapheme-cluster widths: ZWJ sequences, flags and skin tones take two cells and stay whole |
+| Ligatures with WebGL: [#3303](https://github.com/xtermjs/xterm.js/issues/3303) (2021) | Ligatures in both renderers, broken at a color change, a selection edge and the cursor |
+| Touch: [#5377](https://github.com/xtermjs/xterm.js/issues/5377) | Pan, fling, tap, long press to select, pinch to zoom |
+| IME: [#4486](https://github.com/xtermjs/xterm.js/issues/4486), [#5839](https://github.com/xtermjs/xterm.js/issues/5839), [#6336](https://github.com/xtermjs/xterm.js/issues/6336) | Composition drawn at the cursor; the preedit stays visible at the right edge |
+| Keys: [#5823](https://github.com/xtermjs/xterm.js/issues/5823), [#4904](https://github.com/xtermjs/xterm.js/issues/4904) | Ghostty's encoder with the full kitty protocol; `macOptionIsMeta` |
+| Wheel: [#6181](https://github.com/xtermjs/xterm.js/issues/6181), [#6105](https://github.com/xtermjs/xterm.js/issues/6105), [#5194](https://github.com/xtermjs/xterm.js/issues/5194) | Fractional wheel deltas accumulate; alternate-scroll mode |
+| Shell integration: [#5807](https://github.com/xtermjs/xterm.js/issues/5807) | Prompt jumps, command events with exit codes, output selection |
+| Reattach: [#6232](https://github.com/xtermjs/xterm.js/issues/6232), [#6233](https://github.com/xtermjs/xterm.js/issues/6233) | Ghostty's snapshot restores the whole terminal |
+| Many terminals per page: [#4379](https://github.com/xtermjs/xterm.js/issues/4379), [#6258](https://github.com/xtermjs/xterm.js/issues/6258) | A terminal whose WebGL context is reclaimed continues on Canvas |
+| Content Security Policy: [#4445](https://github.com/xtermjs/xterm.js/issues/4445) | No inline styles |
+| VT correctness: [#6302](https://github.com/xtermjs/xterm.js/issues/6302), [#6304](https://github.com/xtermjs/xterm.js/issues/6304), [#6305](https://github.com/xtermjs/xterm.js/issues/6305), [#6317](https://github.com/xtermjs/xterm.js/issues/6317) | Correct out of the box: Ghostty's engine |
+
+Each is verified by a unit test or a Chromium probe; the [ADRs](docs/adr/README.md) record the checks and what they measured.
 
 ## The numbers
 
@@ -43,13 +62,15 @@ ghostty-vt-js parses terminal output 1.7× to 4.5× faster than xterm.js, on the
 
 Node 24 (V8, Chrome's JavaScript engine) on Linux, Intel Xeon Platinum 8488C; medians over isolated, alternating runs. [Method, ranges, raw results and the command to rerun it →](docs/performance.md#the-numbers)
 
+![Why it stays responsive: time-sliced input, Ghostty WASM, cached GPU glyphs, continuous scrolling, and synchronized redraws](docs/media/rendering-pipeline.svg)
+
 ## Start building
 
 ```bash
 bun add @gkoreli/ghostty-vt-js
 ```
 
-Prebuilt WASM and TypeScript declarations included. No Zig or Ghostty desktop installation needed. The browser API is framework-free; React is optional. Canvas 2D is available when WebGL2 cannot be acquired.
+Prebuilt WASM and TypeScript declarations included. No Zig or Ghostty desktop installation needed. The browser API is framework-free and xterm.js-shaped (`Terminal`, `write`, `onData`); React is optional.
 
 **[Browser quickstart →](docs/getting-started.md#browser-quickstart)** · [React + sessions](docs/getting-started.md#react-and-pty-sessions) · [Headless](docs/getting-started.md#headless-terminal)
 
@@ -60,22 +81,22 @@ Prebuilt WASM and TypeScript declarations included. No Zig or Ghostty desktop in
 | Terminal engine | Ghostty's [libghostty-vt 1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2) (2026-11-24), the latest stable release | Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (2025-12-01), from before libghostty-vt 1.0 | Its own, in TypeScript |
 | Where the engine comes from | Ghostty's signed WebAssembly release, unpatched, checked against its signature and checksum | Built from Ghostty's source with Zig and a custom API patch | — |
 | A new engine release | `mise run wasm:update`: verify it, regenerate the bindings from it, run the tests | Rebuild from source and carry the patch forward | — |
-| Rendering | WebGL2 with a glyph atlas and instanced drawing; Canvas 2D fallback | Canvas 2D | DOM; WebGL2 addon |
-| The same engine on a server | Headless screens as text, HTML or ANSI, and a replay that restores the screen, its modes and its cursor | Browser only | `@xterm/headless` and the serialize addon |
-| Sessions | PTY host that decides the size by tmux's rules, several clients and read-only watchers, reconnect with replay; React component | Demo server | Attach addon; the rest is yours |
+| Rendering | WebGL2 with a glyph atlas and instanced drawing; Canvas 2D fallback; ligatures in both | Canvas 2D | DOM; WebGL2 addon |
+| The same engine on a server | Headless screens as text, HTML or ANSI; Ghostty's snapshot to restore a terminal elsewhere | Browser only | `@xterm/headless` and the serialize addon |
+| Sessions | PTY host that sizes the grid by tmux's rules, several clients and read-only watchers, reconnect by snapshot; React component | Demo server | Attach addon; the rest is yours |
 | API | xterm.js-shaped (`Terminal`, `write`, `onData`) with explicit geometry | An xterm.js drop-in: change the import | The reference API, a large addon ecosystem, a screen-reader mode |
 
 [Full comparison, sources, and migration tradeoffs →](docs/comparison.md)
 
-Pick ghostty-vt-js for Ghostty's engine at its latest stable release, a GPU renderer, and one engine and session protocol from the browser to the server. Choose xterm.js only if its addons or screen-reader mode are essential to you. [ghostty-web](https://github.com/coder/ghostty-web) inspired this project; the browser code derived from it keeps its attribution, as does xterm.js's write queue.
+Choose xterm.js only if its addons or its screen-reader mode are essential to you. [ghostty-web](https://github.com/coder/ghostty-web) inspired this project; the browser code derived from it keeps its attribution, as does xterm.js's write queue.
 
 ## Know the scope
 
 Browser: WebAssembly + Canvas; WebGL2 enables acceleration. Server: Node.js 22+ or Bun 1.4.2+. React: optional, 18+.
 
-Some Ghostty capabilities still need browser integration, including clipboard reads (OSC 52 `?`). Kitty inline graphics is in no WebAssembly build of libghostty-vt, ours included. Reattaching restores the whole terminal from Ghostty's own snapshot when both sides run the same engine, and otherwise replays the screen with its styles, the terminal's modes and its cursor. See [compatibility](docs/getting-started.md#scope-and-compatibility) before migrating.
+Not yet: a screen-reader mode, clipboard reads (OSC 52 `?`), and kitty inline graphics, which no WebAssembly build of libghostty-vt includes. A reconnect between different engine versions falls back to a replay of the screen with its styles, modes and cursor. See [compatibility](docs/getting-started.md#scope-and-compatibility) before migrating.
 
-This monorepo also publishes the independent [`@gkoreli/ghostty-mcp`](packages/ghostty-mcp), a macOS CLI/MCP adapter for the Ghostty desktop app.
+This monorepo also holds [`@gkoreli/ghostty-mcp`](packages/ghostty-mcp), a macOS CLI/MCP adapter for the Ghostty desktop app.
 
 [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
