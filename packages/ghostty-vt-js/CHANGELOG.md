@@ -11,6 +11,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-07
+
+Ligatures in both renderers ([ADR-036](../../docs/adr/036-ligatures-by-joined-runs.md)), on by default.
+Nothing in the public API breaks. The engine stays libghostty-vt 1.0.2.
+
 ### Added
 
 - Ligatures, in both renderers ([ADR-036](../../docs/adr/036-ligatures-by-joined-runs.md)). With a font that has
