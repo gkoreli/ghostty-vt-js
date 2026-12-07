@@ -1,0 +1,44 @@
+// Which cells of a row are drawn together for the font's ligatures (ADR-036, src/domain/ligatures.ts).
+import { expect, test } from "bun:test";
+import { ligatureRanges, ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureCell } from "../src/domain/ligatures.ts";
+
+const list = ligatureSequences(PROGRAMMING_LIGATURES);
+/** A row of plain cells, one character each, all in one style; a space is a blank. */
+const row = (text: string, style: (x: number) => number = () => 0): LigatureCell[] =>
+  [...text].map((ch, x) => ({ text: ch === " " ? "" : ch, style: style(x) }));
+
+test("a sequence of the list on consecutive cells is one range; the longest at each column wins", () => {
+  expect(ligatureRanges(row("a -> b"), list)).toEqual([[2, 4]]);
+  expect(ligatureRanges(row("<!-- x === y"), list)).toEqual([[0, 4], [7, 10]]);
+  expect(ligatureRanges(row("->->"), list)).toEqual([[0, 2], [2, 4]]);
+  expect(ligatureRanges(row("if a <= b && c"), list)).toEqual([[5, 7]]);
+  expect(ligatureRanges(row("plain text"), list)).toEqual([]);
+});
+
+test("a change of style, a blank or a spacer between the characters joins nothing", () => {
+  expect(ligatureRanges(row("->", (x) => x), list)).toEqual([]);
+  expect(ligatureRanges(row("- >"), list)).toEqual([]);
+  expect(ligatureRanges([{ text: "-", style: 0 }, { text: "", style: 0 }, { text: ">", style: 0 }], list)).toEqual([]);
+  // "<==" in one style and ">" in another: the shorter "<==" still joins.
+  expect(ligatureRanges(row("<==>", (x) => (x < 3 ? 0 : 1)), list)).toEqual([[0, 3]]);
+});
+
+test("no range holds the cursor's column; a shorter sequence before it still joins", () => {
+  expect(ligatureRanges(row("->"), list, 0)).toEqual([]);
+  expect(ligatureRanges(row("->"), list, 1)).toEqual([]);
+  expect(ligatureRanges(row("->"), list, 2)).toEqual([[0, 2]]);
+  expect(ligatureRanges(row("<--"), list, 2)).toEqual([[0, 2]]);
+  expect(ligatureRanges(row("a->"), list, null)).toEqual([[1, 3]]);
+});
+
+test("the sequences: VS Code's and xterm.js's 60, or any given; none joins nothing", () => {
+  expect(PROGRAMMING_LIGATURES.length).toBe(60);
+  expect(new Set(PROGRAMMING_LIGATURES).size).toBe(60);
+  const own = ligatureSequences(["ab", "a", "ab", "→→"]);
+  expect(ligatureRanges(row("xab→→"), own)).toEqual([[1, 3], [3, 5]]);
+  expect(ligatureRanges(row("a"), own)).toEqual([]);
+  expect(ligatureRanges(row("a -> b"), NO_LIGATURES)).toEqual([]);
+  expect(ligatureRanges(row("a -> b"), ligatureSequences([]))).toEqual([]);
+  expect([...own.characters].sort()).toEqual(["a", "b", "→"]);
+  expect(list.characters.has("-") && list.characters.has("!") && !list.characters.has("a")).toBe(true);
+});

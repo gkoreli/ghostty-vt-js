@@ -32,6 +32,16 @@ import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerP
 import { runsOnMac } from './keyboard.ts';
 import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute, type WheelRoute } from '../domain/wheel.ts';
 import { pinchFontSize } from '../domain/touch.ts';
+import { ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureSequences } from '../domain/ligatures.ts';
+
+const DEFAULT_LIGATURES = ligatureSequences(PROGRAMMING_LIGATURES);
+
+/** The sequences a `ligatures` option names (ADR-036). */
+function ligaturesOf(option: boolean | readonly string[] | undefined): LigatureSequences {
+  if (option === false) return NO_LIGATURES;
+  if (option === undefined || option === true) return DEFAULT_LIGATURES;
+  return ligatureSequences(option);
+}
 import { nextCommand, NO_COMMAND, type Command, type CommandState, type ShellStep } from '../domain/shell.ts';
 import { cursorAtPrompt, promptJump } from '../wasm/prompts.ts';
 import { selectOutput } from '../wasm/selection.ts';
@@ -389,6 +399,10 @@ export class Terminal implements ITerminalCore {
 
       case 'pinch':
         this.touch?.setPinch(this.options.pinch ?? 'font-size');
+        break;
+
+      case 'ligatures':
+        this.renderer?.setLigatures(ligaturesOf(this.options.ligatures));
         break;
 
       case 'cols':
@@ -961,6 +975,7 @@ export class Terminal implements ITerminalCore {
       theme: this.options.theme,
       onBackendFailure: (failure) => this.rendererFailureEmitter.fire(failure),
       onContextLost: preference === 'auto' ? () => this.fallBackToCanvas() : undefined,
+      ligatures: ligaturesOf(this.options.ligatures),
     }, preference);
   }
 

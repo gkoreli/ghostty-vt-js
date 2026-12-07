@@ -100,6 +100,20 @@ a joined sequence draws it as it draws the characters one by one: monospace adva
 
 - With a ligature font, `->` and its kin draw as the font designs them, in both renderers alike.
 - The WebGL atlas holds one more entry per joined sequence and style, bounded by the list.
+- With a font that has no ligature for a joined sequence, the Canvas renderer draws the same pixels as before. The
+  WebGL renderer draws the sequence's later characters at the font's own advance rather than at their cells' rounded
+  device pixels: a shift under one device pixel.
+
+## Verification (2026-12-07)
+
+- `test/ligatures.test.ts`: the ranges, the longest match, style and cursor breaks, a page's own list; 10 mutants
+  killed.
+- A Chromium probe with Fira Code (15 checks, each on the Canvas and the WebGL2 renderer): ligatures on by default;
+  `->` and `<!--` form; nothing joins across a color, bold, the cursor's cell or a selection edge; a ligature
+  inside a selection forms; a range draws its text once; `www` joins only from a page's own list; the option turns
+  off after `open()`. 1.6.0 passes 8 of them, this change all 15. It kills 18 wiring mutants.
+- A full redraw of 88 by 27 cells of code in Fira Code, every row with sequences, 200 times: Canvas 6.8 to 7.9 ms
+  with ligatures and 7.0 to 7.5 ms without; WebGL2 (SwiftShader) 0.72 to 0.78 ms and 0.67 to 0.86 ms.
 
 ## References
 

@@ -16,6 +16,7 @@ import {
   type IScrollbackProvider,
 } from '../renderer.ts';
 import { rangeFrom, sameRange } from '../../domain/screen-range.ts';
+import { NO_LIGATURES, type LigatureSequences } from '../../domain/ligatures.ts';
 import type { SelectionSource } from '../renderer-interface.ts';
 import type { RenderState } from '../vt/render-state.ts';
 import { GpuFrame, packRgba } from './core/frame.ts';
@@ -34,6 +35,8 @@ export interface GpuRendererOptions {
   devicePixelRatio?: number;
   onBackendFailure?: (failure: RendererFailure) => void;
   onContextLost?: () => void;
+  /** The sequences drawn together for the font's ligatures (ADR-036). Default: none. */
+  ligatures?: LigatureSequences;
 }
 
 function parseCssColor(color: string): number {
@@ -79,6 +82,7 @@ export class GpuRenderer implements ITerminalRenderer {
   private lastViewportY = 0;
   private lastScrollbarOpacity = -1;
   private geometryKey = '';
+  private ligatures: LigatureSequences;
 
   constructor(canvas: HTMLCanvasElement, options: GpuRendererOptions) {
     this.canvas = canvas;
@@ -87,6 +91,7 @@ export class GpuRenderer implements ITerminalRenderer {
     this.fontFamily = options.fontFamily ?? 'monospace';
     this.cursorStyle = options.cursorStyle ?? 'block';
     this.cursorBlink = options.cursorBlink ?? false;
+    this.ligatures = options.ligatures ?? NO_LIGATURES;
     const theme = { ...DEFAULT_THEME, ...options.theme };
     this.frame.selectionForeground = parseCssColor(theme.selectionForeground);
     this.frame.selectionBackground = parseCssColor(theme.selectionBackground);
@@ -160,6 +165,7 @@ export class GpuRenderer implements ITerminalRenderer {
           hoveredLinkRange: this.hoveredLinkRange,
           cursorStyle: this.cursorStyle,
           cursorVisible: this.cursorVisible,
+          ligatures: this.ligatures,
         },
         forceAll || this.visualDirty || scrolledRows > 0,
       );
@@ -222,6 +228,12 @@ export class GpuRenderer implements ITerminalRenderer {
   setFontFamily(family: string): void {
     this.fontFamily = family;
     this.fontDirty = true;
+  }
+
+  setLigatures(sequences: LigatureSequences): void {
+    if (sequences === this.ligatures) return;
+    this.ligatures = sequences;
+    this.visualDirty = true;
   }
 
   setCursorStyle(style: 'block' | 'underline' | 'bar'): void {

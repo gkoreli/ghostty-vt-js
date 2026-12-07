@@ -80,6 +80,14 @@ export interface ITerminalOptions {
   macOptionIsMeta?: boolean | 'left' | 'right';
 
   /**
+   * Which character sequences are drawn together so the font can show its ligatures (ADR-036). Default true: the 60
+   * sequences VS Code and xterm.js join (`PROGRAMMING_LIGATURES`: `->`, `=>`, `!=`, `===`, `<!--` and their kin).
+   * An array: those sequences instead. False: one glyph per cell. A ligature appears only where the font has one;
+   * none forms across a change of color or style, a selection edge, or the cursor.
+   */
+  ligatures?: boolean | readonly string[];
+
+  /**
    * Whether `open()` takes the keyboard focus. Default false: the focus stays where it is, so a terminal that opens
    * while the person types elsewhere does not take their keys; call `focus()` when the terminal is to be used, as
    * xterm.js's `open()` leaves it to the page and HTML's `autofocus` is opt-in. True focuses the terminal on open.

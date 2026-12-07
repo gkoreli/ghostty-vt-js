@@ -22,6 +22,7 @@ import type { TerminalRendererBackend } from './interfaces.ts';
 import type { GhosttyCell } from './types.ts';
 import type { FontMetrics, IRenderable, IScrollbackProvider } from './renderer.ts';
 import type { ScreenRange } from '../domain/screen-range.ts';
+import type { LigatureSequences } from '../domain/ligatures.ts';
 
 /** Where a renderer reads the selection, once per frame: the engine's, in screen coordinates (ADR-031). */
 export interface SelectionSource {
@@ -66,6 +67,9 @@ export interface ITerminalRenderer {
   // ── Cursor presentation ──
   setCursorStyle(style: 'block' | 'underline' | 'bar'): void;
   setCursorBlink(blink: boolean): void;
+
+  /** The sequences drawn together for the font's ligatures (ADR-036); the next frame draws every row with them. */
+  setLigatures(sequences: LigatureSequences): void;
 
   // ── Collaborators that influence painting ──
   setSelectionSource(source: SelectionSource): void;
