@@ -11,6 +11,15 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-07
+
+The README npm shows says what makes the library different. No code changes.
+
+### Changed
+
+- The package README leads with why it is different, lists what you get in one line each, and links the
+  long-standing xterm.js issues it solves.
+
 ## [1.7.0] - 2026-12-07
 
 Ligatures in both renderers ([ADR-036](../../docs/adr/036-ligatures-by-joined-runs.md)), on by default.
