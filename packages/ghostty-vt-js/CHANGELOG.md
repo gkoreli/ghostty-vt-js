@@ -18,9 +18,17 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   zoom the page while one finger still scrolls the terminal
   ([ADR-034 amendment](../../docs/adr/034-touch-by-the-platforms-gestures.md)).
 - `measureCellWithCanvas` also takes a function that returns the font, called at each measurement.
-- `autoFocus` option: `false` leaves the keyboard focus where it is when the terminal opens, so a terminal that opens
-  while the person types elsewhere does not take their keys. Default `true`, as before. `attachCustomKeyEventHandler`'s
-  documentation shows how a page names a key that leaves the terminal, since Tab and Escape belong to the program.
+- `autoFocus` option: `true` makes `open()` take the keyboard focus, as it always did before this release.
+  `attachCustomKeyEventHandler`'s documentation shows how a page names a key that leaves the terminal, since Tab and
+  Escape belong to the program.
+
+### Changed
+
+- **Breaking:** `open()` no longer takes the keyboard focus. A terminal that opened while a person typed elsewhere took
+  the rest of their keys, and a page could not stop it. The page now decides: call `focus()` when the terminal is to be
+  used, or set `autoFocus: true`. xterm.js's `open()` does not focus either, HTML's `autofocus` is opt-in, and MDN
+  warns that focusing a control unasked confuses screen-reader users and can open an on-screen keyboard
+  ([ADR-026 amendment](../../docs/adr/026-browser-terminal-architecture.md)).
 
 ### Fixed
 

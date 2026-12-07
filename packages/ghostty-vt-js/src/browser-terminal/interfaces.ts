@@ -80,9 +80,9 @@ export interface ITerminalOptions {
   macOptionIsMeta?: boolean | 'left' | 'right';
 
   /**
-   * Whether `open()` takes the keyboard focus. Default true: the terminal can be typed in at once. False leaves the
-   * focus where it is, so a terminal that opens while the person types elsewhere does not take their keys; call
-   * `focus()` when the terminal is to be used. xterm.js's `open()` does not focus.
+   * Whether `open()` takes the keyboard focus. Default false: the focus stays where it is, so a terminal that opens
+   * while the person types elsewhere does not take their keys; call `focus()` when the terminal is to be used, as
+   * xterm.js's `open()` leaves it to the page and HTML's `autofocus` is opt-in. True focuses the terminal on open.
    */
   autoFocus?: boolean;
 
