@@ -11,6 +11,15 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- Ligatures, in both renderers ([ADR-036](../../docs/adr/036-ligatures-by-joined-runs.md)). With a font that has
+  programming ligatures (Fira Code, JetBrains Mono, Cascadia Code, Iosevka), `->`, `=>`, `!=`, `===`, `<!--` and
+  the rest of the 60 sequences VS Code and xterm.js join are drawn together, and the browser forms the font's
+  ligature. None forms across a change of color or style, a selection edge, or the cursor. The `ligatures` option
+  is `true` by default, takes a list of sequences instead, or `false` for one glyph per cell.
+  `PROGRAMMING_LIGATURES` is exported, to extend the list.
+
 ## [1.6.0] - 2026-12-07
 
 A pinch and any font change after `open()` resize the grid, a `pinch` option leaves the pinch to the page, and

@@ -19,6 +19,7 @@ import type { ITheme, RendererFailure } from './interfaces.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
 import { scrollbarShape, type ScrollbarShape, type SurfaceSize } from '../domain/scrollbar.ts';
+import { ligatureRanges, NO_LIGATURES, type LigatureCell, type LigatureRange, type LigatureSequences } from '../domain/ligatures.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 import type { GhosttyCell, ILink } from './types.ts';
 import { CellFlags } from './types.ts';
@@ -87,6 +88,8 @@ export interface RendererOptions {
   onBackendFailure?: (failure: RendererFailure) => void;
   /** The browser took the GPU backend's context (Chromium drops the oldest past its limit). Canvas never calls it. */
   onContextLost?: () => void;
+  /** The sequences drawn together for the font's ligatures (ADR-036). Default: none, one glyph per cell. */
+  ligatures?: LigatureSequences;
 }
 
 export interface FontMetrics {
@@ -221,6 +224,12 @@ export class CanvasRenderer implements ITerminalRenderer {
   // Current buffer being rendered (for grapheme lookups)
   private currentBuffer: IRenderable | null = null;
 
+  // The sequences drawn together for the font's ligatures (ADR-036), whether they changed since the last frame, and
+  // this frame's cursor, whose cell no range holds.
+  private ligatures: LigatureSequences;
+  private ligaturesChanged = false;
+  private joinCursor: { x: number; y: number } | null = null;
+
   // The selection, read once per frame (ADR-031), and what this frame needs to place it.
   private selectionSource?: SelectionSource;
   private frameSelection: ScreenRange | null = null;
@@ -257,6 +266,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.geometry = options.geometry;
     this.cursorStyle = options.cursorStyle ?? 'block';
     this.cursorBlink = options.cursorBlink ?? false;
+    this.ligatures = options.ligatures ?? NO_LIGATURES;
     this.theme = { ...DEFAULT_THEME, ...options.theme };
     this.themeBackgroundRgb = parseCssColorToRgb(this.theme.background);
     this.devicePixelRatio = options.devicePixelRatio ?? window.devicePixelRatio ?? 1;
@@ -381,6 +391,11 @@ export class CanvasRenderer implements ITerminalRenderer {
     buffer.beginFrame?.();
     const cursor = buffer.getCursor();
     const dims = buffer.getDimensions();
+    this.joinCursor = viewportY === 0 && cursor.visible ? cursor : null;
+    if (this.ligaturesChanged) {
+      forceAll = true;
+      this.ligaturesChanged = false;
+    }
     const scrollbackLength = scrollbackProvider ? scrollbackProvider.getScrollbackLength() : 0;
 
     // Check if buffer needs full redraw (e.g., screen change between normal/alternate)
@@ -691,12 +706,48 @@ export class CanvasRenderer implements ITerminalRenderer {
     }
 
     // PASS 2: Draw all cell text and decorations
-    // Now text can safely extend beyond cell boundaries (for complex scripts)
+    // Now text can safely extend beyond cell boundaries (for complex scripts). A joined range (ADR-036) draws its
+    // text once, at its first cell, so the browser shapes the font's ligature; its other cells draw no glyph.
+    const ranges = this.lineLigatures(line, y);
+    let nextRange = 0;
     for (let x = 0; x < line.length; x++) {
       const cell = line[x];
       if (cell.width === 0) continue; // Skip spacer cells for wide characters
-      this.renderCellText(cell, x, y);
+      const range = ranges[nextRange];
+      if (range !== undefined && x >= range[0]) {
+        this.renderCellText(cell, x, y, undefined, x === range[0] ? this.joinedText(line, range) : '');
+        if (x === range[1] - 1) nextRange++;
+      } else {
+        this.renderCellText(cell, x, y);
+      }
     }
+  }
+
+  /** The ranges of a line drawn together: by character and by how the text is drawn (font and fill). */
+  private lineLigatures(line: GhosttyCell[], y: number): readonly LigatureRange[] {
+    const sequences = this.ligatures;
+    if (sequences.byFirst.size === 0) return [];
+    const plain = (cell: GhosttyCell) => cell.width === 1 && cell.grapheme_len === 0 && cell.codepoint !== 0;
+    if (!line.some((cell) => plain(cell) && sequences.byFirst.has(String.fromCodePoint(cell.codepoint)))) return [];
+    const cells: LigatureCell[] = line.map((cell, x) => {
+      const style = plain(cell) && sequences.characters.has(String.fromCodePoint(cell.codepoint)) ? this.textStyle(cell, x, y) : null;
+      return style ? { text: String.fromCodePoint(cell.codepoint), style: `${style.font}|${style.fill}|${style.faint}` } : { text: '', style: -1 };
+    });
+    const cursor = this.joinCursor;
+    return ligatureRanges(cells, sequences, cursor && cursor.y === y ? cursor.x : null);
+  }
+
+  private joinedText(line: GhosttyCell[], range: LigatureRange): string {
+    let text = '';
+    for (let x = range[0]; x < range[1]; x++) text += String.fromCodePoint(line[x]!.codepoint);
+    return text;
+  }
+
+  /** The sequences drawn together for the font's ligatures; the next frame draws every row with them. */
+  public setLigatures(sequences: LigatureSequences): void {
+    if (sequences === this.ligatures) return;
+    this.ligatures = sequences;
+    this.ligaturesChanged = true;
   }
 
   /**
@@ -746,50 +797,42 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Render a cell's text and decorations (Pass 2 of two-pass rendering)
    * Selection foreground color is applied here to match the selection background.
    */
-  private renderCellText(cell: GhosttyCell, x: number, y: number, colorOverride?: string): void {
+  /**
+   * How a cell's text is drawn: its font, its fill (an override, the selection's foreground, or its own, inverse
+   * applied) and whether it is faint; null for an invisible cell.
+   */
+  private textStyle(cell: GhosttyCell, x: number, y: number, colorOverride?: string): { font: string; fill: string; faint: boolean } | null {
+    if (cell.flags & CellFlags.INVISIBLE) return null;
+    let fontStyle = '';
+    if (cell.flags & CellFlags.ITALIC) fontStyle += 'italic ';
+    if (cell.flags & CellFlags.BOLD) fontStyle += 'bold ';
+    let fill: string;
+    if (colorOverride) {
+      fill = colorOverride;
+    } else if (this.isInSelection(x, y)) {
+      fill = this.theme.selectionForeground;
+    } else {
+      // When inverted, the foreground is the cell's background.
+      const inverse = (cell.flags & CellFlags.INVERSE) !== 0;
+      fill = inverse ? this.rgbToCSS(cell.bg_r, cell.bg_g, cell.bg_b) : this.rgbToCSS(cell.fg_r, cell.fg_g, cell.fg_b);
+    }
+    return { font: `${fontStyle}${this.fontSize}px ${this.fontFamily}`, fill, faint: (cell.flags & CellFlags.FAINT) !== 0 };
+  }
+
+  /**
+   * Draw a cell's text and decorations. `text` replaces the cell's own: a joined range's text at its first cell,
+   * or `''` for the range's other cells, which draw only their decorations.
+   */
+  private renderCellText(cell: GhosttyCell, x: number, y: number, colorOverride?: string, text?: string): void {
     const cellX = x * this.metrics.width;
     const cellY = y * this.metrics.height;
     const cellWidth = this.metrics.width * cell.width;
 
-    // Skip rendering if invisible
-    if (cell.flags & CellFlags.INVISIBLE) {
-      return;
-    }
-
-    // Check if this cell is selected
-    const isSelected = this.isInSelection(x, y);
-
-    // Set text style
-    let fontStyle = '';
-    if (cell.flags & CellFlags.ITALIC) fontStyle += 'italic ';
-    if (cell.flags & CellFlags.BOLD) fontStyle += 'bold ';
-    this.ctx.font = `${fontStyle}${this.fontSize}px ${this.fontFamily}`;
-
-    // Set text color - use override, selection foreground, or normal color
-    if (colorOverride) {
-      this.ctx.fillStyle = colorOverride;
-    } else if (isSelected) {
-      this.ctx.fillStyle = this.theme.selectionForeground;
-    } else {
-      // Extract colors and handle inverse
-      let fg_r = cell.fg_r,
-        fg_g = cell.fg_g,
-        fg_b = cell.fg_b;
-
-      if (cell.flags & CellFlags.INVERSE) {
-        // When inverted, foreground becomes background
-        fg_r = cell.bg_r;
-        fg_g = cell.bg_g;
-        fg_b = cell.bg_b;
-      }
-
-      this.ctx.fillStyle = this.rgbToCSS(fg_r, fg_g, fg_b);
-    }
-
-    // Apply faint effect
-    if (cell.flags & CellFlags.FAINT) {
-      this.ctx.globalAlpha = 0.5;
-    }
+    const style = this.textStyle(cell, x, y, colorOverride);
+    if (!style) return;
+    this.ctx.font = style.font;
+    this.ctx.fillStyle = style.fill;
+    if (style.faint) this.ctx.globalAlpha = 0.5;
 
     // Draw text
     const textX = cellX;
@@ -797,17 +840,19 @@ export class CanvasRenderer implements ITerminalRenderer {
 
     // Get the character to render - use grapheme lookup for complex scripts
     let char: string;
-    if (cell.grapheme_len > 0 && this.currentBuffer?.getGraphemeString) {
+    if (text !== undefined) {
+      char = text;
+    } else if (cell.grapheme_len > 0 && this.currentBuffer?.getGraphemeString) {
       // Cell has additional codepoints - get full grapheme cluster
       char = this.currentBuffer.getGraphemeString(y, x);
     } else {
       // Simple cell - single codepoint
       char = String.fromCodePoint(cell.codepoint || 32); // Default to space if null
     }
-    this.ctx.fillText(char, textX, textY);
+    if (char !== '') this.ctx.fillText(char, textX, textY);
 
     // Reset alpha
-    if (cell.flags & CellFlags.FAINT) {
+    if (style.faint) {
       this.ctx.globalAlpha = 1.0;
     }
 

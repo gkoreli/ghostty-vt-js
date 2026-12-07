@@ -84,19 +84,11 @@ for no suggestions. Left, each needing a real phone:
   jumps by Ghostty's keys, a command's output. What it leaves (ADR-035 decision 6): click-to-move at a prompt (the
   prompt's click mode is not in the C API), injecting Ghostty's shell scripts in the session host, links bounded by a
   prompt, and the same events from the headless terminal (ADR-033).
-- Ligatures (xterm.js#3303): the renderers draw one glyph per cell. Measured on 2026-12-05 in Chromium 156 with Fira
-  Code, JetBrains Mono and Cascadia Code at 16 px: one `fillText` per run forms the ligatures, keeps exactly n cells of
-  advance and keeps the ink inside the run's cells; `letterSpacing` other than 0 and `textRendering: optimizeSpeed`
-  turn them off, `fontKerning: none` does not. So the Canvas renderer can draw by Ghostty's run rules
-  (`src/font/shaper/run.zig`: a style change other than the background, selection edges, the cursor as
-  `font-shaping-break` says, `fi`/`fl`/`st`, spacer cells) and take the browser's shaping as it is.
-  The WebGL atlas needs to know which cells one cluster covers, and no shipped browser API says. Ghostty's own canvas
-  shaper does no ligatures (`src/font/shaper/web_canvas.zig` 108-111). Chrome's Enhanced Canvas TextMetrics
-  (`shapeText()`, `GlyphRun`, `fillGlyphRun`; chromestatus.com feature 5075532483657728) is Proposed for Chrome 160,
-  with no signal from Firefox and a neutral one from WebKit. Until a browser ships it, the options for WebGL are:
-  HarfBuzz (harfbuzzjs 1.6.4, 444 KB of wasm, 179 KB gzipped) as an optional import given the font's bytes; clusters
-  found by drawing each run with and without ligatures and comparing pixels (9 to 11 ms per screen of 50 new rows,
-  batched, and noisy at cell edges); or ligatures on the Canvas renderer only. The choice is open.
+- Ligatures are drawn by joined runs in both renderers (2026-12-07, docs/adr/036): the sequences VS Code and
+  xterm.js join, drawn together so the browser forms the font's ligature, broken at a color or style change, a
+  selection edge and the cursor. What it leaves (ADR-036 decision 5): ligatures of the font outside the list, from
+  its own tables (HarfBuzz, as Ghostty shapes on Linux, given the font's bytes), and Chrome's `shapeText()`
+  (chromestatus.com feature 5075532483657728, Proposed for Chrome 160) once more than one engine ships it.
 
 ## 5. Public distribution
 

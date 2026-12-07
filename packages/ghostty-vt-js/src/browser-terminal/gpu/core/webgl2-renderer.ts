@@ -14,6 +14,7 @@ import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
 import { GlyphAtlas, type GlyphAtlasUpdate } from './glyph-atlas.ts';
 import { emitProceduralShape } from './procedural-shapes.ts';
 import { scrollbarShape } from '../../../domain/scrollbar.ts';
+import { ligatureRanges, type LigatureCell, type LigatureRange, type LigatureSequences } from '../../../domain/ligatures.ts';
 
 const GLYPH_STRIDE = 40;
 const RECT_STRIDE = 20;
@@ -44,7 +45,19 @@ export interface GpuRenderView {
   hoveredLinkRange: { startX: number; startY: number; endX: number; endY: number } | null;
   cursorStyle: 'block' | 'underline' | 'bar';
   cursorVisible: boolean;
+  /** The sequences drawn together for the font's ligatures (ADR-036); none when absent. */
+  ligatures?: LigatureSequences;
 }
+
+/** How a cell is painted: its colors after inverse, selection, the cursor and the contrast floor. */
+interface CellPaint {
+  foreground: number;
+  background: number;
+  selected: boolean;
+  blockCursor: boolean;
+}
+
+const NO_RANGES: readonly LigatureRange[] = [];
 
 export interface WebGl2RendererOptions {
   fontFamily: string;
@@ -353,33 +366,36 @@ export class WebGl2RendererCore {
     const cursor =
       view.viewportY === 0 && view.cursorVisible && frame.cursor.visible ? frame.cursor : null;
 
+    // A ligature never holds the cursor's cell (ADR-036), whether or not a blink hides the cursor this frame.
+    const joinCursor = view.viewportY === 0 && frame.cursor.visible ? frame.cursor : null;
+
     this.atlas.beginFrame();
     try {
       for (let row = 0; row < frame.rows; row++) {
+        const ranges = this.rowLigatures(frame, view, cursor, row, joinCursor?.y === row ? joinCursor.x : null);
+        let nextRange = 0;
         for (let col = 0; col < frame.cols; col++) {
           const index = row * frame.cols + col;
           const span = frame.widths[index];
           if (span === 0) continue;
 
           const style = frame.styles[index];
-          const selected = frame.isSelected(col, row);
-          const blockCursor =
-            cursor !== null && view.cursorStyle === 'block' && cursor.x === col && cursor.y === row;
-          let foreground = frame.foregrounds[index];
-          let background = frame.backgrounds[index];
-          if ((style & GpuCellFlags.INVERSE) !== 0) {
-            [foreground, background] = [background, foreground];
+          const { foreground, background, selected, blockCursor } = this.paintOf(frame, view, cursor, col, row, this.paint);
+
+          // The glyph: the cell's own, or a joined range's at its first cell and none at the others.
+          let glyphText: string | null = frame.cellText(index);
+          let glyphSpan: number = span;
+          const range = ranges[nextRange];
+          if (range !== undefined && col >= range[0]) {
+            if (col === range[0]) {
+              glyphText = '';
+              for (let joined = range[0]; joined < range[1]; joined++) glyphText += frame.cellText(row * frame.cols + joined);
+              glyphSpan = range[1] - range[0];
+            } else {
+              glyphText = null;
+            }
+            if (col === range[1] - 1) nextRange++;
           }
-          if (selected) {
-            foreground = frame.selectionForeground;
-            background = frame.selectionBackground;
-          }
-          if (blockCursor) {
-            foreground = frame.cursorAccent;
-            background = frame.cursorColor;
-          }
-          foreground = ensureMinimumContrast(foreground, background);
-          if ((style & GpuCellFlags.FAINT) !== 0) foreground = withAlpha(foreground, 128);
 
           const cell = deviceCellRect(
             deviceOriginX,
@@ -396,8 +412,8 @@ export class WebGl2RendererCore {
           }
 
           const invisible = (style & GpuCellFlags.INVISIBLE) !== 0;
-          if (!invisible && frame.codepoints[index] !== 0) {
-            const procedural = emitProceduralShape(frame.codepoints[index]);
+          if (!invisible && glyphText !== null && frame.codepoints[index] !== 0) {
+            const procedural = glyphSpan === span ? emitProceduralShape(frame.codepoints[index]) : null;
             if (procedural !== null) {
               for (const shape of procedural) {
                 foregroundRects.push({
@@ -410,10 +426,10 @@ export class WebGl2RendererCore {
               }
             } else {
               const atlasGlyph = this.atlas.get({
-                text: frame.cellText(index),
+                text: glyphText,
                 bold: (style & GpuCellFlags.BOLD) !== 0,
                 italic: (style & GpuCellFlags.ITALIC) !== 0,
-                cellSpan: span,
+                cellSpan: glyphSpan,
               });
               if (atlasGlyph) {
                 glyphs.push({
@@ -744,6 +760,83 @@ export class WebGl2RendererCore {
    * The overlay scrollbar (`src/domain/scrollbar.ts`), drawn only while it shows: translucent over the cells, which
    * every frame paints whole, so nothing of it stays once it has faded and it never covers a cell then.
    */
+  /** Reused by {@link paintOf}: one cell's paint at a time, for drawing and for joining. */
+  private readonly paint: CellPaint = { foreground: 0, background: 0, selected: false, blockCursor: false };
+  private readonly joinPaint: CellPaint = { foreground: 0, background: 0, selected: false, blockCursor: false };
+  /** A row's cells as the joiner sees them, reused from row to row. */
+  private readonly ligatureCells: Array<{ text: string; style: number }> = [];
+
+  /** A cell's paint, written into `out`: the one rule for its colors, for drawing and for joining alike. */
+  private paintOf(frame: GpuFrame, view: GpuRenderView, cursor: GpuFrame['cursor'] | null, col: number, row: number, out: CellPaint): CellPaint {
+    const index = row * frame.cols + col;
+    const style = frame.styles[index];
+    const selected = frame.isSelected(col, row);
+    const blockCursor = cursor !== null && view.cursorStyle === 'block' && cursor.x === col && cursor.y === row;
+    let foreground = frame.foregrounds[index];
+    let background = frame.backgrounds[index];
+    if ((style & GpuCellFlags.INVERSE) !== 0) {
+      [foreground, background] = [background, foreground];
+    }
+    if (selected) {
+      foreground = frame.selectionForeground;
+      background = frame.selectionBackground;
+    }
+    if (blockCursor) {
+      foreground = frame.cursorAccent;
+      background = frame.cursorColor;
+    }
+    foreground = ensureMinimumContrast(foreground, background);
+    if ((style & GpuCellFlags.FAINT) !== 0) foreground = withAlpha(foreground, 128);
+    out.foreground = foreground;
+    out.background = background;
+    out.selected = selected;
+    out.blockCursor = blockCursor;
+    return out;
+  }
+
+  /**
+   * The ranges of a row drawn together (ADR-036). A cell joins by its character and by how its glyph is drawn: its
+   * painted foreground and its bold and italic, so a selection edge or a color change breaks a range. A row with no
+   * character that starts a sequence costs one pass over its codepoints.
+   */
+  private rowLigatures(
+    frame: GpuFrame,
+    view: GpuRenderView,
+    cursor: GpuFrame['cursor'] | null,
+    row: number,
+    cursorColumn: number | null,
+  ): readonly LigatureRange[] {
+    const sequences = view.ligatures;
+    if (!sequences || sequences.byFirst.size === 0) return NO_RANGES;
+    const start = row * frame.cols;
+    let candidate = false;
+    for (let col = 0; col < frame.cols && !candidate; col++) {
+      const codepoint = frame.codepoints[start + col];
+      candidate = codepoint !== 0 && frame.graphemeLengths[start + col] === 0 && sequences.byFirst.has(String.fromCodePoint(codepoint));
+    }
+    if (!candidate) return NO_RANGES;
+    const cells = this.ligatureCells;
+    cells.length = frame.cols;
+    const paint = this.joinPaint;
+    for (let col = 0; col < frame.cols; col++) {
+      const index = start + col;
+      const style = frame.styles[index];
+      const codepoint = frame.codepoints[index];
+      const cell = (cells[col] ??= { text: '', style: -1 });
+      const text = codepoint === 0 ? '' : String.fromCodePoint(codepoint);
+      if (frame.widths[index] !== 1 || frame.graphemeLengths[index] !== 0 || !sequences.characters.has(text) || (style & GpuCellFlags.INVISIBLE) !== 0) {
+        cell.text = '';
+        cell.style = -1;
+        continue;
+      }
+      // The painted foreground (a packed RGBA below 2^32) and bold and italic, as one number.
+      const { foreground } = this.paintOf(frame, view, cursor, col, row, paint);
+      cell.text = text;
+      cell.style = foreground * 4 + ((style & GpuCellFlags.BOLD) !== 0 ? 1 : 0) + ((style & GpuCellFlags.ITALIC) !== 0 ? 2 : 0);
+    }
+    return ligatureRanges(cells, sequences, cursorColumn);
+  }
+
   private buildScrollbar(rectangles: Rect[], frame: GpuFrame, view: GpuRenderView): void {
     if (view.scrollbarOpacity <= 0) return;
     const dpr = this.geometry.devicePixelRatio;
