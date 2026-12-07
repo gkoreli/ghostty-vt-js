@@ -1,26 +1,31 @@
 # @gkoreli/ghostty-vt-js
 
-**Ghostty's VT engine. A fast, fluid web terminal.**
+**Ghostty's terminal engine for the web.**
 
-TypeScript bindings to Ghostty's public `libghostty-vt` C ABI, running the latest stable release ([1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2)) as Ghostty builds and signs it. WebGL2 rendering, smooth scrollback, headless screen capture, and optional React/PTY session integration.
+The latest stable [libghostty-vt](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2), Ghostty's own signed WebAssembly build, unpatched. A GPU renderer and full input for the browser, and the same engine on your server.
 
 **[Try the live playground →](https://gkoreli.github.io/ghostty-vt-js/)** No install or sign-in required.
 
 [![10,000 styled lines, smooth scrolling, color, and live redraws](https://raw.githubusercontent.com/gkoreli/ghostty-vt-js/main/docs/media/terminal-demo.gif)](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/media/terminal-demo.mp4)
 
-## Why pick it?
+## Why it's different
 
-- **Parses 1.7× to 4.5× faster than xterm.js** on the same output, to the same screen: 8 MiB of plain lines in 27 ms against 123 ms, of full-screen TUI redraws in 59 ms against 113 ms (Node 24; [the numbers](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers)).
-- **Less repeated rendering work:** packed frame data, cached GPU glyphs, instanced drawing, and dirty-frame checks.
-- **Continuous scrolling:** pixel wheel input steers the current animation; new output preserves your position in history.
-- **Keys and the wheel the way Ghostty sends them:** every key goes through Ghostty's encoder, following the program's modes (legacy, modifyOtherKeys and the full kitty keyboard protocol, with repeats and releases), and the wheel reports to programs by Ghostty's own rules.
-- **Touch:** a finger scrolls and flings by the wheel's rules, a tap clicks, a long press selects by word, a pinch changes the font size.
-- **Shell integration:** with OSC 133 prompt marks, jump between prompts with Ghostty's keys, hear each command end with its exit code, and select a command's output.
-- **Ligatures:** a font's programming ligatures (`->`, `=>`, `!=`, `===`) in both renderers, on by default.
-- **One engine across the stack:** interactive browser rendering or headless text/HTML/ANSI, plus a shared React/PTY session protocol.
-- **The latest stable engine, unpatched:** libghostty-vt 1.0.2's own signed WebAssembly release (recorded in `wasm/release.json` with its SHA-256), called through its stable C ABI with bindings generated from the release's ABI manifest and headers.
+- **Ghostty does the hard part.** Parsing, key encoding, Unicode widths, selection, search, paste safety, shell prompts and snapshots are Ghostty's own code, called through its stable C ABI.
+- **Fast.** Parses output 1.7× to 4.5× faster than xterm.js: 8 MiB of plain lines in 27 ms against 123 ms, of full-screen TUI redraws in 59 ms against 113 ms ([the numbers](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers)). WebGL2 with a glyph atlas and instanced draws.
+- **Current.** Each version ships Ghostty's release as signed, with its SHA-256 in `wasm/release.json`, and bindings generated from its ABI manifest.
+- **One engine from browser to server.** Headless text, HTML and ANSI output, a PTY session host, and a React component.
 
-[Performance design and live metrics](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md) · [Comparison](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md)
+## What you get
+
+- **Keys:** Ghostty's encoder with the full kitty keyboard protocol; IME composition at the cursor; Option as Meta on macOS.
+- **Scrolling:** pixel-precise wheel and trackpad scrolling, sent to tmux, vim and less by Ghostty's rules.
+- **Touch:** scroll and fling, tap to click, long press to select, pinch to zoom.
+- **Text:** grapheme-cluster widths, so emoji stay whole; programming ligatures in both renderers.
+- **Shell integration:** prompt jumps, command-end events with exit codes, a command's output as a selection (OSC 133).
+- **Sessions:** a PTY host that sizes the grid by tmux's rules, several clients and watchers, reconnect by Ghostty's snapshot.
+- **Safe defaults:** unsafe pastes refused; clipboard writes and title reads only when the page allows them; works under `style-src 'self'`.
+
+It solves long-standing xterm.js issues with widths, ligatures, touch, IME, keys, the wheel, shell integration and reattach: [the list](https://github.com/gkoreli/ghostty-vt-js#long-standing-xtermjs-issues-solved-here).
 
 ## Install
 
@@ -36,8 +41,8 @@ No Zig or Ghostty desktop app required. Serve the included WASM as a static asse
 
 Browser: WebAssembly + Canvas, with WebGL2 acceleration when available. Server: Node.js 22+ or Bun 1.4.2+. React 18+ is optional. Compiled ESM and declarations are included.
 
-The browser integration does not yet expose every Ghostty capability or provide complete xterm.js addon/accessibility parity. See [scope and compatibility](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#scope-and-compatibility).
+Not yet: a screen-reader mode, clipboard reads, kitty inline graphics. See [scope and compatibility](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#scope-and-compatibility).
 
-[Development](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/development.md) · [Architecture](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/architecture.md) · [License and attribution](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/THIRD_PARTY_NOTICES.md)
+[Comparison](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md) · [Performance](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md) · [Architecture](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/architecture.md) · [Development](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/development.md) · [License and attribution](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/THIRD_PARTY_NOTICES.md)
 
 MIT. Built on Ghostty; inspired by and partly derived from Coder's ghostty-web, with xterm.js write-queue attribution preserved. Unofficial; not affiliated with or endorsed by Ghostty.

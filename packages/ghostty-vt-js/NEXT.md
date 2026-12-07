@@ -64,6 +64,10 @@ deps (no DOM needed for ViewportScroller).
 - The keyboard's rules, the wheel's and touch's are pure functions with tests (`test/keyboard.test.ts`, which encodes
   them with the real wasm, `test/wheel.test.ts`, `test/touch.test.ts`); what is left is the DOM wiring in
   `input-handler.ts` and `touch.ts`, which only Chromium probes outside the repository check today.
+- Those probes (focus, touch, pinch, shell integration, ligatures, input, IME, reattach, many terminals) live outside
+  the repository, and a machine restart on 2026-12-07 lost the ones kept in a temporary folder. Moving the browser
+  checks into the repository as a Playwright suite that never blocks a merge would keep them, and let anyone rerun the
+  evidence the ADRs cite.
 
 ## 4b. Touch — done (2026-12-04, docs/adr/034)
 
@@ -133,6 +137,11 @@ are wired (docs/adr/031).
   - `onBinary` for pty bytes that are not UTF-8 (an X10 mouse report past column 95), as xterm.js has; today they go
     through `onData` one char per byte (`encoding.ts`).
   - Paste events (mode 5522) with clipboard reads: a clipboard read callback and `GHOSTTY_SYS_OPT_RANDOM_SECURE`.
+- An option to give the `jump_to_prompt` keys back to the program (Ghostty's `keybind = ...=unbind`), if a program that
+  needs Ctrl+Shift+Up/Down on the primary screen turns up (ADR-035 judgment call 1).
+- A screen-reader mode, the last advantage the comparison gives xterm.js: announce output by command from the prompt
+  marks (ADR-035) and the render state's changed rows.
+- `TerminalRendererBackend` names `'webgpu'`, and no WebGPU renderer exists.
 - `unicode.h` width APIs for JS-side measurement consistency.
 - Terminal compression (`ghostty_terminal_compress`) for long-lived
   scrollback memory.
