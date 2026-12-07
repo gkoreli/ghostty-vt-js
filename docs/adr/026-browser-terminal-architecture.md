@@ -153,6 +153,26 @@ full one, as the WebGL renderer's `restoreNeedsFrame` does.
 without history: before, Canvas and WebGL each failed with history and after the fade, and Canvas never painted the
 first screen; after, both match, the scrollbar shows over the edge while scrolling, and a press near the track's top
 and a drag of the thumb to the bottom scroll to the oldest and newest rows.
+## Amendment (2026-12-07): the page decides where the keyboard focus goes
+
+Until 1.6.0, `open()` focused the terminal, twice (at once and again after a `setTimeout` of 0), and no option
+stopped it. A page that opens terminals while a person works elsewhere, such as a pane getting its terminal while the
+person types a message in another box, sent the rest of their keys and their Enter to the new terminal's program.
+
+- `open()` takes the focus only with `autoFocus: true`. The page calls `focus()` when the terminal is to be used.
+  - xterm.js's `open()` does not focus (`src/browser/CoreBrowserTerminal.ts`, `open`; its only focus call there
+    is the Linux selection path).
+  - HTML's `autofocus` attribute is opt-in, and MDN's accessibility notes on it warn that focusing a control unasked
+    "teleports" screen-reader users and can open an on-screen keyboard on touch devices.
+  - Ghostty focuses a new surface because the person made it, which is the page's decision here.
+- `blur()` blurs whatever inside the terminal has the focus (the input textarea after a press) and cancels a pending
+  `focus()`. It blurred the host element only, so after a press it did nothing.
+- A way out by the keyboard (WCAG 2.1.2, No Keyboard Trap) is the page's to name: Tab and Escape belong to the
+  program. `attachCustomKeyEventHandler` takes the key from the program, and the page calls `blur()` and moves the
+  focus.
+- Checked in Chromium by a probe of 9 checks: a text box typed in while a terminal opens, with and without
+  `autoFocus`; `blur()` after a press and right after `focus()`; and a leave key.
+
 ## References
 
 - [vendor/ghostty/include/ghostty/vt/terminal.h](https://github.com/ghostty-org/ghostty/blob/main/include/ghostty/vt/terminal.h) — canonical effect-callback list and data-kind enums

@@ -890,8 +890,8 @@ export class Terminal implements ITerminalCore {
         if (report) this.dataEmitter.fire(report);
       });
 
-      // Take the keyboard focus, unless the page keeps it where it is (autoFocus: false).
-      if (this.options.autoFocus !== false) this.focus();
+      // The page decides where the keyboard focus goes; open() takes it only when asked (autoFocus: true).
+      if (this.options.autoFocus === true) this.focus();
     } catch (error) {
       // Clean up on error
       this.isOpen = false;
