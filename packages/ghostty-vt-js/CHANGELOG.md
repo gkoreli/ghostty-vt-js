@@ -32,6 +32,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Fixed
 
+- The GitHub release notes link to the ADRs and docs they name. Their relative links resolved against the
+  repository root and led to 404 pages; each is now the file at the release's tag.
 - A font change after `open()` resizes the grid. A pinch, or `fontSize`, `fontFamily` or `lineHeight` set on
   `options`, measured the first font again, so no proposal was sent and the larger glyphs were drawn on the old cell
   pitch, each over its neighbour. The cell is now measured in the font as it is, and the grid that fits is proposed

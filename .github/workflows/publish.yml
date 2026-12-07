@@ -308,29 +308,9 @@ jobs:
             fi
             package=$(node -p "require('./$package_dir/package.json').name")
             notes="$RUNNER_TEMP/$tag.md"
-            node - "$package_dir/CHANGELOG.md" "$version" "$package" > "$notes" <<'NOTES'
-            const [file, version, name] = process.argv.slice(2);
-            const lines = require("node:fs").readFileSync(file, "utf8").split("\n");
-            const start = lines.findIndex((line) => line.startsWith(`## [${version}]`));
-            if (start === -1) {
-              console.error(`${file} has no section for ${version}`);
-              process.exit(1);
-            }
-            const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
-            // GitHub shows a release body's single newlines as line breaks: each wrapped paragraph or list item becomes one line.
-            const out = [];
-            let fence = false;
-            for (const line of lines.slice(start + 1, next === -1 ? undefined : next)) {
-              const previous = out.at(-1) ?? "";
-              if (line.trimStart().startsWith("```")) fence = !fence;
-              else if (!fence && line.trim() && previous.trim() && !/^\s*([-*+] |\d+\. |#|>|\|)/.test(line) && !/^\s*(#|\||```)/.test(previous)) {
-                out[out.length - 1] = `${previous.trimEnd()} ${line.trim()}`;
-                continue;
-              }
-              out.push(line);
-            }
-            console.log(`${out.join("\n").trim()}\n\n**npm:** https://www.npmjs.com/package/${name}/v/${version}`);
-          NOTES
+            # The CHANGELOG section, unwrapped, with each relative link made absolute at the tag (a release body's
+            # relative links resolve against the repository root, not the CHANGELOG).
+            bun packages/ghostty-vt-js/scripts/release-notes.ts "$package_dir" "$version" "$tag" > "$notes"
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$package $version" \
               --notes-file "$notes" --latest="$latest"
           }

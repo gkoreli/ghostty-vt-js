@@ -39,7 +39,7 @@ A push that changes either package manifest starts `publish.yml` at that exact c
 6. publishes VT first and waits until the public registry resolves it;
 7. verifies that Bun rewrote MCP's `workspace:*` dependency to the exact VT version;
 8. publishes MCP and waits for public registry visibility;
-9. creates each version's GitHub Release on its tag if it is missing, with the version's CHANGELOG section as notes. The repository's latest release is always ghostty-vt-js's.
+9. creates each version's GitHub Release on its tag if it is missing, with the version's CHANGELOG section as notes (`packages/ghostty-vt-js/scripts/release-notes.ts`: paragraphs on one line, and each relative link made absolute at the tag, since a release body's relative links resolve against the repository root). The repository's latest release is always ghostty-vt-js's.
 
 A tag is created before its missing package version is submitted to npm. If publication fails, the tag preserves the exact release source for a safe rerun; it may temporarily exist before the corresponding registry version.
 
