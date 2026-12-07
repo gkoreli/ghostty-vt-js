@@ -11,6 +11,14 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-07
+
+A pinch and any font change after `open()` resize the grid, a `pinch` option leaves the pinch to the page, and
+`open()` leaves the keyboard focus to the page. That last change breaks a page that relied on `open()` focusing
+the terminal: call `focus()` or set `autoFocus: true`. It ships in a minor version by the owner's choice, as
+1.1.0's breaking changes did. `blur()` now gives up the focus, and the GitHub release notes link to the files they
+name. The engine stays libghostty-vt 1.0.2.
+
 ### Added
 
 - `pinch` option: what a two-finger pinch does. `'font-size'` (the default) changes the font size; `'page'` leaves
