@@ -11,6 +11,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-08
+
+`scrollToLine` counts rows as its documentation, xterm.js and the rest of the selection API do. The change breaks a
+caller that counted from the bottom, and it ships in a patch version by the owner's choice, as 1.1.0's breaking
+changes shipped in a minor one.
+
 ### Fixed
 
 - **Breaking:** `Terminal.scrollToLine(line)` scrolls so that buffer row `line` is at the top of the viewport, as its
