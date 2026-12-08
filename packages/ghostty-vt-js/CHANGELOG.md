@@ -11,6 +11,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-08
+
+What a page needs to offer something for a selection, such as a bar with Quote or Copy beside it: when a person
+has finished selecting, where a cell is on screen, and the React component's terminal. Nothing changes for code that
+doesn't use them.
+
 ### Added
 
 - `Terminal.onSelectionEnd` fires once when a person finishes a selection: the button is released or the finger
