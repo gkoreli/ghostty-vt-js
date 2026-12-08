@@ -93,6 +93,23 @@ export function Shell() {
 }
 ```
 
+To reach the terminal the component made (its selection, search and scrolling), pass `onTerminal`. It receives the
+terminal once it is open and `undefined` before it goes. A bar beside a finished selection:
+
+```tsx
+<GhosttyTerminal
+  sessionId="my-session"
+  url="/ws"
+  onTerminal={(terminal) => {
+    terminal?.onSelectionEnd(() => {
+      const end = terminal.getSelectionPosition()?.end;
+      const cell = end && terminal.cellClientRect(end.x, end.y);
+      if (cell) showBar(terminal.getSelection(), cell.left + cell.width, cell.top);
+    });
+  }}
+/>
+```
+
 Serve WASM as described above. The component handles initialization, socket lifecycle, reconnect attempts, geometry proposals/decisions, and teardown. The `/ws` endpoint must implement the package's `TerminalClientFrame`/`TerminalServerFrame` protocol.
 
 On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` accepts a `PtyHandle` supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.

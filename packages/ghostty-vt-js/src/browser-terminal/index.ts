@@ -145,6 +145,7 @@ export {
   readHostContentBox,
   type CanvasBox,
   type CellMetrics,
+  type CellRect,
   type GridSize,
 } from './geometry.ts';
 

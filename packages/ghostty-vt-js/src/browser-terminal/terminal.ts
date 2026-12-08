@@ -82,6 +82,7 @@ import {
   measureCellWithCanvas,
   readHostContentBox,
   TerminalGeometry,
+  type CellRect,
   type GridSize,
 } from './geometry.ts';
 import { installEffects, type InstalledEffects } from './vt/effects.ts';
@@ -180,6 +181,7 @@ export class Terminal implements ITerminalCore {
   private proposalEmitter = new EventEmitter<GridSize>();
   private bellEmitter = new EventEmitter<void>();
   private selectionChangeEmitter = new EventEmitter<void>();
+  private selectionEndEmitter = new EventEmitter<void>();
   private searchResultsEmitter = new EventEmitter<SearchResults>();
   private keyEmitter = new EventEmitter<IKeyEvent>();
   private titleChangeEmitter = new EventEmitter<string>();
@@ -206,6 +208,13 @@ export class Terminal implements ITerminalCore {
   public readonly onProposal: IEvent<GridSize> = this.proposalEmitter.event;
   public readonly onBell: IEvent<void> = this.bellEmitter.event;
   public readonly onSelectionChange: IEvent<void> = this.selectionChangeEmitter.event;
+  /**
+   * A person finished making a selection: the button was released, or the finger lifted, and a selection is there.
+   * {@link onSelectionChange} fires at every step of a drag; this fires once, at the release, where Ghostty's app
+   * copies on select (`src/Surface.zig`, the left button's release). Selections the page makes ({@link select},
+   * {@link selectAll}, {@link selectLines}) don't fire it.
+   */
+  public readonly onSelectionEnd: IEvent<void> = this.selectionEndEmitter.event;
   /** A search's count and selected index, after each {@link findNext}, {@link findPrevious} and {@link clearSearch}. */
   public readonly onSearchResults: IEvent<SearchResults> = this.searchResultsEmitter.event;
   public readonly onKey: IEvent<IKeyEvent> = this.keyEmitter.event;
@@ -833,8 +842,7 @@ export class Terminal implements ITerminalCore {
           layout: () => {
             const box = this.geometry!.canvasBox();
             const { width, height } = this.geometry!.metrics;
-            const topRow = this.wasmTerm!.getScrollbackLength() - Math.floor(this.viewportY);
-            return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols, rows: this.rows, topRow };
+            return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols, rows: this.rows, topRow: this.topRow() };
           },
           programTracksMouse: () => this.wasmTerm?.hasMouseTracking() ?? false,
           surfacePoint: (clientX, clientY) => this.surfacePoint(clientX, clientY),
@@ -842,7 +850,7 @@ export class Terminal implements ITerminalCore {
           scrollRows: (rows) => this.scroller.scrollLines(rows),
         },
         { surface: this.root, textarea: this.textarea, container: parent },
-        () => this.selectionChangeEmitter.fire(),
+        { change: () => this.selectionChangeEmitter.fire(), end: () => this.selectionEndEmitter.fire() },
       );
       this.renderer.setSelectionSource(this.selection);
 
@@ -1500,6 +1508,17 @@ export class Terminal implements ITerminalCore {
   }
 
   /**
+   * Where a cell is on screen, in client CSS pixels (as `getBoundingClientRect()` reports boxes), whatever transform
+   * the page draws the terminal under. `column` and `row` are buffer coordinates, as {@link getSelectionPosition} and
+   * {@link select} count them. Use it to place something beside a cell, such as a bar beside a selection's last cell.
+   * Undefined before the terminal is open and for a cell the viewport doesn't show.
+   */
+  public cellClientRect(column: number, row: number): CellRect | undefined {
+    if (!this.geometry || !this.canvas || !this.wasmTerm) return undefined;
+    return this.geometry.cellClientRect(this.canvas.getBoundingClientRect(), column, row - this.topRow());
+  }
+
+  /**
    * Get the current viewport Y position.
    *
    * This is the number of lines scrolled back from the bottom of the
@@ -1726,6 +1745,7 @@ export class Terminal implements ITerminalCore {
     this.proposalEmitter.dispose();
     this.bellEmitter.dispose();
     this.selectionChangeEmitter.dispose();
+    this.selectionEndEmitter.dispose();
     this.searchResultsEmitter.dispose();
     this.keyEmitter.dispose();
     this.titleChangeEmitter.dispose();
@@ -2244,6 +2264,11 @@ export class Terminal implements ITerminalCore {
     }
     this.inputHandler?.reportWheel(at, y.cells, x.cells);
     return true;
+  }
+
+  /** The buffer row at the top of the viewport. The renderers draw whole rows, so a fractional scroll is floored. */
+  private topRow(): number {
+    return this.wasmTerm!.getScrollbackLength() - Math.floor(this.viewportY);
   }
 
   /** Surface pixels per pixel on screen, vertically: 1 unless the page draws the terminal under a scale. */

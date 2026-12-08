@@ -9,7 +9,8 @@
  * - The gesture measures positions in surface units where a cell is a whole number of units (see `surface`).
  * - A touch's long press selects the word under it, and the finger extends it by word (ADR-034 decision 4); the touch
  *   adapter (`touch.ts`) calls {@link TerminalSelection.longPress} and the two after it.
- * - A selection a press or drag made is copied when the button is released, or the finger lifted, as before.
+ * - A selection a press or drag made is copied when the button is released, or the finger lifted, as before, and the
+ *   terminal hears then that a person finished it (`onSelectionEnd`), as Ghostty's app copies on select at the release.
  * - The browser's copy event (Ctrl+C, Cmd+C, the context menu) gets text/plain and text/html synchronously.
  */
 
@@ -52,6 +53,14 @@ export interface SelectionHost {
   scrollRows(rows: number): void;
 }
 
+/** What the selection tells the terminal it belongs to. */
+export interface SelectionEvents {
+  /** The engine's selection changed: at every step of a drag, and for a selection the page makes. */
+  change(): void;
+  /** A press, drag or long press ended and left a selection: when it is copied. */
+  end(): void;
+}
+
 /** Surface units per CSS px: positions keep 1/64 px, and a cell is the nearest whole number of units. */
 const SURFACE_SCALE = 64;
 /** Ghostty's `click-repeat-interval` default. */
@@ -85,19 +94,19 @@ export class TerminalSelection implements SelectionSource {
   private readonly surface: HTMLElement;
   private readonly textarea: HTMLTextAreaElement;
   private readonly container: HTMLElement;
-  private readonly onChange: () => void;
+  private readonly events: SelectionEvents;
   private gesture?: { readonly terminal: number; readonly gesture: SelectionGesture };
   /** The press being dragged: its pointer (or a touch's long press), where it last was, and whether it made a selection. */
   private press?: { readonly pointer: number | 'long-press'; x: number; y: number; altKey: boolean; made: boolean };
   private autoscrollTimer?: ReturnType<typeof setInterval>;
   private readonly listeners: Array<() => void> = [];
 
-  constructor(host: SelectionHost, elements: { surface: HTMLElement; textarea: HTMLTextAreaElement; container: HTMLElement }, onChange: () => void) {
+  constructor(host: SelectionHost, elements: { surface: HTMLElement; textarea: HTMLTextAreaElement; container: HTMLElement }, events: SelectionEvents) {
     this.host = host;
     this.surface = elements.surface;
     this.textarea = elements.textarea;
     this.container = elements.container;
-    this.onChange = onChange;
+    this.events = events;
     this.listen(this.surface, 'pointerdown', (event) => this.pointerDown(event as PointerEvent));
     this.listen(this.surface, 'pointermove', (event) => this.pointerMove(event as PointerEvent));
     this.listen(this.surface, 'pointerup', (event) => this.pointerUp(event as PointerEvent));
@@ -122,7 +131,7 @@ export class TerminalSelection implements SelectionSource {
     if (terminal === null) return;
     if (sameRange(terminalSelection(this.host.exports, terminal), range)) return;
     setTerminalSelection(this.host.exports, terminal, range);
-    this.onChange();
+    this.events.change();
   }
 
   /** Select everything, scrollback included (`ghostty_terminal_select_all`). */
@@ -249,7 +258,10 @@ export class TerminalSelection implements SelectionSource {
     this.release(this.position(event));
   }
 
-  /** End the press at a surface position: the gesture records the release, and what the press selected is copied. */
+  /**
+   * End the press at a surface position: the gesture records the release, and what the press selected is copied and
+   * reported finished.
+   */
   private release({ x, y }: { x: number; y: number }): void {
     const press = this.press;
     if (!press) return;
@@ -259,6 +271,7 @@ export class TerminalSelection implements SelectionSource {
     if (terminal === null || !this.gesture) return;
     this.gesture.gesture.release(terminal, surface(this.host.layout(), x, y).cell);
     if (press.made) this.copy();
+    if (press.made && this.current() !== null) this.events.end();
   }
 
   /** Continue the drag from where the pointer is now; start or stop scrolling as the gesture asks. */

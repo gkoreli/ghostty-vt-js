@@ -91,6 +91,13 @@ export interface GhosttyTerminalProps {
   onError?: (message: string) => void;
   /** Active renderer failed to recover; remount the component to fall back. */
   onRendererFailure?: (failure: RendererFailure) => void;
+  /**
+   * The terminal this component made, once it is open and before it attaches, and undefined when it goes, before it is
+   * disposed: when the component unmounts, and before a change of `sessionId`, `url`, `reconnectDelayMs` or `watch` makes a new one. Use
+   * it for what the props don't carry: the selection and its events, search, scrolling, `cellClientRect`. A callback
+   * rather than a ref: it works on React 18 and 19, and the terminal is made after the engine loads, after the mount.
+   */
+  onTerminal?: (terminal: Terminal | undefined) => void;
 }
 
 export function GhosttyTerminal({
@@ -109,11 +116,12 @@ export function GhosttyTerminal({
   shouldReconnect,
   onClose,
   onAttach,
+  onTerminal,
 }: GhosttyTerminalProps): React.ReactElement {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // Callbacks live in refs so re-renders never tear down the session.
-  const callbacks = useRef({ onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach });
-  callbacks.current = { onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach };
+  const callbacks = useRef({ onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach, onTerminal });
+  callbacks.current = { onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach, onTerminal };
   const optionsRef = useRef(options);
 
   useEffect(() => {
@@ -193,6 +201,7 @@ export function GhosttyTerminal({
       terminal.onTitleChange((title) => callbacks.current.onTitleChange?.(title));
       terminal.onProgress((progress) => callbacks.current.onProgress?.(progress));
       terminal.onRendererFailure((failure) => callbacks.current.onRendererFailure?.(failure));
+      callbacks.current.onTerminal?.(terminal);
 
       connect();
     })();
@@ -203,6 +212,7 @@ export function GhosttyTerminal({
       if (retryTimer) clearTimeout(retryTimer);
       // Detach, never kill: the session outlives this component.
       socket?.close();
+      if (terminal) callbacks.current.onTerminal?.(undefined);
       terminal?.dispose();
     };
   }, [sessionId, url, reconnectDelayMs, watch]);
