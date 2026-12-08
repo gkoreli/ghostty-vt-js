@@ -388,6 +388,28 @@ here handles one.
 **Verified** in Chromium on Canvas 2D and WebGL2 at zoom 1 and 0.59: the first proposal, a drag, a double click, a
 tracked click's report, link hover and a scrollbar press are the same at both zooms.
 
+## Amendment (2026-12-08): a cell's place on screen comes from the geometry too
+
+**Need.** A page that draws something beside a cell (a bar beside a selection's last cell) had to divide pixels by
+cell sizes itself, which this record keeps to the geometry, and the React component kept its `Terminal` in an effect,
+out of the page's reach.
+
+**Decision.** The way from a cell to the screen is the inverse of the way in, and it lives beside it.
+`TerminalGeometry.cellClientRect(surfaceRect, col, row)` gives a cell's box in client CSS pixels from the canvas's
+drawn rect: the grid's origin plus column × cell width, scaled by the drawn size over the layout size, per axis, so a
+point inside the box maps back to the cell through `surfacePoint` and `cellAt`. Ghostty's app places its IME the same
+way: column × cell width + padding, over the content scale (`src/Surface.zig` `imePoint`, 2217-2262 at vt-1.0.2).
+`Terminal.cellClientRect(column, row)` takes buffer rows, as `getSelectionPosition` and `select` count them, and is
+undefined for a row the viewport doesn't show. `<GhosttyTerminal onTerminal>` hands over the terminal it made once it
+is open, and `undefined` before it is disposed, on unmount and before a new session's terminal. A callback rather
+than a ref: the peer range is React 18 and later, where only React 19 passes `ref` to a function component, and the
+terminal exists only after the engine has loaded, after the mount.
+
+**Verified** in Chromium, Canvas 2D and WebGL2, a terminal drawn at 60% under a transform: a double click at the
+center of the box `cellClientRect` gives selects that cell's word, at the bottom and scrolled 50 rows back; rows
+above the viewport have no box. The React component reports one terminal per session, and each goes while it is
+still open.
+
 ## Re-evaluation triggers
 
 - We host multiple simultaneous attachers routinely → revisit arbitration

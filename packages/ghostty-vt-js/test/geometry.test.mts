@@ -259,6 +259,38 @@ test("surfacePoint: scales a screen offset back by the surface's layout size ove
   assert.deepEqual(geom.surfacePoint({ left: 10, top: 20, width: 0, height: 0 }, 50, 52), { x: 40, y: 32 });
 });
 
+// ─── cellClientRect: a cell on screen, the inverse of surfacePoint + cellAt ──
+test("cellClientRect: a cell's box on screen, the inverse of surfacePoint and cellAt", () => {
+  const { geom } = make({ host: { width: 1000, height: 600 }, cell: cell(10, 20), padding: 4 });
+  const unplaced = { left: 0, top: 0, width: 1000, height: 600 };
+  assert.equal(geom.cellClientRect(unplaced, 0, 0), undefined, "no grid, no cell");
+  geom.applyDecision(geom.proposal); // 99×29, origin (5, 10)
+  const box = geom.canvasBox();
+
+  // Drawn at zoom 0.5 at (100, 50) on the page: cell (3, 2) starts at the surface's (35, 50).
+  const drawn = { left: 100, top: 50, width: box.cssWidth * 0.5, height: box.cssHeight * 0.5 };
+  assert.deepEqual(geom.cellClientRect(drawn, 3, 2), { left: 117.5, top: 75, width: 5, height: 10 });
+  // A non-uniform scale scales each axis by its own.
+  assert.deepEqual(geom.cellClientRect({ left: 0, top: 0, width: box.cssWidth * 2, height: box.cssHeight }, 3, 2), { left: 70, top: 50, width: 20, height: 20 });
+  // Unscaled, it is the offset alone; a surface not drawn yet is taken as unscaled, as surfacePoint takes it.
+  assert.deepEqual(geom.cellClientRect({ left: 10, top: 20, width: box.cssWidth, height: box.cssHeight }, 3, 2), { left: 45, top: 70, width: 10, height: 20 });
+  assert.deepEqual(geom.cellClientRect({ left: 10, top: 20, width: 0, height: 0 }, 3, 2), { left: 45, top: 70, width: 10, height: 20 });
+
+  // A point inside the rect is the same cell for the pointer, at the corners of the grid too.
+  for (const [col, row] of [[0, 0], [3, 2], [50, 14], [98, 28]] as const) {
+    const rect = geom.cellClientRect(drawn, col, row)!;
+    for (const [fx, fy] of [[0.05, 0.05], [0.5, 0.5], [0.95, 0.95]]) {
+      const point = geom.surfacePoint(drawn, rect.left + rect.width * fx, rect.top + rect.height * fy);
+      assert.deepEqual(geom.cellAt(point.x, point.y), { col, row }, `cell (${col}, ${row}) at ${fx}, ${fy}`);
+    }
+  }
+
+  // Only cells of the grid have a place.
+  for (const [col, row] of [[99, 0], [0, 29], [-1, 0], [0, -1], [1.5, 0], [0, 0.5]]) {
+    assert.equal(geom.cellClientRect(drawn, col, row), undefined, `(${col}, ${row}) is outside`);
+  }
+});
+
 test("deviceSpan: fills land on device pixels, and neighbouring cells share each edge exactly", () => {
   // A 15.6 px row at 1x: edges 0, 16, 31, 47, ... instead of 0, 15.6, 31.2, 46.8.
   assert.deepEqual([0, 1, 2].map((row) => deviceSpan(row, 1, 15.6, 1)), [{ start: 0, size: 16 }, { start: 16, size: 15 }, { start: 31, size: 16 }]);

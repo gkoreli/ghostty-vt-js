@@ -11,7 +11,20 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- `Terminal.onSelectionEnd` fires once when a person finishes a selection: the button is released or the finger
+  lifted, and a selection is there. `onSelectionChange` fires at every step of a drag. Selections the page makes
+  (`select`, `selectLines`, `selectAll`) don't fire it ([ADR-031](../../docs/adr/031-selection-search-paste-from-the-engine.md), amendment 2026-12-08).
+- `Terminal.cellClientRect(column, row)` says where a cell is on screen, in client CSS pixels, under any CSS scale
+  above the terminal. Rows are buffer rows, as `getSelectionPosition` counts them; a row the viewport doesn't show
+  has none. `TerminalGeometry.cellClientRect` and the `CellRect` type underneath ([ADR-027](../../docs/adr/027-terminal-geometry-session-authority.md), amendment
+  2026-12-08).
+- React: `<GhosttyTerminal onTerminal>` hands over the terminal the component made once it is open, and `undefined`
+  before it is disposed, so a page can use what the props don't carry.
+
 ## [1.7.1] - 2026-12-07
+
 
 The README npm shows says what makes the library different. No code changes.
 

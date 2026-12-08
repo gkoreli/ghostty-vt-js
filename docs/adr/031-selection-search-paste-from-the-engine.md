@@ -100,3 +100,21 @@ What we had instead:
   command's output is `ghostty_terminal_select_output` away once OSC 133 markers are read.
 - Highlighting every match on screen, beside the selected one, waits for decision 7's follow-up: the engine's
   viewport matches are the natural source for it.
+
+## Amendment (2026-12-08): a selection ends when the gesture does
+
+**Need.** A page that offers something for a selection (a bar with Quote or Copy beside it) wants to show it once the
+person has finished selecting. `onSelectionChange` fires at every step of a drag, and listening for `pointerup`
+on the terminal misses a pointer let go outside it, a long press, and a press the program took.
+
+**Decision.** `Terminal.onSelectionEnd` fires when a press, drag or long press ends and a selection is there: the
+moment the selection is copied. That is Ghostty's rule for its own copy on select, which runs at the left button's
+release "to avoid the clipboard being updated on every mouse move which would be noisy" (`src/Surface.zig` 4022-4034
+at vt-1.0.2). Each release that leaves a selection is one end, so a triple click ends twice (after the word, after the
+line). A press the program takes, a click that clears the selection, and the page's own `select`, `selectLines`,
+`selectAll` and `clearSelection` end nothing: the page knows what it selected.
+
+**Verified** in Chromium, Canvas 2D and WebGL2 (a probe outside the repository, 20 checks): a drag fires changes all
+along and one end after the release; a double click and a long press end once each; a click, a tracked drag and the
+page's selections end nothing.
+

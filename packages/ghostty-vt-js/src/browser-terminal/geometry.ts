@@ -62,6 +62,14 @@ export interface GridSize {
   rows: number;
 }
 
+/** A cell's box on screen, in client CSS pixels: the space `getBoundingClientRect()` and a pointer's `clientX` speak. */
+export interface CellRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** The canvas element's box, in both unit systems. Device pixels are integers. */
 export interface CanvasBox {
   /**
@@ -274,6 +282,31 @@ export class TerminalGeometry {
     const scaleY = surfaceRect.height > 0 ? box.cssHeight / surfaceRect.height : 1;
     return { x: (clientX - surfaceRect.left) * scaleX, y: (clientY - surfaceRect.top) * scaleY };
   }
+
+  /**
+   * Where a cell of the decided grid is drawn on screen, in client CSS pixels. The inverse of {@link surfacePoint} and
+   * {@link cellAt}: a point inside the rect maps back to the cell. `surfaceRect` is the canvas's
+   * `getBoundingClientRect()`, so a CSS transform above the terminal scales the rect as it scales the drawing
+   * (translation and scale only, as {@link surfacePoint}). Ghostty's app places its IME the same way: column × cell
+   * width + padding, over the content scale (`src/Surface.zig`, `imePoint`). Undefined before a decision, and for a
+   * cell outside the grid.
+   */
+  cellClientRect(surfaceRect: { left: number; top: number; width: number; height: number }, col: number, row: number): CellRect | undefined {
+    const decided = this._decided;
+    if (!decided || !Number.isInteger(col) || !Number.isInteger(row)) return undefined;
+    if (col < 0 || row < 0 || col >= decided.cols || row >= decided.rows) return undefined;
+    const box = this.canvasBox();
+    const scaleX = surfaceRect.width > 0 ? surfaceRect.width / box.cssWidth : 1;
+    const scaleY = surfaceRect.height > 0 ? surfaceRect.height / box.cssHeight : 1;
+    const { width, height } = this._metrics;
+    return {
+      left: surfaceRect.left + (box.gridOriginX + col * width) * scaleX,
+      top: surfaceRect.top + (box.gridOriginY + row * height) * scaleY,
+      width: width * scaleX,
+      height: height * scaleY,
+    };
+  }
+
 
   /**
    * Unused host space below/right of the decided grid, in CSS px. Always
