@@ -11,7 +11,15 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Fixed
+
+- **Breaking:** `Terminal.scrollToLine(line)` scrolls so that buffer row `line` is at the top of the viewport, as its
+  documentation said and as xterm.js's `scrollToLine` does: 0 is the oldest row of the scrollback. It counted rows
+  back from the bottom instead, 0 being the live screen. To scroll `n` rows back from the bottom, call
+  `scrollToBottom()` and then `scrollLines(-n)`. The scrollbar is unchanged.
+
 ## [1.8.0] - 2026-12-08
+
 
 What a page needs to offer something for a selection, such as a bar with Quote or Copy beside it: when a person
 has finished selecting, where a cell is on screen, and the React component's terminal. Nothing changes for code that

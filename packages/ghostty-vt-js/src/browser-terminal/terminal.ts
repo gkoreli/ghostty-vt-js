@@ -1690,11 +1690,12 @@ export class Terminal implements ITerminalCore {
   }
 
   /**
-   * Scroll viewport to a specific line in the buffer
-   * @param line Line number (0 = top of scrollback, scrollbackLength = bottom)
+   * Scroll so that buffer row `line` is at the top of the viewport, as xterm.js's `scrollToLine` does: 0 is the oldest
+   * row of the scrollback, and a row on the live screen scrolls to the bottom. Rows count as {@link getSelectionPosition}
+   * and {@link select} count them.
    */
   public scrollToLine(line: number): void {
-    this.scroller.scrollToLine(line);
+    this.scroller.scrollToLine((this.wasmTerm?.getScrollbackLength() ?? 0) - line);
   }
 
   // ==========================================================================
@@ -2325,7 +2326,7 @@ export class Terminal implements ITerminalCore {
       this.canvas.style.userSelect = 'none';
       this.canvas.style.webkitUserSelect = 'none';
     } else {
-      this.scrollToLine(scrolledRowsAtTrack(shape, y));
+      this.scroller.scrollToLine(scrolledRowsAtTrack(shape, y));
     }
   };
 
@@ -2356,7 +2357,7 @@ export class Terminal implements ITerminalCore {
     if (!shape) return;
     // The pointer's travel in the surface's own CSS pixels (surfacePoint), from where the drag began.
     const { y } = this.surfacePoint(e.clientX, e.clientY);
-    this.scrollToLine(scrolledRowsAfterDrag(shape, this.scrollbarDragStartViewportY, y - this.scrollbarDragStart));
+    this.scroller.scrollToLine(scrolledRowsAfterDrag(shape, this.scrollbarDragStartViewportY, y - this.scrollbarDragStart));
   }
 
   // ============================================================================

@@ -142,6 +142,9 @@ are wired (docs/adr/031).
 - A screen-reader mode, the last advantage the comparison gives xterm.js: announce output by command from the prompt
   marks (ADR-035) and the render state's changed rows.
 - `TerminalRendererBackend` names `'webgpu'`, and no WebGPU renderer exists.
+- `IBuffer.viewportY` and `baseY` keep xterm.js's names with other meanings: ours are rows scrolled back from the bottom
+  and 0, where xterm.js gives the buffer row at the top of the viewport and the row at the top of the live screen.
+  `scrollToLine` took xterm.js's meaning in 1.8.1.
 - `unicode.h` width APIs for JS-side measurement consistency.
 - Terminal compression (`ghostty_terminal_compress`) for long-lived
   scrollback memory.
