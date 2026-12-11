@@ -5,7 +5,30 @@ each item has its entry points. Context: the capability map in
 [src/browser-terminal/AGENTS.md](./src/browser-terminal/AGENTS.md) is the
 source of truth for what's wired vs not.
 
+## Next up (2026-12-11), in this order
+
+Where work stopped after 1.8.1. Each item points at its section below or its record.
+
+1. **libghostty-vt 1.1.0.** Ghostty signed the `vt-1.1.0` tag on 2026-12-10; `update-wasm.ts --check` reports
+   `{"current":"1.0.2","latest":"1.1.0"}`. The weekly release watch runs on Mondays, so it opens its issue on
+   2026-12-14. Until the move, the README's "latest stable" is out of date. Move by ADR-029: `mise run wasm:update --
+   1.1.0`, then read the release notes and the header diff for new APIs that replace code of ours, as 1.0's paste,
+   search and selection did (ADR-031).
+2. **Make outside reports and pull requests workable.** Move the Chromium checks the ADRs cite into the repository as a
+   Playwright suite that never blocks a merge (section 4). Add issue forms: a bug form (browser and OS, package version,
+   renderer, steps or bytes to reproduce) and a device form for touch (device, keyboard app, what happened), since the
+   device checks of section 4b are left to people who have the devices.
+3. **The headless module (ADR-033, Proposed).** First bring ADR-033 up to what landed since it was written
+   (`src/domain/`, the `Command` of ADR-035) and drop its MCP consumer, which is descoped. Then
+   `"sideEffects": false` with a test that bundles a headless-only import and finds no browser code in it, then the
+   headless terminal itself.
+4. **A screen-reader mode** (Beyond, below): an ADR first.
+5. **Small fixes** (Beyond, below): the `'webgpu'` backend name; `IBuffer.viewportY` and `baseY`; Shift+click
+   extends the selection; every search match highlighted; a byte cap for scrollback; desktop notifications (OSC 9 and
+   OSC 777) behind a consent callback.
+
 ## 1. Terminal queries — done (2026-12-03)
+
 
 libghostty-vt 1.0 answers DA1/DA2/DA3 (a VT220 with ANSI color), XTVERSION (`libghostty`), DECRQM, XTGETTCAP and
 the kitty keyboard query with no callback, and OSC 10/11 from the theme colors we set. We wired the rest: XTWINOPS
