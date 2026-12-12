@@ -20,11 +20,11 @@ import playground from "./playground.html";
 
 const WASM_PATH = new URL("../wasm/ghostty-vt.wasm", import.meta.url).pathname;
 const FONT_REGULAR_PATH = new URL(
-  "../vendor/ghostty/src/font/res/JetBrainsMonoNerdFont-Regular.ttf",
+  "../../../vendor/ghostty/src/font/res/JetBrainsMonoNerdFont-Regular.ttf",
   import.meta.url,
 ).pathname;
 const FONT_BOLD_PATH = new URL(
-  "../vendor/ghostty/src/font/res/JetBrainsMonoNerdFont-Bold.ttf",
+  "../../../vendor/ghostty/src/font/res/JetBrainsMonoNerdFont-Bold.ttf",
   import.meta.url,
 ).pathname;
 const PORT = Number(process.env.PORT ?? 4200);
