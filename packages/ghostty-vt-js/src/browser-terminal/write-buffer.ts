@@ -75,6 +75,11 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
     this.action = action;
   }
 
+  /** An action can be on the stack even with nothing pending. Its slot stays until the action and callback return. */
+  get idle(): boolean {
+    return this.queue.length === 0;
+  }
+
   /** Number of chunks waiting to be parsed. */
   get pending(): number {
     return this.queue.length - this.offset;

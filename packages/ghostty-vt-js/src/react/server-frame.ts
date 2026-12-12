@@ -10,7 +10,7 @@ import { snapshotFromWire, type TerminalGrid, type TerminalServerFrame } from '.
 export interface ServerFrameTarget {
   applyGeometry(geometry: TerminalGrid): void;
   write(data: string): void;
-  restore(snapshot: Uint8Array): void;
+  showAttachment(data: string | Uint8Array, onAttach?: () => void): void;
 }
 
 /** What the caller of `<GhosttyTerminal>` is told of a frame. */
@@ -21,8 +21,8 @@ export interface ServerFrameCallbacks {
 }
 
 /**
- * Apply `frame` to `terminal` and tell `callbacks`. True for the host's `attached`, after which the screen is the
- * host's and the reconnect backoff starts again from its first attempt.
+ * Return true as soon as the host accepts the attach so the reconnect backoff can reset. The terminal calls
+ * onAttach later, when it has actually applied the host's screen.
  */
 export function applyServerFrame(frame: TerminalServerFrame, terminal: ServerFrameTarget, callbacks: ServerFrameCallbacks): boolean {
   switch (frame.kind) {
@@ -30,9 +30,7 @@ export function applyServerFrame(frame: TerminalServerFrame, terminal: ServerFra
       // The host's decision wins over our proposal, always.
       terminal.applyGeometry(frame.geometry);
       // The host's terminal, exactly (a snapshot), or its screen rebuilt (a RIS-prefixed replay); never a byte fragment.
-      if (frame.snapshot !== undefined) terminal.restore(snapshotFromWire(frame.snapshot));
-      else terminal.write(frame.replay);
-      callbacks.onAttach?.();
+      terminal.showAttachment(frame.snapshot !== undefined ? snapshotFromWire(frame.snapshot) : frame.replay, callbacks.onAttach);
       return true;
     case 'geometry':
       terminal.applyGeometry(frame.geometry);
