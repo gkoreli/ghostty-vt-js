@@ -52,7 +52,7 @@ PERF=1 mise run demo
 
 Each pane receives 10,000 lines in an independent PTY session. The client scrolls each pane in sequence, reporting render-call CPU durations and page-wide animation-frame cadence/long tasks. See the [scenario](../packages/ghostty-vt-js/demo/app.tsx) and [statistics](../packages/ghostty-vt-js/demo/perf-stats.ts). Leave the optional `handicap` parameter unset for measurements; it deliberately adds CPU work to calibrate the instrument.
 
-The renderer timer measures synchronous work, including submission, but not completion on the GPU. Page cadence is shared by both panes. Neither metric establishes input-to-pixel latency, parsing throughput, or a speedup over a different library. The README recording is paced for readability; its [live metrics](performance.md#read-the-live-showcase-metrics) describe that capture and supply no comparative benchmark evidence.
+The renderer timer measures synchronous work, including submission, but not completion on the GPU. Page cadence is shared by both panes. Neither metric establishes input-to-pixel latency, parsing throughput, or a speedup over a different library. The [renderer showcase](performance.md#read-the-live-showcase-metrics) reports live measurements of a paced workload. Use the same input and timing boundaries for a comparative benchmark.
 
 Before publishing a competitive performance table, record:
 

@@ -14,7 +14,7 @@ mise run check
 mise run demo
 ```
 
-Open **[the README showcase](http://localhost:4200/showcase)** for streaming output, smooth scrolling, color, and redraws with live metrics. It does not start a shell. Playback starts when you press **Play demo**.
+Open **[the renderer showcase](http://localhost:4200/showcase)** for streaming output, smooth scrolling, color, and redraws with live metrics. It does not start a shell. Playback starts when you press **Play demo**.
 
 The [interactive demo](http://localhost:4200) opens real local shells in two renderer panes. `PERF=1 mise run demo` enables its 10,000-line Canvas/GPU scroll scenario; open `/?left=canvas&right=gpu&scroll=auto`. See [measurement details](comparison.md#performance-evidence).
 
@@ -25,8 +25,8 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 | `mise run check` | Build, typecheck, package tests, and CLI smoke tests (about 5 s) |
 | `bun test --changed` (in `packages/ghostty-vt-js`) | Only the tests the changed files reach; `-t <name>` for one test, `--watch` to rerun on save |
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
-| `mise run demo:record` | Capture the showcase; see [prerequisites](media/README.md) |
-| `mise run pages:build` | Build the static playground into `dist/pages` |
+| `mise run demo:record` | Record the session demo. See [prerequisites](media/README.md) |
+| `mise run pages:build` | Build the landing page, playground and renderer showcase into `dist/pages` |
 | `mise run wasm:update` | Move to the latest stable libghostty-vt release (or `-- X.Y.Z`): download and verify its signed module, move `vendor/ghostty` to its tag, regenerate `src/wasm/abi.ts` |
 | `bun scripts/update-wasm.ts --check` (in `packages/ghostty-vt-js`) | Compare `wasm/release.json` with the newest stable release. The weekly **libghostty-vt release watch** workflow runs it and opens an issue when a newer one is out |
 
@@ -50,6 +50,8 @@ CI also checks `src/wasm/abi.ts` against Ghostty's headers at the submodule's pi
 
 ## Public playground
 
-[Try the live GitHub Pages playground](https://gkoreli.github.io/ghostty-vt-js/), or open `/playground` on the local demo server. Its demo commands, ANSI editor, color samples, scrollback corpus, and alternate-screen dashboard run entirely in the browser. It does not connect to a PTY or execute shell commands.
+[Disconnect and reconnect](https://gkoreli.github.io/ghostty-vt-js/) in the session demo. [See how the trace was captured](media/README.md).
 
-`mise run pages:build` bundles the browser entry point, copies the committed WASM and license notices, and writes `dist/pages`. All asset URLs are relative so the build works under the repository's Pages subpath. The `GitHub Pages` workflow deploys changes on `main`; repository Pages settings use **GitHub Actions** as the source. No Ghostty submodule checkout or WASM rebuild is required.
+[Try the live GitHub Pages playground](https://gkoreli.github.io/ghostty-vt-js/playground.html), or open `/playground` on the local demo server. Its demo commands, ANSI editor, color samples, scrollback corpus, and alternate-screen dashboard run entirely in the browser. It does not connect to a PTY or execute shell commands.
+
+`mise run pages:build` bundles the browser entry points, copies the committed WASM and license notices, and writes `dist/pages`. All asset URLs are relative so the build works under the repository's Pages subpath. The `GitHub Pages` workflow deploys changes on `main`; repository Pages settings use **GitHub Actions** as the source. No Ghostty submodule checkout or WASM rebuild is required.

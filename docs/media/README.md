@@ -1,44 +1,27 @@
-# README recording
+# One session, two viewers, one at a time
 
-The recording source is [the browser showcase](../../packages/ghostty-vt-js/demo/showcase.ts), with [HTML presentation](../../packages/ghostty-vt-js/demo/showcase.html). It writes ANSI into the real `Terminal` using the committed Ghostty WASM. It does not start a shell, expose a PTY, or simulate terminal pixels.
+[Try it](https://gkoreli.github.io/ghostty-vt-js/) · [Watch the MP4](terminal-demo.mp4) · [Inspect the capture](recording.json)
 
-The opening immediately streams 10,000 styled lines. The remaining chapters show continuous wheel scrolling in both directions, animated true color/Unicode, and synchronized alternate-screen redraws. Short holds make the transitions readable. Durations use elapsed time so a high-refresh display does not race through the scenes.
+The README shows the same [interactive example](../../packages/ghostty-vt-js/demo/landing.ts) as GitHub Pages. It separates a real process capture from a live terminal session running in your browser.
 
-The overlay displays measured browser frame cadence, render-call CPU p95, and the actual number of streamed lines. [Metric definitions and limitations](../performance.md#read-the-live-showcase-metrics) explain the difference between browser cadence, renderer CPU time, and encoded video FPS. Output is paced for readability; this is not a throughput benchmark.
+1. **Capture.** A [Bash reporter](../../scripts/capture-handoff.ts) runs three Bun test files in a 40×10 PTY. After the first file it asks for the cursor position and waits for a specific reply. The reporter adds that query deliberately. Plain `bun test` can run without an interactive terminal.
+2. **Disconnect.** The browser destroys the viewer and feeds the captured query to a real `TerminalSessionHost`. With zero viewers the host must compute the same reply as the original capture, row 6 and column 31. Only then does playback continue. The reporter uses a saved cursor to update the status in place.
+3. **Reconnect.** The page creates a fresh `Terminal`. The host sends a snapshot through the same frame handler as the React adapter. The recorder checks the restored screen, one reply and the absence of a canvas during disconnection.
 
-## Capture
+The [trace](../../packages/ghostty-vt-js/demo/handoff.json) contains terminal bytes captured from the PTY. The static page uses the browser WASM loader for both engines. In an application, keep the host and PTY on the server across connections. [Run a real process without a viewer](../getting-started.md#run-a-terminal-without-a-browser).
 
-Prerequisites: the repository's mise toolchain, ffmpeg on `PATH`, and Playwright Chromium. From the repository root:
+## Reproduce
 
-```bash
+From the repository root, install the pinned toolchain and have ffmpeg on `PATH`.
+
+```sh
 mise run install
 mise exec -- bunx playwright install chromium
 mise run demo:record
 ```
 
-The recorder builds the showcase with Bun and serves fixture bytes through Playwright request interception. It needs no local server or Ghostty submodule checkout. To use an already installed Chromium executable, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its absolute path.
+Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use an installed Chromium. To regenerate the PTY trace before recording, run `mise exec -- bun scripts/capture-handoff.ts` with Bash on Linux or macOS. Inspect changes to the trace before committing it.
 
-Outputs in this directory:
+The recorder builds Pages, serves those assets through Playwright, frames the example at 704×588 and clicks the controls. It trims startup, encodes an H.264 MP4 at the original speed and samples a looping GIF at 8 fps. Check the first frame, the disconnected interval and the restored result. The [metadata](recording.json) records the selected renderer, engine and trace hashes, reply and snapshot size.
 
-- `terminal-demo.mp4`: H.264, 1200×740, original capture timeline, no audio.
-- `terminal-demo.gif`: 960-pixel-wide looping preview, sampled at 20 fps.
-- `recording.json`: capture environment, WASM SHA-256, metric definitions, and per-chapter timings/counters.
-- `rendering-pipeline.svg`: editable vector infographic explaining the rendering/scrolling design; it is not generated footage.
-
-Playwright captures a real browser viewport. ffmpeg encodes it without changing playback speed. Hardware/browser differences can change the selected renderer; inspect the recorded backend before describing footage as GPU-rendered.
-
-## Review and embed
-
-Watch the MP4 and inspect frames from every scene before committing the assets. Check text clarity, clipping, colors, alternate-screen restoration, and that the final install command is readable. Keep the assets alongside the scenario so future changes can be re-recorded.
-
-The root README embeds the GIF as a linked preview:
-
-```markdown
-[![Ghostty VT web terminal: color, Unicode, live redraws, and scrollback](docs/media/terminal-demo.gif)](docs/media/terminal-demo.mp4)
-
-[Watch the full recording](docs/media/terminal-demo.mp4)
-```
-
-The image provides an inline animation in Markdown renderers, with a link to the MP4. For GitHub's native inline video player, upload the MP4 as a GitHub attachment and use the returned `user-attachments/assets/…` URL; do not invent an attachment URL or rely on a raw HTML `<video>` tag surviving README sanitization.
-
-To view the showcase interactively, run `mise run demo` and open `http://localhost:4200/showcase`. Playback begins only when you press **Play demo**.
+The separate [renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) covers 10,000 lines, scrolling, Unicode and live redraws. See [what its metrics mean](../performance.md#read-the-live-showcase-metrics).
