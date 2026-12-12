@@ -14,7 +14,7 @@ mise run check
 mise run demo
 ```
 
-Open **[the renderer showcase](http://localhost:4200/showcase)** for streaming output, smooth scrolling, color, and redraws with live metrics. It does not start a shell. Playback starts when you press **Play demo**.
+Open **[the renderer showcase](http://localhost:4200/showcase)** for streaming output, smooth scrolling, color, and redraws with live metrics. Press **Play demo** to measure all four scenes. Before playback, after **Stop**, or at the end, click the terminal and type `help`. The showcase and playground share a browser-only prompt. Type `results` in the showcase to bring back a completed run.
 
 The [interactive demo](http://localhost:4200) opens real local shells in two renderer panes. `PERF=1 mise run demo` enables its 10,000-line Canvas/GPU scroll scenario; open `/?left=canvas&right=gpu&scroll=auto`. See [measurement details](comparison.md#performance-evidence).
 

@@ -1,5 +1,6 @@
 /** README footage: real VT writes, wheel input, and measured browser/render cadence. */
 import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.ts";
+import { createDemoPrompt } from "./demo-prompt.ts";
 import { summarizePerformanceStats } from "./perf-stats.ts";
 
 const embedded = new URLSearchParams(location.search).has("embed");
@@ -12,6 +13,7 @@ const mint = `${ESC}38;2;115;224;193m`;
 const blue = `${ESC}38;2;130;178;255m`;
 const muted = `${ESC}38;2;137;156;180m`;
 const label = document.querySelector<HTMLElement>("#scene")!;
+const title = document.querySelector<HTMLElement>("#title")!;
 const play = document.querySelector<HTMLButtonElement>("#play")!;
 const host = document.querySelector<HTMLElement>("#terminal")!;
 const fps = document.querySelector<HTMLElement>("#cadence")!;
@@ -32,6 +34,7 @@ interface SceneMeasurement {
 }
 
 async function main(): Promise<void> {
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let running = false;
   let collecting = false;
   const cpuLabel = document.querySelector<HTMLElement>("#cpu-label")!;
@@ -104,14 +107,14 @@ async function main(): Promise<void> {
   const terminal = new Terminal({
     fontFamily: 'Menlo, "DejaVu Sans Mono", monospace',
     fontSize: innerWidth < 600 ? 11 : embedded ? 14 : 15, cursorBlink: false, renderer: "auto", scrollback: 12000,
-    smoothScrollDuration: 100,
+    smoothScrollDuration: reducedMotion ? 0 : 100,
     rendererTiming: { onFrame: ({ cpuMs }) => {
       if (collecting) { renderTimes.push(cpuMs); rollingRender.push(cpuMs); allRenderTimes.push(cpuMs); }
     } },
     theme: { background: "#101722", foreground: "#e6edf6", cursor: "#73e0c1" },
   });
   terminal.onProposal((proposal) => terminal.applyGeometry(proposal));
-  terminal.onTitleChange((title) => { document.querySelector("#title")!.textContent = title; });
+  terminal.onTitleChange(value => { title.textContent = value; });
   terminal.open(host);
   terminal.applyGeometry(terminal.proposal);
   document.querySelector("#backend")!.textContent = terminal.renderer!.backend.toUpperCase();
@@ -138,12 +141,13 @@ async function main(): Promise<void> {
     }
     return output;
   }
+  const hint = `${muted}Try ${mint}help${muted}, ${mint}colors${muted} or ${mint}stream${reset}`;
   async function cover() {
     await clear();
     await line(`\r\n  ${mint}${ESC}1mghostty-vt-js${reset}  /  WebAssembly`);
     await write(rainbow(0));
     await write(`${ESC}9;3H${blue}日本語  한글  Ελληνικά  café${reset}`);
-    await write(`${ESC}11;3H${mint}bun add @gkoreli/ghostty-vt-js${reset}`);
+    await write(`${ESC}11;3H${hint}`);
   }
   async function results() {
     const names = ["10,000 lines", "Scroll", "Color", "Redraw"];
@@ -161,16 +165,29 @@ async function main(): Promise<void> {
       const ms = result.renderCpuP95Ms.toFixed(2).padStart(6);
       await write(`${ESC}${9 + i};3H${names[i].padEnd(13)}${blue}${hz}${reset}   ${ms} ms`);
     }
-    if (terminal.rows >= 14 && terminal.cols >= 33) await write(`${ESC}14;3H${mint}bun add @gkoreli/ghostty-vt-js${reset}`);
+    if (terminal.rows >= 15 && terminal.cols >= 30) await write(`${ESC}14;3H${hint}`);
   }
-  await cover();
-  await frame();
-  document.body.dataset.ready = "true";
-  play.disabled = false;
-  if (embedded) play.textContent = "Play";
-  label.textContent = "10,000 lines. Smooth scrolling. Color. Live redraws.";
+  const prompt = createDemoPrompt(terminal, {
+    status: label, reducedMotion, fail,
+    controls(busy) { play.disabled = busy; },
+    results() {
+      return document.body.dataset.complete ? results() : write("Play a full demo to see results.");
+    },
+  });
+
+  async function openPrompt() {
+    // Playback hides the cursor. Restore it only after the last frame has drained.
+    await prompt.open();
+    title.textContent = "Browser demo · click to type";
+    host.setAttribute("aria-label", "Local demo terminal. Type help for commands.");
+    document.body.dataset.interactive = "true";
+  }
 
   async function run(): Promise<void> {
+    prompt.suspend();
+    delete document.body.dataset.interactive;
+    title.textContent = "ghostty-vt-js · live browser rendering";
+    host.setAttribute("aria-label", "Terminal rendering showcase");
     running = true;
     stop = false;
     elapsedFrames.length = 0;
@@ -265,11 +282,12 @@ async function main(): Promise<void> {
     sceneName = "";
     play.disabled = true;
     await results();
+    await openPrompt();
     document.body.dataset.report = JSON.stringify(measurements);
     running = false;
     document.body.dataset.complete = "true";
     play.disabled = false; play.textContent = "Replay";
-    label.textContent = "Finished. Totals cover all four scenes.";
+    label.textContent = "Totals cover all four scenes. Click the terminal and type help.";
   }
   function start() {
     play.disabled = false;
@@ -281,9 +299,10 @@ async function main(): Promise<void> {
       document.querySelectorAll<HTMLElement>(".chapter").forEach(el => { el.dataset.active = "false"; });
       await write(`${ESC}?1049l`);
       await cover();
+      await openPrompt();
       fps.textContent = "—"; cpu.textContent = "—";
       document.body.dataset.stopped = "true";
-      label.textContent = "Stopped. Replay to measure again.";
+      label.textContent = "Stopped. Type help or replay the demo.";
       play.disabled = false;
       play.textContent = "Replay";
     });
@@ -294,7 +313,16 @@ async function main(): Promise<void> {
       play.disabled = true;
     } else start();
   });
-  if (embedded && !matchMedia("(prefers-reduced-motion: reduce)").matches) start();
+  if (embedded && !reducedMotion) {
+    start();
+  } else {
+    await cover();
+    await openPrompt();
+    label.textContent = "Type help or play the four rendering scenes.";
+    play.disabled = false;
+    if (embedded) play.textContent = "Play";
+  }
+  document.body.dataset.ready = "true";
   window.addEventListener("beforeunload", () => {
     collecting = false; cancelAnimationFrame(sampleFrame); terminal.dispose();
   }, { once: true });

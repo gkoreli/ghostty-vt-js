@@ -37,14 +37,14 @@
         </div>
       </div>
       <iframe title="Live Ghostty renderer with frame rate and CPU time" src="./showcase.html?embed"></iframe>
-      <div class="detail"><span>Measured in this browser. FPS tracks browser frames. CPU time excludes GPU completion.</span>
+      <div class="detail"><span>After playback or Stop, click inside and type <code>help</code>. FPS counts browser frames. CPU time excludes GPU completion.</span>
         <a href="./showcase.html">Open full showcase →</a></div>
     </section>
     <div class="hero" id="sessions">
       <section class="intro">
         <p class="eyebrow">Headless sessions</p>
         <h2>Close the tab.<br><em>Keep the session.</em></h2>
-        <p class="lead">Your app keeps the process alive. Ghostty tracks the screen and answers the program even when every viewer disconnects. A new tab can pick up where the last one left off.</p>
+        <p class="lead">What happens when a program asks the terminal a question after you close the tab? Your app keeps the process alive. Ghostty remembers the screen and can answer without a browser.</p>
         <div class="try"><a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions">Connect a PTY <span>→</span></a><a href="#start">Read the screen <span>↓</span></a></div>
       </section>
       <div class="lab">
@@ -54,8 +54,18 @@
             <div id="viewer" aria-hidden="true"></div>
             <pre id="screen" class="sr"></pre>
             <div id="exchange" hidden>
-              <div><span>Reporter → Host</span><code id="request"></code><strong>Where is the cursor?</strong></div>
-              <div><span>Host → Reporter</span><code id="response"></code><strong id="position"></strong></div>
+              <details id="messages">
+                <summary>What did the script ask?</summary>
+                <p>Where would the next character appear?</p>
+                <div id="line" aria-hidden="true"><span id="row"></span><code id="last-line"></code><i></i></div>
+                <strong id="position"></strong>
+                <div class="wire"><code id="request"></code> → <code id="response"></code></div>
+              </details>
+              <ol>
+                <li>You disconnected the viewer.</li>
+                <li>Ghostty answered the test script.</li>
+                <li>The last two test files finished.</li>
+              </ol>
             </div>
           </div>
           <div class="track" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -64,7 +74,7 @@
             <button id="action" disabled>Loading</button>
           </div>
         </section>
-        <p class="note">Real <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/scripts/capture-handoff.ts">PTY recording</a> replayed in this tab. Ghostty computes the reply live.</p>
+        <p class="note">Replaying <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/scripts/capture-handoff.ts">recorded Bun test output</a>. Ghostty answers live in this tab.</p>
       </div>
     </div>
     <section class="guide" id="start">
