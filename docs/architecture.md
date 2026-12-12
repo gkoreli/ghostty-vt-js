@@ -1,5 +1,31 @@
 # Architecture
 
+## Keep the native API uncompromised
+
+Design `@gkoreli/ghostty-vt-js` around what programs, people and session hosts need from a terminal.
+The purpose of an optional `/xterm` entry is to reduce the cost of switching. Its supported subset
+can grow independently. Native features can ship as soon as their own contracts are ready.
+
+**Why this matters.** An adapter can discard information to satisfy a simpler interface. It cannot
+reliably reconstruct information the runtime already threw away. A terminal reply and a keystroke
+can contain identical bytes. A host may need to forward one while a pane is hidden and ignore the
+other. Preserve the origin where the write is produced. A byte-only interface can still expose the
+same data to existing callers.
+
+**Review question** — Would we want this exact behavior if the xterm.js adapter disappeared tomorrow?
+
+- If yes, describe the independent terminal use case and test it through the native API. A request
+  discovered during migration can expose a real requirement, as the reply example shows.
+- If only compatibility requires it, implement the translation in the adapter. A standalone `fit()`
+  can accept a measured grid proposal. A hosted terminal must still let the session host decide
+  the grid under [ADR-027](adr/027-terminal-geometry-session-authority.md).
+- If faithful translation would break a native guarantee, document the limitation, reject unsupported
+  requests explicitly and show the native alternative. Honor existing public contracts and SemVer.
+
+Dependencies run from the adapter to the native API. Keep adapter code, types, runtime dependencies
+and compatibility-only work out of native imports and execution. Test the native bundle separately
+from compatibility tests so opting out has a measurable effect.
+
 ## Canonical C ABI
 
 `@gkoreli/ghostty-vt-js` runs libghostty-vt's latest stable release, the WebAssembly module Ghostty builds, signs and publishes with each `vt-X.Y.Z` tag, and maps its public C API directly into TypeScript. It does not patch Ghostty, build its own engine, or introduce a replacement WASM ABI ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md)).
