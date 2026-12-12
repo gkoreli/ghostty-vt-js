@@ -156,19 +156,16 @@ export type TerminalServerFrame =
  * @param proposals Proposals of every attached client, in attach order (the
  *   last entry is the newest).
  * @param policy Defaults to `latest`.
- * @returns The decided grid, or `null` when nothing is attached (a state, not
- *   a number to invent).
+ * @returns The decided grid, or `null` for manual geometry or no proposals.
  */
 export function arbitrateGeometry(
   proposals: readonly TerminalGrid[],
   policy: GeometryPolicy = 'latest',
 ): TerminalGrid | null {
-  if (proposals.length === 0) return null;
+  if (policy === 'manual' || proposals.length === 0) return null;
   if (proposals.length === 1) return { ...proposals[0] };
 
   switch (policy) {
-    case 'manual':
-      return null;
     case 'largest':
       return {
         cols: Math.max(...proposals.map((p) => p.cols)),

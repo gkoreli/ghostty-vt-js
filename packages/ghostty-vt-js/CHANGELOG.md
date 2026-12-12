@@ -29,6 +29,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 - A session host answers terminal queries even with no viewers. Updated clients negotiate a single responder.
   See [the client compatibility notes](../../docs/getting-started.md#react-and-pty-sessions) for older clients.
+- Manual session geometry stays fixed even when exactly one interactive client is attached.
 - Resizes keep their place in the output queue. React's `onAttach` sees the restored screen and skips stale connections.
 - Browser buffer reads preserve empty columns, wide-cell spacing and combining marks across frames and scrollback.
 - The demo loads its regular and bold fonts from the pinned Ghostty checkout.

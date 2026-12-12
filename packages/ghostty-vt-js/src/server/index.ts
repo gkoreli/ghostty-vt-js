@@ -60,9 +60,8 @@ export interface TerminalSessionHostOptions {
   sessionId: string;
   pty: PtyHandle;
   /**
-   * The pty's size at spawn. The host treats this as provisional: the first
-   * proposal from a client that is not a watcher replaces it. Pass the same value used for the spawn so the
-   * mirror engine starts consistent with the pty.
+   * The pty's size at spawn. Pass the same value here to keep the mirror in sync. Under `manual` the grid stays
+   * at this size. Other policies adopt the first interactive client's proposal.
    */
   initialGeometry: TerminalGrid;
   /** Arbitration policy across attached clients. Default `latest`. */
