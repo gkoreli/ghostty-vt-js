@@ -2,6 +2,8 @@
 import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.ts";
 import { summarizePerformanceStats } from "./perf-stats.ts";
 
+const embedded = new URLSearchParams(location.search).has("embed");
+document.documentElement.classList.toggle("embed", embedded);
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
 const ESC = "\x1b[";
@@ -30,7 +32,18 @@ interface SceneMeasurement {
 }
 
 async function main(): Promise<void> {
+  let running = false;
   let collecting = false;
+  const cpuLabel = document.querySelector<HTMLElement>("#cpu-label")!;
+  const elapsedFrames: number[] = [];
+  const allRenderTimes: number[] = [];
+  let stop = false;
+  const interrupted = new Error("Demo stopped");
+  async function tick() {
+    const now = await frame();
+    if (stop) throw interrupted;
+    return now;
+  }
   let renderTimes: number[] = [];
   let frameTimes: number[] = [];
   let rollingRender: number[] = [];
@@ -51,6 +64,7 @@ async function main(): Promise<void> {
   function sample(now: number): void {
     if (!collecting) return;
     frameTimes.push(now);
+    elapsedFrames.push(now);
     rollingFrames.push(now);
     if (now - lastDisplay >= 500) {
       const rate = cadence(rollingFrames);
@@ -89,10 +103,10 @@ async function main(): Promise<void> {
   await init();
   const terminal = new Terminal({
     fontFamily: 'Menlo, "DejaVu Sans Mono", monospace',
-    fontSize: 15, cursorBlink: false, renderer: "auto", scrollback: 12000,
+    fontSize: innerWidth < 600 ? 11 : embedded ? 14 : 15, cursorBlink: false, renderer: "auto", scrollback: 12000,
     smoothScrollDuration: 100,
     rendererTiming: { onFrame: ({ cpuMs }) => {
-      if (collecting) { renderTimes.push(cpuMs); rollingRender.push(cpuMs); }
+      if (collecting) { renderTimes.push(cpuMs); rollingRender.push(cpuMs); allRenderTimes.push(cpuMs); }
     } },
     theme: { background: "#101722", foreground: "#e6edf6", cursor: "#73e0c1" },
   });
@@ -108,16 +122,64 @@ async function main(): Promise<void> {
   const line = (data = "") => write(`${data}\r\n`);
   const clear = () => write(`${ESC}?25l${ESC}2J${ESC}H`);
 
-  await clear();
-  await line(`\r\n  ${mint}ghostty-vt-js${reset}  /  press Play to run the live showcase`);
+  function rainbow(step: number) {
+    const width = Math.min(112, Math.max(1, terminal.cols - 5));
+    let output = "";
+    for (let row = 0; row < 4; row++) {
+      output += `${ESC}${4 + row};3H`;
+      for (let col = 0; col < width; col++) {
+        const t = (col / width + step / 115) * Math.PI * 2;
+        const r = Math.round(140 + 104 * Math.sin(t));
+        const g = Math.round(155 + 78 * Math.sin(t + 2));
+        const b = Math.round(150 + 75 * Math.sin(t + 4) + row * 9);
+        output += `${ESC}48;2;${r};${g};${b}m `;
+      }
+      output += reset;
+    }
+    return output;
+  }
+  async function cover() {
+    await clear();
+    await line(`\r\n  ${mint}${ESC}1mghostty-vt-js${reset}  /  WebAssembly`);
+    await write(rainbow(0));
+    await write(`${ESC}9;3H${blue}日本語  한글  Ελληνικά  café${reset}`);
+    await write(`${ESC}11;3H${mint}bun add @gkoreli/ghostty-vt-js${reset}`);
+  }
+  async function results() {
+    const names = ["10,000 lines", "Scroll", "Color", "Redraw"];
+    const rate = cadence(elapsedFrames);
+    fps.textContent = rate === null ? "—" : rate.toFixed(0);
+    cpuLabel.textContent = "Render CPU · run p95";
+    cpu.textContent = summarizePerformanceStats(allRenderTimes).p95Ms.toFixed(2);
+    document.querySelectorAll<HTMLElement>(".chapter").forEach(el => { el.dataset.active = "false"; });
+    await clear();
+    await write(rainbow(0));
+    await write(`${ESC}2;3H${mint}${ESC}1mYour results${reset}  /  ${blue}日本語  café${reset}`);
+    await write(`${ESC}8;3H${muted}Scene           FPS    CPU p95${reset}`);
+    for (const [i, result] of measurements.entries()) {
+      const hz = (result.cadenceFps?.toFixed(1) ?? "—").padStart(6);
+      const ms = result.renderCpuP95Ms.toFixed(2).padStart(6);
+      await write(`${ESC}${9 + i};3H${names[i].padEnd(13)}${blue}${hz}${reset}   ${ms} ms`);
+    }
+    if (terminal.rows >= 14 && terminal.cols >= 33) await write(`${ESC}14;3H${mint}bun add @gkoreli/ghostty-vt-js${reset}`);
+  }
+  await cover();
   await frame();
   document.body.dataset.ready = "true";
   play.disabled = false;
+  if (embedded) play.textContent = "Play";
   label.textContent = "10,000 lines. Smooth scrolling. Color. Live redraws.";
 
   async function run(): Promise<void> {
-    play.disabled = true;
+    running = true;
+    stop = false;
+    elapsedFrames.length = 0;
+    allRenderTimes.length = 0;
+    cpuLabel.textContent = "Render CPU · p95 / last 0.5s";
+    play.textContent = "Stop";
     delete document.body.dataset.complete;
+    delete document.body.dataset.report;
+    delete document.body.dataset.stopped;
     terminal.scrollToBottom();
     await clear();
     measurements = []; sceneName = ""; bytesFed = 0; streamedLines = 0;
@@ -128,18 +190,23 @@ async function main(): Promise<void> {
     const streamStart = performance.now();
     for (let batch = 0; batch < 100; batch++) {
       let chunk = "";
+      const width = Math.max(2, Math.min(76, terminal.cols - (terminal.cols >= 48 ? 38 : 24)));
       for (let i = 0; i < 100; i++) {
         const n = batch * 100 + i + 1;
-        chunk += `  ${muted}${String(n).padStart(5, "0")}${reset}  ${mint}▸${reset}  ghostty-vt  ${blue}${"━".repeat(8 + n % 36)}${reset}  ${n % 3 ? "output" : "日本語"}\r\n`;
+        const bar = "━".repeat(2 + (n % width));
+        const name = terminal.cols >= 48 ? "ghostty-vt  " : "";
+        const tag = n % 3 ? "output" : "日本語";
+        chunk += `  ${muted}${String(n).padStart(5, "0")}${reset}  ${mint}▸${reset}  ${name}${n % 3 ? blue : mint}${bar}${reset}  ${tag}\r\n`;
       }
       await write(chunk);
       streamedLines += 100;
       lineCount.textContent = streamedLines.toLocaleString("en-US");
       await pause(Math.max(0, streamStart + (batch + 1) * 20 - performance.now()));
-      await frame();
+      await tick();
     }
     lineCount.textContent = "10,000";
     await pause(450);
+    if (stop) throw interrupted;
 
     scene(1, "Continuous wheel input · reverse direction without restarting");
     const target = host.querySelector("canvas")!;
@@ -147,7 +214,7 @@ async function main(): Promise<void> {
       const start = performance.now();
       let previous = start;
       while (performance.now() - start < 1800) {
-        const now = await frame();
+        const now = await tick();
         target.dispatchEvent(new WheelEvent("wheel", {
           bubbles: true, cancelable: true, deltaMode: WheelEvent.DOM_DELTA_PIXEL,
           deltaY: direction * Math.min(50, now - previous) * 0.54,
@@ -156,69 +223,78 @@ async function main(): Promise<void> {
       }
     }
     await pause(450);
+    if (stop) throw interrupted;
     terminal.scrollToBottom();
 
     scene(2, "True color + Unicode · animated, cursor-addressed output");
     await clear();
     await line(`\r\n  ${mint}${ESC}1mColor without compromise${reset}\r\n`);
-    await write(`${ESC}11;3H${ESC}1mBold${reset}  ${ESC}3mItalic${reset}  ${ESC}4mUnderline${reset}  ${ESC}9mStrikethrough${reset}`);
-    await write(`${ESC}13;3H${blue}日本語  한글  Ελληνικά  café${reset}`);
-    await write(`${ESC}15;3H${muted}24-bit color · styled text · box drawing · Unicode${reset}`);
+    await write(`${ESC}9;3H${ESC}1mBold${reset}  ${ESC}3mItalic${reset}  ${ESC}4mUnderline${reset}  ${ESC}9mStrike${reset}`);
+    await write(`${ESC}11;3H${blue}日本語  한글  Ελληνικά  café${reset}`);
     const colorStart = performance.now();
     while (performance.now() - colorStart < 3000) {
-      const step = (performance.now() - colorStart) / 3000 * 105;
-      let output = "";
-      for (let row = 0; row < 4; row++) {
-        output += `${ESC}${5 + row};3H`;
-        for (let col = 0; col < 80; col++) {
-          const t = (col + step * 0.7) / 80 * Math.PI * 2;
-          const r = Math.round(115 + 90 * Math.sin(t));
-          const g = Math.round(150 + 70 * Math.sin(t + 2));
-          output += `${ESC}48;2;${r};${g};${160 + row * 20}m `;
-        }
-        output += reset;
-      }
-      await write(output);
-      await frame();
+      await write(rainbow((performance.now() - colorStart) / 3000 * 105));
+      await tick();
     }
     await pause(450);
+    if (stop) throw interrupted;
 
     scene(3, "Alternate-screen dashboard · synchronized redraws");
     await write(`${ESC}?1049h`);
     await clear();
-    await line(`\r\n  ${mint}${ESC}1mLIVE DASHBOARD${reset}  /  alternate screen\r\n`);
-    await line(`  ${muted}Synchronized output groups each update into one visible state.${reset}`);
+    await line(`\r\n  ${mint}${ESC}1mLIVE DASHBOARD${reset}${terminal.cols > 42 ? "  /  alternate screen" : ""}\r\n`);
+    const width = Math.max(2, Math.min(88, terminal.cols - 16));
+    if (terminal.cols >= 64) await line(`  ${muted}Synchronized output groups each update into one visible state.${reset}`);
     const dashboardStart = performance.now();
     while (performance.now() - dashboardStart < 3200) {
       const step = (performance.now() - dashboardStart) / 3200 * 135;
       let output = `${ESC}?2026h`;
       for (let row = 0; row < 5; row++) {
-        const filled = Math.round(24 + 20 * Math.sin(step / 16 + row));
-        output += `${ESC}${7 + row * 2};3H${muted}worker ${row + 1}${reset}  ${row % 2 ? blue : mint}${"━".repeat(filled)}${muted}${"─".repeat(48 - filled)}${reset}`;
+        const filled = Math.round(width * (0.5 + 0.42 * Math.sin(step / 16 + row)));
+        output += `${ESC}${5 + row * 2};3H${muted}worker ${row + 1}${reset}  ${row % 2 ? blue : mint}${"━".repeat(filled)}${muted}${"─".repeat(width - filled)}${reset}`;
       }
       await write(`${output}${ESC}?2026l`);
-      await frame();
+      await tick();
     }
     await pause(450);
+    if (stop) throw interrupted;
     await write(`${ESC}?1049l`);
-    await pause(500);
-    await clear();
-    await line(`\r\n  ${mint}${ESC}1mghostty-vt-js${reset}\r\n`);
-    await line(`  ${blue}bun add @gkoreli/ghostty-vt-js${reset}\r\n`);
-    await line(`  Browser · Headless · React · PTY sessions`);
     finishScene();
     collecting = false;
     cancelAnimationFrame(sampleFrame);
     sceneName = "";
-    label.textContent = "Ghostty's engine. A web terminal built to keep up.";
+    play.disabled = true;
+    await results();
     document.body.dataset.report = JSON.stringify(measurements);
-    await pause(1600);
+    running = false;
     document.body.dataset.complete = "true";
     play.disabled = false; play.textContent = "Replay";
+    label.textContent = "Finished. Totals cover all four scenes.";
   }
-  play.addEventListener("click", () => void run().catch((error) => {
-    collecting = false; cancelAnimationFrame(sampleFrame); fail(error);
-  }));
+  function start() {
+    play.disabled = false;
+    void run().catch(async (error) => {
+      running = false;
+      collecting = false;
+      cancelAnimationFrame(sampleFrame);
+      if (error !== interrupted) return fail(error);
+      document.querySelectorAll<HTMLElement>(".chapter").forEach(el => { el.dataset.active = "false"; });
+      await write(`${ESC}?1049l`);
+      await cover();
+      fps.textContent = "—"; cpu.textContent = "—";
+      document.body.dataset.stopped = "true";
+      label.textContent = "Stopped. Replay to measure again.";
+      play.disabled = false;
+      play.textContent = "Replay";
+    });
+  }
+  play.addEventListener("click", () => {
+    if (running) {
+      stop = true;
+      play.disabled = true;
+    } else start();
+  });
+  if (embedded && !matchMedia("(prefers-reduced-motion: reduce)").matches) start();
   window.addEventListener("beforeunload", () => {
     collecting = false; cancelAnimationFrame(sampleFrame); terminal.dispose();
   }, { once: true });

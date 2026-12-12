@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ghostty-vt-js — Programmable terminals for humans and agents</title>
-  <meta name="description" content="Embed a web terminal, read it headlessly and reconnect to the same running process. Try a Ghostty session in your browser with a real Bun test trace.">
+  <meta name="description" content="Try WebGL2 rendering, smooth scrollback, 24-bit color and Unicode in a live Ghostty web terminal. Measure browser FPS and render time on your device.">
   <link rel="stylesheet" href="./landing.css">
   <script type="module" src="./landing.ts"></script>
 </head>
@@ -18,19 +18,34 @@
     </a>
     <nav aria-label="Project">
       <a href="#start">Quickstart</a>
+      <a href="#sessions">Sessions</a>
       <a href="./playground.html">Playground</a>
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md">Docs</a>
       <a class="github" href="https://github.com/gkoreli/ghostty-vt-js">GitHub →</a>
     </nav>
   </header>
   <main>
-    <div class="hero">
+    <section class="first">
+      <div class="pitch">
+        <div>
+          <h1>Ghostty <em>in your browser.</em></h1>
+          <p>GPU rendering, smooth scrollback and 24-bit color. <br>A programmable terminal runtime for humans and agents.</p>
+        </div>
+        <div class="install-block">
+          <div class="install"><code id="command">bun add @gkoreli/ghostty-vt-js</code><button data-copy="command" aria-label="Copy install command">Copy</button></div>
+          <div class="try"><a href="./playground.html">Try the terminal <span>→</span></a><a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers">Benchmarks <span>→</span></a></div>
+        </div>
+      </div>
+      <iframe title="Live Ghostty renderer with frame rate and CPU time" src="./showcase.html?embed"></iframe>
+      <div class="detail"><span>Measured in this browser. FPS tracks browser frames. CPU time excludes GPU completion.</span>
+        <a href="./showcase.html">Open full showcase →</a></div>
+    </section>
+    <div class="hero" id="sessions">
       <section class="intro">
-        <p class="eyebrow">Powered by Ghostty</p>
-        <h1>Close the tab.<br><em>Keep the session.</em></h1>
-        <p class="lead">A programmable terminal runtime for humans and agents. Embed it in a browser, read the screen from code, or reconnect to a running program.</p>
-        <div class="install"><code id="command">bun add @gkoreli/ghostty-vt-js</code><button data-copy="command" aria-label="Copy install command">Copy</button></div>
-        <div class="try"><a href="./playground.html">Type in the playground <span>→</span></a><a href="#start">Start building <span>↓</span></a></div>
+        <p class="eyebrow">Headless sessions</p>
+        <h2>Close the tab.<br><em>Keep the session.</em></h2>
+        <p class="lead">Your app keeps the process alive. Ghostty tracks the screen and answers the program even when every viewer disconnects. A new tab can pick up where the last one left off.</p>
+        <div class="try"><a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions">Connect a PTY <span>→</span></a><a href="#start">Read the screen <span>↓</span></a></div>
       </section>
       <div class="lab">
         <section id="experiment" aria-label="Interactive session demo" data-stage="loading">
@@ -81,7 +96,7 @@
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart"><strong>Browser terminal</strong><span>Render with WebGL2 or Canvas, handle input and search scrollback.</span><b>→</b></a>
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions"><strong>React + PTY</strong><span>Keep the PTY and host alive in your app. Attach writers and read-only viewers.</span><b>→</b></a>
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#run-a-terminal-without-a-browser"><strong>Headless session</strong><span>Run a real Bash process that waits for Ghostty to answer with no browser open.</span><b>→</b></a>
-      <a href="./showcase.html"><strong>Renderer demo</strong><span>Stream 10,000 lines, scroll, and watch synchronized redraws with live metrics.</span><b>→</b></a>
+      <a href="./playground.html"><strong>Playground</strong><span>Try keyboard input, your own ANSI output and 10,000 lines of scrollback.</span><b>→</b></a>
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md"><strong>Benchmarks</strong><span>Compare parser throughput, startup cost and time to restore a session.</span><b>→</b></a>
     </section>
   </main>

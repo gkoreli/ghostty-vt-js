@@ -25,7 +25,8 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 | `mise run check` | Build, typecheck, package tests, and CLI smoke tests (about 5 s) |
 | `bun test --changed` (in `packages/ghostty-vt-js`) | Only the tests the changed files reach; `-t <name>` for one test, `--watch` to rerun on save |
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
-| `mise run demo:record` | Record the session demo. See [prerequisites](media/README.md) |
+| `mise run demo:record` | Record the renderer, four workloads and live performance counters. See [prerequisites](media/README.md) |
+| `mise run demo:record-session` | Record the session demo. See [prerequisites](media/README.md) |
 | `mise run pages:build` | Build the landing page, playground and renderer showcase into `dist/pages` |
 | `mise run wasm:update` | Move to the latest stable libghostty-vt release (or `-- X.Y.Z`): download and verify its signed module, move `vendor/ghostty` to its tag, regenerate `src/wasm/abi.ts` |
 | `bun scripts/update-wasm.ts --check` (in `packages/ghostty-vt-js`) | Compare `wasm/release.json` with the newest stable release. The weekly **libghostty-vt release watch** workflow runs it and opens an issue when a newer one is out |
@@ -50,7 +51,7 @@ CI also checks `src/wasm/abi.ts` against Ghostty's headers at the submodule's pi
 
 ## Public playground
 
-[Disconnect and reconnect](https://gkoreli.github.io/ghostty-vt-js/) in the session demo. [See how the trace was captured](media/README.md).
+[Run the renderer](https://gkoreli.github.io/ghostty-vt-js/) or [disconnect and reconnect](https://gkoreli.github.io/ghostty-vt-js/#sessions) in the session demo. [See how the trace was captured](media/README.md).
 
 [Try the live GitHub Pages playground](https://gkoreli.github.io/ghostty-vt-js/playground.html), or open `/playground` on the local demo server. Its demo commands, ANSI editor, color samples, scrollback corpus, and alternate-screen dashboard run entirely in the browser. It does not connect to a PTY or execute shell commands.
 

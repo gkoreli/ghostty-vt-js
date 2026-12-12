@@ -38,6 +38,46 @@
         .chapter { font-size: 10px; } .chapter b { margin-right: 3px; }
         footer { flex-direction: column; } .metric { padding-left: 12px; }
       }
+      .embed body { height:100dvh; overflow:hidden }
+      .embed main { max-width:none; height:100%; display:grid; grid-template: auto minmax(0,1fr) auto / 1fr auto; padding:16px 24px 0; column-gap:22px }
+      .embed header { grid-column:2; grid-row:1; margin:0 0 12px }
+      .embed header div,.embed footer { display:none }
+      .embed button { font:600 13px system-ui,sans-serif; color:#0c1820; border:0; background:#9af4d2; min-width:94px; padding:8px 12px }
+      .embed button:hover { background:#d0ffed }
+      .embed nav { grid-column:1; grid-row:1; margin:0 0 12px }
+      .embed .chapter { font:600 12px/1.4 system-ui,sans-serif; display:flex; align-items:center; transition:background .2s }
+      .embed .chapter[data-active=true] { color:#8df4ce; border-color:#8df4ce }
+      .embed .window,.embed .telemetry { grid-column:1/-1; min-width:0 }
+      .embed .window { display:flex; flex-direction:column }
+      .embed .bar { flex:none; font-family:monospace }
+      .embed #terminal { height:auto; flex:1; min-height:0 }
+      .embed .telemetry { border:0; padding:14px 0 16px; grid-template-columns:1fr 1.1fr 1fr }
+      .embed .metric { display:flex; align-items:baseline; gap:4px; justify-content:center; padding:0 }
+      .embed .metric label { margin-right:10px; font-size:13px }
+      .embed .value { font:600 22px monospace; color:#90f6d7 }
+      .embed .unit { margin:0 }
+      @media(max-width:950px) {
+        .embed .metric { display:block; padding-left:12px }
+        .embed .metric:first-child { padding:0 }
+        .embed .metric label { font-size:11px; margin-right:4px }
+        .embed .chapter b { display:none }
+        .embed main { padding:12px 14px 0; column-gap:12px }
+        .embed .value { font-size:19px }
+      }
+      @media(max-width:600px) {
+        .embed main { padding:10px 10px 0; column-gap:8px }
+        .embed nav { gap:6px }
+        .embed .chapter { font-size:9px; letter-spacing:0; padding:5px 0 }
+        .embed button { min-width:56px; font-size:12px; padding:8px }
+        .embed .metric label { min-height:27px; font-size:10px }
+        .embed .unit { display:block; margin-top:2px; font-size:10px }
+        .embed .telemetry { padding:10px 0 12px }
+        .embed .bar { gap:6px; font-size:10px; padding:0 8px }
+        .dots { display:none }
+        .embed .value { font-size:17px }
+        .embed .metric { padding-left:8px }
+        #title { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+      }
     </style>
   </head>
   <body>
@@ -56,9 +96,9 @@
         <div class="bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="title">libghostty-vt / WebAssembly</span><span id="backend">Loading…</span></div>
         <div id="terminal" aria-label="Terminal rendering showcase"></div>
       </div>
-      <div class="telemetry" aria-label="Live measurements during capture">
+      <div class="telemetry" aria-label="Browser frame rate and renderer timings">
         <div class="metric"><label>Browser frame cadence</label><span id="cadence" class="value">—</span><span class="unit">fps</span></div>
-        <div class="metric"><label>Render CPU · p95 / last 0.5s</label><span id="cpu" class="value">—</span><span class="unit">ms</span></div>
+        <div class="metric"><label id="cpu-label">Render CPU · p95 / last 0.5s</label><span id="cpu" class="value">—</span><span class="unit">ms</span></div>
         <div class="metric"><label>Styled lines fed to WASM</label><span id="lines" class="value">0</span><span class="unit">/ 10,000</span></div>
       </div>
       <footer><span id="scene" role="status">Loading the pinned Ghostty WASM…</span><span>Live capture metrics · scripted workload · not a benchmark</span></footer>

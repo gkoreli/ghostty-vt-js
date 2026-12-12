@@ -2,7 +2,7 @@
 * { box-sizing:border-box }
 body { width:min(1216px,91%); margin:auto }
 header,nav,.wordmark,.install,.try,.topline,.caption,footer,.example>div { display:flex; align-items:center; justify-content:space-between }
-header { padding:25px 0; border-bottom:1px solid var(--line) }
+header { padding:17px 0; border-bottom:1px solid var(--line) }
 .wordmark { font:700 19px var(--mono); letter-spacing:-1px; gap:10px }
 nav { gap:clamp(18px,3vw,38px); font-weight:550; font-size:15px }
 a { color:inherit; text-decoration:none }
@@ -16,7 +16,7 @@ h1,h2,p { margin:0 }
 .hero { padding-bottom:clamp(80px,9.5vw,130px) }
 .intro,.lab,.example { min-width:0 }
 .eyebrow { font:700 12px/1.5 var(--mono); text-transform:uppercase; letter-spacing:.105em; color:var(--blue); margin-bottom:20px }
-h1 { font-size:clamp(46px,5.52vw,74px); line-height:1.01; letter-spacing:-.066em }
+.intro h2 { font-size:clamp(46px,5.52vw,74px); line-height:1.01; letter-spacing:-.066em }
 em { font-style:normal; color:var(--blue) }
 
 .lead,.guide p:not(.eyebrow) { max-width:46ch; font-size:clamp(17px,1.5vw,20px); line-height:1.55; color:var(--dim); margin:24px 0 28px; text-wrap:pretty }
@@ -73,7 +73,7 @@ footer { border-top:1px solid var(--line); font-size:13px; padding:30px 0; gap:2
 footer span:first-child { margin-right:auto }
 @media(max-width:1080px){
   .hero,.guide { gap:3%; grid-template-columns: .9fr 1.1fr }
-  h1 { font-size:5.12vw }
+  .intro h2 { font-size:5.12vw }
   .install { font-size:13px; gap:14px; padding-left:10px }
   .caption { padding:18px; gap:14px }
   .caption h2 { font-size:17px }
@@ -82,7 +82,7 @@ footer span:first-child { margin-right:auto }
 @media(max-width:900px){
   body { max-width:620px }
   .hero,.guide { grid-template-columns:100%; gap:42px; padding:46px 0 80px }
-  h1 { font-size:clamp(38px,10.6vw,69px) }
+  .intro h2 { font-size:clamp(38px,10.6vw,69px) }
   header { gap:18px; flex-wrap:wrap; padding:18px 0 }
   nav { font-size:14px }
   .guide h2 { max-width:none }
@@ -110,4 +110,32 @@ footer span:first-child { margin-right:auto }
   footer { gap:12px }
   .example { font-size:12px }
   .example pre { padding:12px }
+}
+
+.first { padding:42px 0 48px; border-bottom:1px solid var(--line) }
+.pitch,.detail { display:flex; align-items:center; justify-content:space-between; gap:18px }
+.pitch { margin-bottom:30px }
+h1 { font-size:clamp(35px,4.6vw,64px); line-height:1.06; letter-spacing:-.062em }
+.pitch p { color:var(--dim); font-size:clamp(16px,1.42vw,20px); margin-top:12px }
+.install-block { flex:none }
+.install-block .try { margin-top:14px; justify-content:space-between }
+iframe { display:block; background:#0b1018; border:0; width:100%; height:clamp(434px,54vh,560px); border-radius:16px; box-shadow:0 18px 36px -26px #11193380 }
+.detail { font-size:13px; margin-top:18px; color:var(--dim) }
+.detail a { flex:none; color:var(--blue); font-weight:600 }
+@media(max-width:900px) {
+  .pitch,.detail { flex-direction:column; align-items:flex-start }
+  .pitch { margin-bottom:22px }
+  .pitch p br { display:none }
+  .first { padding:30px 0 }
+  h1 { font-size:clamp(34px,7vw,48px) }
+  .detail { gap:6px }
+  .install-block { max-width:100% }
+}
+@media(max-width:580px) {
+  .first { padding-top:22px }
+  .pitch p { font-size:15px }
+  .install-block { width:100% }
+  .install-block .try { margin-top:10px }
+  nav { font-size:clamp(12px,3.3vw,14px) }
+  iframe { height:438px; border-radius:10px }
 }
