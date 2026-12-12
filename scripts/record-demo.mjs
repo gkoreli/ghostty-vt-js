@@ -1,88 +1,72 @@
-// Capture the same session demo we deploy to Pages. Run with Bun from the repository root.
+// Capture a self-contained build. Requires Playwright Chromium and ffmpeg.
 import { chromium } from "playwright";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import assert from "node:assert/strict";
 
 const output = resolve("docs/media");
 const temporary = await mkdtemp(join(tmpdir(), "ghostty-vt-recording-"));
-const viewport = { width: 704, height: 588 };
+const url = "http://ghostty-showcase.test/showcase";
+const viewport = { width: 1200, height: 740 };
 await mkdir(output, { recursive: true });
 const errors = [];
 let browser;
 let context;
 try {
-  execFileSync("bun", ["scripts/build-pages.ts"], { stdio: "inherit" });
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
-  context = await browser.newContext({ viewport, recordVideo: { dir: temporary, size: viewport } });
-  await context.route("**/*", route => {
-    const path = new URL(route.request().url()).pathname;
-    if (!/^\/ghostty-vt-js\/(landing\.js|landing\.css|ghostty-vt\.wasm)?$/.test(path)) return route.abort();
-    return route.fulfill({ path: join("dist/pages", path.split("/").pop() || "index.html") });
+  context = await browser.newContext({ viewport, deviceScaleFactor: 1, recordVideo: { dir: temporary, size: viewport } });
+  execFileSync("bun", ["build", "packages/ghostty-vt-js/demo/showcase.ts", "--target=browser", `--outfile=${join(temporary, "showcase.js")}`], { stdio: "pipe" });
+  const html = (await readFile("packages/ghostty-vt-js/demo/showcase.html", "utf8")).replace('./showcase.ts', '/showcase.js');
+  const wasm = await readFile("packages/ghostty-vt-js/wasm/ghostty-vt.wasm");
+  const assets = new Map([
+    ["/showcase", { contentType: "text/html", body: html }],
+    ["/showcase.js", { contentType: "text/javascript", body: await readFile(join(temporary, "showcase.js")) }],
+    ["/ghostty-vt.wasm", { contentType: "application/wasm", body: wasm }],
+  ]);
+  // Serve fixture bytes through Playwright; no listening socket or shell needed.
+  await context.route("**/*", (route) => {
+    const asset = assets.get(new URL(route.request().url()).pathname);
+    return asset ? route.fulfill(asset) : route.abort();
   });
   const page = await context.newPage();
-  page.on("pageerror", error => errors.push(error.message));
-  await page.goto("https://example.org/ghostty-vt-js/");
-  // Frame the demo and brand for README width. No changes to the terminal, controls, or text.
-  await page.addStyleTag({ content: `
-    body { width:640px; max-width:none }
-    header { padding:13px 0; border:0 }
-    nav, .intro, .guide, .paths, footer { display:none }
-    .hero { display:block; border:0; padding:0 }
-    .note { margin-top:15px; font-size:14px }
-    .caption { padding:22px 24px }
-    .caption h2 { font-size:20px }
-    .caption p { font-size:16px }
-    #stage { height:264px }
-  ` });
-  const panel = page.locator("#experiment");
-  const screen = page.locator("#screen");
-  const action = page.locator("#action");
-  const ready = async (state, viewers) => {
-    await page.waitForSelector(`[data-stage="${state}"], [data-stage="error"]`, { timeout: 10000 });
-    assert.equal(await panel.getAttribute("data-stage"), state);
-    assert.equal(await page.locator("#count").textContent(), viewers);
-  };
-  await ready("connected", "1 viewer");
-  assert.match(await screen.textContent(), /Waiting for cursor/);
-  const backend = await panel.getAttribute("data-renderer");
-  const leadIn = await page.evaluate(() => performance.now() / 1000);
-  await page.waitForTimeout(3000);
-  await action.click();
-  await ready("detached", "0 viewers");
-  assert.equal(await page.locator("#viewer canvas").count(), 0);
-  const reply = await page.locator("#response").textContent();
-  assert.equal(reply, "ESC [6;31R");
-  await page.waitForTimeout(4000);
-  await action.click();
-  await ready("restored", "1 viewer");
-  assert.match(await screen.textContent(), /Complete.*\d+ pass +0 fail/s);
-  const snapshotBytes = Number(await panel.getAttribute("data-snapshot-bytes"));
-  assert.ok(snapshotBytes > 0);
-  assert.deepEqual(errors, []);
-  await page.waitForTimeout(3800);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(url);
+  await page.waitForSelector('body[data-ready="true"], body[data-error="true"]', { timeout: 30_000 });
+  if (await page.locator('body[data-error="true"]').count()) throw new Error(await page.locator("#scene").textContent());
+  const backend = await page.locator("#backend").textContent();
+  await page.locator("#play").click();
+  await page.waitForSelector('body[data-complete="true"], body[data-error="true"]', { timeout: 45_000 });
+  if (await page.locator('body[data-error="true"]').count()) throw new Error(await page.locator("#scene").textContent());
+  if (errors.length) throw new Error(errors.join("\n"));
+  await page.waitForTimeout(2200); // Hold the final per-scene report.
+  const measurements = JSON.parse(await page.locator("body").getAttribute("data-report"));
+  if (measurements.length !== 4 || measurements[0].streamedLines !== 10000 ||
+      measurements.some((scene) => scene.animationFrames < 2 || !Number.isFinite(scene.cadenceFps))) {
+    throw new Error("Incomplete showcase measurements");
+  }
+  const browserVersion = browser.version();
   const video = page.video();
   await context.close();
-  const encode = args => execFileSync("ffmpeg", ["-loglevel", "error", "-y", ...args], { stdio: "inherit" });
-  const mp4 = join(output, "terminal-demo.mp4");
-  encode(["-i", await video.path(), "-ss", String(leadIn + 0.4), "-an", "-c:v", "libx264", "-crf", "16",
-    "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4]);
-  encode(["-i", mp4, "-filter_complex", "fps=8,split[a][b];[a]palettegen=max_colors=192[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
-    "-loop", "0", join(output, "terminal-demo.gif")]);
-  const hash = async path => createHash("sha256").update(await readFile(path)).digest("hex");
-  await writeFile(join(output, "recording.json"), JSON.stringify({
-    recordedAt: new Date().toISOString(), browser: `Chromium ${browser.version()}`,
+  const source = await video.path();
+  // Keep the original timeline: no speed-up or synthetic frames.
+  execFileSync("ffmpeg", ["-y", "-i", source, "-an", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", join(output, "renderer-demo.mp4")], { stdio: "pipe" });
+  execFileSync("ffmpeg", ["-y", "-i", join(output, "renderer-demo.mp4"), "-filter_complex", "fps=20,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle", "-loop", "0", join(output, "renderer-demo.gif")], { stdio: "pipe" });
+  await writeFile(join(output, "renderer-recording.json"), JSON.stringify({
+    recordedAt: new Date().toISOString(), browser: `Chromium ${browserVersion}`,
     platform: `${process.platform}/${process.arch}`, viewport, backend,
-    wasmSha256: await hash("dist/pages/ghostty-vt.wasm"),
-    traceSha256: await hash("packages/ghostty-vt-js/demo/handoff.json"),
-    scenario: "packages/ghostty-vt-js/demo/landing.ts",
-    viewerCounts: [1, 0, 1], reply, snapshotBytes,
-    note: "Browser playback of captured PTY output. The session host computes the reply and snapshot live. Opening page load trimmed. No speed changes.",
+    wasmSha256: createHash("sha256").update(wasm).digest("hex"),
+    scenario: "packages/ghostty-vt-js/demo/showcase.ts",
+    measurements,
+    metricDefinitions: {
+      cadenceFps: "requestAnimationFrame intervals in this page, not video frame rate or GPU completion rate",
+      renderCpuP95Ms: "p95 synchronous renderer-call duration, including no-op checks; excludes GPU completion and parsing",
+      counters: "bytesFed and streamedLines are cumulative; streamedLines counts the opening 10,000-line corpus only",
+    },
+    note: "Paced scripted workload during video capture; not a throughput benchmark. No PTY or playback speed changes. GIF sampled at 20 fps; MP4 retains the capture timeline. HUD uses rolling 0.5s windows during playback and the complete run at the end. Measurements summarize each chapter.",
   }, null, 2) + "\n");
-  console.log(`Recorded ${backend} in ${output}`);
+  console.log(`Recorded ${backend}: ${output}/renderer-demo.mp4 and renderer-demo.gif`);
 } finally {
   await context?.close();
   await browser?.close();

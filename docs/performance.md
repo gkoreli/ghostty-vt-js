@@ -101,8 +101,8 @@ The [showcase](../packages/ghostty-vt-js/demo/showcase.ts) opens with 10,000 sty
 | Render CPU p95 (ms) | 95th percentile of synchronous render-call durations in the last roughly 0.5 seconds; includes unchanged-frame checks | Parsing cost, GPU completion time, or total frame cost |
 | Styled lines fed to WASM | Completed writes from the opening 10,000-line corpus | Maximum throughput or all historical lines retained |
 
-Cadence depends on the browser, refresh rate, scheduling, and recording overhead. The workload is deliberately paced to be watchable, so lines per second would mostly report the demo's pacing. That is why the overlay shows actual volume rather than advertising throughput. The last displayed window remains visible on the closing card; sampling stops when the active demonstration ends.
+Cadence depends on the browser, refresh rate, scheduling, and recording overhead. The workload is deliberately paced to be watchable, so lines per second would mostly report the demo's pacing. That is why the overlay shows actual volume rather than advertising throughput. At the end of the live demo, the terminal prints all four scene summaries. The counters below it switch to browser cadence and render CPU p95 over the entire run. Sampling stops before the report is drawn.
 
-[Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [README recording](media/README.md) demonstrates session continuity separately.
+[Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [README recording](media/README.md) preserves the original Mac capture and its per-scene timings. A [second demo](https://gkoreli.github.io/ghostty-vt-js/#sessions) covers session continuity.
 
 For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). For cross-library claims, follow the reproducible methodology there and publish the raw results. No competitive speed ranking has been established yet.
