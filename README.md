@@ -10,7 +10,7 @@ Embed a fast, fluid web terminal with **WebGL2 rendering, pixel-precise scrollin
 
 [![10,000 styled lines, smooth bidirectional scrolling, animated true color, Unicode and synchronized redraws with measured browser FPS and render CPU p95](docs/media/renderer-demo.gif)](https://gkoreli.github.io/ghostty-vt-js/showcase.html)
 
-**10,000 lines → smooth scrolling → color and Unicode → live redraws.** In this [September 2026 WebGL2 recording](https://raw.githubusercontent.com/gkoreli/ghostty-vt-js/main/docs/media/renderer-demo.mp4), browser frame cadence averaged 113, 82, 118 and 120 fps across the four scenes. These rates count browser callbacks on the original Mac. The GIF plays at 20 fps. [See capture details](docs/media/README.md) or [measure the current build](https://gkoreli.github.io/ghostty-vt-js/).
+**10,000 lines → smooth scrolling → color and Unicode → live redraws.** In this [September 2026 WebGL2 recording](https://raw.githubusercontent.com/gkoreli/ghostty-vt-js/main/docs/media/renderer-demo.mp4), browser frame cadence averaged 113, 82, 118 and 120 fps across the four scenes. These rates count browser callbacks on the original Mac. The GIF plays at 20 fps. [See capture details](docs/media/README.md) or [measure the current build](https://gkoreli.github.io/ghostty-vt-js/). After playback, click the terminal and type `help` to try the built-in commands.
 
 ```sh
 bun add @gkoreli/ghostty-vt-js

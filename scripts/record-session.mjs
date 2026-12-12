@@ -54,6 +54,8 @@ try {
   await action.click();
   await ready("detached", "0 viewers");
   assert.equal(await page.locator("#viewer canvas").count(), 0);
+  assert.equal(await page.locator("#response").isVisible(), false);
+  assert.equal(await page.locator("#last-line").textContent(), "  Waiting for cursor position…");
   const reply = await page.locator("#response").textContent();
   assert.equal(reply, "ESC [6;31R");
   await page.waitForTimeout(4000);

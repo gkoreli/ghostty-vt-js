@@ -36,13 +36,19 @@ em { font-style:normal; color:var(--blue) }
 #stage { height:clamp(250px,21vw,285px); position:relative; overflow:hidden }
 #viewer { position:absolute; left:50%; top:50%; width:464px; height:232px; transform:translate(-50%,-50%) scale(var(--scale,1)); pointer-events:none }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:pre }
-#exchange:not([hidden]) { position:absolute; inset:0 8%; display:grid; align-content:center; gap:22px; font:15px var(--mono) }
-#exchange div { display:grid; grid-template-columns:1fr auto; gap:6px }
-#exchange span { font-size:13px; color:#acb7cf }
-#exchange code { color:#aebdff; grid-row:span 2; align-self:center }
-#exchange strong { font-weight:550; font-size:17px }
-#exchange div+div { border-top:1px dashed #3e4a61; padding-top:21px }
-#exchange div+div code { color:#75efb6 }
+#exchange:not([hidden]) { position:absolute; inset:0 8%; display:flex; flex-direction:column-reverse; justify-content:center; gap:20px; font:16px/1.45 var(--mono) }
+#exchange ol { list-style:none; margin:0; padding:0; display:grid; gap:14px }
+#exchange li::before { content:"✓"; color:#75efb6; margin-right:12px }
+#messages { color:#bdc7d9 }
+#messages[open] + ol { display:none }
+#messages summary { color:#c6c0ff; cursor:pointer; font-size:14px; width:fit-content }
+#messages summary:hover { text-decoration:underline }
+#messages p { margin-top:14px; color:#fff }
+#messages strong { color:#83efc4; font-weight:500 }
+#line { margin:14px 0; font-size:.95em; white-space:pre }
+#row { color:#8e9bb2; padding-right:8px; border-right:1px solid #454f64 }
+#line i { display:inline-block; width:1ch; height:1.14em; vertical-align:-.17em; background:#83efc4 }
+.wire { color:#aab9d3; font-size:.82em; margin-top:8px }
 .track { display:flex; gap:5px }
 .track i { flex:1; height:3px; background:#343d4c }
 .track i:first-child,[data-stage=detached] i:nth-child(2),[data-stage=restored] i { background:#a195ff }
@@ -104,9 +110,13 @@ footer span:first-child { margin-right:auto }
   #stage { height:clamp(168px,47vw,235px) }
   .caption { align-items:stretch; flex-direction:column; padding:16px }
   .note { font-size:12px; margin-top:14px }
-  #exchange:not([hidden]) { font-size:13px; inset:0 5%; gap:14px }
-  #exchange strong { font-size:14px }
-  #exchange div+div { padding-top:14px }
+  #exchange:not([hidden]) { font-size:clamp(12px,3.45vw,15px); inset:0 5%; gap:14px }
+  #exchange ol { gap:8px }
+  #exchange li::before { margin-right:6px }
+  #messages summary { font-size:12px }
+  #messages p { margin-top:8px }
+  #line { font-size:.87em; margin:6px 0 }
+  .wire { margin-top:4px }
   footer { gap:12px }
   .example { font-size:12px }
   .example pre { padding:12px }

@@ -9,6 +9,7 @@ const action = byId("action") as HTMLButtonElement;
 const mount = byId("viewer");
 const panel = byId("experiment");
 const replies: string[] = [];
+const messages = byId("messages") as HTMLDetailsElement;
 let host: TerminalSessionHost;
 let view: { terminal: Terminal; client: TerminalClient } | undefined;
 
@@ -74,34 +75,39 @@ async function start() {
   });
   host.ingest(trace.before);
   await attach();
-  describe("connected", "Disconnect during a test run",
-    "The test reporter needs the cursor position to redraw this screen. Close its only viewer.", "Disconnect");
+  describe("connected", "One of three test files has finished",
+    "Our demo script pauses here to ask where the text cursor is. Disconnect to see who answers.", "Disconnect");
 }
 
 async function advance() {
   action.disabled = true;
   switch (panel.dataset.stage) {
     case "connected": {
+      // Keep just the last visible text for the explanation. The viewer itself is destroyed.
+      const lines = byId("screen").textContent!.split("\n");
       disconnect();
       // Only continue the capture if the running host actually answers the program as the PTY did.
       host.ingest(trace.query);
       if (host.clientCount || replies.length !== 1 || replies[0] !== trace.reply) throw Error("Unexpected terminal reply");
       const [, row, col] = replies[0].match(/^\x1b\[(\d+);(\d+)R$/)!;
+      messages.open = false;
+      byId("row").textContent = row;
+      byId("last-line").textContent = lines[Number(row) - 1] ?? "";
       byId("request").textContent = trace.query.replace("\x1b", "ESC ");
       byId("response").textContent = replies[0].replace("\x1b", "ESC ");
       byId("position").textContent = `Row ${row}, column ${col}`;
       byId("exchange").hidden = false;
       host.ingest(trace.after);
-      describe("detached", "Ghostty answered with no viewers",
-        "The host kept the screen up to date while the remaining tests finished. Open a fresh viewer.", "Reconnect");
+      describe("detached", "The tests finished while you were away",
+        "Ghostty told the script where the next character would go. Reconnect to see the results.", "Reconnect");
       break;
     }
     case "detached": {
       const size = await attach();
       if (!byId("screen").textContent?.includes("Complete")) throw Error("Missing restored result");
       panel.dataset.snapshotBytes = String(size);
-      describe("restored", "A new viewer, the same session",
-        "The host sent one snapshot. The new terminal shows the final results without rerunning the tests.", "Start over");
+      describe("restored", "You’re back in the same session",
+        "The new viewer restored the final screen from one snapshot. The tests ran only once.", "Start over");
       break;
     }
     default: await start();
