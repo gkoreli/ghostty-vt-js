@@ -11,8 +11,7 @@
  *    Re-snapshots cols/rows, dirty flags, cursor, colors, and the per-row
  *    cell data.
  * 2. The renderer reads `cursor`, `colors`, `getRow(y)`, `isRowDirty(y)`.
- * 3. `clearDirty()` — mirrors `ghostty_render_state_set(state, DIRTY, &NONE)`
- *    plus a per-row iterator walk that clears `ROW_OPTION_DIRTY`.
+ * 3. `clearDirty()` — acknowledge a complete frame with `ghostty_render_state_clean`.
  *
  * Dirty tracking is global+per-row. Per `render.h:139-144`, row data is only
  * valid until the next `update()`; we eagerly cache it on the JS side so
@@ -22,9 +21,7 @@
 import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
   GhosttyRenderStateData as RenderStateData,
-  GhosttyRenderStateOption as RenderStateOption,
   GhosttyRenderStateRowData as RenderStateRowData,
-  GhosttyRenderStateRowOption as RenderStateRowOption,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { createHandle } from "../../wasm/conventions.ts";
@@ -315,24 +312,22 @@ export class RenderState {
       visualStyle: cursorStyle,
     };
 
-    const rowDirtyPtr = this.cellArena.borrow(1);
+    // A new target needs every row even when the engine snapshot is clean. Otherwise
+    // let Ghostty walk only the changed rows. With no overscan the index is viewport y.
     const row = this.decodedRow;
-    let y = 0;
-    while (this.deps.exports.ghostty_render_state_row_iterator_next(iter) !== 0 && y < this._rows) {
-      views = this.memoryViews();
-      views.bytes[rowDirtyPtr] = 0;
-      checkResult(
-        "ghostty_render_state_row_get(DIRTY)",
-        this.deps.exports.ghostty_render_state_row_get(iter, RenderStateRowData.DIRTY, rowDirtyPtr),
-      );
-      views = this.memoryViews();
-      const rowDirty = fullRedraw || views.bytes[rowDirtyPtr] !== 0;
-      target.dirtyRows[y] = rowDirty ? 1 : 0;
-      if (rowDirty) {
+    if (fullRedraw) {
+      for (let y = 0; y < this._rows && this.deps.exports.ghostty_render_state_row_iterator_next(iter); y++) {
         this.rowReader.read(iter, this._cols, row);
         writeRow(row, y * this._cols, target);
       }
-      y++;
+    } else if (this.dirty !== RenderStateDirty.NONE) {
+      const yPtr = this.cellArena.borrow(2, 2);
+      while (this.deps.exports.ghostty_render_state_row_iterator_next_dirty(iter, yPtr)) {
+        const y = this.memoryViews().data.getUint16(yPtr, true);
+        target.dirtyRows[y] = 1;
+        this.rowReader.read(iter, this._cols, row);
+        writeRow(row, y * this._cols, target);
+      }
     }
 
     target.endWrite();
@@ -348,32 +343,10 @@ export class RenderState {
     return this._rows;
   }
 
-  /**
-   * Clear the global dirty flag and per-row dirty flags.
-   *
-   * Mirrors `ghostty_render_state_set(state, DIRTY, &kind=NONE)` plus a per-row
-   * walk via the row iterator that resets `GHOSTTY_RENDER_STATE_ROW_OPTION_DIRTY`
-   * on each row.
-   */
+  /** Acknowledge a fully consumed frame, including its per-row flags. */
   clearDirty(): void {
     this.assertAlive();
-    // Global: render_state_set(DIRTY, &NONE)
-    const outPtr = this.scratchU32Ptr();
-    writeU32(this.deps.exports.memory, outPtr, RenderStateDirty.NONE);
-    checkResult(
-      "ghostty_render_state_set",
-      this.deps.exports.ghostty_render_state_set(this.handle, RenderStateOption.DIRTY, outPtr),
-    );
-
-    // Per-row: rebind the iterator to the start, then walk it clearing DIRTY.
-    const iter = this.rebindRowIter();
-    const flagPtr = this.scratchU8Ptr();
-    new Uint8Array(this.deps.exports.memory.buffer)[flagPtr] = 0;
-    while (this.deps.exports.ghostty_render_state_row_iterator_next(iter) !== 0) {
-      this.deps.exports.ghostty_render_state_row_set(iter, RenderStateRowOption.DIRTY, flagPtr);
-    }
-
-    // Reset cached dirty flags in JS.
+    checkResult("ghostty_render_state_clean", this.deps.exports.ghostty_render_state_clean(this.handle));
     this.dirty = RenderStateDirty.NONE;
     for (const row of this.rowCache) row.dirty = false;
     this._soaDirtyRows?.fill(0);

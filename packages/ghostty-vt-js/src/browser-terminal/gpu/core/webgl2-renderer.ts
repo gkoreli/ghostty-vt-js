@@ -332,6 +332,11 @@ export class WebGl2RendererCore {
     this.restoreNeedsFrame = true;
   }
 
+  /** Whether the last GPU image is still usable when the view itself hasn't changed. */
+  canReuseFrame(frame: GpuFrame): boolean {
+    return this.contextAvailable && !this.restoreNeedsFrame && !frame.fullRedraw && !frame.dirtyRows.some(Boolean);
+  }
+
   render(frame: GpuFrame, view: GpuRenderView, force: boolean = false): boolean {
     this.assertLive();
     if (this.contextLost) return false;
@@ -346,7 +351,7 @@ export class WebGl2RendererCore {
         return false;
       }
     }
-    if (!force && !this.restoreNeedsFrame && !frame.fullRedraw && !frame.dirtyRows.some(Boolean)) {
+    if (!force && this.canReuseFrame(frame)) {
       return false;
     }
 
