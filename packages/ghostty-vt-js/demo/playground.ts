@@ -45,11 +45,14 @@ async function create(): Promise<void> {
   terminal.onProposal((proposal) => { terminal.applyGeometry(proposal); geometry(); });
   prompt = createDemoPrompt(terminal, { status, controls, reducedMotion, fail });
   terminal.onRendererFailure(() => { status.textContent = "Renderer unavailable. Select Canvas 2D to restart."; });
+  const backend = terminal.onRender(() => {
+    backend.dispose();
+    document.querySelector("#backend")!.textContent = terminal.renderer!.backend === "webgl2" ? "WebGL2 · Ghostty WASM" : "Canvas 2D · Ghostty WASM";
+  });
   terminal.open(host);
   terminal.applyGeometry(terminal.proposal);
   terminal.focus(); // the page is the terminal: type at once
   geometry();
-  document.querySelector("#backend")!.textContent = terminal.renderer!.backend === "webgl2" ? "WebGL2 · Ghostty WASM" : "Canvas 2D · Ghostty WASM";
   await write(`${mint}ghostty-vt-js${reset} / a terminal you can touch\r\nType ${blue}help${reset} or choose a demo above.\r\n`);
   await prompt.colors();
   await prompt.open();

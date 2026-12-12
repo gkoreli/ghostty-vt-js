@@ -137,7 +137,7 @@ const DEFAULT_MIN_ROWS = 1;
 export class TerminalGeometry {
   private readonly opts: TerminalGeometryOptions;
   private _metrics: CellMetrics;
-  private _proposal: GridSize;
+  private _proposal?: GridSize;
   private _decided: GridSize | null = null;
   private readonly listeners = new Set<(decided: GridSize) => void>();
 
@@ -152,9 +152,9 @@ export class TerminalGeometry {
     return { ...this._metrics };
   }
 
-  /** What the host box can hold. An input to the authority — not the truth. */
+  /** Last measurable fit. Until first layout, keep the assigned grid if there is one. */
   get proposal(): GridSize {
-    return { ...this._proposal };
+    return { ...(this._proposal ?? this._decided ?? { cols: this.minCols, rows: this.minRows }) };
   }
 
   /**
@@ -185,7 +185,7 @@ export class TerminalGeometry {
    */
   reproposal(): boolean {
     const next = this.computeProposal();
-    if (next.cols === this._proposal.cols && next.rows === this._proposal.rows) return false;
+    if (!next || (next.cols === this._proposal?.cols && next.rows === this._proposal.rows)) return false;
     this._proposal = next;
     return true;
   }
@@ -346,8 +346,9 @@ export class TerminalGeometry {
    * in `addons/fit.ts` reserved space for a DOM scrollbar that was never
    * built, permanently costing ~2 columns.
    */
-  private computeProposal(): GridSize {
+  private computeProposal(): GridSize | undefined {
     const host = this.opts.readHostBox();
+    if (host.width <= 0 || host.height <= 0) return undefined;
     // Padding comes off BEFORE the division — see TerminalGeometryOptions.padding.
     const available = {
       width: host.width - this.padding * 2,
@@ -381,7 +382,8 @@ export class TerminalGeometry {
 export function readHostContentBox(element: HTMLElement): () => { width: number; height: number } {
   return () => {
     const style = window.getComputedStyle(element);
-    const px = (v: string): number => Number.parseFloat(v) || 0;
+    // Under display:none the unresolved 100% on our root is not a used pixel size.
+    const px = (v: string): number => v.endsWith('px') ? Number.parseFloat(v) || 0 : 0;
     const inset = style.boxSizing === 'border-box';
     const horizontal = px(style.borderLeftWidth) + px(style.borderRightWidth) + px(style.paddingLeft) + px(style.paddingRight);
     const vertical = px(style.borderTopWidth) + px(style.borderBottomWidth) + px(style.paddingTop) + px(style.paddingBottom);

@@ -96,6 +96,7 @@ import { focusReportOf, watchFocus } from './focus.ts';
 import { ProgressIndicator, type TerminalProgress } from './vt/progress.ts';
 import { decideClipboardWrite, systemClipboard } from './clipboard.ts';
 import { GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD } from '../wasm/abi.ts';
+import { hasArea, watchHostSurface } from './host-surface.ts';
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
 import { WriteBuffer } from './write-buffer.ts';
@@ -118,6 +119,8 @@ const KEYBOARD_ATTRIBUTES = {
 /** The element the renderer paints, out of the layout flow (the layout-isolation design). */
 function createPaintCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
+  // An unopened or collapsed surface has no backing store.
+  canvas.width = canvas.height = 0;
   canvas.style.display = 'block';
   canvas.style.position = 'absolute';
   canvas.style.left = '0';
@@ -163,9 +166,13 @@ export class Terminal implements ITerminalCore {
   public wasmTerm?: GhosttyTerminal; // Made public for link providers
   /**
    * The paint backend, behind the {@link ITerminalRenderer} seam. Constructed
-   * from the requested preference; `auto` is GPU-first with Canvas fallback.
+   * from the requested preference. Undefined while the host has no area or the page is hidden.
+   * A new backend can replace it on reveal.
    */
   public renderer?: ITerminalRenderer;
+  private forceCanvas = false;
+  private pendingMetrics = false;
+  private parseNotificationQueued = false;
   private inputHandler?: InputHandler;
   /** The engine's selection, as pointers make and copy it (selection.ts, ADR-031). */
   private selection?: TerminalSelection;
@@ -245,7 +252,7 @@ export class Terminal implements ITerminalCore {
   public readonly onTitleChange: IEvent<string> = this.titleChangeEmitter.event;
   public readonly onPwdChange: IEvent<string> = this.pwdChangeEmitter.event;
   public readonly onScroll: IEvent<number> = this.scrollEmitter.event;
-  /** New output has parsed, coalesced once per animation frame. The buffer still follows paint. */
+  /** New output has parsed, coalesced per frame or per hidden write drain. The buffer still follows paint. */
   public readonly onWriteParsed: IEvent<void> = this.parsedEmitter.event;
   /** Inclusive viewport rows submitted by the renderer, after the frame snapshot is ready. */
   public readonly onRender: IEvent<{ start: number; end: number }> = this.renderEmitter.event;
@@ -318,7 +325,7 @@ export class Terminal implements ITerminalCore {
    */
   private geometry?: TerminalGeometry;
   /** Observes the host box and emits geometry PROPOSALS (never decisions). */
-  private hostObserver?: ResizeObserver;
+  private stopSurfaceWatch?: () => void;
 
   // Installed VT effect callbacks (WRITE_PTY/BELL/TITLE_CHANGED).
   // Set in open(), disposed in cleanupComponents() BEFORE wasmTerm.free()
@@ -334,7 +341,7 @@ export class Terminal implements ITerminalCore {
     getRows: () => this.rows,
     getSmoothScrollDuration: () => this.options.smoothScrollDuration ?? 100,
     onScroll: (y) => { this.requestRender(); this.scrollEmitter.fire(y); },
-    showScrollbar: () => this.scrollbar.show(),
+    showScrollbar: () => { if (this.renderer) this.scrollbar.show(); },
   });
   private readonly scrollbar = new ScrollbarOverlay({
     requestRender: () => this.requestRender(),
@@ -441,21 +448,17 @@ export class Terminal implements ITerminalCore {
         break;
 
       case 'fontSize':
-        if (this.renderer) {
-          this.renderer.setFontSize(this.options.fontSize);
-          this.handleFontChange();
-        }
+        this.renderer?.setFontSize(this.options.fontSize);
+        this.handleFontChange();
         break;
 
       case 'fontFamily':
-        if (this.renderer) {
-          this.renderer.setFontFamily(this.options.fontFamily);
-          this.handleFontChange();
-        }
+        this.renderer?.setFontFamily(this.options.fontFamily);
+        this.handleFontChange();
         break;
 
       case 'lineHeight':
-        if (this.renderer) this.handleFontChange();
+        this.handleFontChange();
         break;
 
       case 'pinch':
@@ -486,9 +489,10 @@ export class Terminal implements ITerminalCore {
     const gridChanged = this.geometry.remeasure();
     const cell = this.cellPixels();
     if (gridChanged || before.width !== cell.width || before.height !== cell.height) {
-      this.proposalEmitter.fire(this.geometry.proposal);
+      if (this.renderer) this.proposalEmitter.fire(this.geometry.proposal);
+      else this.pendingMetrics = true;
     }
-    if (!this.renderer || !this.wasmTerm || !this.canvas) return;
+    if (!this.wasmTerm) return;
 
     // The cell changed size in pixels: the engine's size reports follow (mode 2048 hears it).
     this.wasmTerm.resize(this.cols, this.rows, cell);
@@ -497,7 +501,7 @@ export class Terminal implements ITerminalCore {
     // canvas.width/height: the grid×cell sizing that used to follow here was a
     // second authority — no dpr, no gutter fill — that overwrote the surface
     // with a blurry, grid-sized canvas whenever the font changed.
-    this.renderer.resize(this.cols, this.rows);
+    this.renderer?.resize(this.cols, this.rows);
 
     // Force full re-render with new font
     this.paint(true);
@@ -546,11 +550,7 @@ export class Terminal implements ITerminalCore {
       // touching selection highlighting or extension compatibility.
       parent.style.caretColor = 'transparent';
       // Prevent actual content editing - we handle input ourselves
-      parent.addEventListener('beforeinput', (e) => {
-        if (e.target === parent) {
-          e.preventDefault();
-        }
-      });
+      parent.addEventListener('beforeinput', this.handleBeforeInput);
 
       // Add accessibility attributes for screen readers and extensions
       parent.setAttribute('role', 'textbox');
@@ -633,25 +633,11 @@ export class Terminal implements ITerminalCore {
       // The geometry owner: measures the font, proposes a grid from the host
       // box, and computes the canvas box. Nothing else does any of the three.
       //
-      // The measured element is OUR root (borderless, padding-free, fills the
-      // host content box), and the value is a cached box PUSHED by the
-      // ResizeObserver below — the observer's entry IS the content box, so
-      // nothing re-derives it from getBoundingClientRect() arithmetic.
-      // readHostContentBox() is used exactly once, for the initial
-      // pre-observation read.
+      // Read the borderless root once at open. The observer supplies subsequent content boxes.
       const root = this.root;
       let hostBox = readHostContentBox(root)();
-      if (hostBox.width === 0 || hostBox.height === 0) {
-        // Not fatal — the ResizeObserver below will recover when the host
-        // gains a size (dialog opening, tab becoming visible) — but a host
-        // that STAYS 0×0 renders nothing, and the cause is always the same:
-        // the consumer didn't size the element it handed to open().
-        console.warn(
-          '[ghostty-vt] Terminal host measures 0×0 — give the host element a size '
-          + '(CSS height/width, flex, or grid track). The terminal fills its host; '
-          + 'it does not invent a size.',
-          { host: parent },
-        );
+      if (!hasArea(hostBox) && root.getClientRects().length > 0) {
+        console.warn('[ghostty-vt] Terminal host has no area. Give it a size to enable painting.', { host: parent });
       }
       this.geometry = new TerminalGeometry({
         // The font as it is at each measurement: fontSize, fontFamily and lineHeight may change after open(), by an
@@ -671,74 +657,19 @@ export class Terminal implements ITerminalCore {
       // The engine keeps one cell's pixels for size reports (XTWINOPS, mode 2048).
       this.wasmTerm!.resize(this.cols, this.rows, this.cellPixels());
 
-      // Create the requested backend behind the renderer seam. Auto is
-      // GPU-first with synchronous Canvas fallback before the canvas is
-      // claimed by WebGL2.
-      this.renderer = this.createRenderer(this.canvas, this.options.renderer ?? DEFAULT_RENDERER_PREFERENCE);
-
-      this.renderer.resize(this.cols, this.rows);
-
-      // Observe the host and emit PROPOSALS. The terminal never resizes itself
-      // from an observation — that is the authority's call (the geometry-authority design).
-      //
-      // Measurement source: the observer ENTRY. `contentBoxSize` is the exact
-      // quantity the geometry needs (borders and padding excluded by the
-      // browser), delivered with the notification — no getBoundingClientRect /
-      // getComputedStyle re-derivation, so there is no arithmetic to get wrong.
-      //
-      // Scheduling: the reaction is deferred one animation frame. An observer
-      // callback runs mid layout pass; writing canvas styles during delivery
-      // makes the browser report "ResizeObserver loop completed with
-      // undelivered notifications" even for converging one-shot changes (a
-      // dialog animating open). Deferred, layout settles cleanly within each
-      // observation cycle, and multiple observations per frame coalesce.
-      //
-      // Defense-in-depth: the canvas is out of the layout flow (see above), so
-      // no reaction here can change the host's size. If a future regression
-      // reintroduces a feedback path, the breaker below turns "the terminal
-      // grows forever" into a loud one-time diagnostic.
-      let hostResizeFrame: number | undefined;
-      let growthStreak = 0;
-      let breakerTripped = false;
-      this.hostObserver = new ResizeObserver((entries) => {
-        const box = entries[entries.length - 1]?.contentBoxSize?.[0];
-        const next = box
-          ? { width: box.inlineSize, height: box.blockSize }
-          : readHostContentBox(root)(); // older-engine fallback
-
-        // Divergence breaker: sustained monotonic growth across many
-        // consecutive observations is the signature of a layout feedback
-        // loop, not of a user resize (which settles). Should be dead code —
-        // report it, stop reacting, keep the terminal usable at its size.
-        growthStreak = next.height > hostBox.height ? growthStreak + 1 : 0;
-        hostBox = next;
-        if (growthStreak >= 20) {
-          if (!breakerTripped) {
-            breakerTripped = true;
-            console.error(
-              '[ghostty-vt] host resize feedback loop detected — suspending resize reactions.',
-              { host: next, canvas: { w: this.canvas?.style.width, h: this.canvas?.style.height } },
-            );
-          }
-          return;
+      if (hasArea(hostBox) && !root.ownerDocument.hidden) this.mountRenderer();
+      this.stopSurfaceWatch = watchHostSurface(root, hostBox, () => this.suspendRenderer(), box => {
+        hostBox = box;
+        // A synchronous decision from the host must reach the engine before a new surface paints.
+        if (this.geometry!.reproposal() || this.pendingMetrics) {
+          this.pendingMetrics = false;
+          this.proposalEmitter.fire(this.geometry!.proposal);
         }
-        breakerTripped = false;
-
-        if (hostResizeFrame !== undefined) return;
-        hostResizeFrame = requestAnimationFrame(() => {
-          hostResizeFrame = undefined;
-          if (!this.geometry || this.isDisposed) return;
-          // The paint surface follows every host-box change even when the same
-          // decided grid still fits. This does not adopt a local grid proposal;
-          // it only lets the renderer reread canvasBox() from the authority.
-          this.renderer?.resize(this.cols, this.rows);
-          this.requestRender();
-          if (this.geometry.reproposal()) {
-            this.proposalEmitter.fire(this.geometry.proposal);
-          }
-        });
+        if (!this.isOpen || root.ownerDocument.hidden) return;
+        if (!this.renderer) this.mountRenderer();
+        else this.renderer.resize(this.cols, this.rows);
+        this.requestRender();
       });
-      this.hostObserver.observe(root);
       this.watchResolution();
 
       // Create mouse tracking configuration
@@ -748,10 +679,7 @@ export class Terminal implements ITerminalCore {
         // Live handle getter (not a captured reference): reset() recreates
         // the wasm terminal, and the encoder must sync against the current one.
         getTerminalHandle: () => this.wasmTerm?.handle,
-        getCellDimensions: () => ({
-          width: this.renderer!.charWidth,
-          height: this.renderer!.charHeight,
-        }),
+        getCellDimensions: () => this.geometry!.metrics,
         // The VT mouse protocol wants coordinates in GRID space (pixel
         // reporting is relative to cell (0,0), and screen size is the grid's
         // size). The canvas surface is larger than the grid — it covers the
@@ -835,7 +763,7 @@ export class Terminal implements ITerminalCore {
         { surface: this.root, textarea: this.textarea, container: parent },
         { change: () => { this.requestRender(); this.selectionChangeEmitter.fire(); }, end: () => this.selectionEndEmitter.fire() },
       );
-      this.renderer.setSelectionSource(this.selection);
+      this.renderer?.setSelectionSource(this.selection);
 
       // Touch: a finger scrolls, taps, selects and zooms by the platforms' gestures, on the wheel's routes (ADR-034).
       const noKeys = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
@@ -873,7 +801,7 @@ export class Terminal implements ITerminalCore {
       parent.addEventListener('click', this.handleClick);
 
       // Setup document-level mouseup for scrollbar drag (so drag works even outside canvas)
-      document.addEventListener('mouseup', this.handleMouseUp);
+      parent.ownerDocument.addEventListener('mouseup', this.handleMouseUp);
 
       // Setup wheel event handling for scrolling (Phase 2)
       // Use capture phase to ensure we get the event before browser scrolling
@@ -957,6 +885,51 @@ export class Terminal implements ITerminalCore {
     return (this.ghostty ?? getGhostty()).version;
   }
 
+  private readonly handleBeforeInput = (event: Event): void => {
+    if (event.target === this.element) event.preventDefault();
+  };
+
+  private mountRenderer(): void {
+    const preference = this.forceCanvas ? 'canvas' : this.options.renderer;
+    this.renderer = this.createRenderer(this.canvas!, preference);
+    if (this.selection) this.renderer.setSelectionSource(this.selection);
+    this.renderer.resize(this.cols, this.rows);
+  }
+
+  /** The terminal owns this canvas and will never reuse its context. Remove loss handlers first. */
+  private retireRenderer(): void {
+    const { renderer, canvas } = this;
+    if (!renderer) return;
+    this.renderer = undefined;
+    renderer.dispose();
+    if (!canvas) return;
+    if (renderer.backend === 'webgl2') {
+      const gl = canvas.getContext('webgl2');
+      if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+    canvas.width = canvas.height = 0;
+  }
+
+  /** Retire only the display. The PTY, write queue, selection and engine stay attached. */
+  private suspendRenderer(): void {
+    if (!this.renderer) return;
+    this.cancelRender();
+    this.scroller.cancelAnimation();
+    this.scrollbar.suspend();
+    this.scrollbarDragStart = null;
+    this.touch?.suspend();
+    this.selection?.detachTerminal();
+    clearTimeout(this.mouseMoveThrottleTimeout);
+    this.mouseMoveThrottleTimeout = undefined;
+    this.pendingMouseMove = undefined;
+    this.currentHoveredLink = undefined;
+    this.retireRenderer();
+    const next = createPaintCanvas();
+    this.canvas!.replaceWith(next);
+    this.canvas = next;
+    this.queueHiddenParseNotification();
+  }
+
   /**
    * The paint backend for `canvas` (ADR-028). Under `auto`, a WebGL context the browser takes is replaced by Canvas at
    * once (`fallBackToCanvas`, ADR-032 decision 5); under `gpu` the renderer waits for it to come back and fails to the
@@ -988,12 +961,11 @@ export class Terminal implements ITerminalCore {
     console.warn('[ghostty-vt] The browser took the WebGL2 context; this terminal goes on with the Canvas renderer.');
     const next = createPaintCanvas();
     next.style.cursor = this.canvas.style.cursor;
-    this.renderer.dispose();
+    this.forceCanvas = true;
+    this.retireRenderer();
     this.canvas.replaceWith(next);
     this.canvas = next;
-    this.renderer = this.createRenderer(next, 'canvas');
-    if (this.selection) this.renderer.setSelectionSource(this.selection);
-    this.renderer.resize(this.cols, this.rows);
+    this.mountRenderer();
     if (this.wasmTerm) this.paint(true);
   }
 
@@ -1025,7 +997,7 @@ export class Terminal implements ITerminalCore {
     this.installTerminalEffects(true);
     this.scroller.cancelAnimation();
     this.scroller.scrollToBottom();
-    this.renderer!.clear();
+    this.renderer?.clear();
     this.requestRender();
     this.progressIndicator.clear();
     this.linkDetector?.invalidateCache();
@@ -1325,7 +1297,7 @@ export class Terminal implements ITerminalCore {
       // canvas box from it. (Previously this method re-derived canvas.width
       // itself, without devicePixelRatio, fighting the renderer for ownership.)
       this.geometry!.applyDecision({ cols, rows });
-      this.renderer!.resize(cols, rows);
+      this.renderer?.resize(cols, rows);
 
       // Fire resize event
       this.resizeEmitter.fire({ cols, rows });
@@ -1378,7 +1350,7 @@ export class Terminal implements ITerminalCore {
     this.scroller.scrollToBottom();
     this.linkDetector?.invalidateCache();
     // Clear renderer
-    this.renderer!.clear();
+    this.renderer?.clear();
     this.requestRender();
 
     // Reset title
@@ -1522,7 +1494,7 @@ export class Terminal implements ITerminalCore {
    * Undefined before the terminal is open and for a cell the viewport doesn't show.
    */
   public cellClientRect(column: number, row: number): CellRect | undefined {
-    if (!this.geometry || !this.canvas || !this.wasmTerm) return undefined;
+    if (!this.renderer || !this.geometry || !this.canvas || !this.wasmTerm) return undefined;
     return this.geometry.cellClientRect(this.canvas.getBoundingClientRect(), column, row - this.topRow());
   }
 
@@ -1747,8 +1719,6 @@ export class Terminal implements ITerminalCore {
     this.cleanupComponents();
 
     // Dispose event emitters
-    this.hostObserver?.disconnect();
-    this.hostObserver = undefined;
     this.ptyDataEmitter.dispose();
     this.resizeEmitter.dispose();
     this.proposalEmitter.dispose();
@@ -1795,20 +1765,35 @@ export class Terminal implements ITerminalCore {
 
   /** One outstanding frame, including when the browser assigns request ID zero. */
   private requestRender(): void {
-    if (this.isOpen && this.animationFrameId === undefined) {
+    if (!this.isOpen) return;
+    if (!this.renderer) return this.queueHiddenParseNotification();
+    if (this.animationFrameId === undefined) {
       this.animationFrameId = requestAnimationFrame(this.renderFrame);
     }
+  }
+
+  /** Hidden documents can pause rAF entirely. Dispatch after callbacks in the current drain. */
+  private queueHiddenParseNotification(): void {
+    if (!this.parsedSinceFrame || this.parseNotificationQueued) return;
+    this.parseNotificationQueued = true;
+    queueMicrotask(() => {
+      this.parseNotificationQueued = false;
+      if (this.isOpen && !this.renderer) this.notifyParsed();
+    });
+  }
+
+  private notifyParsed(): void {
+    if (!this.parsedSinceFrame) return;
+    this.parsedSinceFrame = false;
+    this.parsedEmitter.fire();
   }
 
   private readonly renderFrame = (nowMs: number): void => {
     // Clear before calling listeners so an invalidation during paint schedules the next frame.
     this.animationFrameId = undefined;
-    if (!this.isOpen) return;
-    if (this.parsedSinceFrame) {
-      this.parsedSinceFrame = false;
-      this.parsedEmitter.fire();
-      if (!this.isOpen) return;
-    }
+    if (!this.isOpen || !this.renderer) return;
+    this.notifyParsed();
+    if (!this.isOpen || !this.renderer) return;
 
     // Consult the engine before any snapshot consumes damage. Only a pending synchronized
     // update needs another tick without a new invalidation, bounded by ADR-028.2's safety valve.
@@ -1822,7 +1807,8 @@ export class Terminal implements ITerminalCore {
 
   /** Keep cursor-dependent UI in sync even on synchronous opens, resizes and attachments. */
   private paint(force: boolean): void {
-    const renderer = this.renderer!;
+    const renderer = this.renderer;
+    if (!renderer) return;
     const timing = force ? undefined : this.options.rendererTiming;
     const start = timing ? performance.now() : 0;
     timing?.beforeRender?.();
@@ -1863,6 +1849,8 @@ export class Terminal implements ITerminalCore {
   private cleanupComponents(): void {
     // First, so that taking our elements out of the page sends the program no focus report.
     this.cancelRender();
+    this.stopSurfaceWatch?.();
+    this.stopSurfaceWatch = undefined;
     this.resolutionQuery?.removeEventListener('change', this.handleResolutionChange);
     this.resolutionQuery = undefined;
     this.stopFocusWatch?.();
@@ -1884,11 +1872,7 @@ export class Terminal implements ITerminalCore {
       this.composition = undefined;
     }
 
-    // Dispose renderer
-    if (this.renderer) {
-      this.renderer.dispose();
-      this.renderer = undefined;
-    }
+    this.retireRenderer();
 
     // Remove canvas from DOM
     if (this.canvas && this.canvas.parentNode) {
@@ -1910,7 +1894,9 @@ export class Terminal implements ITerminalCore {
 
     // Remove event listeners
     if (this.element) {
-      this.element.removeEventListener('wheel', this.handleWheel);
+      this.element.ownerDocument.removeEventListener('mouseup', this.handleMouseUp);
+      this.element.removeEventListener('beforeinput', this.handleBeforeInput);
+      this.element.removeEventListener('wheel', this.handleWheel, { capture: true });
       this.element.removeEventListener('mousedown', this.handleMouseDown, { capture: true });
       this.element.removeEventListener('mousemove', this.handleMouseMove);
       this.element.removeEventListener('mouseleave', this.handleMouseLeave);
@@ -1923,11 +1909,6 @@ export class Terminal implements ITerminalCore {
       this.element.removeAttribute('aria-multiline');
       // Restore the native caret we suppressed in open()
       this.element.style.caretColor = '';
-    }
-
-    // Remove document-level listeners (only if opened)
-    if (this.isOpen && typeof document !== 'undefined') {
-      document.removeEventListener('mouseup', this.handleMouseUp);
     }
 
     // Dispose link detector
@@ -2223,6 +2204,7 @@ export class Terminal implements ITerminalCore {
    * scrolls under the terminal.
    */
   private handleWheel = (e: WheelEvent): void => {
+    if (!this.renderer) return;
     e.preventDefault();
     e.stopPropagation();
     if (this.customWheelEventHandler?.(e)) return;

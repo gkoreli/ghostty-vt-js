@@ -131,6 +131,125 @@ try {
     assert.match(result.live, /^updated/);
   }
 
+  // An inactive pane still parses output and answers the PTY without a paint surface.
+  const exercisePane = renderer => page.evaluate(async renderer => {
+    const { Terminal } = await import("/term.js");
+    const host = document.querySelector("#host");
+    const { display, height } = host.style;
+    const restoreHost = () => Object.assign(host.style, { display, height });
+    // Keep Chromium's frame clock running so a hidden document cannot mask stray work.
+    const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    const setPageHidden = value => {
+      Object.defineProperty(document, "hidden", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const term = new Terminal({ renderer, cols: 80, rows: 24, cursorBlink: false });
+    const write = data => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error("Hidden write did not drain")), 3000);
+      term.write(data, () => { clearTimeout(timer); resolve(); });
+    });
+    const raf = window.requestAnimationFrame;
+    const tick = raf.bind(window);
+    const settle = async () => {
+      // Layout, ResizeObserver delivery, deferred resize and paint.
+      for (let i = 0; i < 4; i++) await new Promise(tick);
+    };
+    let requests = 0, renders = 0, parsed = 0;
+    const replies = [], proposals = [], failures = [];
+    term.onPtyData(event => replies.push(event));
+    term.onProposal(grid => proposals.push(grid));
+    term.onRendererFailure(error => failures.push(error));
+    term.onRender(() => renders++); // Includes synchronous forced paints.
+    term.onWriteParsed(() => parsed++);
+    const hiddenWrite = async data => {
+      await settle();
+      requests = parsed = 0;
+      await write(data);
+      await write("\x1b[6n");
+      await settle();
+      const canvas = host.querySelector("canvas");
+      return { requests, renders, parsed, pixels: canvas.width * canvas.height,
+        suspended: term.renderer === undefined, replies: replies.splice(0) };
+    };
+    const hide = async (collapse, data) => {
+      const canvas = host.querySelector("canvas");
+      const gl = renderer === "gpu" ? canvas.getContext("webgl2") : null;
+      const loss = gl?.getExtension("WEBGL_lose_context");
+      if (!canvas.width || !canvas.height || (renderer === "gpu" && (!gl || gl.isContextLost()))) {
+        throw Error("Missing live paint surface before hiding");
+      }
+      renders = 0;
+      collapse();
+      const sample = await hiddenWrite(data);
+      if (canvas.width || canvas.height) throw Error("Hidden canvas retained its backing store");
+      if (loss && !gl.isContextLost()) throw Error("Hidden pane retained its WebGL context");
+      return sample;
+    };
+    const reveal = async (show = restoreHost) => {
+      renders = 0;
+      show();
+      await settle();
+      const buffer = term.buffer.active;
+      const canvas = host.querySelector("canvas");
+      return { renders, pixels: canvas.width * canvas.height, backend: term.renderer?.backend, canvases: host.querySelectorAll("canvas").length,
+        line: buffer.getLine(buffer.length - 1)?.translateToString(true) };
+    };
+    let result;
+    window.requestAnimationFrame = callback => { requests++; return tick(callback); };
+    try {
+      host.style.display = "none";
+      term.open(host);
+      const initialGrid = term.proposal;
+      const opened = await hiddenWrite("kept\r\n".repeat(30) + "first");
+      const visible = await reveal();
+      const grid = term.geometryAuthority.proposal;
+      term.select(0, 0, 4);
+      await settle();
+      const background = await hide(() => setPageHidden(true), "\rsecond");
+      const foreground = await reveal(() => setPageHidden(false));
+      const hidden = await hide(() => { host.style.height = "0px"; }, "\rlatest");
+      // Returning to a tab must leave its collapsed panes asleep.
+      setPageHidden(true);
+      await settle();
+      setPageHidden(false);
+      const overlap = await hiddenWrite("\roverlap");
+      const collapsedGrid = term.geometryAuthority.proposal;
+      const resumed = await reveal();
+      result = { initialGrid, opened, visible, background, foreground, hidden, overlap, resumed, grid, collapsedGrid,
+        proposals, failures, selection: term.getSelection(), history: term.getScrollbackLength() };
+    } finally {
+      window.requestAnimationFrame = raf;
+      if (originalHidden) Object.defineProperty(document, "hidden", originalHidden);
+      else delete document.hidden;
+      restoreHost();
+      term.dispose();
+    }
+    return { ...result, disposed: !term.renderer && !host.querySelector("canvas") };
+  }, renderer);
+  for (const renderer of ["canvas", "gpu"]) {
+    const pane = await exercisePane(renderer);
+    console.log("Chromium pane", renderer, pane);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(pane.failures, []);
+    assert.deepEqual(pane.initialGrid, { cols: 80, rows: 24 });
+    assert.ok([pane.grid, ...pane.proposals].every(({ cols, rows }) => cols > 1 && rows > 1));
+    assert.deepEqual(pane.collapsedGrid, pane.grid);
+    for (const [phase, col] of [["opened", 6], ["background", 7], ["hidden", 7], ["overlap", 8]]) {
+      assert.deepEqual(pane[phase], { requests: 0, renders: 0, parsed: 2, pixels: 0, suspended: true,
+        replies: [{ source: "reply", data: "\x1b[24;" + col + "R" }] });
+    }
+    for (const [phase, text] of [["visible", "first"], ["foreground", "second"], ["resumed", "overlap"]]) {
+      assert.equal(pane[phase].backend, renderer === "gpu" ? "webgl2" : "canvas");
+      assert.equal(pane[phase].canvases, 1);
+      assert.ok(pane[phase].pixels > 0);
+      assert.equal(pane[phase].renders, 1);
+      assert.equal(pane[phase].line, text);
+    }
+    assert.equal(pane.selection, "kept");
+    assert.equal(pane.history, 7);
+    assert.ok(pane.disposed);
+  }
+
   // A standalone log viewer, then an interactive terminal. Use only the migration entry point.
   const log = await page.evaluate(async () => {
     const { Terminal, FitAddon, setGhosttyWasmUrl } = await import("/xterm.js");

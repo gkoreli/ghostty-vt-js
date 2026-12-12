@@ -4,6 +4,10 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
+import { GhosttyTerminalData, type GhosttyExports } from "../src/wasm/abi.ts";
+import { withMemory } from "../src/wasm/conventions.ts";
+import { offsetOf, readU8, readU64, sizeOf, writeU32, type FieldName } from "../src/wasm/memory.ts";
+import { check } from "../src/wasm/result.ts";
 import release from "../wasm/release.json" with { type: "json" };
 
 function sizes(bytes: Uint8Array) {
@@ -42,6 +46,30 @@ async function bundle(suffix: "" | "/xterm") {
 const grid = { cols: 120, rows: 32, maxScrollback: 1000 };
 const lines = 2048;
 
+/** terminal.h: MEMORY_USAGE scans all pages. Sample only between phases, outside the write loop. */
+export function terminalMemory(ex: GhosttyExports, handle: number) {
+  const struct = "GhosttyTerminalMemoryUsage";
+  const size = sizeOf(struct);
+  return withMemory(ex, size, ptr => {
+    writeU32(ex.memory, ptr + offsetOf(struct, "size"), size);
+    check("ghostty_terminal_get(MEMORY_USAGE)", ex.ghostty_terminal_get(handle, GhosttyTerminalData.MEMORY_USAGE, ptr));
+    const count = (field: FieldName<typeof struct>) => Number(readU64(ex.memory, ptr + offsetOf(struct, field)));
+    const screen = (name: "primary" | "alternate") => ({
+      pages: count(`${name}_pages`),
+      residentBytes: count(`${name}_resident_bytes`),
+      reservedBytes: count(`${name}_virtual_bytes`),
+      compressedPages: count(`${name}_compressed_pages`),
+      compressedBytes: count(`${name}_compressed_bytes`),
+      imageBytes: count(`${name}_image_bytes`),
+    });
+    return {
+      compressionSupported: readU8(ex.memory, ptr + offsetOf(struct, "compression_supported")) !== 0,
+      primary: screen("primary"),
+      alternate: screen("alternate"),
+    };
+  });
+}
+
 async function memory(count: number) {
   const { Ghostty } = await import("../src/browser-terminal/ghostty.ts");
   const { WriteBuffer } = await import("../src/browser-terminal/write-buffer.ts");
@@ -59,6 +87,13 @@ async function memory(count: number) {
     const queue = new WriteBuffer<string>(text => terminal.write(text));
     return { terminal, queue };
   });
+  function samplePanes() {
+    const processSample = sample();
+    // Every pane gets identical input. Verify each one before reporting a common value.
+    const [perTerminal, ...others] = panes.map(({ terminal }) => terminalMemory(engine.exports, terminal.handle));
+    for (const other of others) assert.deepEqual(other, perTerminal);
+    return { ...processSample, perTerminal };
+  }
   function checkRow(row: number, expected: string) {
     for (const { terminal } of panes) {
       terminal.beginFrame();
@@ -70,9 +105,9 @@ async function memory(count: number) {
   }
   try {
     for (const { queue } of panes) await new Promise<void>(done => queue.write("$ ", done));
-    const idle = sample();
+    const idle = samplePanes();
     checkRow(0, "$");
-    const firstFrame = sample();
+    const firstFrame = samplePanes();
     for (const { queue } of panes) {
       await new Promise<void>(done => {
         for (let i = 0; i < lines; i++) {
@@ -83,15 +118,13 @@ async function memory(count: number) {
     checkRow(grid.rows - 2, `INFO request ${lines - 1}`);
     const history = panes[0].terminal.getScrollbackLength();
     assert(history > 0 && panes.every(({ terminal }) => terminal.getScrollbackLength() === history));
-    return { node: process.version, count, loaded, idle, firstFrame, afterBurst: sample(), history };
+    return { node: process.version, count, loaded, idle, firstFrame, afterBurst: samplePanes(), history };
   } finally {
     for (const { terminal, queue } of panes) { queue.dispose(); terminal.dispose(); }
   }
 }
 
-if (process.argv[2] === "--memory") {
-  console.log(JSON.stringify(await memory(Number(process.argv[3]))));
-} else {
+async function report() {
   const native = await bundle("");
   const adapter = await bundle("/xterm");
   const samples = [1, 10].map(count => JSON.parse(execFileSync("node", [
@@ -103,4 +136,9 @@ if (process.argv[2] === "--memory") {
     wasm: { version: release.version, sha256: release.sha256, ...sizes(native.wasm) },
     engine: { grid, linesPerPane: lines, samples },
   }, null, 2));
+}
+
+if (import.meta.main) {
+  if (process.argv[2] === "--memory") console.log(JSON.stringify(await memory(Number(process.argv[3]))));
+  else await report();
 }

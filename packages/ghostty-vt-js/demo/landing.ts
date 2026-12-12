@@ -44,10 +44,13 @@ async function attach() {
   };
   view = { terminal, client };
   terminal.open(mount);
-  panel.dataset.renderer = terminal.renderer!.backend;
   host.handle(client, { kind: "attach", sessionId: host.sessionId, viewport: trace.grid,
     engine: terminal.engineVersion, canDeferQueries: true, cellPixels: terminal.cellPixels() });
   const size = await ready.promise;
+  if (!terminal.renderer) await new Promise<void>(resolve => {
+    const painted = terminal.onRender(() => { painted.dispose(); resolve(); });
+  });
+  panel.dataset.renderer = terminal.renderer!.backend;
   const rows = Array.from({ length: trace.grid.rows }, (_, i) =>
     terminal.buffer.active.getLine(i)?.translateToString(true) ?? "");
   byId("screen").textContent = rows.join("\n").trimEnd();

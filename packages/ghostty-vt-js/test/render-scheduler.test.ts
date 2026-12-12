@@ -122,3 +122,38 @@ test('a reset wakes an idle pane and an onWriteParsed listener can unmount it sa
     tick(3);
     expect(requests()).toBe(3);
   }));
+
+test('a hidden drain publishes parsed output without a frame and stays responsive through geometry and reset', () =>
+  scene(async (t, tick, requests) => {
+    const events: string[] = [];
+    const renderer = t.renderer;
+    t.onPtyData(({ source, data }) => events.push(source + data));
+    t.onWriteParsed(() => events.push('parsed'));
+    t.onRender(() => events.push('paint'));
+    t.renderer = undefined;
+    t.write('first', () => events.push('first'));
+    t.write('second', () => events.push('second'));
+    await write(t, '\x1b[6n');
+    expect(events).toEqual(['first', 'second', 'reply\x1b[1;12R', 'parsed']);
+    t.applyGeometry({ cols: 90, rows: 30 });
+    t.reset();
+    await write(t, 'latest\x1b[6n');
+    expect([t.cols, t.rows]).toEqual([90, 30]);
+    expect(events.slice(4)).toEqual(['reply\x1b[1;7R', 'parsed']);
+    expect(requests()).toBe(0);
+    t.renderer = renderer;
+    t['requestRender']();
+    tick(100);
+    expect(events.slice(6)).toEqual(['paint']);
+    expect(t.buffer.active.getLine(0)?.translateToString(true)).toBe('latest');
+  }));
+
+test('disposal in the last hidden write callback cancels an outstanding notification', () =>
+  scene(async (t, _, requests) => {
+    t.renderer = undefined;
+    let parsed = 0;
+    t.onWriteParsed(() => parsed++);
+    await new Promise<void>(resolve => t.write('bye', () => { t.dispose(); resolve(); }));
+    expect(parsed).toBe(0);
+    expect(requests()).toBe(0);
+  }));

@@ -20,11 +20,15 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Changed
 
+- Hidden documents and zero-area panes release the paint surface. PTY replies, history and write callbacks
+  stay live. `onWriteParsed` coalesces per hidden drain and the renderer is recreated on reveal.
 - An idle browser terminal wakes for visual changes. WebGL2 skips redundant zero uploads and shares a bounded
   clearing buffer for reused glyph layers. Object readers decode only the rows they request in each snapshot.
 
 ### Fixed
 
+- A collapsed host keeps its last fit or the assigned grid until first layout.
+- Direct scroll jumps cancel pending animation. Short smooth scrolls stay inside the available history.
 - `convertEol` now uses the engine's ANSI new line mode for both UTF-8 bytes and strings, including full resets.
 
 ## [1.10.0] - 2026-12-12
