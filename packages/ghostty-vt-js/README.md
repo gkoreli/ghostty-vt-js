@@ -1,8 +1,12 @@
 # @gkoreli/ghostty-vt-js
 
-**Ghostty's terminal engine for the web.**
+**A programmable terminal runtime for humans and agents, powered by Ghostty.**
 
-The latest stable [libghostty-vt](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2), Ghostty's own signed WebAssembly build, unpatched. A GPU renderer and full input for the browser, and the same engine on your server.
+A test runner prints `FAIL`, retries, then overwrites it with `PASS`. A person sees `PASS` in the browser. An agent reading the current screen gets `PASS` too.
+
+Use the [GPU-accelerated browser terminal](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) for interactive work or run the [same engine headlessly](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) to inspect the screen and save snapshots.
+
+Both use Ghostty's signed [libghostty-vt WebAssembly build](https://github.com/ghostty-org/ghostty/tree/vt-1.0.2), unpatched.
 
 **[Try the live playground →](https://gkoreli.github.io/ghostty-vt-js/)** No install or sign-in required.
 
