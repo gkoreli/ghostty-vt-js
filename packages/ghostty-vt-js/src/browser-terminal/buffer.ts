@@ -120,7 +120,7 @@ export class Buffer implements IBuffer {
       hyperlink_id: 0,
       grapheme_len: 0,
     };
-    this.nullCell = new BufferCell(nullCellData, 0);
+    this.nullCell = new BufferCell(nullCellData);
   }
 
   get type(): 'normal' | 'alternate' {
@@ -169,39 +169,26 @@ export class Buffer implements IBuffer {
     const wasmTerm = this.getWasmTerm();
     if (!wasmTerm) return undefined;
 
-    // Check bounds
-    if (y < 0 || y >= this.length) {
-      return undefined;
+    const history = this.bufferType === 'normal' ? wasmTerm.getScrollbackLength() : 0;
+    if (y < 0 || y >= history + wasmTerm.rows) return undefined;
+
+    const inHistory = y < history;
+    const row = inHistory ? y : y - history;
+    const cells = inHistory ? wasmTerm.getScrollbackLine(row) : wasmTerm.getLine(row);
+    if (!cells) return undefined;
+
+    // Keep the line usable after another write. Only cells with additional codepoints need more than the packed row.
+    let graphemes: string[] | undefined;
+    if (inHistory) {
+      for (let x = 0; x < cells.length; x++) {
+        if (cells[x].grapheme_len === 0) continue;
+        graphemes ??= [];
+        graphemes[x] = wasmTerm.getScrollbackGraphemeString(row, x);
+      }
+    } else if (cells.some(cell => cell.grapheme_len > 0)) {
+      graphemes = wasmTerm.renderState.getRowGraphemes(row);
     }
-
-    // Determine if accessing scrollback or visible screen
-    const scrollbackLength = wasmTerm.getScrollbackLength();
-    let cells: GhosttyCell[] | null;
-    let lineNumber: number;
-    let isWrapped: boolean;
-
-    if (this.bufferType === 'normal' && y < scrollbackLength) {
-      // Accessing scrollback
-      // WASM getScrollbackLine: offset 0 = oldest, offset (length-1) = newest
-      // Buffer coords: y=0 = oldest, y=(length-1) = newest
-      // So scrollbackOffset = y directly!
-      const scrollbackOffset = y;
-      cells = wasmTerm.getScrollbackLine(scrollbackOffset);
-      // TODO: We'd need WASM API to check if scrollback line is wrapped
-      // For now, assume not wrapped
-      isWrapped = false;
-    } else {
-      // Accessing visible screen
-      lineNumber = this.bufferType === 'normal' ? y - scrollbackLength : y;
-      cells = wasmTerm.getLine(lineNumber);
-      isWrapped = wasmTerm.isRowWrapped(lineNumber);
-    }
-
-    if (!cells) {
-      return undefined;
-    }
-
-    return new BufferLine(cells, isWrapped, wasmTerm.cols);
+    return new BufferLine(cells, !inHistory && wasmTerm.isRowWrapped(row), wasmTerm.cols, graphemes);
   }
 
   getNullCell(): IBufferCell {
@@ -224,11 +211,13 @@ export class BufferLine implements IBufferLine {
   private cells: GhosttyCell[];
   private _isWrapped: boolean;
   private _length: number;
+  private graphemes?: string[];
 
-  constructor(cells: GhosttyCell[], isWrapped: boolean, length: number) {
+  constructor(cells: GhosttyCell[], isWrapped: boolean, length: number, graphemes?: string[]) {
     this.cells = cells;
     this._isWrapped = isWrapped;
     this._length = length;
+    this.graphemes = graphemes;
   }
 
   get length(): number {
@@ -259,12 +248,11 @@ export class BufferLine implements IBufferLine {
           width: 1,
           hyperlink_id: 0,
           grapheme_len: 0,
-        },
-        x
+        }
       );
     }
 
-    return new BufferCell(this.cells[x], x);
+    return new BufferCell(this.cells[x], this.graphemes?.[x]);
   }
 
   translateToString(trimRight = false, startColumn = 0, endColumn = this._length): string {
@@ -273,12 +261,11 @@ export class BufferLine implements IBufferLine {
     const end = Math.max(start, Math.min(endColumn, this._length));
 
     let result = '';
-    for (let x = start; x < end; x++) {
-      const cell = this.getCell(x);
-      if (cell) {
-        const chars = cell.getChars();
-        result += chars;
-      }
+    for (let x = start; x < end;) {
+      const cell = this.getCell(x)!;
+      // A wide glyph consumes its spacer. A slice starting on that spacer still has one blank column.
+      result += cell.getChars() || ' ';
+      x += cell.getWidth() || 1;
     }
 
     if (trimRight) {
@@ -298,14 +285,15 @@ export class BufferLine implements IBufferLine {
  */
 export class BufferCell implements IBufferCell {
   private cell: GhosttyCell;
-  private x: number;
+  private grapheme?: string;
 
-  constructor(cell: GhosttyCell, x: number) {
+  constructor(cell: GhosttyCell, grapheme?: string) {
     this.cell = cell;
-    this.x = x;
+    this.grapheme = grapheme;
   }
 
   getChars(): string {
+    if (this.grapheme) return this.grapheme;
     const codepoint = this.cell.codepoint;
 
     // Return empty string for null character or invalid codepoints
