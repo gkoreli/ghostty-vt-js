@@ -25,6 +25,14 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   `VtModes.WIN32_INPUT` reports mode 9001. Hosts that need Windows key records can set `KeyEncoderOption.WIN32_INPUT`
   after `setoptFromTerminal()` and before `encode()`. The browser keeps normal VT input by default.
 
+### Fixed
+
+- A session host answers terminal queries even with no viewers. Updated clients negotiate a single responder.
+  See [the client compatibility notes](../../docs/getting-started.md#react-and-pty-sessions) for older clients.
+- Resizes keep their place in the output queue. React's `onAttach` sees the restored screen and skips stale connections.
+- Browser buffer reads preserve empty columns, wide-cell spacing and combining marks across frames and scrollback.
+- The demo loads its regular and bold fonts from the pinned Ghostty checkout.
+
 ## [1.8.1] - 2026-12-08
 
 `scrollToLine` counts rows as its documentation, xterm.js and the rest of the selection API do. The change breaks a
