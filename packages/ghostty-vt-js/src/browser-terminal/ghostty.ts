@@ -59,8 +59,8 @@ import {
 } from "./types.ts";
 import { setColors } from "./vt/colors.ts";
 import { MouseEncoder } from "./vt/mouse.ts";
-import { RenderState } from "./vt/render-state.ts";
-import { historyRow } from "./vt/history-row.ts";
+import { RenderState, type RowWrap } from "./vt/render-state.ts";
+import { historyRow, historyRowValue } from "./vt/history-row.ts";
 import { cellFields, type CellFields } from "./vt/row-cells.ts";
 import { readStyle } from "./vt/style.ts";
 
@@ -794,17 +794,24 @@ export class Terminal {
     return this.readScrollbackRow(offset);
   }
 
-  /**
-   * Whether viewport row `y` is soft-wrapped. Reads via the render state row
-   * iterator (`GHOSTTY_RENDER_STATE_ROW_DATA_RAW` → `ghostty_row_get(WRAP)`).
-   */
-  isRowWrapped(_y: number): boolean {
-    // VT_NOTE: row WRAP would require the row iterator to land on `y` and call
-    // `ghostty_row_get(rawRow, WRAP, &out)`. The render-state row iterator only
-    // walks forward; for now we return false (matches upstream's behavior for
-    // scrollback where they also returned false). A future pass can wire this
-    // up by extending RenderState's per-row cache to record the WRAP flag.
-    return false;
+  /** Whether snapshot row y soft-wraps to the next row (screen.h, GHOSTTY_ROW_DATA_WRAP). */
+  isRowWrapped(y: number): boolean {
+    return this.rowWrap(y, false)?.wrapsToNext ?? false;
+  }
+
+  /** @internal Inspect a buffer line without making either renderer fetch wrap flags. */
+  rowWrap(y: number, inHistory: boolean): RowWrap | undefined {
+    if (!this._renderState) this.updateRenderState();
+    if (!inHistory) return this.renderState.getRowWrap(y);
+    const cells = this.readScrollbackRow(y);
+    if (!cells) return undefined;
+    // A write, resize or eviction replaces the cells. Keying on them shares that exact lifetime.
+    const cache = this.historyWraps ??= new WeakMap();
+    const cached = cache.get(cells);
+    if (cached) return cached;
+    const wrap = this.renderState.decodeRowWrap(historyRowValue(this.ghostty.exports, this.handle, y, this.work));
+    cache.set(cells, wrap);
+    return wrap;
   }
 
   /**
@@ -882,9 +889,8 @@ export class Terminal {
   /**
    * Memo for {@link readScrollbackRow}, keyed by scrollback offset.
    *
-   * Scrollback is immutable except when a WRITE occurs (new lines push, and at
-   * max capacity eviction shifts every offset) — so the whole cache is
-   * invalidated on write and on reset, and never anywhere else. Scrolling
+   * Writes can shift every offset, and resizes can reflow retained text.
+   * Invalidate on write, grid changes and reset. Scrolling
    * through static history (the common case) then costs zero wasm calls per
    * frame; without this, a scrolled viewport re-walked every visible cell
    * through ~5 FFI calls each, every frame (~30k calls/frame at 137×41).
@@ -893,6 +899,7 @@ export class Terminal {
    * than LRU-tracked — a full clear is cheap and the refill is one frame.
    */
   private scrollbackRowCache = new Map<number, GhosttyCell[] | null>();
+  private historyWraps?: WeakMap<GhosttyCell[], RowWrap>;
 
   private static readonly SCROLLBACK_CACHE_MAX_ROWS = 2000;
 
