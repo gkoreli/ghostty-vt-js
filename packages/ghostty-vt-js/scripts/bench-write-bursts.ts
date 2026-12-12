@@ -1,5 +1,5 @@
 /**
- * node scripts/bench-write-bursts.ts <path to @xterm/xterm/lib/xterm.js>
+ * node scripts/bench-write-bursts.ts <path to @xterm/xterm/lib/xterm.js> [unpacked VT package directory]
  *
  * Run from packages/ghostty-vt-js under Node 24. Supply the browser build from the host app
  * so the VT package needs no xterm.js runtime dependency. Both queues drain asynchronously.
@@ -8,12 +8,21 @@
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
-import { WriteBuffer } from "../src/browser-terminal/write-buffer.ts";
-import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
+import { pathToFileURL } from "node:url";
 
 if (!process.argv[2]) throw new Error("Supply the path to @xterm/xterm/lib/xterm.js");
 const { Terminal } = createRequire(import.meta.url)(resolve(process.argv[2]));
+// Load the queue, engine and WASM from the same build, including when testing an npm tarball.
+const packed = process.argv[3];
+const load = (path: string) => import(packed
+  ? pathToFileURL(resolve(packed, "dist", path + ".js")).href
+  : new URL("../src/" + path + ".ts", import.meta.url).href);
+const { Ghostty }: typeof import("../src/browser-terminal/ghostty.ts") = await load("browser-terminal/ghostty");
+const { WriteBuffer }: typeof import("../src/browser-terminal/write-buffer.ts") = await load("browser-terminal/write-buffer");
+const { instantiateEmulator }: typeof import("../src/terminal-screen-emulator/wasm-loader.ts") =
+  await load("terminal-screen-emulator/wasm-loader");
+const { GHOSTTY_MODE_LINEFEED }: typeof import("../src/wasm/abi.ts") = await load("wasm/abi");
+const { setModeDefault }: typeof import("../src/wasm/terminal.ts") = await load("wasm/terminal");
 const engine = Ghostty.fromInstance(await instantiateEmulator());
 const cols = 120, rows = 32, scrollback = 1000;
 const plain = Array.from({ length: 32768 }, (_, i) => {
@@ -27,10 +36,11 @@ const styled = plain.map(line => line.replace("us-west", "東京")
 
 function ghostty() {
   const t = engine.createTerminal({ cols, rows, maxScrollback: scrollback });
+  // BrowserTerminal installs convertEol once before accepting writes.
+  setModeDefault(engine.exports, t.handle, GHOSTTY_MODE_LINEFEED, true);
   const queue = new WriteBuffer<string>(chunk => t.write(chunk));
   return {
-    // Mirror the browser terminal's convertEol handling at enqueue time.
-    write: (s: string, cb?: () => void) => queue.write(s.replace(/\n/g, "\r\n"), cb),
+    write: (s: string, cb?: () => void) => queue.write(s, cb),
     state() {
       t.beginFrame();
       try {

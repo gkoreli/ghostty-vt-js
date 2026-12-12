@@ -11,8 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-12
+
 ### Added
 
+- Read-only panes support Page Up and Page Down with or without Shift. Tab and Shift+Tab leave the pane.
+  The host retains its accessible name and exposes the read-only state. Screen-reader access to the text
+  still requires a separate view.
 - Applications that always render with Canvas 2D can import the native `/canvas` entry to omit WebGL2 code.
 - Native buffer lines expose `isWrapContinuation` when a row continues text from its predecessor.
 - The optional `/xterm` entry supports line-oriented output, input, protected paste, selection, scrolling,

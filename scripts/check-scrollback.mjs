@@ -319,6 +319,49 @@ try {
     assert.ok(pane.disposed);
   }
 
+  // Use real browser focus traversal. Synthetic keydown events alone cannot detect an extra tab stop.
+  await page.evaluate(async () => {
+    const { Terminal } = await import("/term.js");
+    const host = document.querySelector("#host");
+    host.insertAdjacentHTML("beforebegin", '<button id="before">Before</button>');
+    host.insertAdjacentHTML("afterend", '<button id="after">After</button>');
+    host.setAttribute("aria-label", "Build output");
+    const t = window.viewer = new Terminal({ rows: 8, cols: 80, disableStdin: true });
+    t.open(host);
+    await new Promise(done => t.write("log\r\n".repeat(40), done));
+    document.querySelector("#before").focus();
+  });
+  const focus = () => page.evaluate(() => document.activeElement.id);
+  await page.keyboard.press("Tab");
+  assert.equal(await focus(), "host");
+  assert.equal(await page.getByRole("textbox", { name: "Build output" }).getAttribute("aria-readonly"), "true");
+  await page.keyboard.press("Shift+PageUp");
+  assert.equal(await page.evaluate(() => window.viewer.viewportY), 7);
+  await page.keyboard.press("PageDown");
+  assert.equal(await page.evaluate(() => window.viewer.viewportY), 0);
+  await page.keyboard.press("Tab");
+  assert.equal(await focus(), "after");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focus(), "host");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focus(), "before");
+  const viewer = await page.evaluate(() => {
+    const t = window.viewer;
+    const host = t.element;
+    t.options.disableStdin = false;
+    const writable = !t.textarea.readOnly && host.isContentEditable;
+    t.textarea.focus();
+    t.options.disableStdin = true;
+    const locked = t.textarea.readOnly && !host.isContentEditable && document.activeElement === host;
+    t.dispose();
+    delete window.viewer;
+    document.querySelector("#before").remove();
+    document.querySelector("#after").remove();
+    return { writable, locked, label: host.getAttribute("aria-label"), tab: host.getAttribute("tabindex"),
+      readOnly: host.getAttribute("aria-readonly") };
+  });
+  assert.deepEqual(viewer, { writable: true, locked: true, label: "Build output", tab: null, readOnly: null });
+
   // A standalone log viewer, then an interactive terminal. Use only the migration entry point.
   const log = await page.evaluate(async () => {
     const { Terminal, FitAddon, setGhosttyWasmUrl } = await import("/xterm.js");

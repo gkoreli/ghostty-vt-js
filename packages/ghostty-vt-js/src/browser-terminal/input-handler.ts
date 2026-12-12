@@ -79,6 +79,9 @@ export interface InputHandlerOptions {
   readonly onKey?: (event: IKeyEvent) => void;
   /** Return true to take a keydown from the terminal; it is then `preventDefault`ed and goes nowhere else. */
   readonly customKeyEventHandler?: (event: KeyboardEvent) => boolean;
+  /** A read-only viewer has local navigation but no program to receive keystrokes. */
+  readonly readOnly?: () => boolean;
+  readonly onPage?: (direction: -1 | 1) => void;
   /** Every paste the browser delivers (the paste event, a keyboard's `insertFromPaste`), for the engine's paste. */
   readonly onPaste?: (text: string) => void;
   /** The element that receives text input and composition: the terminal's textarea. */
@@ -216,6 +219,18 @@ export class InputHandler {
       return;
     }
     if (browserKeeps(event, platform)) return;
+
+    // Leave Tab, reverse Tab and host shortcuts to the page. A log viewer can page through
+    // history with or without Shift. Never steal modified window or browser shortcuts.
+    if (this.options.readOnly?.()) {
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing &&
+          (event.key === 'PageUp' || event.key === 'PageDown') && this.options.onPage) {
+        this.options.onPage(event.key === 'PageUp' ? -1 : 1);
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
 
     const keyEvent = keyEventOf(event, event.repeat ? KeyAction.REPEAT : KeyAction.PRESS, {
       platform,
