@@ -8,36 +8,50 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ## The numbers
 
-Measured on one machine: Linux x64, Intel Xeon Platinum 8488C, 32 cores. Every figure below is reproducible with the command beside it.
+We measured [the source at `9de9d4e`](https://github.com/gkoreli/ghostty-vt-js/commit/9de9d4efd7e78a71bfd337c07a7bab0b82045455) on Linux x64 with an AMD EPYC 9V74 and nine logical CPUs available. It uses the signed libghostty-vt 1.1.0 module. The manifest still reads 1.8.1 in these records. The published 1.8.1 package used the older engine. Each recording includes the WASM hash.
 
 ### Parsing, against xterm.js's engine
 
-| Time to parse 8 MiB, ms, lower is better (median; range over 3 rounds) | ghostty-vt-js (libghostty-vt 1.0.2) | xterm.js (`@xterm/headless` 6.0.0) | Faster by |
-|---|---|---|---|
-| Plain lines (a build log) | 27 (27–29) | 123 (120–124) | 4.5× |
-| A color per word (SGR-heavy) | 82 (81–84) | 141 (138–146) | 1.7× |
-| CJK, emoji and combining marks | 47 (47–52) | 116 (107–129) | 2.5× |
-| Full-screen redraws (a TUI's frames) | 59 (58–60) | 113 (111–139) | 1.9× |
+Each cell gives the median time in milliseconds to parse **8 MiB** and the range of three round medians. Lower is better. The ratio divides xterm.js time by ghostty-vt-js time using unrounded medians.
 
-Node 24.22.1, V8, the JavaScript engine Chrome and Edge run. Under Bun 1.4.5 (JavaScriptCore, Safari's engine) ghostty-vt-js takes about the same time, 28 to 85 ms, and xterm.js 94 to 164 ms: 1.9× to 3.4× faster. As throughput (higher is better), ghostty-vt-js parses 102 to 308 MB/s in Node and xterm.js 60 to 74 MB/s.
+| Runtime | Output | ghostty-vt-js | `@xterm/headless` 6.0.0 | Ratio |
+|---|---|---:|---:|---:|
+| Node 24.24.0 | Plain lines | 25.1 (24.5–25.2) | 174.4 (156.9–177.6) | 6.9× |
+| Node 24.24.0 | A color per word | 87.4 (86.8–89.3) | 177.2 (169.7–192.9) | 2.0× |
+| Node 24.24.0 | CJK and combining marks | 66.8 (64.2–67.5) | 174.8 (151.5–188.2) | 2.6× |
+| Node 24.24.0 | Full-screen redraws | 61.7 (61.1–61.8) | 130.7 (116.4–153.7) | 2.1× |
+| Bun 1.4.5 | Plain lines | 25.5 (24.4–25.9) | 136.7 (132.0–154.4) | 5.4× |
+| Bun 1.4.5 | A color per word | 88.1 (84.5–93.1) | 142.7 (138.2–156.3) | 1.6× |
+| Bun 1.4.5 | CJK and combining marks | 64.9 (60.9–65.5) | 128.0 (124.2–131.4) | 2.0× |
+| Bun 1.4.5 | Full-screen redraws | 64.3 (62.5–67.9) | 152.4 (139.5–159.6) | 2.4× |
 
-How: `bun scripts/bench-parse.ts` in `packages/ghostty-vt-js` (with `node` on PATH; Node runs the same TypeScript sources, no build needed). Each corpus is 8 MiB of UTF-8, rounded up to a whole line, the same bytes for both engines, written in 64 KiB chunks as a PTY delivers them into a 200×50 terminal with 10,000 lines of scrollback. A run is timed from the first write until the engine has parsed the last byte. Each engine runs in a fresh process, which does one warm-up and then takes the median of 7 runs. That is repeated over 3 rounds, alternating which engine goes first. Before any speed is compared, both engines must end on the same screen, cell by cell; the script refuses to report otherwise. Each run also records the process's CPU time, which a busy machine does not raise, and the record keeps the load average. Raw results: [`benchmarks/parse.json`](benchmarks/parse.json).
+**What changed with the upgrade?** We also ran the same parser harness on [the previous source](https://github.com/gkoreli/ghostty-vt-js/commit/94fc69ec625cc261c98cd580982746d876253159) with libghostty-vt 1.0.2 ([raw baseline](benchmarks/parse-1.0.2.json)). Under Node, plain lines went from 25.7 to 25.1 ms, styled output from 81.6 to 87.4 ms, Unicode from 61.8 to 66.8 ms, and redraws from 60.1 to 61.7 ms. The two builds ran separately and the unchanged xterm.js timings varied too. These measurements support the comparison within each run. They do not establish a speedup from the engine upgrade.
 
-This measures parsing, the engine's work. It does not measure drawing, input latency or memory.
+Run `bun scripts/bench-parse.ts` in `packages/ghostty-vt-js` with Node on PATH. Both runtimes execute the same TypeScript sources. Each engine receives the same UTF-8 corpus (8 MiB rounded up to a complete line or frame), in 64 KiB chunks, at 200×50 with 10,000 lines of scrollback. The timer covers the public write API from the first write through completion, including scheduling and the final write callback in xterm.js. It excludes startup and drawing.
 
-### Reading a frame for the GPU
+Each of three rounds alternates which engine goes first. Each engine gets a fresh process per round, one warm-up per corpus and seven timed runs on fresh terminals. The table reports the median and range of round medians. [Raw results](benchmarks/parse.json) include individual wall times, nearest-rank p95 across the 21 runs, process CPU time per round and machine load.
 
-A full 200×50 frame is read out of the engine in 0.13 ms (plain text) to 0.70 ms (a style per word): see [below](#avoid-repeated-work-in-the-rendering-path).
+The last run of every corpus in each round must agree on the full grapheme in every visible column, including the positions of wide-character spacers. This checks text and layout only. The Unicode corpus uses CJK and decomposed accents because the default width tables disagree on some emoji. Earlier Unicode timings used a different corpus.
+
+### Session ingest and reattach
+
+| Bun 1.4.5 on a 200×50 grid | Median | p95 | JSON frame |
+|---|---:|---:|---:|
+| Ingest 8,192 styled lines (1,158,825 UTF-8 bytes) | 12.43 ms | 13.96 ms | — |
+| Attach by Ghostty snapshot | 0.60 ms | 0.88 ms | 57,331 bytes |
+| Attach by VT replay | 0.40 ms | 0.66 ms | 10,022 bytes |
+
+Replay was smaller and faster on this screen. The snapshot also carried unfinished parser input. When we split a cursor move across the join, only the snapshot placed the next text in the same cells as the uninterrupted terminal. Applications retaining scrollback should measure their own payloads.
+
+Run `bun scripts/bench-session.ts` in the same directory. A running 200×50 host with no scrollback ingests 128 strings of 64 styled log lines each, including CJK, combining marks and emoji. One attached client counts output frames. Both clients delegate query replies to the host and report 8×16 pixel cells. A second client then attaches by same-version snapshot or by VT replay, alternating order. The timer for each attach includes host serialization, UTF-8 JSON encoding and decoding in memory, and reconstruction in a fresh terminal on an already loaded engine. Frame sizes count the entire uncompressed JSON message. The [session results](benchmarks/session.json) report median and nearest-rank p95 over 21 runs after three warm-ups. These timings exclude PTY, network and rendering costs.
+
+Both paths must reproduce the uninterrupted terminal's styled screen before and after the next write. A separate untimed check interrupts a cursor movement between writes. Only a snapshot promises to carry that unfinished sequence. Run either script with `--smoke` for a short correctness check that leaves the saved results alone.
 
 ### Size and start-up
 
-| | |
-|---|---|
-| Engine module | 839 KB; 297 KB gzip, 233 KB brotli |
-| Fetch and compile, Chrome 156 (from a local server) | 14.7 ms |
-| Instantiate, Chrome 156 | 0.6 ms |
+The 875,305-byte module compresses to 314,287 bytes with gzip level 9 or 245,081 bytes with Brotli quality 11. In Chromium 158 the median local fetch plus streaming compile took **8.9 ms**. Instantiating the module took **0.4 ms**.
 
-Median of 9 page loads, each fetching the module afresh and compiling it with `WebAssembly.compileStreaming`.
+Run `node scripts/bench-startup.mjs` from the repository root with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an existing executable. The [nine samples](benchmarks/startup.json) use one browser, a fresh context and page per measurement, and uncompressed HTTP on loopback with caching disabled. They exclude browser launch, terminal setup and paint. Browser-level compiler caches may persist across contexts.
 
 ## Avoid repeated work in the rendering path
 
@@ -45,15 +59,15 @@ The [GPU frame](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/frame.ts
 
 Each row comes out of the engine in one call. libghostty-vt 1.0's `GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW` hands over a row's packed cells, and the [row reader](../packages/ghostty-vt-js/src/browser-terminal/vt/row-cells.ts) decodes them with the bit positions the loaded module's own manifest gives. Only what a packed cell cannot answer costs another call: a style's resolved colors and flags (once per style in a row), a background-only cell's color, and extra codepoints. The GPU frame and the Canvas rows share this reader.
 
-Reading a full 200×50 frame, measured with `bun scripts/bench-render-state.ts` in `packages/ghostty-vt-js` (Bun 1.4.5, Linux x64, Intel Xeon Platinum 8488C; median of 7 runs of 400 frames, parsing excluded):
+Run `bun scripts/bench-render-state.ts --save` in `packages/ghostty-vt-js` to measure a full 200×50 frame. Bun 1.4.5 reads all rows on every iteration. The [raw measurements](benchmarks/render-state.json) include seven runs of 400 frames per screen after 50 warm-up frames.
 
-| Screen | 0.9.0, cell by cell | Row by row | Per frame now |
-|---|---|---|---|
-| Plain text | 144.8 ns/cell | 13.3 ns/cell | 0.13 ms |
-| A style per word | 196.7 ns/cell | 70.1 ns/cell | 0.70 ms |
-| Agent UI: styles, wide characters, graphemes, background runs | 151.6 ns/cell | 44.2 ns/cell | 0.44 ms |
+| Screen | Median per cell | Median per frame |
+|---|---:|---:|
+| Plain text | 13.1 ns | 0.13 ms |
+| A style per word | 75.6 ns | 0.76 ms |
+| Agent UI with styles, wide characters, graphemes and background runs | 52.7 ns | 0.53 ms |
 
-These figures time this library's read of the engine's snapshot on one machine. They are not a comparison with another library.
+This measures copying the engine's render state into the renderer's frame data. It excludes parsing, drawing and GPU completion.
 
 The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts) caches rasterized glyphs. The [WebGL2 renderer](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/webgl2-renderer.ts) draws rectangles and glyphs with instanced draw calls and skips GPU drawing when the frame has no dirty rows and no forced redraw. A change may still require rebuilding and drawing the visible frame; this is not a promise of per-cell incremental GPU uploads.
 

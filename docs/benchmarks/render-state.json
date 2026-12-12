@@ -1,0 +1,47 @@
+{
+  "measuredAt": "2026-12-12T01:19:54.903Z",
+  "machine": {
+    "platform": "linux/x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 9
+  },
+  "bun": "1.4.5",
+  "engine": "1.1.0",
+  "wasmSha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+  "method": {
+    "columns": 200,
+    "rows": 50,
+    "framesPerRun": 400,
+    "runs": 7,
+    "warmupFrames": 50
+  },
+  "samplesNsPerCell": {
+    "plain text": [
+      13.16787475,
+      13.41245625,
+      13.056606,
+      13.554088,
+      12.92603575,
+      12.90582325,
+      12.8737285
+    ],
+    "styled words (a style per word)": [
+      74.123673,
+      78.46267025,
+      91.34874825,
+      100.48189975000001,
+      75.613648,
+      72.91520925,
+      72.44096625
+    ],
+    "agent UI (styled, wide, graphemes, background runs)": [
+      51.392119,
+      45.248554,
+      52.723553249999995,
+      52.83053,
+      62.186996750000006,
+      48.792759000000004,
+      55.5060185
+    ]
+  }
+}

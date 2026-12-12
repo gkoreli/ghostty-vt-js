@@ -6,14 +6,17 @@
  *   bun scripts/bench-parse.ts     rounds of both engines under Bun (JavaScriptCore) and, when `node` is on PATH, under
  *                                  Node (V8; it runs the same TypeScript sources), alternating which engine goes first; prints the
  *                                  table and writes docs/benchmarks/parse.json
+ *   bun scripts/bench-parse.ts --smoke   short correctness check, leaves the saved measurements alone
  *   bun|node scripts/bench-parse.ts --engine ghostty|xterm   one engine in this process (what a round runs)
  *
  * Both engines get the output in 64 KiB writes, as a PTY delivers it, into a 200x50 terminal with 10,000 lines of
  * scrollback. A run is timed from the first write until the engine has parsed the last byte (xterm.js: the last
  * write's callback). Per process: one warm-up, then the median of 7 runs. Before any speed is compared, both engines'
- * final screens must be the same text, cell by cell.
+ * final screens on the last run of every round must have identical text in each column, including wide spacers.
+ * This measures public write APIs including their scheduling. It does not compare styles, scrollback or rendering.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { arch, cpus, loadavg, platform } from "node:os";
@@ -24,9 +27,10 @@ const COLUMNS = 200;
 const ROWS = 50;
 const SCROLLBACK = 10_000;
 const CHUNK = 64 * 1024;
-const RUNS = 7;
-const ROUNDS = 3;
-const TARGET_BYTES = 8 * 1024 * 1024;
+const SMOKE = process.argv.includes("--smoke");
+const RUNS = SMOKE ? 1 : 7;
+const ROUNDS = SMOKE ? 1 : 3;
+const TARGET_BYTES = SMOKE ? 256 * 1024 : 8 * 1024 * 1024;
 const SCRIPT = fileURLToPath(import.meta.url);
 const PACKAGE = dirname(dirname(SCRIPT));
 const UNDER_BUN = typeof Bun !== "undefined";
@@ -48,7 +52,8 @@ function corpora(): Record<string, Uint8Array> {
   return {
     "Plain lines (a build log)": build((i) => `[${String(i).padStart(7, "0")}] compiling module ${words[i % words.length]} ... ok ${words.slice(0, 6).join(" ")}\r\n`),
     "SGR-heavy (a color per word)": build((i) => `${words.map((w, j) => `\x1b[38;5;${(i + j) % 256}m${j % 4 === 0 ? "\x1b[1m" : ""}${w}\x1b[0m`).join(" ")}\r\n`),
-    "Unicode (CJK, emoji, combining marks)": build((i) => `${i} 漢字テキスト 你好世界 👩‍💻 ✅ é ñ ü → ∞ λ ${"日本語の端末".repeat(3)} 🚀\r\n`),
+    // The default width tables differ on emoji. Use text both engines put in the same columns.
+    "Unicode (CJK and combining marks)": build((i) => `${i} 漢字テキスト 你好世界 e\u0301 n\u0303 u\u0308 → ∞ λ ${"日本語の端末".repeat(3)}\r\n`),
     "Full-screen redraws (a TUI's frames)": build((i) => {
       let frame = "\x1b[?2026h\x1b[H";
       for (let y = 1; y <= ROWS; y++) {
@@ -61,7 +66,7 @@ function corpora(): Record<string, Uint8Array> {
 
 interface EngineTerminal {
   write(data: Uint8Array): Promise<void> | void;
-  /** The visible screen as text: each cell's first codepoint, a wide character's spacer left out, rows trimmed. */
+  /** Each row as JSON. A column holds its full grapheme, a space for a blank, or null for a wide spacer. */
   screen(): string[];
   dispose(): void;
 }
@@ -81,14 +86,20 @@ async function engineTerminals(engine: string): Promise<{ version: string; creat
           write: (data) => {
             for (let at = 0; at < data.length; at += CHUNK) terminal.write(data.subarray(at, at + CHUNK));
           },
-          screen: () =>
-            Array.from({ length: ROWS }, (_, y) =>
-              ((terminal.getLine(y) ?? []) as { width: number; codepoint: number }[])
-                .filter((cell) => cell.width !== 0)
-                .map((cell) => (cell.codepoint ? String.fromCodePoint(cell.codepoint) : " "))
-                .join("")
-                .trimEnd(),
-            ),
+          screen: () => {
+            terminal.beginFrame();
+            const rows = Array.from({ length: ROWS }, (_, y) => {
+              const line = terminal.getLine(y);
+              if (line?.length !== COLUMNS) throw new Error(`Missing Ghostty row ${y}`);
+              return JSON.stringify(line.map((cell, x) => {
+                if (cell.width === 0) return null;
+                if (cell.grapheme_len) return terminal.getGraphemeString(y, x);
+                return cell.codepoint ? String.fromCodePoint(cell.codepoint) : " ";
+              }));
+            });
+            terminal.endFrame();
+            return rows;
+          },
           dispose: () => terminal.free(),
         };
       },
@@ -113,14 +124,11 @@ async function engineTerminals(engine: string): Promise<{ version: string; creat
           const buffer = terminal.buffer.active;
           return Array.from({ length: ROWS }, (_, y) => {
             const line = buffer.getLine(buffer.viewportY + y);
-            let text = "";
-            for (let x = 0; x < COLUMNS; x++) {
+            return JSON.stringify(Array.from({ length: COLUMNS }, (_, x) => {
               const cell = line?.getCell(x);
-              if (!cell || cell.getWidth() === 0) continue;
-              const chars = cell.getChars();
-              text += chars ? String.fromCodePoint(chars.codePointAt(0)!) : " ";
-            }
-            return text.trimEnd();
+              if (!cell) throw new Error(`Missing xterm cell (${x}, ${y})`);
+              return cell.getWidth() === 0 ? null : cell.getChars() || " ";
+            }));
           });
         },
         dispose: () => terminal.dispose(),
@@ -135,7 +143,8 @@ interface EngineResult {
   bytes: Record<string, number>;
   /** Wall-clock milliseconds to parse a corpus: what a user waits. A busy machine raises it. */
   wallMs: Record<string, number>;
-  /** This process's CPU milliseconds (user + system, JIT and GC threads included): what a busy machine does not raise. */
+  wallSamplesMs: Record<string, number[]>;
+  /** This process's CPU milliseconds including user and system time across JIT and GC threads. */
   cpuMs: Record<string, number>;
   screens: Record<string, string[]>;
 }
@@ -144,7 +153,7 @@ const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor
 
 async function runEngine(engine: string): Promise<EngineResult> {
   const { version, create } = await engineTerminals(engine);
-  const result: EngineResult = { version, bytes: {}, wallMs: {}, cpuMs: {}, screens: {} };
+  const result: EngineResult = { version, bytes: {}, wallMs: {}, wallSamplesMs: {}, cpuMs: {}, screens: {} };
   for (const [name, data] of Object.entries(corpora())) {
     const wall: number[] = [];
     const cpu: number[] = [];
@@ -164,6 +173,7 @@ async function runEngine(engine: string): Promise<EngineResult> {
     }
     result.bytes[name] = data.length;
     result.wallMs[name] = median(wall);
+    result.wallSamplesMs[name] = wall;
     result.cpuMs[name] = median(cpu);
   }
   return result;
@@ -186,15 +196,19 @@ if (engineArgument !== -1) {
     const rounds: Record<string, (EngineResult & { runtime: string })[]> = { ghostty: [], xterm: [] };
     for (let round = 0; round < ROUNDS; round++) {
       for (const engine of round % 2 === 0 ? ["xterm", "ghostty"] : ["ghostty", "xterm"]) {
-        const child = spawnSync(command, [SCRIPT, "--engine", engine], { cwd: PACKAGE, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
+        const child = spawnSync(command, [SCRIPT, "--engine", engine, ...(SMOKE ? ["--smoke"] : [])], { cwd: PACKAGE, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
         if (child.status !== 0) throw new Error(`${engine} under ${command} exited ${child.status}`);
         rounds[engine].push(JSON.parse(child.stdout));
       }
     }
     const names = Object.keys(rounds.ghostty[0].wallMs);
     for (const name of names) {
-      const differing = rounds.ghostty[0].screens[name].filter((row, y) => row !== rounds.xterm[0].screens[name][y]).length;
-      if (differing > 0) throw new Error(`${name}: the engines' final screens differ in ${differing} rows; speeds of different output are not compared.`);
+      const expected = rounds.ghostty[0];
+      for (const run of [...rounds.ghostty, ...rounds.xterm]) {
+        if (run.bytes[name] !== expected.bytes[name]) throw new Error(`${name}: input lengths differ`);
+        const y = expected.screens[name].findIndex((row, y) => row !== run.screens[name][y]);
+        if (y !== -1) throw new Error(`${name}: ${run.version} differs from the first Ghostty round at row ${y + 1}`);
+      }
     }
     engines = { ghostty: rounds.ghostty[0].version, xterm: rounds.xterm[0].version };
     results.push({
@@ -204,8 +218,9 @@ if (engineArgument !== -1) {
         const side = (engine: string) => {
           const wall = rounds[engine].map((r) => r.wallMs[name]);
           const cpu = rounds[engine].map((r) => r.cpuMs[name]);
+          const samples = rounds[engine].flatMap((r) => r.wallSamplesMs[name]).sort((a, b) => a - b);
           return {
-            wallMs: { median: median(wall), range: [Math.min(...wall), Math.max(...wall)] },
+            wallMs: { median: median(wall), p95: samples[Math.ceil(0.95 * samples.length) - 1], range: [Math.min(...wall), Math.max(...wall)] },
             cpuMs: { median: median(cpu), range: [Math.min(...cpu), Math.max(...cpu)] },
             mbPerSecond: bytes / 1e6 / (median(wall) / 1000),
           };
@@ -220,16 +235,27 @@ if (engineArgument !== -1) {
           fasterBy: { wall: xterm.wallMs.median / ghostty.wallMs.median, cpu: xterm.cpuMs.median / ghostty.cpuMs.median },
         };
       }),
-      rounds: Object.fromEntries(Object.entries(rounds).map(([engine, list]) => [engine, list.map((r) => ({ wallMs: r.wallMs, cpuMs: r.cpuMs }))])),
+      rounds: Object.fromEntries(Object.entries(rounds).map(([engine, list]) => [engine, list.map((r) => ({ wallMs: r.wallMs, cpuMs: r.cpuMs, wallSamplesMs: r.wallSamplesMs }))])),
     });
   }
   const record = {
     measuredAt: new Date().toISOString(),
     machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length, loadAverageAtStart: loadAtStart, loadAverageAtEnd: loadavg()[0] },
     engines,
-    method: { grid: `${COLUMNS}x${ROWS}`, scrollback: SCROLLBACK, chunkBytes: CHUNK, corpusBytes: TARGET_BYTES, runsPerProcess: RUNS, warmUpRuns: 1, rounds: ROUNDS, order: "alternating, a fresh process per engine per round", correctness: "final screens equal, cell by cell, on every corpus", times: "milliseconds, lower is better: the median of a process's runs, then the median and range over rounds" },
+    wasmSha256: createHash("sha256").update(readFileSync(join(PACKAGE, "wasm/ghostty-vt.wasm"))).digest("hex"),
+    method: {
+      grid: `${COLUMNS}x${ROWS}`, scrollback: SCROLLBACK, chunkBytes: CHUNK, corpusBytes: TARGET_BYTES,
+      runsPerProcess: RUNS, warmUpRuns: 1, rounds: ROUNDS,
+      order: "alternating, a fresh process per engine per round",
+      correctness: "visible grapheme text and spacer columns on the last run of each corpus in every round",
+      times: "write through completion in ms, median and range of round medians, wall p95 by nearest rank over all measured runs",
+    },
     results,
   };
+  if (SMOKE) {
+    console.log(`Parser checks passed for ${results.map((result) => result.runtime).join(" and ")}.`);
+    process.exit(0);
+  }
   writeFileSync(join(PACKAGE, "../../docs/benchmarks/parse.json"), `${JSON.stringify(record, null, 2)}\n`);
   console.log(`${engines.ghostty} vs ${engines.xterm}; ${record.machine.platform}, ${record.machine.cpu}`);
   const range = (stats: { range: number[] }) => `${stats.range[0].toFixed(0)}–${stats.range[1].toFixed(0)}`;

@@ -43,7 +43,7 @@ The “no equivalent mode documented” entry for ghostty-web is limited to the 
 
 ## Performance evidence
 
-This repository has a parser benchmark against xterm.js's engine and a Canvas-versus-GPU scroll harness. The parser benchmark's results, method and raw data are in [the numbers](performance.md#the-numbers); it meets the list below for parser throughput. The scroll harness:
+The [performance report](performance.md#the-numbers) measures parsing against xterm.js and records session reattachment, engine startup and frame reads separately. To run the Canvas and WebGL2 scrolling comparison, start the demo with the performance workload.
 
 ```bash
 PERF=1 mise run demo
@@ -62,7 +62,7 @@ Before publishing a competitive performance table, record:
 4. Warm-up, repeated trials in isolated pages, randomized library order, and median/p95 plus variation. Separate transport/PTY cost from the emulator and renderer.
 5. The runnable harness, raw results, and exact reproduction commands. Measure without video capture or developer tools attached.
 
-The supported cross-library claim is parsing time against `@xterm/headless`, as measured there: 1.7× to 4.5× faster in Node (V8). Drawing, input-to-pixel latency and memory have no comparative evidence yet, so there is no claim about them. The case for this library rests on that measured parser, its upstream C-ABI integration, and the browser, headless and session surfaces built around it.
+On the four 8 MiB corpora, the ratio of xterm.js time to ghostty-vt-js time was 2.0–6.9× under Node and 1.6–5.4× under Bun. The comparison covers the engines’ write APIs through parse completion. Drawing, input latency and memory use require separate benchmarks.
 
 ## Provenance and maintenance
 
