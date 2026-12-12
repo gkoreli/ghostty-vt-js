@@ -23,7 +23,7 @@ import {
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { createHandle } from "../../wasm/conventions.ts";
-import { type BitField, packedField, readBits } from "../../wasm/manifest.ts";
+import { packedField, readBits } from "../../wasm/manifest.ts";
 import { offsetOf, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { readStyleFlagsFromView } from "./style.ts";
@@ -91,6 +91,22 @@ export class RowCells {
   }
 }
 
+/** The same packed cell layout describes both render snapshots and individual grid references. */
+export function cellFields(exports: GhosttyExports) {
+  return {
+    contentTag: packedField(exports, "GhosttyCell", "content_tag"),
+    codepoint: packedField(exports, "GhosttyCell", "content", "CODEPOINT", "codepoint"),
+    styleId: packedField(exports, "GhosttyCell", "style_id"),
+    wide: packedField(exports, "GhosttyCell", "wide"),
+    hyperlink: packedField(exports, "GhosttyCell", "hyperlink"),
+  };
+}
+export type CellFields = ReturnType<typeof cellFields>;
+
+export function cellWidth(wide: number): number {
+  return wide === CellWide.WIDE ? 2 : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD ? 0 : 1;
+}
+
 /** Scratch the reader keeps for its whole life: the cells view, the row-cells handle slot and the per-cell values. */
 const VIEW = 0;
 const CELLS_SLOT = 8;
@@ -108,11 +124,7 @@ export class RowCellsReader {
   private graphemes: { pointer: number; capacity: number };
   private disposed = false;
 
-  private readonly contentTag: BitField;
-  private readonly codepoint: BitField;
-  private readonly styleId: BitField;
-  private readonly wide: BitField;
-  private readonly hyperlink: BitField;
+  private readonly fields: CellFields;
 
   /** The colors and flags of each style read in the current row, by style id. */
   private readonly styleSlots = new Map<number, number>();
@@ -128,11 +140,7 @@ export class RowCellsReader {
 
   constructor(exports: GhosttyExports) {
     this.exports = exports;
-    this.contentTag = packedField(exports, "GhosttyCell", "content_tag");
-    this.codepoint = packedField(exports, "GhosttyCell", "content", "CODEPOINT", "codepoint");
-    this.styleId = packedField(exports, "GhosttyCell", "style_id");
-    this.wide = packedField(exports, "GhosttyCell", "wide");
-    this.hyperlink = packedField(exports, "GhosttyCell", "hyperlink");
+    this.fields = cellFields(exports);
 
     this.scratchSize = STYLE + sizeOf("GhosttyStyle") + sizeOf("GhosttyCodepointBuffer");
     this.scratch = allocZeroedBytes(exports, this.scratchSize);
@@ -162,15 +170,15 @@ export class RowCellsReader {
       const at = cells + x * 8;
       const low = this.data.getUint32(at, true);
       const high = this.data.getUint32(at + 4, true);
-      const tag = readBits(low, high, this.contentTag);
-      const styleId = readBits(low, high, this.styleId);
+      const tag = readBits(low, high, this.fields.contentTag);
+      const styleId = readBits(low, high, this.fields.styleId);
       const text = tag === CellContentTag.CODEPOINT || tag === CellContentTag.CODEPOINT_GRAPHEME;
-      const codepoint = text ? readBits(low, high, this.codepoint) : 0;
-      const wide = readBits(low, high, this.wide);
+      const codepoint = text ? readBits(low, high, this.fields.codepoint) : 0;
+      const wide = readBits(low, high, this.fields.wide);
 
       into.codepoints[x] = codepoint;
-      into.widths[x] = wide === CellWide.WIDE ? 2 : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD ? 0 : 1;
-      into.hyperlinks[x] = readBits(low, high, this.hyperlink);
+      into.widths[x] = cellWidth(wide);
+      into.hyperlinks[x] = readBits(low, high, this.fields.hyperlink);
       into.graphemeLengths[x] = codepoint !== 0 ? 1 : 0;
       into.graphemeStarts[x] = 0;
       into.ownColors[x] = 0;

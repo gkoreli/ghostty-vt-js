@@ -16,11 +16,14 @@ if (!process.argv[2]) throw new Error("Supply the path to @xterm/xterm/lib/xterm
 const { Terminal } = createRequire(import.meta.url)(resolve(process.argv[2]));
 const engine = Ghostty.fromInstance(await instantiateEmulator());
 const cols = 120, rows = 32, scrollback = 1000;
-const lines = Array.from({ length: 32768 }, (_, i) => {
+const plain = Array.from({ length: 32768 }, (_, i) => {
   const id = String(i).padStart(6, "0");
   const status = i % 16 === 0 ? "WARN" : "INFO";
   return `${id} ${status} us-west api  GET /v1/items/${id}  200  request=${id}  elapsed=${1 + i % 37}ms\n`;
 });
+
+const styled = plain.map(line => line.replace("us-west", "東京")
+  .replace(/WARN|INFO/, status => '\x1b[' + (status === "WARN" ? 33 : 32) + 'm' + status + '\x1b[0m'));
 
 function ghostty() {
   const t = engine.createTerminal({ cols, rows, maxScrollback: scrollback });
@@ -28,11 +31,14 @@ function ghostty() {
   return {
     // Mirror the browser terminal's convertEol handling at enqueue time.
     write: (s: string, cb?: () => void) => queue.write(s.replace(/\n/g, "\r\n"), cb),
-    screen() {
+    state() {
       t.beginFrame();
       try {
-        return Array.from({ length: rows }, (_, i) =>
-          t.getLine(i)!.map(c => String.fromCodePoint(c.codepoint || 32)).join("").trimEnd());
+        const history = t.getScrollbackLength();
+        const line = (row: NonNullable<ReturnType<typeof t.getLine>>) =>
+          row.map(c => c.width === 0 ? "" : String.fromCodePoint(c.codepoint || 32)).join("").trimEnd();
+        const screen = Array.from({ length: rows }, (_, i) => line(t.getLine(i)!));
+        return { history, screen, first: line(t.getScrollbackLine(0)!) };
       } finally { t.endFrame(); }
     },
     dispose() { queue.dispose(); t.dispose(); },
@@ -43,8 +49,12 @@ function xterm() {
   const t = new Terminal({ cols, rows, scrollback, allowProposedApi: true, convertEol: true, disableStdin: true });
   return {
     write: (s: string, cb?: () => void) => t.write(s, cb),
-    screen: () => Array.from({ length: rows }, (_, i) =>
-      t.buffer.active.getLine(t.buffer.active.length - rows + i).translateToString(true)),
+    state() {
+      const b = t.buffer.active;
+      const history = b.length - rows;
+      const screen = Array.from({ length: rows }, (_, i) => b.getLine(history + i).translateToString(true));
+      return { history, screen, first: b.getLine(0).translateToString(true) };
+    },
     dispose() { t.dispose(); },
   };
 }
@@ -52,11 +62,12 @@ function xterm() {
 const median = (times: number[]) => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
 const engines = { ghostty, xterm };
 const order = ["ghostty", "xterm"] as const;
-for (const group of [1, 64, 0]) {
+for (const [group, lines] of [[1, plain], [64, plain], [64, styled], [0, plain]] as const) {
   // Zero means one write to an empty queue, waiting for completion before the next.
   const input = group === 0 ? lines.slice(0, 231) : group === 1 ? lines :
     Array.from({ length: lines.length / group }, (_, i) => lines.slice(i * group, (i + 1) * group).join(""));
-  const expected = input.join("").split("\n").slice(-rows);
+  const expected = input.join("").replace(/\x1b\[\d+m/g, "").split("\n");
+  const historyRows = { ghostty: 0, xterm: 0 };
   const samples: Record<keyof typeof engines, number[]> = { ghostty: [], xterm: [] };
   for (let trial = -2; trial < 9; trial++) {
     for (const name of trial % 2 ? order : [...order].reverse()) {
@@ -74,11 +85,14 @@ for (const group of [1, 64, 0]) {
           });
           elapsed.push(performance.now() - begin);
         }
-        assert.deepEqual(terminal.screen(), expected);
+        const { screen, history, first } = terminal.state();
+        assert.deepEqual(screen, expected.slice(-rows));
+        assert.equal(first, expected.at(-rows - history));
+        historyRows[name] = history;
         if (trial >= 0) samples[name].push(median(elapsed));
       } finally { terminal.dispose(); }
     }
   }
   const measurement = group ? `32768 lines, ${group} per write` : "one write into an idle queue";
-  console.log(JSON.stringify({ measurement, runtime: process.version, ghosttyMs: median(samples.ghostty), xtermMs: median(samples.xterm), samples }));
+  console.log(JSON.stringify({ measurement, styled: lines === styled, historyRows, runtime: process.version, ghosttyMs: median(samples.ghostty), xtermMs: median(samples.xterm), samples }));
 }

@@ -18,6 +18,7 @@
  */
 
 import { GhosttyResult, type GhosttyExports } from "./abi.ts";
+import { offsetOf, sizeOf } from "./memory.ts";
 import { check, GhosttyError } from "./result.ts";
 
 /** A scalar's C type, as a keyed getter or setter takes it. */
@@ -98,12 +99,69 @@ export function withMemory<T>(exports: GhosttyExports, size: number, fn: (pointe
   }
 }
 
+const encoder = new TextEncoder();
+
+/**
+ * One lazy, bounded allocation per owner. A synchronous borrow ends when the callback returns.
+ * Nested borrows and large payloads get independent temporary storage. Keep only the address
+ * between calls, since a WASM call can replace memory.buffer.
+ */
+export class ScratchBuffer {
+  private pointer = 0;
+  private busy = false;
+  private readonly exports: GhosttyExports;
+  private readonly capacity: number;
+
+  constructor(exports: GhosttyExports, capacity = 128) {
+    this.exports = exports;
+    this.capacity = capacity;
+  }
+
+  with<T>(size: number, fn: (pointer: number) => T): T {
+    const ex = this.exports;
+    if (this.busy || size > this.capacity || size === 0) return withMemory(ex, size, fn);
+    if (!this.pointer) {
+      this.pointer = ex.ghostty_wasm_alloc(this.capacity);
+      if (!this.pointer) throw new GhosttyError("ghostty_wasm_alloc", GhosttyResult.OUT_OF_MEMORY);
+    }
+    new Uint8Array(ex.memory.buffer, this.pointer, size).fill(0);
+    this.busy = true;
+    try {
+      return fn(this.pointer);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Pass a non-owning GhosttyString by pointer on wasm32. Release any native borrow before returning. */
+  withString<T>(text: string, fn: (pointer: number) => T): T {
+    const header = sizeOf("GhosttyString");
+    // Three bytes per UTF-16 unit covers even lone surrogates.
+    const capacity = text.length * 3;
+    return this.with(header + capacity, (ptr) => {
+      const bytes = new Uint8Array(this.exports.memory.buffer, ptr + header, capacity);
+      const length = encoder.encodeInto(text, bytes).written;
+      const view = new DataView(this.exports.memory.buffer);
+      view.setUint32(ptr + offsetOf("GhosttyString", "ptr"), ptr + header, true);
+      view.setUint32(ptr + offsetOf("GhosttyString", "len"), length, true);
+      return fn(ptr);
+    });
+  }
+
+  dispose(): void {
+    if (this.pointer) this.exports.ghostty_wasm_free(this.pointer, this.capacity);
+    this.pointer = 0;
+  }
+}
+
 /** Set a keyed option to a scalar: `set` receives the pointer to the value and returns the call's result. */
-export function setScalar(exports: GhosttyExports, functionName: string, type: ScalarType, value: number | boolean, set: (pointer: number) => number): void {
-  withMemory(exports, SCALAR_SIZE[type], (pointer) => {
+export function setScalar(exports: GhosttyExports, functionName: string, type: ScalarType, value: number | boolean, set: (pointer: number) => number, scratch?: ScratchBuffer): void {
+  const apply = (pointer: number) => {
     writeScalar(exports.memory, pointer, type, value);
     check(functionName, set(pointer));
-  });
+  };
+  if (scratch) scratch.with(SCALAR_SIZE[type], apply);
+  else withMemory(exports, SCALAR_SIZE[type], apply);
 }
 
 /** Read a keyed scalar: `get` receives the pointer to write it to and returns the call's result. */
@@ -123,24 +181,26 @@ export function readOutput(
   functionName: string,
   fill: (buffer: number, length: number, outWritten: number) => number,
   initialSize = 256,
+  scratch?: ScratchBuffer,
 ): Uint8Array {
-  return withMemory(exports, 4, (outWritten) => {
-    let size = initialSize;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const copy = withMemory(exports, size, (buffer) => {
-        const result = fill(buffer, size, outWritten);
-        const written = new DataView(exports.memory.buffer).getUint32(outWritten, true);
-        if (result === GhosttyResult.OUT_OF_SPACE) {
-          size = written;
-          return null;
-        }
-        check(functionName, result);
-        return new Uint8Array(exports.memory.buffer, buffer, written).slice();
-      });
-      if (copy) return copy;
-    }
-    throw new GhosttyError(functionName, GhosttyResult.OUT_OF_SPACE);
-  });
+  let size = initialSize;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // A wasm32 size_t followed by the byte buffer. The result must outlive the next borrow.
+    const read = (outWritten: number) => {
+      const buffer = outWritten + 4;
+      const result = fill(buffer, size, outWritten);
+      const written = new DataView(exports.memory.buffer).getUint32(outWritten, true);
+      if (result === GhosttyResult.OUT_OF_SPACE) {
+        size = written;
+        return null;
+      }
+      check(functionName, result);
+      return new Uint8Array(exports.memory.buffer, buffer, written).slice();
+    };
+    const copy = scratch ? scratch.with(4 + size, read) : withMemory(exports, 4 + size, read);
+    if (copy) return copy;
+  }
+  throw new GhosttyError(functionName, GhosttyResult.OUT_OF_SPACE);
 }
 
 /** Copy out a buffer the library allocated (`ptr`, `len`) and free it with `ghostty_free` and the default allocator. */

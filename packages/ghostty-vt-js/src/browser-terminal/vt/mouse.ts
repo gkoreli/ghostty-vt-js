@@ -54,7 +54,7 @@ import {
   GhosttyMouseTrackingMode,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
-import { createHandle, readOutput, setScalar, withMemory } from "../../wasm/conventions.ts";
+import { createHandle, readOutput, ScratchBuffer, setScalar } from "../../wasm/conventions.ts";
 import { offsetOf, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import type { Mods } from "../types.ts";
@@ -106,10 +106,12 @@ export class MouseEncoder {
   private readonly handle: number;
   /** Reusable `GhosttyMouseEvent` handle (created in ctor, freed on dispose). */
   private readonly eventHandle: number;
+  private readonly scratch: ScratchBuffer;
   private _disposed = false;
 
   constructor(opts: { exports: GhosttyExports }) {
     this.exports = opts.exports;
+    this.scratch = new ScratchBuffer(opts.exports);
     const ex = this.exports;
     this.handle = createHandle(ex, "ghostty_mouse_encoder_new", (slot) => ex.ghostty_mouse_encoder_new(0, slot));
     try {
@@ -137,7 +139,7 @@ export class MouseEncoder {
     this.assertAlive();
     const ex = this.exports;
     const byteSize = sizeOf("GhosttyMouseEncoderSize");
-    withMemory(ex, byteSize, (ptr) => {
+    this.scratch.with(byteSize, (ptr) => {
       ex.ghostty_sized_init(ptr, byteSize);
       const view = new DataView(ex.memory.buffer);
       view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "screen_width"), size.screenWidth, true);
@@ -180,7 +182,7 @@ export class MouseEncoder {
     check("ghostty_mouse_event_set_mods", ex.ghostty_mouse_event_set_mods(evt, event.mods));
 
     // GhosttyMousePosition ({ f32 x, f32 y }) is passed by pointer on wasm32: an aggregate by value (abi.ts).
-    withMemory(ex, sizeOf("GhosttyMousePosition"), (posPtr) => {
+    this.scratch.with(sizeOf("GhosttyMousePosition"), (posPtr) => {
       const view = new DataView(ex.memory.buffer);
       view.setFloat32(posPtr + offsetOf("GhosttyMousePosition", "x"), event.x, true);
       view.setFloat32(posPtr + offsetOf("GhosttyMousePosition", "y"), event.y, true);
@@ -188,7 +190,7 @@ export class MouseEncoder {
     });
 
     // Reports are under 32 bytes; readOutput retries once if the library asks for more.
-    const bytes = readOutput(ex, "ghostty_mouse_encoder_encode", (buf, len, written) => ex.ghostty_mouse_encoder_encode(this.handle, evt, buf, len, written), 64);
+    const bytes = readOutput(ex, "ghostty_mouse_encoder_encode", (buf, len, written) => ex.ghostty_mouse_encoder_encode(this.handle, evt, buf, len, written), 64, this.scratch);
     return bytes.length === 0 ? null : bytes;
   }
 
@@ -196,6 +198,7 @@ export class MouseEncoder {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.scratch.dispose();
     this.exports.ghostty_mouse_event_free(this.eventHandle);
     this.exports.ghostty_mouse_encoder_free(this.handle);
   }
@@ -206,6 +209,6 @@ export class MouseEncoder {
 
   private setBoolOption(option: number, value: boolean): void {
     this.assertAlive();
-    setScalar(this.exports, "ghostty_mouse_encoder_set", "bool", value, (ptr) => this.exports.ghostty_mouse_encoder_set(this.handle, option, ptr));
+    setScalar(this.exports, "ghostty_mouse_encoder_set", "bool", value, (ptr) => this.exports.ghostty_mouse_encoder_set(this.handle, option, ptr), this.scratch);
   }
 }
