@@ -139,18 +139,22 @@ export function GhosttyTerminal({
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
     };
 
-    const apply = (frame: TerminalServerFrame): void => {
-      if (!terminal || disposed) return;
-      if (applyServerFrame(frame, terminal, callbacks.current)) attempts = 0;
-    };
-
     const connect = (): void => {
       retryTimer = null;
       if (disposed || !terminal) return;
       const absolute = /^wss?:/.test(url)
         ? url
         : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${url}`;
-      socket = new WebSocket(absolute);
+      const connection = new WebSocket(absolute);
+      socket = connection;
+      const frameCallbacks = {
+        onAttach: () => {
+          // The write queue can outlive this socket. Never announce a connection that has already closed.
+          if (!disposed && connection === socket && connection.readyState === WebSocket.OPEN) callbacks.current.onAttach?.();
+        },
+        onExit: (code: number | null) => callbacks.current.onExit?.(code),
+        onError: (message: string) => callbacks.current.onError?.(message),
+      };
 
       socket.onopen = () => {
         // The proposal rides the attach frame — the whole point. There is no
@@ -165,7 +169,7 @@ export function GhosttyTerminal({
         } catch {
           return;
         }
-        apply(frame);
+        if (terminal && !disposed && applyServerFrame(frame, terminal, frameCallbacks)) attempts = 0;
       };
       socket.onclose = (event) => {
         if (disposed) return;

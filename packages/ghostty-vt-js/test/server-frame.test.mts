@@ -10,6 +10,8 @@ import { strict as assert } from "node:assert";
 
 import { applyServerFrame } from "../src/react/server-frame.ts";
 import { snapshotToWire } from "../src/protocol/index.ts";
+import { createTerminalScreen } from "../src/terminal-screen-emulator/index.ts";
+import { headlessTerminal } from "./headless-terminal.ts";
 
 const record = () => {
   const done: string[] = [];
@@ -18,7 +20,10 @@ const record = () => {
     terminal: {
       applyGeometry: (g: { cols: number; rows: number }) => done.push(`geometry ${g.cols}x${g.rows}`),
       write: (data: string) => done.push(`write ${JSON.stringify(data)}`),
-      restore: (snapshot: Uint8Array) => done.push(`restore ${[...snapshot].join(",")}`),
+      showAttachment(data: string | Uint8Array, ready?: () => void) {
+        done.push(typeof data === "string" ? `write ${JSON.stringify(data)}` : `restore ${[...data].join(",")}`);
+        ready?.();
+      },
     },
     callbacks: { onAttach: () => done.push("onAttach"), onExit: (code: number | null) => done.push(`onExit ${code}`), onError: (message: string) => done.push(`onError ${message}`) },
   };
@@ -55,4 +60,63 @@ test("no callbacks: an attach with none is fine", () => {
   const { done, terminal } = record();
   assert.equal(applyServerFrame({ kind: "attached", sessionId: "s", geometry: { cols: 1, rows: 1 }, replay: "" }, terminal, {}), true, "a caller with no callbacks is fine");
   assert.equal(done.length, 2);
+});
+
+test("output on either side of a geometry decision parses at its own width", async () => {
+  const terminal = await headlessTerminal();
+  try {
+    // CHA clamps to the right edge at parse time. Queue both writes and the resize in one turn.
+    applyServerFrame({ kind: "output", data: "\x1b[999G#" }, terminal, {});
+    applyServerFrame({ kind: "geometry", geometry: { cols: 120, rows: 24 } }, terminal, {});
+    applyServerFrame({ kind: "output", data: "\r\n\x1b[999G!" }, terminal, {});
+    await new Promise<void>((resolve) => terminal.write("", resolve));
+    assert.equal(terminal.cols, 120);
+    terminal.resize(120, 25); // Paint the last write in the absence of an animation loop.
+    assert.equal(terminal.buffer.active.getLine(0)?.getCell(79)?.getChars(), "#");
+    assert.equal(terminal.buffer.active.getLine(1)?.getCell(119)?.getChars(), "!");
+  } finally {
+    terminal.dispose();
+  }
+});
+
+test("a queued replay and a reattach each show their own screen and grid to onAttach", async () => {
+  const terminal = await headlessTerminal();
+  const screen = await createTerminalScreen({ columns: 80, rows: 24 });
+  try {
+    const seen: unknown[] = [];
+    const callbacks = { onAttach: () => seen.push([terminal.cols, terminal.buffer.active.getLine(0)?.translateToString(true)]) };
+    const sessionId = "s";
+    screen.write("ready\x1b]0;half a ti");
+    const titles: string[] = [];
+    terminal.onTitleChange((title) => titles.push(title));
+    terminal.write("old");
+    applyServerFrame({ kind: "attached", sessionId, geometry: { cols: 120, rows: 24 }, replay: "\x1bcfirst" }, terminal, callbacks);
+    // The second decision returns to the initial width before the first one has taken effect.
+    applyServerFrame({ kind: "attached", sessionId, geometry: { cols: 80, rows: 24 }, snapshot: snapshotToWire(screen.snapshot()) }, terminal, callbacks);
+    applyServerFrame({ kind: "output", data: "tle\x07!" }, terminal, callbacks);
+    assert.deepEqual(seen, []);
+    await new Promise<void>((resolve) => terminal.write("", resolve));
+    assert.deepEqual(seen, [[120, "first"], [80, "ready"]]);
+    assert.deepEqual(titles, ["half a title"]);
+  } finally {
+    screen.dispose();
+    terminal.dispose();
+  }
+});
+
+test("a resize requested by an effect waits until the parse finishes, even on the last write", async () => {
+  const terminal = await headlessTerminal();
+  try {
+    const order: string[] = [];
+    terminal.onBell(() => terminal.resize(100, 24));
+    terminal.onResize(() => order.push("resize"));
+    await new Promise<void>((resolve) => terminal.write("\x07", () => {
+      order.push("parsed");
+      resolve();
+    }));
+    await new Promise<void>((resolve) => terminal.write("", resolve));
+    assert.deepEqual(order, ["parsed", "resize"]);
+  } finally {
+    terminal.dispose();
+  }
 });

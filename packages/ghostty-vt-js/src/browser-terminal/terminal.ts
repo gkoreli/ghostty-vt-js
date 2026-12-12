@@ -263,9 +263,9 @@ export class Terminal implements ITerminalCore {
   // Owns the re-entrancy invariant: effect callbacks fire synchronously
   // inside `vt_write`, so a `write()` from any event handler must append,
   // never recurse into the parser. See write-buffer.ts for the full contract.
-  /** Writes and restores, parsed in the order they were asked for, never on a caller's stack. */
-  private readonly writeBuffer = new WriteBuffer<string | Uint8Array | { readonly snapshot: Uint8Array }>((data) =>
-    typeof data === 'object' && 'snapshot' in data ? this.restoreFrom(data.snapshot) : this.writeInternal(data));
+  // Restores and geometry decisions take their place between the writes they affect (ADR-027).
+  private readonly writeBuffer = new WriteBuffer<string | Uint8Array | (() => void)>((data) =>
+    typeof data === 'function' ? data() : this.writeInternal(data));
 
   /**
    * The geometry owner (the geometry-authority design) — sole source of cell metrics, the grid, and
@@ -956,7 +956,22 @@ export class Terminal implements ITerminalCore {
    */
   restore(snapshot: Uint8Array, callback?: () => void): void {
     this.assertOpen();
-    this.writeBuffer.write({ snapshot }, callback);
+    this.writeBuffer.write(() => this.restoreFrom(snapshot), callback);
+  }
+
+  /** @internal Show an attached session's replay or snapshot before the next live output can change it. */
+  showAttachment(data: string | Uint8Array, onAttach?: () => void): void {
+    this.assertOpen();
+    const ready = () => {
+      if (this.isDisposed) return;
+      // The public buffer reads the last rendered frame. Paint this one just as open() paints its initial screen.
+      this.renderer!.render(this.wasmTerm!, true, this.viewportY, this, this.scrollbar.opacity);
+      onAttach?.();
+    };
+    if (typeof data === 'string') this.write(data, ready);
+    else this.writeBuffer.write(() => {
+      if (this.restoreFrom(data)) ready();
+    });
   }
 
   /** The libghostty-vt version this terminal runs, such as `1.0.2`: the one whose snapshots it restores. */
@@ -964,10 +979,6 @@ export class Terminal implements ITerminalCore {
     return (this.ghostty ?? getGhostty()).version;
   }
 
-  /**
-   * Replace the engine terminal with the one a snapshot holds, as `reset()` replaces it with a new one. Runs from the
-   * write buffer, so no parse is on the stack.
-   */
   /**
    * The paint backend for `canvas` (ADR-028). Under `auto`, a WebGL context the browser takes is replaced by Canvas at
    * once (`fallBackToCanvas`, ADR-032 decision 5); under `gpu` the renderer waits for it to come back and fails to the
@@ -1007,14 +1018,15 @@ export class Terminal implements ITerminalCore {
     if (this.wasmTerm) this.renderer.render(this.wasmTerm, true, this.viewportY, this, this.scrollbar.opacity);
   }
 
-  private restoreFrom(snapshot: Uint8Array): void {
+  /** Replace the engine terminal from the write queue. A bad snapshot leaves the current screen in place. */
+  private restoreFrom(snapshot: Uint8Array): boolean {
     let restored: GhosttyTerminal;
     try {
       // Decode first: a snapshot that does not decode leaves this terminal as it was.
       restored = this.ghostty!.restoreTerminal(snapshot).terminal;
     } catch (error) {
       console.error('browser-terminal: the snapshot did not restore', error);
-      return;
+      return false;
     }
     this.effects?.dispose();
     this.effects = undefined;
@@ -1041,6 +1053,7 @@ export class Terminal implements ITerminalCore {
       this.currentTitle = title;
       this.titleChangeEmitter.fire(title);
     }
+    return true;
   }
 
   /**
@@ -1267,9 +1280,6 @@ export class Terminal implements ITerminalCore {
   }
 
   /**
-   * Resize terminal
-   */
-  /**
    * Adopt an authoritative grid decided elsewhere (the session host). This is
    * the ONLY correct way for a hosted terminal to change size: it applies the
    * decision to the geometry owner, the WASM terminal, and the canvas in one
@@ -1290,9 +1300,15 @@ export class Terminal implements ITerminalCore {
     return this.geometry?.remainder() ?? { width: 0, height: 0 };
   }
 
+  /** Resize immediately when idle, otherwise in order with writes, restores and earlier resizes. */
   resize(cols: number, rows: number): void {
     this.assertOpen();
+    if (this.writeBuffer.idle) this.resizeInternal(cols, rows);
+    else this.writeBuffer.write(() => this.resizeInternal(cols, rows));
+  }
 
+  private resizeInternal(cols: number, rows: number): void {
+    // Compare only when the decision takes effect. An earlier queued resize can change the grid.
     if (cols === this.cols && rows === this.rows) {
       return; // No change
     }
