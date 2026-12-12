@@ -22,6 +22,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Changed
 
+- Stream browser WASM compilation when the server supplies `application/wasm`. Concurrent sessions
+  share cold reads and compilation while keeping independent engine instances.
 - Hidden and disposed terminals release decoded history rows. Reading a suspended pane can recreate
   those rows from the retained engine state. Bundlers can drop unused entry point exports.
 - Hidden documents and zero-area panes release the paint surface. PTY replies, history and write callbacks
@@ -31,6 +33,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Fixed
 
+- A failed ABI check can be retried at the same URL. Rejected loads cannot clear newer cache entries.
 - Soft wraps survive buffer reads across the history boundary. Native `isWrapped` describes a wrap to
   the next row. The optional `/xterm` entry follows xterm.js and reports a wrap from the previous row.
 - A collapsed host keeps its last fit or the assigned grid until first layout.

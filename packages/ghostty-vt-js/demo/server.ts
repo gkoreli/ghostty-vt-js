@@ -14,6 +14,7 @@ import type { ServerWebSocket } from "bun";
 import type { TerminalClientFrame, TerminalServerFrame } from "../src/protocol/index.ts";
 import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
 import { mapGhosttyShowConfig, type ResolvedGhosttyConfig } from "./ghostty-config.ts";
+import { wasmRoute } from "./wasm-response.ts";
 import index from "./index.html";
 import showcase from "./showcase.html";
 import playground from "./playground.html";
@@ -117,10 +118,7 @@ const server = Bun.serve({
       new Response(Bun.file(FONT_BOLD_PATH), {
         headers: { "content-type": "font/ttf" },
       }),
-    "/ghostty-vt.wasm": () =>
-      new Response(Bun.file(WASM_PATH), {
-        headers: { "content-type": "application/wasm" },
-      }),
+    "/ghostty-vt.wasm": wasmRoute(await Bun.file(WASM_PATH).bytes()),
   },
 
   websocket: {
