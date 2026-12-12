@@ -5,7 +5,9 @@
  *
  *   bun scripts/bench-render-state.ts
  */
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { arch, cpus, platform } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Ghostty } from "../src/browser-terminal/ghostty.ts";
@@ -16,6 +18,7 @@ const COLUMNS = 200;
 const ROWS = 50;
 const FRAMES = 400;
 const RUNS = 7;
+const WARMUP = 50;
 
 /** A frame that reads every row each time, as after a resize. */
 class FullRedrawFrame extends GpuFrame {
@@ -44,7 +47,9 @@ const SCREENS: Record<string, () => string> = {
     }).join("\r\n"),
 };
 
-const instance = await instantiateModule(await compileFromBytes(readFileSync(join(import.meta.dir, "../wasm/ghostty-vt.wasm"))));
+const wasm = readFileSync(join(import.meta.dir, "../wasm/ghostty-vt.wasm"));
+const instance = await instantiateModule(await compileFromBytes(wasm));
+const samplesNsPerCell: Record<string, number[]> = {};
 const ghostty = Ghostty.fromInstance({ exports: instance.exports });
 console.log(`libghostty-vt ${instance.version}, ${COLUMNS}x${ROWS}, ${FRAMES} full frames per run, median of ${RUNS} runs`);
 
@@ -53,15 +58,29 @@ for (const [name, screen] of Object.entries(SCREENS)) {
   terminal.write(`\x1b[H\x1b[2J${screen()}`);
   const state = terminal.renderState;
   const frame = new FullRedrawFrame();
-  for (let i = 0; i < 50; i++) state.updateInto(terminal.handle, frame);
+  for (let i = 0; i < WARMUP; i++) state.updateInto(terminal.handle, frame);
   const perCell: number[] = [];
   for (let run = 0; run < RUNS; run++) {
     const start = Bun.nanoseconds();
     for (let i = 0; i < FRAMES; i++) state.updateInto(terminal.handle, frame);
     perCell.push((Bun.nanoseconds() - start) / FRAMES / (COLUMNS * ROWS));
   }
+  samplesNsPerCell[name] = [...perCell];
   perCell.sort((a, b) => a - b);
   const median = perCell[Math.floor(RUNS / 2)];
   console.log(`${name.padEnd(54)} ${median.toFixed(1).padStart(6)} ns/cell  ${((median * COLUMNS * ROWS) / 1e6).toFixed(2).padStart(6)} ms/frame`);
   terminal.dispose();
+}
+
+if (process.argv.includes("--save")) {
+  const record = {
+    measuredAt: new Date().toISOString(),
+    machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length },
+    bun: Bun.version,
+    engine: instance.version,
+    wasmSha256: createHash("sha256").update(wasm).digest("hex"),
+    method: { columns: COLUMNS, rows: ROWS, framesPerRun: FRAMES, runs: RUNS, warmupFrames: WARMUP },
+    samplesNsPerCell,
+  };
+  writeFileSync(join(import.meta.dir, "../../../docs/benchmarks/render-state.json"), `${JSON.stringify(record, null, 2)}\n`);
 }
