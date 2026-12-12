@@ -26,6 +26,7 @@ import {
   decideSynchronizedOutputFrameHold,
 } from './frame-hold.ts';
 import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
+import { GHOSTTY_MODE_LINEFEED } from '../wasm/abi.ts';
 import { VtModes } from './types.ts';
 import { getGhostty } from './index.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
@@ -77,7 +78,7 @@ import { TerminalSelection } from './selection.ts';
 import { TerminalTouch } from './touch.ts';
 import { CompositionView } from './composition.ts';
 import { codepointWidth } from '../wasm/unicode.ts';
-import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText } from '../wasm/terminal.ts';
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText, setModeDefault } from '../wasm/terminal.ts';
 import { pasteIsSafe, pasteText, type PasteRequest } from '../wasm/paste.ts';
 import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
 import type { ILink, ILinkProvider } from './types.ts';
@@ -133,6 +134,8 @@ function createPaintCanvas(): HTMLCanvasElement {
 export interface PtyData {
   readonly data: string;
   readonly source: InputSource | 'paste' | 'focus' | 'reply';
+  /** A legacy mouse report. Send data as one byte per character without UTF-8 encoding. */
+  readonly binary?: true;
 }
 
 export class Terminal implements ITerminalCore {
@@ -197,6 +200,8 @@ export class Terminal implements ITerminalCore {
   private titleChangeEmitter = new EventEmitter<string>();
   private pwdChangeEmitter = new EventEmitter<string>();
   private scrollEmitter = new EventEmitter<number>();
+  private readonly parsedEmitter = new EventEmitter<void>();
+  private parsedSinceFrame = false;
   private renderEmitter = new EventEmitter<{ start: number; end: number }>();
   private cursorMoveEmitter = new EventEmitter<void>();
   private rendererFailureEmitter = new EventEmitter<RendererFailure>();
@@ -214,8 +219,8 @@ export class Terminal implements ITerminalCore {
   /** The same writes with only the data, for byte-stream consumers. */
   public readonly onData: IEvent<string> = listener => this.onPtyData(({ data }) => listener(data));
 
-  private emitPty(data: string, source: PtyData['source']): void {
-    this.ptyDataEmitter.fire(Object.freeze({ data, source }));
+  private emitPty(data: string, source: PtyData['source'], binary?: true): void {
+    this.ptyDataEmitter.fire(Object.freeze(binary ? { data, source, binary } : { data, source }));
   }
 
   public readonly onResize: IEvent<{ cols: number; rows: number }> = this.resizeEmitter.event;
@@ -240,6 +245,9 @@ export class Terminal implements ITerminalCore {
   public readonly onTitleChange: IEvent<string> = this.titleChangeEmitter.event;
   public readonly onPwdChange: IEvent<string> = this.pwdChangeEmitter.event;
   public readonly onScroll: IEvent<number> = this.scrollEmitter.event;
+  /** New output has parsed, coalesced once per animation frame. The buffer still follows paint. */
+  public readonly onWriteParsed: IEvent<void> = this.parsedEmitter.event;
+  /** Inclusive viewport rows submitted by the renderer, after the frame snapshot is ready. */
   public readonly onRender: IEvent<{ start: number; end: number }> = this.renderEmitter.event;
   public readonly onCursorMove: IEvent<void> = this.cursorMoveEmitter.event;
   /** Fires when the active backend cannot recover and the host should remount. */
@@ -280,6 +288,7 @@ export class Terminal implements ITerminalCore {
   private isDisposed = false;
   private animationFrameId?: number;
   private synchronizedOutputHoldStartMs?: number;
+  private resolutionQuery?: MediaQueryList;
 
   // Addons
   private addons: ITerminalAddon[] = [];
@@ -324,15 +333,11 @@ export class Terminal implements ITerminalCore {
     getScrollbackLength: () => this.getScrollbackLength(),
     getRows: () => this.rows,
     getSmoothScrollDuration: () => this.options.smoothScrollDuration ?? 100,
-    onScroll: (y) => this.scrollEmitter.fire(y),
+    onScroll: (y) => { this.requestRender(); this.scrollEmitter.fire(y); },
     showScrollbar: () => this.scrollbar.show(),
   });
   private readonly scrollbar = new ScrollbarOverlay({
-    requestRender: (opacity) => {
-      if (this.renderer && this.wasmTerm) {
-        this.renderer.render(this.wasmTerm, false, this.viewportY, this, opacity);
-      }
-    },
+    requestRender: () => this.requestRender(),
   });
   private customWheelEventHandler?: (event: WheelEvent) => boolean;
   /** What wheel events bound for the program left under a cell, per axis (`accumulateScroll`). */
@@ -408,6 +413,13 @@ export class Terminal implements ITerminalCore {
     if (newValue === oldValue) return;
 
     switch (key) {
+      case 'convertEol': {
+        const apply = () => setModeDefault(this.ghostty!.exports, this.wasmTerm!.handle, GHOSTTY_MODE_LINEFEED, newValue);
+        if (this.writeBuffer.idle) apply();
+        else this.writeBuffer.write(apply);
+        break;
+      }
+
       case 'disableStdin':
         // Input handler already checks this.options.disableStdin dynamically
         // No action needed
@@ -418,6 +430,7 @@ export class Terminal implements ITerminalCore {
         if (this.renderer) {
           this.renderer.setCursorStyle(this.options.cursorStyle);
           this.renderer.setCursorBlink(this.options.cursorBlink);
+          this.requestRender();
         }
         break;
 
@@ -451,6 +464,7 @@ export class Terminal implements ITerminalCore {
 
       case 'ligatures':
         this.renderer?.setLigatures(ligaturesOf(this.options.ligatures));
+        this.requestRender();
         break;
 
       case 'cols':
@@ -486,7 +500,7 @@ export class Terminal implements ITerminalCore {
     this.renderer.resize(this.cols, this.rows);
 
     // Force full re-render with new font
-    this.renderer.render(this.wasmTerm, true, this.viewportY, this);
+    this.paint(true);
   }
 
   /** Set the same resolved colors the renderer paints, including after reset and restore. */
@@ -718,12 +732,14 @@ export class Terminal implements ITerminalCore {
           // decided grid still fits. This does not adopt a local grid proposal;
           // it only lets the renderer reread canvasBox() from the authority.
           this.renderer?.resize(this.cols, this.rows);
+          this.requestRender();
           if (this.geometry.reproposal()) {
             this.proposalEmitter.fire(this.geometry.proposal);
           }
         });
       });
       this.hostObserver.observe(root);
+      this.watchResolution();
 
       // Create mouse tracking configuration
       const mouseConfig: MouseTrackingConfig = {
@@ -756,7 +772,7 @@ export class Terminal implements ITerminalCore {
       // Create input handler
       const mac = runsOnMac(globalThis.navigator);
       this.inputHandler = new InputHandler(this.ghostty!, parent, {
-        onData: (data: string, source: InputSource) => this.sendInput(data, source),
+        onData: (data, source, binary) => this.sendInput(data, source, binary),
         terminal: () => this.wasmTerm ?? null,
         platform: () => ({ mac, macOptionIsMeta: this.options.macOptionIsMeta ?? false }),
         onKey: (keyEvent: IKeyEvent) => this.keyEmitter.fire(keyEvent),
@@ -817,7 +833,7 @@ export class Terminal implements ITerminalCore {
           scrollRows: (rows) => this.scroller.scrollLines(rows),
         },
         { surface: this.root, textarea: this.textarea, container: parent },
-        { change: () => this.selectionChangeEmitter.fire(), end: () => this.selectionEndEmitter.fire() },
+        { change: () => { this.requestRender(); this.selectionChangeEmitter.fire(); }, end: () => this.selectionEndEmitter.fire() },
       );
       this.renderer.setSelectionSource(this.selection);
 
@@ -864,10 +880,7 @@ export class Terminal implements ITerminalCore {
       parent.addEventListener('wheel', this.handleWheel, { passive: false, capture: true });
 
       // Render initial blank screen (force full redraw)
-      this.renderer.render(this.wasmTerm, true, this.viewportY, this, this.scrollbar.opacity);
-
-      // Start render loop
-      this.startRenderLoop();
+      this.paint(true);
 
       // Focus reporting (DEC 1004): a program that asked hears when the
       // terminal gains or loses focus, as CSI I and CSI O on its input,
@@ -903,11 +916,6 @@ export class Terminal implements ITerminalCore {
   write(data: string | Uint8Array, callback?: () => void): void {
     this.assertOpen();
 
-    // Handle convertEol option
-    if (this.options.convertEol && typeof data === 'string') {
-      data = data.replace(/\n/g, '\r\n');
-    }
-
     this.writeBuffer.write(data, callback);
   }
 
@@ -932,7 +940,7 @@ export class Terminal implements ITerminalCore {
     const ready = () => {
       if (this.isDisposed) return;
       // The public buffer reads the last rendered frame. Paint this one just as open() paints its initial screen.
-      this.renderer!.render(this.wasmTerm!, true, this.viewportY, this, this.scrollbar.opacity);
+      this.paint(true);
       onAttach?.();
     };
     if (typeof data === 'string') {
@@ -962,6 +970,7 @@ export class Terminal implements ITerminalCore {
       cursorStyle: this.options.cursorStyle,
       cursorBlink: this.options.cursorBlink,
       theme: this.options.theme,
+      requestRender: () => this.requestRender(),
       onBackendFailure: (failure) => this.rendererFailureEmitter.fire(failure),
       onContextLost: preference === 'auto' ? () => this.fallBackToCanvas() : undefined,
       ligatures: ligaturesOf(this.options.ligatures),
@@ -985,7 +994,7 @@ export class Terminal implements ITerminalCore {
     this.renderer = this.createRenderer(next, 'canvas');
     if (this.selection) this.renderer.setSelectionSource(this.selection);
     this.renderer.resize(this.cols, this.rows);
-    if (this.wasmTerm) this.renderer.render(this.wasmTerm, true, this.viewportY, this, this.scrollbar.opacity);
+    if (this.wasmTerm) this.paint(true);
   }
 
   /** Replace the engine terminal from the write queue. A bad snapshot leaves the current screen in place. */
@@ -1013,10 +1022,11 @@ export class Terminal implements ITerminalCore {
     this.applyThemeToWasm();
     restored.setTitleReport(this.options.titleReport);
     restored.resize(this.cols, this.rows, this.cellPixels());
-    this.installTerminalEffects();
+    this.installTerminalEffects(true);
     this.scroller.cancelAnimation();
     this.scroller.scrollToBottom();
     this.renderer!.clear();
+    this.requestRender();
     this.progressIndicator.clear();
     this.linkDetector?.invalidateCache();
     const title = restored.getTitle();
@@ -1055,9 +1065,20 @@ export class Terminal implements ITerminalCore {
    * re-enter the parser — writes issued by listeners land in the
    * WriteBuffer, not on this stack.
    */
-  private installTerminalEffects(): void {
+  private installTerminalEffects(restoring = false): void {
+    // ANSI mode 20 handles LF for both bytes and strings, including split writes. A snapshot
+    // restores the program's live mode while this pane supplies its own reset default.
+    const term = this.wasmTerm!;
+    if (this.options.convertEol || restoring) {
+      const live = restoring && term.getMode(GHOSTTY_MODE_LINEFEED);
+      setModeDefault(this.ghostty!.exports, term.handle, GHOSTTY_MODE_LINEFEED, !!this.options.convertEol);
+      if (restoring) term.setMode(GHOSTTY_MODE_LINEFEED, live);
+    }
     this.endCommandTracking();
+    this.synchronizedOutputHoldStartMs = undefined;
     this.effects = installEffects(this.ghostty!.exports, this.wasmTerm!.handle, {
+      // A release and a new hold can occur within one write. Give the new hold its own deadline.
+      onRenderHold: () => { this.synchronizedOutputHoldStartMs = undefined; },
       onWritePty: (bytes) => {
         if (this.pasting) this.emitPty(ptyString(bytes), 'paste');
         else if (!this.options.deferQueries) this.emitPty(ptyString(bytes), 'reply');
@@ -1134,6 +1155,8 @@ export class Terminal implements ITerminalCore {
     if (this.scroller.scrolledUp) this.preserveReadingPosition(() => term.write(data));
     else term.write(data);
     this.linkDetector?.invalidateCache();
+    this.parsedSinceFrame = true;
+    this.requestRender();
 
     // Per-chunk callbacks are fired by the WriteBuffer after this returns —
     // "parsed" is the contract (xterm.js semantics), not "painted". Rendering
@@ -1193,10 +1216,10 @@ export class Terminal implements ITerminalCore {
    * disabled. Typing clears the selection, as Ghostty's `selection-clear-on-typing` does by default; a mouse report
    * does not (`keyCallback` in Ghostty's `src/Surface.zig`).
    */
-  private sendInput(data: string, source: InputSource): void {
+  private sendInput(data: string, source: InputSource, binary?: true): void {
     if (this.options.disableStdin) return;
     if (source === 'keyboard') this.selection?.select(null);
-    this.emitPty(data, source);
+    this.emitPty(data, source, binary);
   }
 
   /** Every paste, from the API or the browser: through the engine, and to the page's consent when it is refused. */
@@ -1286,12 +1309,6 @@ export class Terminal implements ITerminalCore {
       return; // No change
     }
 
-    // Cancel render loop before resize to prevent accessing detached TypedArray
-    // views while WASM reallocates buffers. We restart it after resize completes.
-    // This avoids the background-tab regression of using an isResizing flag
-    // cleared via requestAnimationFrame (rAF is throttled/paused in background tabs).
-    this.cancelRenderLoop();
-
     try {
       // Update dimensions
       this.cols = cols;
@@ -1314,14 +1331,10 @@ export class Terminal implements ITerminalCore {
       this.resizeEmitter.fire({ cols, rows });
 
       // Force full render
-      this.renderer!.render(this.wasmTerm!, true, this.viewportY, this);
+      this.paint(true);
     } catch (e) {
       console.error('Terminal resize failed:', e);
     }
-
-    // Restart render loop (writes issued during resize sat in the WriteBuffer
-    // and drain on their own schedule)
-    this.startRenderLoop();
   }
 
   /**
@@ -1366,6 +1379,7 @@ export class Terminal implements ITerminalCore {
     this.linkDetector?.invalidateCache();
     // Clear renderer
     this.renderer!.clear();
+    this.requestRender();
 
     // Reset title
     this.currentTitle = '';
@@ -1707,8 +1721,8 @@ export class Terminal implements ITerminalCore {
     clearTimeout(this.focusTimer);
     this.isOpen = false;
 
-    // Stop render loop and drop unparsed writes
-    this.cancelRenderLoop();
+    // Stop pending paints and drop unparsed writes
+    this.cancelRender();
     this.writeBuffer.dispose();
     this.endCommandTracking();
 
@@ -1746,6 +1760,7 @@ export class Terminal implements ITerminalCore {
     this.titleChangeEmitter.dispose();
     this.pwdChangeEmitter.dispose();
     this.scrollEmitter.dispose();
+    this.parsedEmitter.dispose();
     this.renderEmitter.dispose();
     this.cursorMoveEmitter.dispose();
     this.rendererFailureEmitter.dispose();
@@ -1759,66 +1774,69 @@ export class Terminal implements ITerminalCore {
   // Private Methods
   // ==========================================================================
 
-  /**
-   * Cancel the render loop
-   */
-  private cancelRenderLoop(): void {
-    if (this.animationFrameId) {
+  // Moving the window between displays can change the backing scale without resizing the host.
+  private watchResolution(): void {
+    this.resolutionQuery = window.matchMedia?.(`(resolution: ${this.geometry!.devicePixelRatio}dppx)`);
+    this.resolutionQuery?.addEventListener('change', this.handleResolutionChange, { once: true });
+  }
+
+  private readonly handleResolutionChange = (): void => {
+    if (!this.isOpen) return;
+    this.watchResolution();
+    this.handleFontChange();
+  };
+
+  private cancelRender(): void {
+    if (this.animationFrameId !== undefined) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = undefined;
     }
   }
 
-  /**
-   * Start the render loop
-   */
-  private startRenderLoop(): void {
-    if (this.animationFrameId) return; // already running
-    const loop = (nowMs: number = performance.now()) => {
-      if (!this.isDisposed && this.isOpen) {
-        const hold = decideSynchronizedOutputFrameHold(
-          this.wasmTerm!.getMode(VtModes.SYNC_OUTPUT),
-          this.synchronizedOutputHoldStartMs,
-          nowMs,
-        );
-        this.synchronizedOutputHoldStartMs = hold.holdStartMs;
+  /** One outstanding frame, including when the browser assigns request ID zero. */
+  private requestRender(): void {
+    if (this.isOpen && this.animationFrameId === undefined) {
+      this.animationFrameId = requestAnimationFrame(this.renderFrame);
+    }
+  }
 
-        // Holding is a scheduler decision: return before render() calls
-        // beginFrame() or consumes dirty state. The eventual paint therefore
-        // sees every row dirtied during the synchronized update.
-        if (hold.action === 'skip') {
-          this.animationFrameId = requestAnimationFrame(loop);
-          return;
-        }
+  private readonly renderFrame = (nowMs: number): void => {
+    // Clear before calling listeners so an invalidation during paint schedules the next frame.
+    this.animationFrameId = undefined;
+    if (!this.isOpen) return;
+    if (this.parsedSinceFrame) {
+      this.parsedSinceFrame = false;
+      this.parsedEmitter.fire();
+      if (!this.isOpen) return;
+    }
 
-        // Render using WASM's native dirty tracking. render() snapshots the
-        // state with beginFrame() and consumes dirty flags with endFrame().
-        // Timing belongs here in the scheduler so every backend is measured
-        // uniformly and reporting overhead stays outside the sample.
-        const renderStartMs = performance.now();
-        this.options.rendererTiming?.beforeRender?.();
-        this.renderer!.render(this.wasmTerm!, false, this.viewportY, this, this.scrollbar.opacity);
-        const cpuMs = performance.now() - renderStartMs;
-        this.options.rendererTiming?.onFrame({ backend: this.renderer!.backend, cpuMs });
+    // Consult the engine before any snapshot consumes damage. Only a pending synchronized
+    // update needs another tick without a new invalidation, bounded by ADR-028.2's safety valve.
+    const hold = decideSynchronizedOutputFrameHold(
+      this.wasmTerm!.getMode(VtModes.SYNC_OUTPUT), this.synchronizedOutputHoldStartMs, nowMs,
+    );
+    this.synchronizedOutputHoldStartMs = hold.holdStartMs;
+    if (hold.action === 'skip') return this.requestRender();
+    this.paint(false);
+  };
 
-        // Check for cursor movement (Phase 2: onCursorMove event)
-        // Note: getCursor() reads from already-updated render state (from render() above)
-        const cursor = this.wasmTerm!.getCursor();
-        if (cursor.y !== this.lastCursorY) {
-          this.lastCursorY = cursor.y;
-          this.cursorMoveEmitter.fire();
-        }
-        // The textarea, and a preedit, stay on the cursor's cell.
-        this.composition?.follow();
-
-        // Note: onRender event is intentionally not fired in the render loop
-        // to avoid performance issues. For now, consumers can use requestAnimationFrame
-        // if they need frame-by-frame updates.
-
-        this.animationFrameId = requestAnimationFrame(loop);
-      }
-    };
-    loop();
+  /** Keep cursor-dependent UI in sync even on synchronous opens, resizes and attachments. */
+  private paint(force: boolean): void {
+    const renderer = this.renderer!;
+    const timing = force ? undefined : this.options.rendererTiming;
+    const start = timing ? performance.now() : 0;
+    timing?.beforeRender?.();
+    if (!this.isOpen || this.renderer !== renderer) return;
+    const drawn = renderer.render(this.wasmTerm!, force, this.viewportY, this, this.scrollbar.opacity);
+    timing?.onFrame({ backend: renderer.backend, cpuMs: performance.now() - start });
+    if (!this.isOpen || this.renderer !== renderer) return;
+    const cursor = this.wasmTerm!.getCursor();
+    this.composition?.follow();
+    if (cursor.y !== this.lastCursorY) {
+      this.lastCursorY = cursor.y;
+      this.cursorMoveEmitter.fire();
+    }
+    if (drawn) this.renderEmitter.fire(drawn);
   }
 
   /**
@@ -1844,6 +1862,9 @@ export class Terminal implements ITerminalCore {
    */
   private cleanupComponents(): void {
     // First, so that taking our elements out of the page sends the program no focus report.
+    this.cancelRender();
+    this.resolutionQuery?.removeEventListener('change', this.handleResolutionChange);
+    this.resolutionQuery = undefined;
     this.stopFocusWatch?.();
     this.stopFocusWatch = undefined;
 
@@ -2027,9 +2048,7 @@ export class Terminal implements ITerminalCore {
     const previousHyperlinkId = (this.renderer as any).hoveredHyperlinkId || 0;
     if (hyperlinkId !== previousHyperlinkId) {
       this.renderer.setHoveredHyperlinkId(hyperlinkId);
-
-      // The 60fps render loop will pick up the change automatically
-      // No need to force a render - this keeps performance smooth
+      this.requestRender();
     }
 
     // Check if there's a link at this position (for click handling and cursor)
@@ -2083,6 +2102,7 @@ export class Terminal implements ITerminalCore {
 
           // Update renderer for underline (for regex URLs without hyperlink_id)
           if (this.renderer) {
+            this.requestRender();
             if (link) {
               // Convert buffer coordinates to viewport coordinates
               const scrollbackLength = this.wasmTerm?.getScrollbackLength() || 0;
@@ -2125,11 +2145,10 @@ export class Terminal implements ITerminalCore {
       const previousHyperlinkId = (this.renderer as any).hoveredHyperlinkId || 0;
       if (previousHyperlinkId > 0) {
         this.renderer.setHoveredHyperlinkId(0);
-
-        // The 60fps render loop will pick up the change automatically
       }
       // Clear regex link underline
       this.renderer.setHoveredLinkRange(null);
+      this.requestRender();
     }
 
     if (this.currentHoveredLink) {

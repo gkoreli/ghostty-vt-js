@@ -111,10 +111,14 @@ export function newTerminal(
  * @throws {GhosttyError} If the option is refused.
  */
 export function measureText(exports: GhosttyExports, terminal: number, widths: GraphemeWidthMethod): void {
-  // GHOSTTY_TERMINAL_OPT_MODE_DEFAULT sets the mode and the value RIS restores (`terminal.h`), so a reset keeps it.
+  setModeDefault(exports, terminal, GHOSTTY_MODE_GRAPHEME_CLUSTER, widths === "unicode");
+}
+
+/** Set both the current mode and the value a full reset restores (terminal.h, OPT_MODE_DEFAULT). */
+export function setModeDefault(exports: GhosttyExports, terminal: number, mode: number, enabled: boolean): void {
   withMemory(exports, sizeOf("GhosttyTerminalModeConfig"), (config) => {
-    writeU16(exports.memory, config + offsetOf("GhosttyTerminalModeConfig", "mode"), GHOSTTY_MODE_GRAPHEME_CLUSTER);
-    writeU8(exports.memory, config + offsetOf("GhosttyTerminalModeConfig", "value"), widths === "unicode" ? 1 : 0);
+    writeU16(exports.memory, config + offsetOf("GhosttyTerminalModeConfig", "mode"), mode);
+    writeU8(exports.memory, config + offsetOf("GhosttyTerminalModeConfig", "value"), enabled ? 1 : 0);
     check("ghostty_terminal_set(OPT_MODE_DEFAULT)", exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.MODE_DEFAULT, config));
   });
 }

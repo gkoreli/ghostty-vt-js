@@ -76,6 +76,8 @@ export interface EffectHandlers {
   onWritePty?(data: Uint8Array): void;
   /** BEL (0x07) processed by the parser — real bells only, no byte-sniffing. */
   onBell?(): void;
+  /** Synchronized output transitions, including release on reset or resize (terminal.h). */
+  onRenderHold?(held: boolean): void;
   /**
    * Title changed via OSC 0 / OSC 2. The new title is NOT passed by the
    * engine — read it with `ghostty_terminal_get(TITLE)` (borrowed string;
@@ -159,6 +161,12 @@ export function installEffects(
       onWritePty(copy);
     });
     installed.push({ option: GhosttyTerminalOption.WRITE_PTY, fn });
+  }
+
+  if (handlers.onRenderHold) {
+    const onRenderHold = handlers.onRenderHold;
+    const fn = fnTable.installCallback("GhosttyTerminalRenderHoldFn", (_term, _userdata, held) => onRenderHold(held !== 0));
+    installed.push({ option: GhosttyTerminalOption.RENDER_HOLD, fn });
   }
 
   if (handlers.onBell) {

@@ -22,6 +22,11 @@ const MINIMUM_CONTRAST_RATIO = 1.5;
 const LINK_COLOR = packRgba(74, 144, 226);
 export const WEBGL2_CONTEXT_LOSS_TIMEOUT_MS = 10_000;
 
+// Only zeroes are shared. Clear a default RGBA8 page in one upload and larger
+// pages in strips, without retaining a large custom page for the module's life.
+const MAX_CLEAR_BYTES = 1024 * 1024;
+let atlasClearPixels = new Uint8Array(0);
+
 export interface GpuRenderGeometry {
   cssWidth: number;
   cssHeight: number;
@@ -69,6 +74,8 @@ export interface WebGl2RendererOptions {
   onContextLossTimeout?: (message: string) => void;
   /** The browser took the context. An owner that moves to another backend disposes this one, which stops the wait. */
   onContextLost?: () => void;
+  /** Schedule a frame to repaint or retry resource creation after context restoration. */
+  onContextRestored?: () => void;
 }
 
 export const WEBGL2_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
@@ -225,7 +232,7 @@ export class WebGl2RendererCore {
   private readonly maxAtlasPages: number;
   private atlas: GlyphAtlas;
   private atlasTexture?: WebGLTexture;
-  private zeroPage: Uint8Array;
+  private readonly writtenAtlasLayers: Uint8Array;
 
   private rectProgram?: WebGLProgram;
   private glyphProgram?: WebGLProgram;
@@ -238,6 +245,7 @@ export class WebGl2RendererCore {
 
   private contextLost = false;
   private restorationFailed = false;
+  private restorationTimedOut = false;
   private disposed = false;
   private restoreNeedsFrame = true;
   private readonly contextLossWatchdog: ContextLossWatchdog<ReturnType<typeof setTimeout>>;
@@ -253,31 +261,41 @@ export class WebGl2RendererCore {
     // Objects from a lost context are invalid even for deletion after restoration.
     this.forgetResources();
     this.restorationFailed = false;
+    this.restorationTimedOut = false;
     this.contextLossWatchdog.arm();
     this.contextLostCallback?.();
   };
 
   private readonly onContextRestored = (): void => {
     this.contextLost = false;
+    if (this.restoreResources()) this.contextRestoredCallback?.();
+  };
+
+  private restoreResources(): boolean {
     try {
       this.createResources();
       this.atlas.clear();
       this.restoreNeedsFrame = true;
       this.restorationFailed = false;
       this.contextLossWatchdog.restore();
+      return true;
     } catch {
       // The browser restored the context, but resource creation can still fail
       // transiently. Retain damage, keep the watchdog armed, and retry from
       // render().
       this.restorationFailed = true;
+      if (!this.restorationTimedOut) this.contextRestoredCallback?.();
+      return false;
     }
-  };
+  }
 
   private readonly contextLostCallback?: () => void;
+  private readonly contextRestoredCallback?: () => void;
 
   constructor(canvas: HTMLCanvasElement, options: WebGl2RendererOptions) {
     this.canvas = canvas;
     this.contextLostCallback = options.onContextLost;
+    this.contextRestoredCallback = options.onContextRestored;
     const gl = canvas.getContext('webgl2', WEBGL2_CONTEXT_ATTRIBUTES);
     if (!gl) throw new Error('WebGL2 is unavailable');
     this.gl = gl;
@@ -288,12 +306,8 @@ export class WebGl2RendererCore {
       1,
       Math.min(options.atlasPages ?? 4, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number),
     );
-    const pageSize = Math.min(
-      options.atlasPageSize ?? 512,
-      gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
-    );
-    this.zeroPage = new Uint8Array(pageSize * pageSize * 4);
-    this.atlas = this.createAtlas(pageSize);
+    this.writtenAtlasLayers = new Uint8Array(this.maxAtlasPages);
+    this.atlas = this.createAtlas(options.atlasPageSize);
     const contextLossTimeoutMs =
       options.contextLossTimeoutMs ?? WEBGL2_CONTEXT_LOSS_TIMEOUT_MS;
     const contextLossMessage =
@@ -304,7 +318,10 @@ export class WebGl2RendererCore {
       schedule: (callback, timeoutMs) => setTimeout(callback, timeoutMs),
       clear: (handle) => clearTimeout(handle),
       onWarning: () => console.warn(`[ghostty-vt] ${contextLossMessage}`),
-      onFailure: () => options.onContextLossTimeout?.(contextLossMessage),
+      onFailure: () => {
+        this.restorationTimedOut = true;
+        options.onContextLossTimeout?.(contextLossMessage);
+      },
     });
 
     canvas.addEventListener('webglcontextlost', this.onContextLost);
@@ -342,17 +359,7 @@ export class WebGl2RendererCore {
   render(frame: GpuFrame, view: GpuRenderView, force: boolean = false): boolean {
     this.assertLive();
     if (this.contextLost) return false;
-    if (this.restorationFailed) {
-      try {
-        this.createResources();
-        this.atlas.clear();
-        this.restoreNeedsFrame = true;
-        this.restorationFailed = false;
-        this.contextLossWatchdog.restore();
-      } catch {
-        return false;
-      }
-    }
+    if (this.restorationFailed && !this.restoreResources()) return false;
     if (!force && this.canReuseFrame(frame)) {
       return false;
     }
@@ -567,7 +574,7 @@ export class WebGl2RendererCore {
     this.atlas.dispose();
   }
 
-  private createAtlas(pageSize: number): GlyphAtlas {
+  private createAtlas(pageSize?: number): GlyphAtlas {
     const g = this.geometry;
     return new GlyphAtlas({
       rasterizer: new CanvasGlyphRasterizer({
@@ -668,6 +675,7 @@ export class WebGl2RendererCore {
     this.rectBuffer = undefined;
     this.glyphBuffer = undefined;
     this.atlasTexture = undefined;
+    this.writtenAtlasLayers.fill(0);
   }
 
   private uploadAtlasUpdates(updates: readonly GlyphAtlasUpdate[]): void {
@@ -676,19 +684,21 @@ export class WebGl2RendererCore {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlasTexture!);
     for (const update of updates) {
       if (update.kind === 'reset-page') {
-        gl.texSubImage3D(
-          gl.TEXTURE_2D_ARRAY,
-          0,
-          0,
-          0,
-          update.page,
-          update.size,
-          update.size,
-          1,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          this.zeroPage,
-        );
+        // WebGL2 texStorage3D zeroes every layer, including after restoration.
+        // A font change restarts atlas generations but keeps the same texture.
+        if (!this.writtenAtlasLayers[update.page]) continue;
+        const rowBytes = update.size * 4;
+        const bytes = Math.min(MAX_CLEAR_BYTES, rowBytes * update.size);
+        if (atlasClearPixels.length < bytes) atlasClearPixels = new Uint8Array(bytes);
+        const rows = Math.floor(bytes / rowBytes);
+        for (let y = 0; y < update.size; y += rows) {
+          gl.texSubImage3D(
+            gl.TEXTURE_2D_ARRAY, 0, 0, y, update.page,
+            update.size, Math.min(rows, update.size - y), 1,
+            gl.RGBA, gl.UNSIGNED_BYTE, atlasClearPixels,
+          );
+        }
+        this.writtenAtlasLayers[update.page] = 0;
       } else {
         gl.texSubImage3D(
           gl.TEXTURE_2D_ARRAY,
@@ -703,6 +713,7 @@ export class WebGl2RendererCore {
           gl.UNSIGNED_BYTE,
           update.pixels,
         );
+        this.writtenAtlasLayers[update.page] = 1;
       }
     }
   }

@@ -133,7 +133,7 @@ export interface ITerminalOptions {
   allowUnsafePaste?: (text: string) => boolean | Promise<boolean>;
 
   // Phase 1 additions
-  convertEol?: boolean; // Convert \n to \r\n (default: false)
+  convertEol?: boolean; // Start and reset in ANSI new line mode (20) for line-oriented output. Default false.
   disableStdin?: boolean; // Disable keyboard input (default: false)
   /**
    * The URI schemes a link opens with, without the colon (`['https']`). A link of any other scheme, or one the URL

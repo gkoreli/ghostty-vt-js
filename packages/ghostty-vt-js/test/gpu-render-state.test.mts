@@ -1,5 +1,5 @@
 /**
- * Real-WASM coverage for the GPU adapter's struct-of-arrays render-state path.
+ * Real-WASM coverage for shared render-state snapshots and their object and typed readers.
  * Run: bun test test/gpu-render-state.test.mts
  */
 
@@ -14,6 +14,7 @@ import { Ghostty } from '../src/browser-terminal/ghostty.ts';
 import { defaultIndexedColor } from '../src/browser-terminal/terminal.ts';
 import { CellFlags, CursorVisualStyle, RenderStateDirty } from '../src/browser-terminal/types.ts';
 import { RenderState } from '../src/browser-terminal/vt/render-state.ts';
+import { GhosttyRenderStateData as Data, GhosttyRenderStateRowData as Row } from '../src/wasm/abi.ts';
 import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +26,141 @@ async function makeGhostty(): Promise<Ghostty> {
   const instance = await instantiateModule(module);
   return Ghostty.fromInstance({ exports: instance.exports });
 }
+
+test('object readers decode only requested rows, including after a typed frame', async () => {
+  const { exports: ex } = await makeGhostty();
+  const reads = { rows: 0, flags: 0, advances: 0, palettes: 0 };
+  let allocations = 0;
+  const ghostty = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_wasm_alloc(size) {
+      allocations++;
+      return ex.ghostty_wasm_alloc(size);
+    },
+    ghostty_render_state_row_get(...args) {
+      if (args[1] === Row.CELLS_RAW) reads.rows++;
+      if (args[1] === Row.DIRTY) reads.flags++;
+      return ex.ghostty_render_state_row_get(...args);
+    },
+    ghostty_render_state_row_iterator_next(iter) {
+      reads.advances++;
+      return ex.ghostty_render_state_row_iterator_next(iter);
+    },
+    ghostty_render_state_get(...args) {
+      if (args[1] === Data.COLORS) reads.palettes++;
+      return ex.ghostty_render_state_get(...args);
+    },
+  } });
+  const terminal = ghostty.createTerminal({ cols: 200, rows: 50, maxScrollback: 0 });
+  const state = terminal.renderState;
+  try {
+    terminal.write('A\x1b[50;1HZ');
+    assert.equal(terminal.beginFrame(), RenderStateDirty.FULL);
+    for (let y = 0; y < 50; y++) assert.equal(terminal.getLine(y)?.length, 200);
+    assert.deepEqual(reads, { rows: 50, flags: 0, advances: 50, palettes: 1 });
+    terminal.endFrame();
+
+    reads.rows = reads.advances = reads.palettes = 0;
+    const warm = allocations;
+    assert.equal(terminal.beginFrame(), RenderStateDirty.NONE);
+    for (let y = 0; y < 50; y++) assert.equal(terminal.isRowDirty(y), false);
+    assert.equal(state.getRow(50), null);
+    terminal.endFrame();
+    assert.deepEqual(reads, { rows: 0, flags: 0, advances: 0, palettes: 0 });
+    assert.equal(allocations, warm);
+
+    terminal.write('\x1b[20;1HBe\u0301\x1b[50;2H');
+    const beforeSparse = allocations;
+    assert.equal(terminal.beginFrame(), RenderStateDirty.PARTIAL);
+    const changed = Array.from({ length: 50 }, (_, y) => y).filter(y => terminal.isRowDirty(y));
+    assert.deepEqual(changed, [19, 49]);
+    assert.equal(reads.rows, 0);
+    for (const y of changed) terminal.getLine(y);
+    assert.equal(state.getRow(19)?.[0].codepoint, 66);
+    assert.deepEqual(reads, { rows: 2, flags: 0, advances: 50, palettes: 1 });
+    assert.equal(allocations, beforeSparse, 'the partial frame reuses WASM scratch');
+    terminal.endFrame();
+    assert.equal(terminal.isRowDirty(19), false);
+
+    const frame = new GpuFrame();
+    state.updateInto(terminal.handle, frame);
+    state.clearDirty();
+    reads.rows = reads.advances = reads.palettes = 0;
+    assert.equal(state.updateInto(terminal.handle, frame), RenderStateDirty.NONE);
+    assert.equal(terminal.getLine(19)?.[0].codepoint, 66);
+    assert.equal(state.getRowGraphemes(19)[1], 'e\u0301');
+    assert.deepEqual(reads, { rows: 1, flags: 0, advances: 20, palettes: 1 });
+  } finally {
+    terminal.dispose();
+  }
+});
+
+test('lazy rows stay on the captured screen across writes, resizes, backward reads and memory growth', async () => {
+  const ghostty = await makeGhostty();
+  const terminal = ghostty.createTerminal({ cols: 8, rows: 3, maxScrollback: 0 });
+  const state = terminal.renderState;
+  try {
+    terminal.write('\x1b[31mA\x1b[0m\r\ne\u0301\r\nZ');
+    terminal.beginFrame();
+    const first = state.getRow(0)!;
+    const color = { ...first[0].fg! };
+    first[0].fg!.r ^= 255;
+    first[0].codepoint = 0;
+    terminal.endFrame();
+    assert.equal(terminal.beginFrame(), RenderStateDirty.NONE);
+    terminal.write('\x1b[1;1HB\r\nC\r\nD');
+    terminal.resize(12, 4);
+    terminal.endFrame();
+
+    const last = state.getRow(2)!;
+    assert.equal(last.length, 8);
+    assert.equal(last[0].codepoint, 90);
+    assert.equal(state.getRow(3), null);
+    ghostty.exports.memory.grow(1);
+    const captured = state.getRow(0)!;
+    assert.equal(captured[0].codepoint, 65);
+    assert.deepEqual(captured[0].fg, color);
+    assert.equal(state.getRowGraphemes(1)[0], 'e\u0301');
+    assert.equal(state.getRow(2), last);
+
+    terminal.beginFrame();
+    assert.equal(state.getRow(0)?.length, 12);
+    assert.equal(state.getRow(0)?.[0].codepoint, 66);
+    assert.equal(captured[0].codepoint, 65);
+    assert.equal(last[0].codepoint, 90);
+  } finally {
+    terminal.dispose();
+  }
+  assert.throws(() => state.getRow(0), /disposed/);
+  assert.throws(() => state.colors, /disposed/);
+});
+
+test('a previously sized frame catches up after other writers consume damage', async () => {
+  const terminal = (await makeGhostty()).createTerminal({ cols: 4, rows: 2 });
+  const state = terminal.renderState;
+  const a = new GpuFrame();
+  const b = new GpuFrame();
+  try {
+    terminal.write('A');
+    state.updateInto(terminal.handle, a);
+    state.clearDirty();
+    terminal.write('e\u0301');
+    state.updateInto(terminal.handle, b);
+    state.clearDirty();
+    assert.equal(state.updateInto(terminal.handle, a), RenderStateDirty.NONE);
+    assert.equal(a.cellText(1), 'e\u0301');
+    state.clearDirty();
+    terminal.write('\r\nZ');
+    terminal.beginFrame();
+    assert.equal(state.getRow(1)?.[0].codepoint, 90);
+    terminal.endFrame();
+    assert.equal(state.updateInto(terminal.handle, a), RenderStateDirty.NONE);
+    assert.equal(a.cellText(4), 'Z');
+    assert.equal(a.cellText(1), 'e\u0301');
+  } finally {
+    terminal.dispose();
+  }
+});
 
 test('real WASM render state fills and preserves the typed frame', async () => {
   const ghostty = await makeGhostty();

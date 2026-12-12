@@ -152,8 +152,6 @@ are wired (docs/adr/031).
     scroll can be used.
   - Shift+click extends the selection, as Ghostty does (`src/Surface.zig`, `mouseButtonCallback`: a Shift press with a
     selection, after the repeat interval, continues the last gesture as a drag). Never supported here.
-  - `onBinary` for pty bytes that are not UTF-8 (an X10 mouse report past column 95), as xterm.js has; today they go
-    through `onData` one char per byte (`encoding.ts`).
   - Paste events (mode 5522) with clipboard reads: a clipboard read callback and `GHOSTTY_SYS_OPT_RANDOM_SECURE`.
 - An option to give the `jump_to_prompt` keys back to the program (Ghostty's `keybind = ...=unbind`), if a program that
   needs Ctrl+Shift+Up/Down on the primary screen turns up (ADR-035 judgment call 1).
