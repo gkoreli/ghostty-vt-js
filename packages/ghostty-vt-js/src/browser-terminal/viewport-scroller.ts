@@ -46,7 +46,7 @@ export class ViewportScroller {
   /** Viewport position in lines above the live screen. Fractional during animation. */
   private _y = 0;
   private targetY = 0;
-  private animationStartTime?: number;
+  private animating = false;
   private animationFrame?: number;
 
   private readonly deps: ViewportScrollerDeps;
@@ -67,7 +67,7 @@ export class ViewportScroller {
    * the animation.
    */
   get currentTarget(): number {
-    return this.animationFrame !== undefined ? this.targetY : this._y;
+    return this.animating ? this.targetY : this._y;
   }
 
   /** Scroll by lines (positive = down toward live output, negative = up into history). */
@@ -84,7 +84,7 @@ export class ViewportScroller {
 
   scrollToTop(): void {
     const maxScroll = this.deps.getScrollbackLength();
-    if (maxScroll > 0) this.jumpTo(maxScroll, true);
+    this.jumpTo(maxScroll, maxScroll > 0);
   }
 
   scrollToBottom(): void {
@@ -103,18 +103,13 @@ export class ViewportScroller {
    */
   smoothScrollTo(targetY: number): void {
     const maxScroll = this.deps.getScrollbackLength();
-    const newTarget = Math.max(0, Math.min(maxScroll, targetY));
-
-    if (this.deps.getSmoothScrollDuration() === 0) {
-      this.targetY = newTarget;
-      this.jumpTo(newTarget, maxScroll > 0, /* force */ true);
+    this.targetY = Math.max(0, Math.min(maxScroll, targetY));
+    if (this.moveRatio === 1) {
+      this.jumpTo(this.targetY, maxScroll > 0, /* force */ true);
       return;
     }
-
-    this.targetY = newTarget;
-    if (this.animationFrame !== undefined) return; // steer, don't restart
-
-    this.animationStartTime = Date.now();
+    if (this.animating) return; // steer, don't restart
+    this.animating = true;
     this.animate();
   }
 
@@ -124,7 +119,7 @@ export class ViewportScroller {
     const max = this.deps.getScrollbackLength();
     const next = Math.max(0, Math.min(max, distance));
     const delta = next - this._y;
-    if (this.animationFrame !== undefined) {
+    if (this.animating) {
       if (next === 0) this.cancelAnimation();
       else this.targetY = Math.max(0, Math.min(max, this.targetY + delta));
     }
@@ -138,48 +133,46 @@ export class ViewportScroller {
     return this._y !== 0;
   }
 
-  /** Cancel any in-flight animation (dispose / teardown path). */
+  /** Stop at the current position, including when called by a scroll listener. */
   cancelAnimation(): void {
+    this.animating = false;
     if (this.animationFrame !== undefined) {
       cancelAnimationFrame(this.animationFrame);
       this.animationFrame = undefined;
     }
-    this.animationStartTime = undefined;
   }
 
   private jumpTo(newY: number, showScrollbar: boolean, force = false): void {
+    this.cancelAnimation();
     if (newY === this._y && !force) return;
     this._y = newY;
     this.deps.onScroll(Math.floor(this._y));
     if (showScrollbar) this.deps.showScrollbar();
   }
 
-  /**
-   * Asymptotic ease-out: move `1 - (1/frames)^2` of the remaining distance
-   * each frame, snapping when within 0.01 lines. Duration is honored
-   * approximately (frame-rate dependent), which is fine for a feel-driven
-   * animation.
-   */
-  private readonly animate = (): void => {
-    if (this.animationStartTime === undefined) return;
+  /** Below two nominal frames the easing can stall or reverse. Finish those scrolls in one step. */
+  private get moveRatio(): number {
+    const frames = (this.deps.getSmoothScrollDuration() / 1000) * 60;
+    return Number.isFinite(frames) && frames >= 2 ? 1 - (1 / frames) ** 2 : 1;
+  }
 
+  private readonly animate = (): void => {
+    if (!this.animating) return;
+    this.animationFrame = undefined;
     const distance = this.targetY - this._y;
-    if (Math.abs(distance) < 0.01) {
-      this._y = this.targetY;
-      this.deps.onScroll(Math.floor(this._y));
-      if (this.deps.getScrollbackLength() > 0) this.deps.showScrollbar();
-      this.animationFrame = undefined;
-      this.animationStartTime = undefined;
+    const ratio = this.moveRatio;
+    if (ratio === 1 || Math.abs(distance) < 0.01) {
+      this.jumpTo(this.targetY, this.deps.getScrollbackLength() > 0, /* force */ true);
       return;
     }
 
-    const framesForDuration = (this.deps.getSmoothScrollDuration() / 1000) * 60;
-    const moveRatio = 1 - (1 / framesForDuration) ** 2;
-    this._y += distance * moveRatio;
-
+    this._y += distance * ratio;
     this.deps.onScroll(Math.floor(this._y));
-    if (this.deps.getScrollbackLength() > 0) this.deps.showScrollbar();
 
-    this.animationFrame = requestAnimationFrame(this.animate);
+    // A listener can jump, cancel or start a different animation while handling this step.
+    if (this.animating && this.animationFrame === undefined) {
+      if (this.deps.getScrollbackLength() > 0) this.deps.showScrollbar();
+      this.animationFrame = requestAnimationFrame(this.animate);
+    }
   };
 }

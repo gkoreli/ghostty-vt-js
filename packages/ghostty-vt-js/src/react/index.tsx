@@ -77,8 +77,8 @@ export interface GhosttyTerminalProps {
   /** The socket closed, with its code and reason, before any reconnect. Not called when the component unmounts. */
   onClose?: (close: TerminalSocketClose) => void;
   /**
-   * The host attached this client and its screen is drawn: after the first connect and after each reconnect. A caller
-   * that says the terminal is away (closed with a code that reconnects) can say it is back here.
+   * The initial screen has parsed after a connect or reconnect. Visible terminals paint it before this
+   * callback. A hidden terminal paints on reveal. Use onRender to wait for pixels.
    */
   onAttach?: () => void;
   /** The session's process exited. */

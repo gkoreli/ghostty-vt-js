@@ -115,9 +115,12 @@ async function main(): Promise<void> {
   });
   terminal.onProposal((proposal) => terminal.applyGeometry(proposal));
   terminal.onTitleChange(value => { title.textContent = value; });
+  const backend = terminal.onRender(() => {
+    backend.dispose();
+    document.querySelector("#backend")!.textContent = terminal.renderer!.backend.toUpperCase();
+  });
   terminal.open(host);
   terminal.applyGeometry(terminal.proposal);
-  document.querySelector("#backend")!.textContent = terminal.renderer!.backend.toUpperCase();
   const write = (data: string) => new Promise<void>((resolve) => {
     if (collecting) bytesFed += encoder.encode(data).byteLength;
     terminal.write(data, resolve);

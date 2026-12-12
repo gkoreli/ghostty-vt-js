@@ -2,18 +2,91 @@
 import { expect, test } from 'bun:test';
 import { ViewportScroller } from '../src/browser-terminal/viewport-scroller.ts';
 
-/** A scroller over a scrollback of `lines`, with smooth scrolling off, and the positions it reported. */
-function scroller(lines: { value: number }) {
+/** A scroller over a scrollback of `lines` and the positions it reported. */
+function scroller(lines: { value: number }, duration = 0, onScroll?: () => void) {
   const reported: number[] = [];
   const scroll = new ViewportScroller({
     getScrollbackLength: () => lines.value,
     getRows: () => 24,
-    getSmoothScrollDuration: () => 0,
-    onScroll: (y) => reported.push(y),
+    getSmoothScrollDuration: () => duration,
+    onScroll: (y) => { reported.push(y); onScroll?.(); },
     showScrollbar: () => {},
   });
   return { scroll, reported };
 }
+
+/** Drive the display clock without a browser, starting with frame handle zero. */
+function withFrames(run: (tick: () => void, pending: () => number) => void) {
+  const request = globalThis.requestAnimationFrame;
+  const cancel = globalThis.cancelAnimationFrame;
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  globalThis.requestAnimationFrame = callback => { frames.set(id, callback); return id++; };
+  globalThis.cancelAnimationFrame = handle => { frames.delete(handle); };
+  try {
+    run(() => {
+      const batch = [...frames.values()];
+      frames.clear();
+      for (const callback of batch) callback(0);
+    }, () => frames.size);
+    expect(frames.size).toBe(0);
+  } finally {
+    globalThis.requestAnimationFrame = request;
+    globalThis.cancelAnimationFrame = cancel;
+  }
+}
+
+test('a short wheel animation settles within history in either direction', () => {
+  withFrames((_, pending) => {
+    for (const duration of [0, 1, 10, 1000 / 60, 17, NaN, Infinity]) {
+      const { scroll, reported } = scroller({ value: 120 }, duration);
+      scroll.smoothScrollTo(90);
+      scroll.smoothScrollTo(130);
+      scroll.smoothScrollTo(-10);
+      expect(reported).toEqual([90, 120, 0]);
+      expect(pending()).toBe(0);
+    }
+  });
+});
+
+test('a direct jump supersedes wheel scrolling even if it lands at the current position', () => {
+  withFrames((tick, pending) => {
+    const { scroll, reported } = scroller({ value: 120 }, 100);
+    scroll.smoothScrollTo(90);
+    expect(scroll.y).toBe(87.5);
+    scroll.scrollToBottom();
+    expect(pending()).toBe(0);
+    tick();
+    expect(reported).toEqual([87, 0]);
+    scroll.smoothScrollTo(90);
+    scroll.scrollToLine(scroll.y);
+    expect(scroll.currentTarget).toBe(87.5);
+  });
+});
+
+test('retargeting and anchoring steer one animation until it settles', () => {
+  withFrames((tick, pending) => {
+    const lines = { value: 120 };
+    const { scroll } = scroller(lines, 100);
+    scroll.smoothScrollTo(90);
+    scroll.smoothScrollTo(scroll.currentTarget + 10);
+    expect(scroll.y).toBe(87.5);
+    expect(pending()).toBe(1);
+    lines.value += 5;
+    scroll.reanchor(scroll.y + 5);
+    expect(scroll.currentTarget).toBe(105);
+    for (let i = 0; i < 6; i++) tick();
+    expect(scroll.y).toBe(105);
+  });
+});
+
+test('a scroll listener can stop the animation before the next frame is requested', () => {
+  withFrames(() => {
+    const { scroll } = scroller({ value: 120 }, 100, () => scroll.cancelAnimation());
+    scroll.smoothScrollTo(90);
+    expect(scroll.currentTarget).toBe(scroll.y);
+  });
+});
 
 test('output that grows the scrollback moves a scrolled-up viewport with it', () => {
   const lines = { value: 100 };

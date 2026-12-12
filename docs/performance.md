@@ -150,3 +150,27 @@ Run `bun run build && bun scripts/bench-footprint.ts` from `packages/ghostty-vt-
 The [benchmark](../packages/ghostty-vt-js/scripts/bench-footprint.ts) starts a fresh Node process for each group of one or ten native terminals. They share one engine per process, with a 120×32 grid and a 1,000-row history target per terminal. Compare each group's loaded engine baseline with its post-GC samples at the prompt, after reading one row and after draining 2,048 styled writes per terminal. The script checks the last line and reports the retained history.
 
 RSS includes Node and the harness. JavaScript heap use and WASM linear memory capacity are separate diagnostics and should not be added to RSS. Repeat runs to assess variation. These samples exclude the DOM, drawing and GPU memory.
+
+### Separate live engine pages from display resources
+
+The report reads [libghostty-vt 1.1 memory usage](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/include/ghostty/vt/terminal.h#L449-L531)
+between phases. It checks that every pane in a group agrees before reporting `perTerminal`. Add primary
+and alternate resident bytes for the page budget. Compressed bytes are already included. Reserved bytes
+include spare pages. Image bytes are separate. These are engine counters inside the WASM allocation.
+
+With the signed 1.1.0 small module, Node 24.22.2 and Bun 1.4.5 on macOS arm64, the one- and ten-pane
+runs gave the following counts. The module reported `compressionSupported: false`.
+
+| Phase | Primary pages per pane | Page bytes per pane | WASM capacity, one pane | WASM capacity, ten panes |
+| --- | ---: | ---: | ---: | ---: |
+| Prompt | 1 | 384 KiB | 1,408 KiB | 4,928 KiB |
+| First row read | 1 | 384 KiB | 1,728 KiB | 7,616 KiB |
+| After burst | 3 | 1,152 KiB | 2,496 KiB | 15,360 KiB |
+
+The empty engine started at 512 KiB. This workload retained 868 history rows per pane at a 1,000-row target
+and never entered the alternate screen. A different grid or workload can change these numbers.
+
+Run `bun scripts/check-scrollback.mjs` from the repository root with Playwright Chromium for the display
+checks. They count backing pixels, frame requests and actual paints, and verify that a retired WebGL context
+is lost when supported. A hidden pane still needs its terminal pages. Browser and GPU allocators decide when
+to return memory to the OS, so a zero-sized surface gives no exact process RSS saving.

@@ -47,6 +47,17 @@ terminal.focus();
 
 `write()` queues output in order. Its optional callback runs after the chunk is parsed. `onData` emits keyboard input and engine-generated terminal responses; route both toward the process.
 
+### Keep a pane mounted while hidden
+
+Use `display: none` on the host or an ancestor, or collapse either host dimension to zero. The terminal
+also suspends painting when the document is hidden. A pane that merely scrolls out of view keeps its renderer.
+You can continue to write, resize and forward PTY replies. A collapsed host keeps its last measured proposal
+or, before its first layout, the grid assigned to the terminal.
+
+Write callbacks and `onWriteParsed` can run while hidden. Wait for `onRender` before reading the newly
+painted viewport. The terminal recreates its surface on reveal, so avoid holding a reference to
+`terminal.renderer` or its canvas across a visibility change. Call `dispose()` to close a pane permanently.
+
 ### Connect raw terminal bytes
 
 For an existing backend that sends terminal bytes over WebSocket, wire the already-created `terminal` when the socket opens:
@@ -249,7 +260,7 @@ lifecycle with `@xterm/headless` 6. Browser operations use Ghostty's selection, 
 
 | Area | Behavior |
 | --- | --- |
-| Output | `write` and `writeln` accept strings and UTF-8 bytes. `onWriteParsed` coalesces parsed writes per animation frame. Read `buffer.active` after readiness and use `onRender` for updated viewport rows. `onBell` and `onTitleChange` report engine effects. |
+| Output | `write` and `writeln` accept strings and UTF-8 bytes. `onWriteParsed` coalesces parsed writes per animation frame or per write drain while hidden. Read `buffer.active` after readiness and use `onRender` for updated viewport rows. `onBell` and `onTitleChange` report engine effects. |
 | Input | `focus`, `blur`, `input` and `paste` are available. Both forms of `input(data, wasUserInput)` send data to `onData`. The default `true` clears selection and returns to live output. `disableStdin` suppresses both input channels, including replies. `onBinary` carries fixed-width mouse packets. SGR mouse and keyboard events use `onData`. For separate reply routing use native `onPtyData`. |
 | Paste | `paste` follows Ghostty's paste protection and bracketed paste mode. Wait for a mode-setting write's callback before pasting. Use the native `allowUnsafePaste` option for a consent prompt. |
 | Selection | `select`, `selectLines`, `selectAll`, `getSelection`, `getSelectionPosition`, `hasSelection`, `clearSelection` and `onSelectionChange`. The end column is exclusive and can equal `cols`. Ghostty formats copied text. |

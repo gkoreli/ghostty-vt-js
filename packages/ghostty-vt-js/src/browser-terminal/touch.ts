@@ -119,9 +119,16 @@ export class TerminalTouch {
     return tapped;
   }
 
-  dispose(): void {
+  suspend(): void {
     clearTimeout(this.tickTimer);
+    this.tickTimer = undefined;
+    this.state = IDLE;
+    this.tapped = false;
     this.stopFling();
+  }
+
+  dispose(): void {
+    this.suspend();
     for (const remove of this.listeners.splice(0)) remove();
   }
 

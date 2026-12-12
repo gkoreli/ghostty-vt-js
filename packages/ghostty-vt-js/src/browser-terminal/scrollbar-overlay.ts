@@ -25,6 +25,7 @@ export class ScrollbarOverlay {
   private visible = false;
   private _opacity = 0;
   private hideTimeout?: number;
+  private fadeFrame?: number;
   private _dragging = false;
   private disposed = false;
 
@@ -47,6 +48,7 @@ export class ScrollbarOverlay {
   show(): void {
     if (this.disposed) return;
     this.clearHideTimeout();
+    this.cancelFade();
 
     if (!this.visible) {
       this.visible = true;
@@ -80,10 +82,23 @@ export class ScrollbarOverlay {
     if (this.visible) this.show();
   }
 
+  /** A hidden surface has no active thumb or drag. The next scroll starts fresh. */
+  suspend(): void {
+    this.clearHideTimeout();
+    this.cancelFade();
+    this.visible = this._dragging = false;
+    this._opacity = 0;
+  }
+
+  private cancelFade(): void {
+    if (this.fadeFrame !== undefined) cancelAnimationFrame(this.fadeFrame);
+    this.fadeFrame = undefined;
+  }
+
   /** Stop timers; further show/hide calls are ignored. */
   dispose(): void {
     this.disposed = true;
-    this.clearHideTimeout();
+    this.suspend();
   }
 
   private clearHideTimeout(): void {
@@ -95,15 +110,17 @@ export class ScrollbarOverlay {
 
   /** Linear fade toward `target` opacity over {@link FADE_DURATION_MS}. */
   private fade(target: 0 | 1): void {
+    this.cancelFade();
     const startTime = Date.now();
     const startOpacity = this._opacity;
     const animate = (): void => {
+      this.fadeFrame = undefined;
       if (this.disposed) return;
       const progress = Math.min((Date.now() - startTime) / FADE_DURATION_MS, 1);
       this._opacity = target === 1 ? progress : startOpacity * (1 - progress);
       this.deps.requestRender(this._opacity);
       if (progress < 1) {
-        requestAnimationFrame(animate);
+        this.fadeFrame = requestAnimationFrame(animate);
       } else if (target === 0) {
         this.visible = false;
         this._opacity = 0;

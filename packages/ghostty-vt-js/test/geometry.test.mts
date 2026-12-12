@@ -132,6 +132,21 @@ test("change signals: reproposal/remeasure return dirtiness, onDecision notifies
 });
 
 // ─── degenerate hosts clamp instead of producing a 0×0 grid ─────────────────
+test("an empty pane keeps its assigned grid until the first fit, then remembers the last measured fit", () => {
+  const { geom, setHost } = make({ host: { width: 0, height: 0 }, cell: cell(8, 16) });
+  geom.applyDecision({ cols: 80, rows: 24 });
+  assert.deepEqual(geom.proposal, { cols: 80, rows: 24 });
+  assert.equal(geom.reproposal(), false);
+  setHost({ width: 800, height: 480 });
+  assert.equal(geom.reproposal(), true);
+  for (const host of [{ width: 0, height: 480 }, { width: 800, height: 0 }]) {
+    setHost(host);
+    assert.equal(geom.reproposal(), false);
+    assert.deepEqual(geom.proposal, { cols: 100, rows: 30 });
+    assert.deepEqual(geom.decided, { cols: 80, rows: 24 });
+  }
+});
+
 test("degenerate input: clamped to minimums on both proposal and decision", () => {
   const { geom } = make({ host: { width: 0, height: 0 }, cell: cell(8, 16) });
   assert.deepEqual(geom.proposal, { cols: 2, rows: 1 }, "collapsed host clamps to minimum");
@@ -199,6 +214,8 @@ test("readHostContentBox: the laid-out content box, whatever transform the host 
       "content-box: the used size is the content box, fractions kept");
     assert.deepEqual(read({ boxSizing: "border-box", width: "720px", height: "480px" }), { width: 720 - 8 - 2, height: 480 - 4 - 2 },
       "border-box: borders and padding both excluded");
+    assert.deepEqual(read({ boxSizing: "content-box", width: "100%", height: "100%" }), { width: 0, height: 0 },
+      "an unlaid-out percentage is not a pixel measurement");
     assert.deepEqual(read({ boxSizing: "content-box", width: "auto", height: "auto" }), { width: 0, height: 0 },
       "a host not laid out as a box reads 0, and the observer decides");
   } finally {
