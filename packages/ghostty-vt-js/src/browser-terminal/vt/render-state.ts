@@ -410,6 +410,31 @@ export class RenderState {
     return this.rowCache[y].cells;
   }
 
+  /**
+   * @internal Copy multi-codepoint cells for a buffer line from the same frame as getRow().
+   * A grid reference would read the live terminal, which can already contain the next write.
+   */
+  getRowGraphemes(y: number): string[] {
+    this.assertAlive();
+    const result: string[] = [];
+    if (!Number.isInteger(y) || y < 0 || y >= this._rows) return result;
+    const iter = this.rebindRowIter();
+    for (let i = 0; i <= y; i++) {
+      if (!this.deps.exports.ghostty_render_state_row_iterator_next(iter)) return result;
+    }
+    const row = this.decodedRow;
+    this.rowReader.read(iter, this._cols, row);
+    for (let x = 0; x < row.columns; x++) {
+      const length = row.graphemeLengths[x];
+      if (length < 2) continue;
+      let text = "";
+      const start = row.graphemeStarts[x];
+      for (let i = 0; i < length; i++) text += String.fromCodePoint(row.graphemeCodepoints[start + i]);
+      result[x] = text;
+    }
+    return result;
+  }
+
   /** Free the WASM render-state handle and any iterator/scratch slots. */
   dispose(): void {
     if (this._disposed) return;
