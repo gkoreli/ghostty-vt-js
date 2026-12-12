@@ -250,6 +250,8 @@ export class WebGl2RendererCore {
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
     this.contextLost = true;
+    // Objects from a lost context are invalid even for deletion after restoration.
+    this.forgetResources();
     this.restorationFailed = false;
     this.contextLossWatchdog.arm();
     this.contextLostCallback?.();
@@ -655,6 +657,10 @@ export class WebGl2RendererCore {
     if (this.rectBuffer) gl.deleteBuffer(this.rectBuffer);
     if (this.glyphBuffer) gl.deleteBuffer(this.glyphBuffer);
     if (this.atlasTexture) gl.deleteTexture(this.atlasTexture);
+    this.forgetResources();
+  }
+
+  private forgetResources(): void {
     this.rectProgram = undefined;
     this.glyphProgram = undefined;
     this.rectVao = undefined;

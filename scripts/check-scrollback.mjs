@@ -13,7 +13,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await page.route("https://terminal.test/**", route => {
     switch (new URL(route.request().url()).pathname) {
-      case "/": return route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="host"></div>' });
+      case "/": return route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="host" style="width:900px;height:480px"></div>' });
       case "/term.js": return route.fulfill({ contentType: "text/javascript", body: js });
       case "/term.wasm": return route.fulfill({ path: pkg + "/wasm/ghostty-vt.wasm" });
       default: return route.abort();
@@ -47,6 +47,26 @@ try {
     await frames(60);
     const idle = draws;
     draws = 0;
+    // Context restoration invalidates the image even on an otherwise unchanged viewport.
+    const extension = gl.getExtension("WEBGL_lose_context");
+    if (extension) {
+      const once = type => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error("Timed out waiting for " + type)), 5000);
+        gl.canvas.addEventListener(type, () => { clearTimeout(timer); resolve(); }, { once: true });
+      });
+      const lost = once("webglcontextlost");
+      extension.loseContext();
+      await lost;
+      await frames(2);
+      const restored = once("webglcontextrestored");
+      extension.restoreContext();
+      await restored;
+      await frames(3);
+      if (!draws || gl.getError() !== gl.NO_ERROR) throw Error("Failed to redraw history after context restoration");
+      draws = 0;
+      await frames(5);
+      if (draws) throw Error("Restored view did not settle");
+    }
     term.select(0, term.getScrollbackLength() - 100, 4);
     await frames(3);
     const selection = draws;
