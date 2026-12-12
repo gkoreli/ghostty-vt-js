@@ -91,7 +91,18 @@ Ghostty's [render-state wrapper](../packages/ghostty-vt-js/src/browser-terminal/
 
 The [viewport scroller](../packages/ghostty-vt-js/src/browser-terminal/viewport-scroller.ts) keeps a fractional position during animation. New wheel input changes the existing destination without restarting the animation. Continuous input therefore steers the motion rather than repeatedly starting it from rest.
 
-When output arrives while a user is reading history, the scroller adjusts both the current position and the active destination by the scrollback growth. That preserves the reading position instead of pulling the viewport toward live output. The browser input path also accepts pixel wheel deltas, preserving trackpad precision. `smoothScrollDuration` controls the behavior; `0` selects instant scrolling.
+While a user reads history, the browser tracks the first visible cell across each write or reflow. It shifts the
+viewport and any smooth-scroll destination by that cell's displacement. If the engine evicts the cell, the view
+clamps to the oldest surviving row. Following live output needs no tracked reference.
+
+The `scrollback` option is a target in physical rows. Zero disables history. A positive target is approximate because
+Ghostty [prunes complete pages](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/include/ghostty/vt/terminal.h#L2349-L2373).
+One write can append a row and evict hundreds. Use `buffer.active.baseY` for the actual history depth and
+`buffer.active.viewportY` for the first visible row, both counted from the oldest row. They coincide at the live
+screen. `terminal.viewportY` measures the distance in the opposite direction and can be fractional.
+Applications promising an exact number of log records need to keep those records at the source.
+
+The browser input path also accepts pixel wheel deltas, preserving trackpad precision. `smoothScrollDuration` controls the behavior; `0` selects instant scrolling.
 
 These are implementation properties, not a measured claim that scrolling is smoother than every competing library.
 

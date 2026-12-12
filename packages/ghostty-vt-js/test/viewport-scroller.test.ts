@@ -20,7 +20,7 @@ test('output that grows the scrollback moves a scrolled-up viewport with it', ()
   const { scroll, reported } = scroller(lines);
   scroll.scrollToLine(40);
   lines.value = 103;
-  scroll.shiftAnchor(3);
+  scroll.reanchor(43);
   expect(scroll.y).toBe(43);
   expect(reported).toEqual([40, 43]);
 });
@@ -29,7 +29,7 @@ test('at the live screen, the viewport stays there', () => {
   const lines = { value: 100 };
   const { scroll, reported } = scroller(lines);
   lines.value = 105;
-  scroll.shiftAnchor(5);
+  scroll.reanchor(5);
   expect(scroll.y).toBe(0);
   expect(reported).toEqual([]);
 });
@@ -39,7 +39,7 @@ test('history erased to nothing (CSI 3 J, a reset) takes the viewport to the liv
   const { scroll, reported } = scroller(lines);
   scroll.scrollToLine(150);
   lines.value = 0;
-  scroll.shiftAnchor(-173);
+  scroll.reanchor(0);
   expect(scroll.y).toBe(0);
   expect(scroll.scrolledUp).toBe(false);
   expect(reported).toEqual([150, 0]);
@@ -50,10 +50,10 @@ test('history shrunk below the viewport takes it to the top of what is left; row
   const { scroll } = scroller(lines);
   scroll.scrollToLine(150);
   lines.value = 120;
-  scroll.shiftAnchor(-80);
+  scroll.reanchor(150);
   expect(scroll.y).toBe(120);
   scroll.scrollToLine(50);
   lines.value = 100;
-  scroll.shiftAnchor(-20);
+  scroll.reanchor(50);
   expect(scroll.y).toBe(50);
 });

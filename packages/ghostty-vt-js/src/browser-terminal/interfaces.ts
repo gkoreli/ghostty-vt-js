@@ -43,7 +43,7 @@ export interface ITerminalOptions {
   cursorBlink?: boolean; // Default: false
   cursorStyle?: 'block' | 'underline' | 'bar';
   theme?: ITheme;
-  scrollback?: number; // Lines of history kept; 0 keeps none. Default: 10000
+  scrollback?: number; // Physical row target. Whole-page eviction can retain fewer or more. 0 disables history. Default 10000.
   fontSize?: number; // Default: 15
   fontFamily?: string; // Default: 'monospace'
   allowTransparency?: boolean;
@@ -266,9 +266,9 @@ export interface IBuffer {
   readonly cursorX: number;
   /** Cursor Y position (0-indexed, relative to viewport) */
   readonly cursorY: number;
-  /** Viewport Y position (scroll offset, 0 = bottom of scrollback) */
+  /** First visible buffer row, counted from the oldest retained row. Equals baseY at the live screen. */
   readonly viewportY: number;
-  /** Base Y position (always 0 for normal buffer, may vary for alternate) */
+  /** First live buffer row, equal to the retained history depth. Zero on the alternate screen. */
   readonly baseY: number;
   /** Total buffer length (rows + scrollback for normal, just rows for alternate) */
   readonly length: number;

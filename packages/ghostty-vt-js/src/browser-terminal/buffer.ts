@@ -19,6 +19,7 @@
  * ```
  */
 
+import { viewportTop } from '../domain/scrollback.ts';
 import { EventEmitter } from './event-emitter.ts';
 import type { GhosttyTerminal } from './ghostty.ts';
 import { CellFlags } from './ghostty.ts';
@@ -140,36 +141,23 @@ export class Buffer implements IBuffer {
   }
 
   get viewportY(): number {
-    // Get viewport offset from Terminal
-    // For now, return 0 (no scrollback navigation implemented yet)
-    return 0;
+    return viewportTop(this.baseY, this.terminal.viewportY);
   }
 
   get baseY(): number {
-    // For normal buffer: 0
-    // For alternate buffer: 0 (alternate has no scrollback)
-    return 0;
+    return this.bufferType === 'normal' ? this.terminal.getScrollbackLength() : 0;
   }
 
   get length(): number {
-    const wasmTerm = this.getWasmTerm();
-    if (!wasmTerm) return 0;
-
-    if (this.bufferType === 'alternate') {
-      // Alternate buffer has no scrollback, just visible rows
-      return wasmTerm.rows;
-    } else {
-      // Normal buffer: scrollback + visible rows
-      const scrollback = wasmTerm.getScrollbackLength();
-      return scrollback + wasmTerm.rows;
-    }
+    const term = this.getWasmTerm();
+    return term ? this.baseY + term.rows : 0;
   }
 
   getLine(y: number): IBufferLine | undefined {
     const wasmTerm = this.getWasmTerm();
     if (!wasmTerm) return undefined;
 
-    const history = this.bufferType === 'normal' ? wasmTerm.getScrollbackLength() : 0;
+    const history = this.baseY;
     if (y < 0 || y >= history + wasmTerm.rows) return undefined;
 
     const inHistory = y < history;
