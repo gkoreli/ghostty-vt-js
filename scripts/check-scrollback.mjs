@@ -1,6 +1,7 @@
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { wasmRoute } from "../packages/ghostty-vt-js/demo/wasm-response.ts";
 
 const pkg = "packages/ghostty-vt-js";
 async function bundle(entry) {
@@ -14,8 +15,58 @@ async function bundle(entry) {
 const js = await bundle("browser-terminal");
 const compat = await bundle("xterm");
 const canvasOnly = await bundle("canvas");
+// Exercise the demo response over a real connection. Playwright request interception would bypass HTTP decoding.
+async function checkDelivery(browser) {
+  const wasm = await Bun.file(pkg + "/wasm/ghostty-vt.wasm").bytes();
+  const respond = wasmRoute(wasm);
+  let requests = 0, encoding, sent;
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    routes: {
+      "/": () => new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } }),
+      "/term.js": () => new Response(js, { headers: { "Content-Type": "text/javascript" } }),
+      "/ghostty-vt.wasm": request => {
+        const response = respond(request);
+        requests++;
+        encoding = response.headers.get("content-encoding");
+        sent = Number(response.headers.get("content-length"));
+        return response;
+      },
+    },
+  });
+  const page = await browser.newPage();
+  try {
+    await page.goto(server.url.href);
+    const result = await page.evaluate(async () => {
+      const { init, getGhostty } = await import("/term.js");
+      let compiles = 0;
+      const compile = WebAssembly.compileStreaming;
+      WebAssembly.compileStreaming = (...args) => { compiles++; return compile(...args); };
+      try {
+        await Promise.all([init(), init()]);
+        const url = new URL("/ghostty-vt.wasm", location.href).href;
+        const [timing] = performance.getEntriesByName(url, "resource");
+        return { compiles, version: getGhostty().version, encoded: timing.encodedBodySize, decoded: timing.decodedBodySize };
+      } finally {
+        WebAssembly.compileStreaming = compile;
+      }
+    });
+    console.log("Chromium WASM delivery", { requests, encoding, sent, ...result });
+    assert.equal(requests, 1);
+    assert.equal(result.compiles, 1);
+    assert.equal(encoding, "br");
+    assert.equal(result.encoded, sent);
+    assert.equal(result.decoded, wasm.length);
+    assert.ok(result.encoded < result.decoded);
+  } finally {
+    await page.close();
+    server.stop(true);
+  }
+}
+
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
+  await checkDelivery(browser);
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));

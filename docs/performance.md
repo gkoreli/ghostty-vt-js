@@ -57,6 +57,16 @@ The 875,305-byte module compresses to 314,287 bytes with gzip level 9 or 245,081
 
 Run `node scripts/bench-startup.mjs` from the repository root with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an existing executable. The [nine samples](benchmarks/startup.json) use one browser, a fresh context and page per measurement, and uncompressed HTTP on loopback with caching disabled. They exclude browser launch, terminal setup and paint. Browser-level compiler caches may persist across contexts.
 
+The [Bun demo route](../packages/ghostty-vt-js/demo/wasm-response.ts) prepares the compressed variants
+once at startup. Bun 1.4.5 produced 272,846 bytes with Brotli quality 9 and 313,731 with `Bun.gzipSync`
+level 9 on macOS arm64. Quality 11 gives the smaller offline size above and takes substantially longer
+to encode. Use it at build time for a static deployment. The signed module is identical after decoding.
+
+`bun scripts/check-scrollback.mjs` exercises the demo route on loopback HTTP. Chromium must report one
+request, one streaming compile and matching encoded and decoded body sizes. This checks HTTP negotiation
+and browser behavior. It cannot tell you which encoding a particular CDN, GitHub Pages or desktop host
+delivers. Check that deployment's response headers and transfer sizes separately.
+
 ## Avoid repeated work in the rendering path
 
 The [GPU frame](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/frame.ts) uses packed typed arrays and a codepoint sidecar rather than constructing one JavaScript object per cell. The [adapter](../packages/ghostty-vt-js/src/browser-terminal/gpu/adapter.ts) reads a shared Ghostty render-state snapshot. This is a data layout intended to reduce object churn in a frequently executed path.

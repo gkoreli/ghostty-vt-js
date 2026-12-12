@@ -21,6 +21,11 @@ cp node_modules/@gkoreli/ghostty-vt-js/wasm/ghostty-vt.wasm public/ghostty-vt.wa
 
 The default fetch URL is `/ghostty-vt.wasm`. For a different location, call `setGhosttyWasmUrl("/assets/ghostty-vt.wasm")` before `init()`. Use the WASM shipped with the same package version; arbitrary upstream binaries may have an incompatible ABI. The artifact is also exposed through the `@gkoreli/ghostty-vt-js/wasm` package export for asset-aware tooling.
 
+Serve the URL with `Content-Type: application/wasm` to enable streaming compilation. If your server or
+CDN negotiates Brotli, return `Content-Encoding: br` and `Vary: Accept-Encoding` for the compressed
+representation and keep the same URL. Browsers decode it automatically. Keep an uncompressed fallback.
+See [the Bun example](../packages/ghostty-vt-js/demo/wasm-response.ts) and [the transfer measurements](performance.md#size-and-start-up).
+
 Give the terminal an explicitly sized host:
 
 ```html

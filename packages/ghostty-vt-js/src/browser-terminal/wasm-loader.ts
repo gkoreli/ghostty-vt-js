@@ -1,24 +1,13 @@
 /**
  * @module browser-terminal/wasm-loader
  *
- * Browser-only WASM loader for the Ghostty terminal emulator binary.
- *
- * In a browser environment the binary cannot be read off disk; we fetch it
- * via a `new URL(..., import.meta.url)` reference so that bundlers (Vite,
- * webpack, esbuild, parcel, etc.) emit the `.wasm` as a static asset and
- * rewrite the URL accordingly. The bytes never get inlined as base64 —
- * that's deliberate (a 1-MB WASM as base64 in the JS bundle is a non-starter).
- *
- * Compilation/instantiation is delegated to the platform-agnostic helpers in
- * `src/wasm/compile.ts`, which the Node-side `terminal-screen-emulator/wasm-loader`
- * also uses.
- *
- * @internal The exported `loadGhosttyWasm()` is consumed by `index.ts`.
+ * Browser fetch and streaming compilation of the signed module. The HTTP stack decodes any
+ * Content-Encoding. Keep the compiled module for this URL and give each independent engine its own memory.
  */
 
 import {
-  compileFromBytes,
-  instantiateModule,
+  compileResponse,
+  ModuleCache,
   type WasmEmulatorInstance,
 } from "../wasm/compile.ts";
 
@@ -46,6 +35,7 @@ export type { WasmEmulatorInstance } from "../wasm/compile.ts";
  * server can point its static route at:
  *   `node_modules/@gkoreli/ghostty-vt-js/wasm/ghostty-vt.wasm`
  */
+const browser = new ModuleCache();
 let wasmUrlOverride: string | URL | null = null;
 const DEFAULT_WASM_URL = "/ghostty-vt.wasm";
 
@@ -69,7 +59,11 @@ export function setGhosttyWasmUrl(url: string | URL | null): void {
  * @throws Error if the fetch fails or the bytes are not a valid WASM.
  */
 export async function loadGhosttyWasm(): Promise<WasmEmulatorInstance> {
-  const url = wasmUrlOverride ?? DEFAULT_WASM_URL;
+  const url = String(wasmUrlOverride ?? DEFAULT_WASM_URL);
+  return browser.instantiate(url, () => fetchAndCompile(url));
+}
+
+async function fetchAndCompile(url: string): Promise<WebAssembly.Module> {
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(
@@ -80,11 +74,5 @@ export async function loadGhosttyWasm(): Promise<WasmEmulatorInstance> {
     );
   }
 
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength === 0) {
-    throw new Error(`ghostty-vt.wasm at ${url} is empty (0 bytes).`);
-  }
-
-  const module = await compileFromBytes(new Uint8Array(buffer));
-  return instantiateModule(module);
+  return compileResponse(response, url);
 }

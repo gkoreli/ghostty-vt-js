@@ -21,17 +21,68 @@ export interface WasmEmulatorInstance {
   version: string;
 }
 
-/** The compiled module, kept per realm: compiling costs tens of milliseconds, instantiating one more costs about one. */
-let compiledModule: WebAssembly.Module | null = null;
-
 /**
- * Compile the module from its bytes, once per realm. `BufferSource` accepts both an `ArrayBuffer` (a browser's
- * `response.arrayBuffer()`) and a `Uint8Array<ArrayBuffer>` (Node's `readFile`).
+ * One compiled module per loader. Share work from the first byte read, even on a concurrent cold start.
+ * Never share instances, linear memory or effect tables. An older rejection cannot evict a replacement.
  */
-export async function compileFromBytes(bytes: BufferSource): Promise<WebAssembly.Module> {
-  if (compiledModule) return compiledModule;
-  compiledModule = await WebAssembly.compile(bytes);
-  return compiledModule;
+export class ModuleCache {
+  private entry?: { key: string; pending: Promise<WebAssembly.Module> };
+
+  compile(key: string, load: () => Promise<WebAssembly.Module>): Promise<WebAssembly.Module> {
+    if (this.entry?.key === key) return this.entry.pending;
+    const pending = load().catch(error => {
+      if (this.entry?.pending === pending) this.reset();
+      throw error;
+    });
+    this.entry = { key, pending };
+    return pending;
+  }
+
+  async instantiate(key: string, load: () => Promise<WebAssembly.Module>): Promise<WasmEmulatorInstance> {
+    const pending = this.compile(key, load);
+    const module = await pending;
+    try {
+      return await instantiateModule(module);
+    } catch (error) {
+      // A well-formed module can still have the wrong ABI. Allow a corrected source at the same URL.
+      if (this.entry?.pending === pending) this.reset();
+      throw error;
+    }
+  }
+
+  reset(): void {
+    this.entry = undefined;
+  }
+}
+
+/** Compile a browser response without forcing a second copy of a streaming body. */
+export async function compileResponse(response: Response, url: string): Promise<WebAssembly.Module> {
+  // Streaming requires exactly application/wasm (no parameters). A data URL is already buffered.
+  // Choose before consuming the response. A bad binary must fail without a second fetch or a cloned body.
+  if (response.headers.get("content-length") === "0") throw new Error(`ghostty-vt.wasm at ${url} is empty (0 bytes).`);
+  if (typeof WebAssembly.compileStreaming === "function" && !url.startsWith("data:") &&
+      response.headers.get("content-type")?.toLowerCase() === "application/wasm") {
+    return WebAssembly.compileStreaming(response);
+  }
+
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength === 0) {
+    throw new Error(`ghostty-vt.wasm at ${url} is empty (0 bytes).`);
+  }
+
+  return WebAssembly.compile(buffer);
+}
+
+const packaged = new ModuleCache();
+
+/** Compile the packaged bytes directly, e.g. in a benchmark. */
+export function compileFromBytes(bytes: BufferSource): Promise<WebAssembly.Module> {
+  return packaged.compile("package", () => WebAssembly.compile(bytes));
+}
+
+/** Read the package file (or preloaded bytes) only on a cache miss. */
+export function instantiatePackaged(read: () => Promise<BufferSource>): Promise<WasmEmulatorInstance> {
+  return packaged.instantiate("package", async () => WebAssembly.compile(await read()));
 }
 
 /**
@@ -70,5 +121,5 @@ export async function instantiateModule(module: WebAssembly.Module): Promise<Was
 
 /** Forget the compiled module, so the next use compiles again (tests that swap the file use it). */
 export function resetWasmCache(): void {
-  compiledModule = null;
+  packaged.reset();
 }

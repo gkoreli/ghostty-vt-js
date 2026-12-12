@@ -1,0 +1,88 @@
+import { expect, test } from "bun:test";
+import { loadGhosttyWasm, setGhosttyWasmUrl } from "../src/browser-terminal/wasm-loader.ts";
+import { instantiateEmulator, preloadEmulatorWasm } from "../src/terminal-screen-emulator/wasm-loader.ts";
+import { ModuleCache, instantiatePackaged, resetWasmCache } from "../src/wasm/compile.ts";
+
+const wasm = await Bun.file(new URL("../wasm/ghostty-vt.wasm", import.meta.url)).bytes();
+const wrongABI = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+
+test("a cold burst shares a read and compile but each instance has its own memory and callback table", async () => {
+  let reads = 0;
+  const read = async () => { reads++; return wasm; };
+  resetWasmCache();
+  try {
+    const instances = await Promise.all(Array.from({ length: 10 }, () => instantiatePackaged(read)));
+    await instantiatePackaged(read);
+    expect(reads).toBe(1);
+    expect(new Set(instances.map(t => t.exports.memory)).size).toBe(10);
+    expect(new Set(instances.map(t => t.exports.__indirect_function_table)).size).toBe(10);
+
+    preloadEmulatorWasm(wrongABI);
+    await expect(instantiateEmulator()).rejects.toThrow(/bindings/);
+    preloadEmulatorWasm(wasm);
+    expect((await instantiateEmulator()).version).toBe(instances[0].version);
+  } finally {
+    resetWasmCache();
+  }
+});
+
+test("a stale rejection cannot remove a replacement, including after reset", async () => {
+  const cache = new ModuleCache();
+  const delayed = Promise.withResolvers<WebAssembly.Module>();
+  const first = cache.instantiate("one", () => delayed.promise);
+  cache.reset();
+  let calls = 0;
+  const load = () => {
+    calls++;
+    return WebAssembly.compile(wasm);
+  };
+  const second = cache.instantiate("one", load);
+  delayed.reject(new Error("old request failed"));
+  await expect(first).rejects.toThrow("old request failed");
+  expect((await second).version).toBe((await cache.instantiate("one", load)).version);
+  expect(calls).toBe(1);
+});
+
+test("URL changes, bad responses and bad ABI retry without duplicate reads or sharing instances", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalStreaming = WebAssembly.compileStreaming;
+  let fetches = 0, streams = 0;
+  const responses = [
+    new Response(null, { status: 404 }),
+    new Response(null, { headers: { "content-length": "0" } }),
+    new Response("broken", { headers: { "content-type": "application/wasm" } }),
+    new Response(wrongABI, { headers: { "content-type": "application/wasm" } }),
+    new Response(wasm, { headers: { "content-type": "application/wasm" } }),
+    new Response(wasm, { headers: { "content-type": "application/octet-stream" } }),
+    new Response(wasm, { headers: { "content-type": "application/wasm; charset=UTF-8" } }),
+    new Response(wasm, { headers: { "content-type": "application/wasm" } }),
+  ];
+  globalThis.fetch = Object.assign(async () => responses[fetches++], { preconnect: originalFetch.preconnect });
+  WebAssembly.compileStreaming = source => {
+    streams++;
+    return originalStreaming(source);
+  };
+  try {
+    setGhosttyWasmUrl("/retry.wasm");
+    await expect(loadGhosttyWasm()).rejects.toThrow(/404/);
+    await expect(loadGhosttyWasm()).rejects.toThrow(/empty/);
+    await expect(loadGhosttyWasm()).rejects.toThrow();
+    await expect(loadGhosttyWasm()).rejects.toThrow(/bindings/);
+    const [a, b] = await Promise.all([loadGhosttyWasm(), loadGhosttyWasm()]);
+    expect(a.exports.memory).not.toBe(b.exports.memory);
+    await loadGhosttyWasm();
+    expect(fetches).toBe(5);
+    expect(streams).toBe(3);
+    for (const name of ["octet-stream", "with-params", "no-streaming"]) {
+      setGhosttyWasmUrl("/" + name + ".wasm");
+      if (name === "no-streaming") Reflect.set(WebAssembly, "compileStreaming", undefined);
+      expect((await loadGhosttyWasm()).version).toBe(a.version);
+    }
+    expect(fetches).toBe(8);
+    expect(streams).toBe(3);
+  } finally {
+    globalThis.fetch = originalFetch;
+    WebAssembly.compileStreaming = originalStreaming;
+    setGhosttyWasmUrl(null);
+  }
+});

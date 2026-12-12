@@ -25,8 +25,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import {
-  compileFromBytes,
-  instantiateModule,
+  instantiatePackaged,
   resetWasmCache,
   type WasmEmulatorInstance,
 } from "../wasm/compile.ts";
@@ -175,7 +174,5 @@ export function preloadEmulatorWasm(bytes: Uint8Array<ArrayBuffer>): void {
  * ```
  */
 export async function instantiateEmulator(): Promise<WasmEmulatorInstance> {
-  const bytes = await readWasmBytes();
-  const module = await compileFromBytes(bytes);
-  return instantiateModule(module);
+  return instantiatePackaged(readWasmBytes);
 }

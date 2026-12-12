@@ -94,6 +94,19 @@ after every call that can grow memory, `ghostty_wasm_alloc`/`free`, opaque handl
 loader says only where the bytes come from (a file for Node and Bun, a URL for the browser). The per-header modules
 (ADR-026 Decision 4) keep their place and their public API, and stop building pointers by hand.
 
+### Loading a shared module
+
+Cache the in-flight read and compilation together. A cold burst of sessions can share one file read or
+fetch while each independently instantiated engine gets its own memory and callback table. Browser
+and packaged sources have separate caches. A changed browser URL or a new preloaded file replaces the
+active entry. Discard a rejected load or failed ABI check only if it still owns that entry.
+
+Use [streaming compilation](https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/compileStreaming_static)
+for HTTP responses with the exact WASM media type. Choose the buffered path before consuming the body
+when streaming is unavailable or the MIME type is unsuitable. Retrying a failed compile by fetching the
+same binary again would hide the original failure and waste bandwidth. [HTTP content negotiation](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3)
+belongs to the server. Keep compression and decompression code out of the browser bundle.
+
 ## Decision 4: The replay is the formatter's reconstruction
 
 `TerminalScreen.replay()` sets `GHOSTTY_FORMATTER_OPT_EXTRAS` to `GHOSTTY_FORMATTER_EXTRAS_ALL` without the palette
