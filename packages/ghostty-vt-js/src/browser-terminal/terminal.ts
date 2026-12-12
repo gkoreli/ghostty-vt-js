@@ -693,6 +693,7 @@ export class Terminal implements ITerminalCore {
       // Create mouse tracking configuration
       const mouseConfig: MouseTrackingConfig = {
         hasMouseTracking: () => this.wasmTerm?.hasMouseTracking() ?? false,
+        mouseShiftCapture: () => this.wasmTerm?.mouseShiftCapture() ?? null,
         // Live handle getter (not a captured reference): reset() recreates
         // the wasm terminal, and the encoder must sync against the current one.
         getTerminalHandle: () => this.wasmTerm?.handle,
@@ -775,7 +776,7 @@ export class Terminal implements ITerminalCore {
             const { width, height } = this.geometry!.metrics;
             return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols, rows: this.rows, topRow: this.topRow() };
           },
-          programTracksMouse: () => this.wasmTerm?.hasMouseTracking() ?? false,
+          mouse: mouseConfig,
           surfacePoint: (clientX, clientY) => this.surfacePoint(clientX, clientY),
           claimedElsewhere: (cssX, cssY) => this.onScrollbar(cssX, cssY),
           scrollRows: (rows) => this.scroller.scrollLines(rows),

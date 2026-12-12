@@ -1,7 +1,7 @@
 /**
  * What a program that asks the terminal about itself hears: tmux, vim and htop ask at startup. The engine encodes
  * every answer; the size and the color scheme come from us (vt/effects.ts, vt/reports.ts), the rest are libghostty-vt
- * 1.0's own defaults, pinned here so an engine release that changes them shows.
+ * 1.1's own defaults, pinned here so an engine release that changes them shows.
  */
 
 import { beforeAll, expect, test } from "bun:test";
@@ -42,6 +42,21 @@ test("the engine answers device attributes, XTVERSION, DECRQM, XTGETTCAP and the
   expect(ask("\x1bP+q524742\x1b\\")).toEqual(["\x1bP1+r524742=38\x1b\\"]);
   expect(ask("\x1b[?u")).toEqual(["\x1b[?0u"]);
   expect(ask("\x05")).toEqual([]);
+});
+
+test("the engine reports modifyOtherKeys through XTQMODKEYS and DECRQSS, including after a reset", () => {
+  const { term, ask } = terminal();
+  const reports = () => [term.modifyOtherKeysState2(), ...ask("\x1b[?4m"), ...ask("\x1bP$q>4m\x1b\\")];
+  expect(reports()).toEqual([false, "\x1b[>4;1m", "\x1bP1$r>4;1m\x1b\\"]);
+  term.write("\x1b[>4;2m");
+  expect(reports()).toEqual([true, "\x1b[>4;2m", "\x1bP1$r>4;2m\x1b\\"]);
+  term.write("\x1b[!p");
+  expect(reports()).toEqual([false, "\x1b[>4;1m", "\x1bP1$r>4;1m\x1b\\"]);
+});
+
+test("the engine answers printer, user-defined key and keyboard status requests", () => {
+  const { ask } = terminal();
+  expect(ask("\x1b[?15n\x1b[?25n\x1b[?26n")).toEqual(["\x1b[?13n", "\x1b[?21n", "\x1b[?27;0n"]);
 });
 
 test("size queries answer with the grid and one cell in pixels, and mode 2048 hears every resize", () => {

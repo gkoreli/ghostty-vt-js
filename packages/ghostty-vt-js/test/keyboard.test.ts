@@ -18,7 +18,7 @@ import {
   type KeyContext,
 } from '../src/browser-terminal/keyboard.ts';
 import { ptyString } from '../src/browser-terminal/encoding.ts';
-import { Key, KeyAction, Mods } from '../src/browser-terminal/types.ts';
+import { Key, KeyAction, KeyEncoderOption, Mods, VtModes } from '../src/browser-terminal/types.ts';
 import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 
 type Held = 'Shift' | 'Control' | 'Alt' | 'Meta' | 'AltGraph' | 'CapsLock';
@@ -152,6 +152,16 @@ describe('what the engine sends', () => {
     expect(send('\x1b[?1h', [press('ArrowUp', 'ArrowUp')])).toEqual(['\x1bOA']);
     expect(send('', [press('ArrowUp', 'ArrowUp')])).toEqual(['\x1b[A']);
     expect(send('\x1b[?1036l', [press('KeyA', 'a', ['Alt'])])).toEqual(['a']);
+  });
+
+  test('mode 9001 is tracked but a host must opt in to Windows records after syncing', () => {
+    const event = press('KeyA', 'a');
+    expect(send('\x1b[?9001h', [event])).toEqual(['a']);
+    expect(terminal.getMode(VtModes.WIN32_INPUT)).toBe(true);
+    const key = keyEventOf(event, KeyAction.PRESS, context())!;
+    encoder.setOption(KeyEncoderOption.WIN32_INPUT, true);
+    expect(ptyString(encoder.encode(key))).toBe('\x1b[65;30;97;1;0;1_');
+    expect(ptyString(encoder.encodeFor(terminal, key))).toBe('a');
   });
 
   test('macOS Option types its character unless it is Alt', () => {

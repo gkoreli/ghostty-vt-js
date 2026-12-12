@@ -27,7 +27,7 @@ import {
   type KeyboardLayout,
   type KeyboardPlatform,
 } from './keyboard.ts';
-import { mouseGoesToProgram } from './pointer.ts';
+import { mouseGoesToProgram, type MouseTracking } from './pointer.ts';
 import type { IKeyEvent } from './interfaces.ts';
 import { KeyAction, Mods, type KeyEvent } from './types.ts';
 import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from './vt/mouse.ts';
@@ -35,9 +35,7 @@ import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } fro
 /**
  * Mouse tracking configuration
  */
-export interface MouseTrackingConfig {
-  /** Check if any mouse tracking mode is enabled (cheap guard for event handlers + preventDefault decisions) */
-  hasMouseTracking: () => boolean;
+export interface MouseTrackingConfig extends MouseTracking {
   /**
    * Get the live wasm terminal handle, or undefined when closed. Used to sync
    * the mouse encoder's tracking mode + format from terminal state
@@ -491,7 +489,7 @@ export class InputHandler {
   }
 
   private tracksMouse(event: MouseEvent): boolean {
-    return mouseGoesToProgram(event, this.options.mouse?.hasMouseTracking() ?? false);
+    return mouseGoesToProgram(event, this.options.mouse);
   }
 
   private handleMouseDown(event: MouseEvent): void {

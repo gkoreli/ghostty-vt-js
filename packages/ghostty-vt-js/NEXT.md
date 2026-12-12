@@ -9,21 +9,16 @@ source of truth for what's wired vs not.
 
 Where work stopped after 1.8.1. Each item points at its section below or its record.
 
-1. **libghostty-vt 1.1.0.** Ghostty signed the `vt-1.1.0` tag on 2026-12-10; `update-wasm.ts --check` reports
-   `{"current":"1.0.2","latest":"1.1.0"}`. The weekly release watch runs on Mondays, so it opens its issue on
-   2026-12-14. Until the move, the README's "latest stable" is out of date. Move by ADR-029: `mise run wasm:update --
-   1.1.0`, then read the release notes and the header diff for new APIs that replace code of ours, as 1.0's paste,
-   search and selection did (ADR-031).
-2. **Make outside reports and pull requests workable.** Move the Chromium checks the ADRs cite into the repository as a
+1. **Make outside reports and pull requests workable.** Move the Chromium checks the ADRs cite into the repository as a
    Playwright suite that never blocks a merge (section 4). Add issue forms: a bug form (browser and OS, package version,
    renderer, steps or bytes to reproduce) and a device form for touch (device, keyboard app, what happened), since the
    device checks of section 4b are left to people who have the devices.
-3. **The headless module (ADR-033, Proposed).** First bring ADR-033 up to what landed since it was written
+2. **The headless module (ADR-033, Proposed).** First bring ADR-033 up to what landed since it was written
    (`src/domain/`, the `Command` of ADR-035) and drop its MCP consumer, which is descoped. Then
    `"sideEffects": false` with a test that bundles a headless-only import and finds no browser code in it, then the
    headless terminal itself.
-4. **A screen-reader mode** (Beyond, below): an ADR first.
-5. **Small fixes** (Beyond, below): the `'webgpu'` backend name; `IBuffer.viewportY` and `baseY`; Shift+click
+3. **A screen-reader mode** (Beyond, below): an ADR first.
+4. **Small fixes** (Beyond, below): the `'webgpu'` backend name; `IBuffer.viewportY` and `baseY`; Shift+click
    extends the selection; every search match highlighted; a byte cap for scrollback; desktop notifications (OSC 9 and
    OSC 777) behind a consent callback.
 

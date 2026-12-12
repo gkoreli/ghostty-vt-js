@@ -6,7 +6,7 @@ A test runner prints `FAIL`, retries, then overwrites it with `PASS`. A person s
 
 Use the [GPU-accelerated browser terminal](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) for interactive work or run the [same engine headlessly](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) to inspect the screen and save snapshots.
 
-Both use Ghostty's signed [libghostty-vt WebAssembly build](https://github.com/ghostty-org/ghostty/tree/vt-1.0.2), unpatched.
+Both use Ghostty's signed [libghostty-vt WebAssembly build](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0), unpatched.
 
 **[Try the live playground →](https://gkoreli.github.io/ghostty-vt-js/)** No install or sign-in required.
 

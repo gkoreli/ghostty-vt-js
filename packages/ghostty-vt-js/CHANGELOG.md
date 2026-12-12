@@ -11,6 +11,20 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Changed
+
+- Updated to Ghostty's signed [libghostty-vt 1.1.0](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/dist/doxygen/pages/release-notes.md).
+  The engine now answers modifyOtherKeys and more device status queries. Triple-click preserves indentation.
+  The HTML formatter neutralizes unsafe link targets and percent-encodes non-ASCII bytes in links.
+- Shift continues to select text locally unless a program enables mouse tracking and requests shifted events with
+  XTSHIFTESCAPE (`CSI > 1 s`). `CSI > 0 s` restores local Shift selection.
+
+### Added
+
+- `VtTerminal.mouseShiftCapture()` and `VtTerminal.modifyOtherKeysState2()` read the engine's input settings.
+  `VtModes.WIN32_INPUT` reports mode 9001. Hosts that need Windows key records can set `KeyEncoderOption.WIN32_INPUT`
+  after `setoptFromTerminal()` and before `encode()`. The browser keeps normal VT input by default.
+
 ## [1.8.1] - 2026-12-08
 
 `scrollToLine` counts rows as its documentation, xterm.js and the rest of the selection API do. The change breaks a

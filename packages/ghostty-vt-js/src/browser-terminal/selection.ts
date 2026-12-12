@@ -3,8 +3,8 @@
  * and copy takes the formatter's text and HTML. Nothing here keeps a selection of its own: the engine holds it as
  * tracked state (`src/wasm/selection.ts`), and every read asks the engine.
  *
- * - A primary press, drag and release go to Ghostty's selection gesture, unless the program reports the mouse and
- *   Shift is not held (`pointer.ts`). A drag that reaches the grid's edge scrolls the displayed viewport a row every
+ * - A primary press, drag and release go to Ghostty's selection gesture, unless the program tracks that event
+ *   (`pointer.ts`). A drag that reaches the grid's edge scrolls the displayed viewport a row every
  *   15 ms (`guides/selection.md`, "Dragging past the edge") and continues.
  * - The gesture measures positions in surface units where a cell is a whole number of units (see `surface`).
  * - A touch's long press selects the word under it, and the finger extends it by word (ADR-034 decision 4); the touch
@@ -20,7 +20,7 @@ import { sameRange, type ScreenCell, type ScreenRange } from '../domain/screen-r
 import { rangeHtml, rangeText } from '../wasm/formatter.ts';
 import { SelectionGesture, selectAll, setTerminalSelection, terminalSelection, type SurfaceGeometry, type SurfacePoint } from '../wasm/selection.ts';
 import { systemClipboard, writeToClipboard } from './clipboard.ts';
-import { mouseGoesToProgram } from './pointer.ts';
+import { mouseGoesToProgram, type MouseTracking } from './pointer.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 
 /** The grid as it is drawn: its origin in the canvas and one cell in CSS px, its size, and the screen row at its top. */
@@ -40,8 +40,7 @@ export interface SelectionHost {
   /** The engine terminal, or null before it exists. */
   terminal(): number | null;
   layout(): GridLayout;
-  /** Whether the program reports the mouse. */
-  programTracksMouse(): boolean;
+  readonly mouse: MouseTracking;
   /**
    * Where a point on screen (a pointer event's clientX/clientY) is on the surface, in the CSS pixels the layout is in,
    * whatever transform the page draws the terminal under (`TerminalGeometry.surfacePoint`).
@@ -232,7 +231,7 @@ export class TerminalSelection implements SelectionSource {
     const { x, y } = this.position(event);
     if (this.host.claimedElsewhere(x, y)) return;
     const gesture = this.gestureFor(terminal);
-    if (mouseGoesToProgram(event, this.host.programTracksMouse())) {
+    if (mouseGoesToProgram(event, this.host.mouse)) {
       // The program handles the press; Ghostty clears the selection and forgets the click sequence.
       gesture.reset(terminal);
       this.select(null);

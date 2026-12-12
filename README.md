@@ -8,7 +8,7 @@ A test runner prints `FAIL`, retries, then overwrites it with `PASS`. A person s
 
 Use the [GPU-accelerated browser terminal](docs/getting-started.md#browser-quickstart) for interactive work or run the [same engine headlessly](docs/getting-started.md#headless-terminal) to inspect the screen and save snapshots.
 
-Both use Ghostty's signed [libghostty-vt WebAssembly build](https://github.com/ghostty-org/ghostty/tree/vt-1.0.2), unpatched.
+Both use Ghostty's signed [libghostty-vt WebAssembly build](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0), unpatched.
 
 [Try it live](https://gkoreli.github.io/ghostty-vt-js/) · [Get started](docs/getting-started.md) · [Why it's fast](docs/performance.md) · [Compare](docs/comparison.md) · [Develop](docs/development.md)
 
@@ -82,7 +82,7 @@ Prebuilt WASM and TypeScript declarations included. No Zig or Ghostty desktop in
 
 | | ghostty-vt-js | coder/ghostty-web | xterm.js |
 |---|---|---|---|
-| Terminal engine | Ghostty's [libghostty-vt 1.0.2](https://github.com/ghostty-org/ghostty/tree/vt-1.0.2) (2026-11-24) | Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (2025-12-01), from before libghostty-vt 1.0 | Its own, in TypeScript |
+| Terminal engine | Ghostty's [libghostty-vt 1.1.0](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0) (2026-12-10) | Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (2025-12-01), from before libghostty-vt 1.0 | Its own, in TypeScript |
 | Where the engine comes from | Ghostty's signed WebAssembly release, unpatched, checked against its signature and checksum | Built from Ghostty's source with Zig and a custom API patch | — |
 | A new engine release | `mise run wasm:update`: verify it, regenerate the bindings from it, run the tests | Rebuild from source and carry the patch forward | — |
 | Rendering | WebGL2 with a glyph atlas and instanced drawing; Canvas 2D fallback; ligatures in both | Canvas 2D | DOM; WebGL2 addon |

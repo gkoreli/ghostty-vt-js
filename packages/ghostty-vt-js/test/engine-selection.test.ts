@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { Ghostty, type Terminal } from "../src/browser-terminal/ghostty.ts";
 import { ptyString } from "../src/browser-terminal/encoding.ts";
+import { mouseGoesToProgram } from "../src/browser-terminal/pointer.ts";
 import { installEffects } from "../src/browser-terminal/vt/effects.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 import { rangeHtml, rangeText } from "../src/wasm/formatter.ts";
@@ -79,8 +80,34 @@ test("copy text is Ghostty's: soft wraps joined, trailing blanks dropped, wide c
   term.free();
 });
 
+test("the HTML formatter neutralizes script links and percent-encodes UTF-8 in allowed links", () => {
+  const term = terminal("\x1b]8;;javascript:example\x07bad\x1b]8;;\x07\x1b]8;;https://example.org/über\x07good\x1b]8;;\x07");
+  const html = rangeHtml(ghostty.exports, term.handle, range(0, 0, 6, 0));
+  expect(html).toContain('<a href="#">bad</a>');
+  expect(html).toContain('<a href="https://example.org/%C3%BCber">good</a>');
+  term.free();
+});
+
+test("Shift selects locally unless a tracking program requests capture with XTSHIFTESCAPE", () => {
+  const term = terminal("\x1b[?1000h");
+  const routes = () => [false, true].map((shiftKey) => mouseGoesToProgram({ shiftKey }, term));
+  expect(term.mouseShiftCapture()).toBeNull();
+  expect(routes()).toEqual([true, false]);
+  term.write("\x1b[>1s");
+  expect(routes()).toEqual([true, true]);
+  term.write("\x1b[?1000l");
+  expect(routes()).toEqual([false, false]);
+  term.write("\x1b[?1000h\x1b[>0s");
+  expect(term.mouseShiftCapture()).toBe(false);
+  expect(routes()).toEqual([true, false]);
+  term.write("\x1b[>1s\x1bc\x1b[?1000h");
+  expect(term.mouseShiftCapture()).toBeNull();
+  expect(routes()).toEqual([true, false]);
+  term.free();
+});
+
 test("Ghostty's gesture: a drag selects by cell, a double press the word, a triple press the line", () => {
-  const term = terminal("hello world\r\nsecond line", 20, 4);
+  const term = terminal("  hey world\r\nsecond line", 20, 4);
   const ex = ghostty.exports;
   const gesture = new SelectionGesture(ex);
   const geometry = { columns: 20, cellWidth: 10, height: 40 };
@@ -90,7 +117,7 @@ test("Ghostty's gesture: a drag selects by cell, a double press the word, a trip
 
   expect(gesture.press(term.handle, cell(0, 0), at(0, 0), 1_000_000_000n, repeat)).toBeNull();
   const dragged = gesture.drag(term.handle, cell(4, 0), { x: 4 * 10 + 8, y: 5 }, geometry, false)!;
-  expect([dragged, rangeText(ex, term.handle, dragged), gesture.dragged(term.handle), gesture.autoscroll(term.handle)]).toEqual([range(0, 0, 4, 0), "hello", true, "none"]);
+  expect([dragged, rangeText(ex, term.handle, dragged), gesture.dragged(term.handle), gesture.autoscroll(term.handle)]).toEqual([range(0, 0, 4, 0), "  hey", true, "none"]);
   gesture.release(term.handle, cell(4, 0));
 
   // Two presses 100 ms apart on "world": the second selects the word; a third, the line.
@@ -99,7 +126,7 @@ test("Ghostty's gesture: a drag selects by cell, a double press the word, a trip
   const word = gesture.press(term.handle, cell(7, 0), at(7, 0), 3_100_000_000n, repeat)!;
   gesture.release(term.handle, cell(7, 0));
   const line = gesture.press(term.handle, cell(7, 0), at(7, 0), 3_200_000_000n, repeat)!;
-  expect([rangeText(ex, term.handle, word), rangeText(ex, term.handle, line)]).toEqual(["world", "hello world"]);
+  expect([rangeText(ex, term.handle, word), rangeText(ex, term.handle, line)]).toEqual(["world", "  hey world"]);
   gesture.release(term.handle, cell(7, 0));
 
   // A press long after starts over; dragging above the grid wants the viewport scrolled up.
