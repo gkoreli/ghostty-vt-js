@@ -80,6 +80,7 @@ export class GpuRenderer implements ITerminalRenderer {
   private visualDirty = true;
   private fontDirty = false;
   private lastViewportY = 0;
+  private lastScrollbackLength = 0;
   private lastScrollbarOpacity = -1;
   private geometryKey = '';
   private ligatures: LigatureSequences;
@@ -130,15 +131,6 @@ export class GpuRenderer implements ITerminalRenderer {
     const scrollbackLength = scrollbackProvider?.getScrollbackLength() ?? 0;
     const scrolledRows = Math.floor(viewportY);
 
-    if (scrolledRows > 0) {
-      terminal.scrollViewportRow(Math.max(0, scrollbackLength - scrolledRows));
-    }
-    try {
-      renderState.updateInto(terminal.handle, this.frame);
-    } finally {
-      if (scrolledRows > 0) terminal.scrollViewportBottom();
-    }
-
     // The engine's selection, its rows counted from the frame's first row: screen row scrollback - scrolled rows.
     const selection = rangeFrom(this.selectionSource?.current() ?? null, scrollbackLength - scrolledRows);
     if (!sameRange(this.frame.selection, selection)) {
@@ -152,6 +144,23 @@ export class GpuRenderer implements ITerminalRenderer {
     if (scrollbarOpacity !== this.lastScrollbarOpacity) {
       this.visualDirty = true;
       this.lastScrollbarOpacity = scrollbarOpacity;
+    }
+
+    // Switching Ghostty to a history row and back dirties both snapshots. Check the live
+    // state first when the user is holding still, before our own scroll can create damage.
+    if (scrolledRows > 0 && !forceAll && !this.visualDirty && scrollbackLength === this.lastScrollbackLength) {
+      renderState.updateInto(terminal.handle, this.frame);
+      if (this.core.canReuseFrame(this.frame)) return;
+    }
+    this.lastScrollbackLength = scrollbackLength;
+
+    if (scrolledRows > 0) {
+      terminal.scrollViewportRow(Math.max(0, scrollbackLength - scrolledRows));
+    }
+    try {
+      renderState.updateInto(terminal.handle, this.frame);
+    } finally {
+      if (scrolledRows > 0) terminal.scrollViewportBottom();
     }
 
     try {

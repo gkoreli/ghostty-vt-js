@@ -250,6 +250,8 @@ export class WebGl2RendererCore {
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
     this.contextLost = true;
+    // Objects from a lost context are invalid even for deletion after restoration.
+    this.forgetResources();
     this.restorationFailed = false;
     this.contextLossWatchdog.arm();
     this.contextLostCallback?.();
@@ -332,6 +334,11 @@ export class WebGl2RendererCore {
     this.restoreNeedsFrame = true;
   }
 
+  /** Whether the last GPU image is still usable when the view itself hasn't changed. */
+  canReuseFrame(frame: GpuFrame): boolean {
+    return this.contextAvailable && !this.restoreNeedsFrame && !frame.fullRedraw && !frame.dirtyRows.some(Boolean);
+  }
+
   render(frame: GpuFrame, view: GpuRenderView, force: boolean = false): boolean {
     this.assertLive();
     if (this.contextLost) return false;
@@ -346,7 +353,7 @@ export class WebGl2RendererCore {
         return false;
       }
     }
-    if (!force && !this.restoreNeedsFrame && !frame.fullRedraw && !frame.dirtyRows.some(Boolean)) {
+    if (!force && this.canReuseFrame(frame)) {
       return false;
     }
 
@@ -650,6 +657,10 @@ export class WebGl2RendererCore {
     if (this.rectBuffer) gl.deleteBuffer(this.rectBuffer);
     if (this.glyphBuffer) gl.deleteBuffer(this.glyphBuffer);
     if (this.atlasTexture) gl.deleteTexture(this.atlasTexture);
+    this.forgetResources();
+  }
+
+  private forgetResources(): void {
     this.rectProgram = undefined;
     this.glyphProgram = undefined;
     this.rectVao = undefined;

@@ -199,3 +199,34 @@ test('indexed palette colors agree across typed and Canvas extraction', async ()
 });
 
 
+
+test('native dirty iteration keeps sparse row indices and fills a fresh frame on a clean screen', async () => {
+  const terminal = (await makeGhostty()).createTerminal({ cols: 12, rows: 8, maxScrollback: 0 });
+  try {
+    const state = terminal.renderState;
+    const frame = new GpuFrame();
+    terminal.write('A\x1b[4;1H漢\x1b[8;1HZ');
+    state.updateInto(terminal.handle, frame);
+    state.clearDirty();
+
+    terminal.write('\x1b[2;1HB\x1b[7;1He\u0301\x1b[8;2H');
+    assert.equal(state.updateInto(terminal.handle, frame), RenderStateDirty.PARTIAL);
+    assert.equal(frame.dirtyRows[1], 1);
+    assert.equal(frame.dirtyRows[3], 0);
+    assert.equal(frame.dirtyRows[6], 1);
+    assert.equal(frame.cellText(12), 'B');
+    assert.equal(frame.cellText(3 * 12), '漢');
+    assert.equal(frame.cellText(6 * 12), 'e\u0301');
+
+    state.clearDirty();
+    assert.equal(state.updateInto(terminal.handle, frame), RenderStateDirty.NONE);
+    assert.ok(!frame.dirtyRows.some(Boolean));
+    const replacement = new GpuFrame();
+    state.updateInto(terminal.handle, replacement);
+    assert.equal(replacement.fullRedraw, true);
+    assert.deepEqual(replacement.codepoints, frame.codepoints);
+    assert.equal(replacement.cellText(6 * 12), 'e\u0301');
+  } finally {
+    terminal.dispose();
+  }
+});

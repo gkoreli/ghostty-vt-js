@@ -655,8 +655,7 @@ export class Terminal {
   /**
    * End a render frame. Clears the global + per-row dirty flags.
    *
-   * Mirrors `ghostty_render_state_set(state, DIRTY, &NONE)` plus a per-row
-   * iterator walk that clears `GHOSTTY_RENDER_STATE_ROW_OPTION_DIRTY`.
+   * Mirrors `ghostty_render_state_clean(state)` for a fully consumed frame.
    */
   endFrame(): void {
     if (!this._renderState) return;

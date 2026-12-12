@@ -75,6 +75,10 @@ This measures copying the engine's render state into the renderer's frame data. 
 
 The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts) caches rasterized glyphs. The [WebGL2 renderer](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/webgl2-renderer.ts) draws rectangles and glyphs with instanced draw calls and skips GPU drawing when the frame has no dirty rows and no forced redraw. A change may still require rebuilding and drawing the visible frame; this is not a promise of per-cell incremental GPU uploads.
 
+When you stop scrolling, the WebGL2 adapter checks for changes **before** asking Ghostty to move its viewport into history. Visiting a historical row and returning to the live screen would itself mark the frame for redraw. For partial changes the adapter reads only the rows Ghostty reports through `ghostty_render_state_row_iterator_next_dirty`. A complete frame is acknowledged with `ghostty_render_state_clean`.
+
+Run `bun scripts/check-scrollback.mjs` with Playwright Chromium. After scrolling up 100 rows and letting the scrollbar fade, it checks for zero instanced draw calls over 60 browser frames with cursor blinking disabled. It also checks that selecting text, changing a visible row and returning to the bottom trigger draws. The browser still runs the frame callback and checks the engine for changes.
+
 Canvas 2D remains available. `auto` chooses WebGL2 when context acquisition succeeds; it falls back at acquisition time when WebGL2 is unavailable. Runtime renderer failures are reported to the host, rather than silently promising that every GPU failure recovers automatically.
 
 ## Keep output ordered and give other work a turn
