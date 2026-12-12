@@ -9,6 +9,13 @@ This Bun monorepo publishes two independent npm packages:
 
 Do not move application authentication, authorization, process policy, or product UI into the VT package.
 
+## Keep the native API uncompromised
+
+In review, ask **would we want this exact behavior if the xterm.js adapter disappeared tomorrow?**
+Describe and test the independent terminal use case for a native change. Keep compatibility-only
+translations in the optional adapter. Native features can ship without an xterm.js equivalent.
+See [the rationale and review examples](docs/architecture.md#keep-the-native-api-uncompromised).
+
 ## A public repository
 
 Everything here is public: files, commit messages, pull request descriptions and release notes. Write about the

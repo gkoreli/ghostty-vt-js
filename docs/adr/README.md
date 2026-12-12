@@ -21,5 +21,6 @@
 | [034](034-touch-by-the-platforms-gestures.md) | Accepted | Touch by the platforms' gestures, on the terminal's rules |
 | [035](035-shell-integration-from-the-engines-prompt-marks.md) | Accepted | Shell integration from the engine's prompt marks |
 | [036](036-ligatures-by-joined-runs.md) | Accepted | Ligatures by joined runs, shaped by the browser |
+| [037](037-terminal-documents-and-xterm-migration.md) | Proposed | Give commands stable identities, expose explicit history and test a narrow xterm.js migration path |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.

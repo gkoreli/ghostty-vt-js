@@ -28,16 +28,20 @@ export { setGhosttyWasmUrl };
 
 // Module-level Ghostty instance, populated by `init()`.
 let ghosttyInstance: Ghostty | null = null;
+let initializing: Promise<void> | undefined;
 
 /**
  * Initialize the library — loads `ghostty-vt.wasm` and caches a {@link Ghostty}.
  *
- * Idempotent. Repeated calls return immediately if already initialized.
+ * Concurrent panes share one load. A failure allows another attempt, including after changing the WASM URL.
  */
-export async function init(): Promise<void> {
-  if (ghosttyInstance) return;
-  const inst = await loadGhosttyWasm();
-  ghosttyInstance = Ghostty.fromInstance({ exports: inst.exports });
+export function init(): Promise<void> {
+  return initializing ??= loadGhosttyWasm()
+    .then(({ exports }) => { ghosttyInstance = Ghostty.fromInstance({ exports }); })
+    .catch((error) => {
+      initializing = undefined;
+      throw error;
+    });
 }
 
 /**
@@ -55,7 +59,7 @@ export function getGhostty(): Ghostty {
 }
 
 // ─── High-level Terminal class (xterm.js-style) ──────────────────────────────
-export { Terminal } from './terminal.ts';
+export { Terminal, type PtyData } from './terminal.ts';
 
 // ─── xterm.js-compatible interfaces ──────────────────────────────────────────
 export type {
@@ -120,6 +124,7 @@ export type { ProgressState, TerminalProgress } from './vt/progress.ts';
 export type { AllowClipboardWrite, ClipboardWriteRequest } from './clipboard.ts';
 export type { ScreenCell, ScreenRange } from '../domain/screen-range.ts';
 export type { Command, PromptKind, ShellStep } from '../domain/shell.ts';
+export type { CommandHistory, CommandId, CommandIndexOptions, IndexedCommand, RunningCommand } from '../domain/command-index.ts';
 export { PROGRAMMING_LIGATURES } from '../domain/ligatures.ts';
 export type { ClipboardContent } from './vt/clipboard.ts';
 

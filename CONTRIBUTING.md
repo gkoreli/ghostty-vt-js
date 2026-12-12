@@ -16,6 +16,7 @@ mise run check
 ## Requirements
 
 - Keep `@gkoreli/ghostty-vt-js` independent of application policy and MCP dependencies.
+- [Keep the native API uncompromised](docs/architecture.md#keep-the-native-api-uncompromised). For a migration request, explain which behavior serves native users and which belongs in the adapter.
 - Keep `@gkoreli/ghostty-mcp` macOS-specific and thin; reusable terminal behavior belongs in the VT package.
 - Add tests for behavioral changes.
 - Preserve third-party source headers and update `THIRD_PARTY_NOTICES.md` when adding derived or redistributed code.

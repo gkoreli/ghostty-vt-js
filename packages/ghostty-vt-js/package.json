@@ -4,6 +4,14 @@
   "description": "A programmable terminal runtime for humans and agents, powered by Ghostty. WebGL2 rendering, headless screens and reconnectable PTY sessions for JavaScript and React.",
   "type": "module",
   "exports": {
+    ".": {
+      "types": "./dist/browser-terminal/index.d.ts",
+      "import": "./dist/browser-terminal/index.js"
+    },
+    "./xterm": {
+      "types": "./dist/xterm/index.d.ts",
+      "import": "./dist/xterm/index.js"
+    },
     "./terminal-screen-emulator": {
       "types": "./dist/terminal-screen-emulator/index.d.ts",
       "import": "./dist/terminal-screen-emulator/index.js"

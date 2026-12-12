@@ -11,6 +11,17 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- The package root exposes the native browser terminal. Existing `/browser-terminal` imports share the same
+  constructor and engine. Concurrent calls to `init()` share one load and can retry after failure.
+- Opt into a bounded index of shell-reported command outcomes with `terminal.trackCommands()`. Command identity
+  survives scrolling and reflow within one observation. Reset, replay and restore end the observation.
+- `onPtyData` distinguishes engine replies from keyboard, paste, mouse and focus events. Forward this stream or
+  `onData` once per PTY to avoid duplicate writes.
+- The optional `/xterm` adapter supports [simple standalone embeds](../../docs/getting-started.md#migrating-a-standalone-xtermjs-embed).
+  It has asynchronous readiness, a bounded startup queue and explicit fit. It does not support arbitrary xterm addons.
+
 ## [1.9.1] - 2026-12-11
 
 ### Fixed

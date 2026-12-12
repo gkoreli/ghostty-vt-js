@@ -22,6 +22,8 @@ On [four 8 MiB workloads](https://github.com/gkoreli/ghostty-vt-js/blob/main/doc
 
 ## Pick an entry point
 
+Start browser apps with `import { init, Terminal } from "@gkoreli/ghostty-vt-js"`. The existing `/browser-terminal` path resolves to the same module. An [optional migration adapter](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#migrating-a-standalone-xtermjs-embed) lives at `/xterm` for simple standalone embeds.
+
 - [Browser terminal](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) for keyboard input, selection, search, WebGL2 and Canvas.
 - [Headless screen](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) for reading an interactive CLI as text, HTML or ANSI.
 - [React and session host](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) for joining a shared PTY from several tabs.
@@ -64,6 +66,25 @@ Create a `TerminalSessionHost` for each running PTY and pass its output to `host
 The React component negotiates the grid and asks for a Ghostty snapshot. A matching engine can restore hidden state such as a saved cursor or an unfinished escape sequence. Other clients can receive a VT replay. Your application controls process lifetime, permissions and session lookup.
 
 [Wire up a PTY and React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) · [Explore the protocol](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/src/protocol/index.ts)
+
+## Find the last failed command
+
+An open browser terminal can keep a bounded history of OSC 133 commands, independently of its scrollback. Start tracking once per continuous observation, after the terminal is attached.
+
+```ts
+const commands = terminal.trackCommands({ sessionId, epoch: crypto.randomUUID(), capacity: 100 });
+
+terminal.onCommandEnd(() => {
+  const failure = commands.last({ outcome: "failed" });
+  if (failure) console.log(failure.id, failure.exitCode);
+});
+```
+
+Each observed output start gets an ID with the session, epoch and a one-based ordinal. `commands.running` exposes the current command. `commands.get(id)` resolves a past command until it expires. Identical command lines, scrolling and reflow cannot change the ID. A missing status is unknown. A new start without the preceding end records an interruption.
+
+The index keeps no output. Its `output.kind` is `"unavailable"` because a shell step alone cannot prove which text belongs to it. Command lines and errors are omitted by default. To retain these untrusted fields, pass a positive `maxTextLength` in UTF-16 code units per field. Oversized fields are omitted. Existing `onCommandEnd` events are unchanged.
+
+Use a fresh epoch every time. The IDs are local to one observation and do not travel in a terminal snapshot. A reset, a successful snapshot restore, a session replay, `commands.dispose()` or terminal disposal clears the index. Start a new observation after a gap. Shells without OSC 133 produce no records.
 
 ## What you get
 
