@@ -139,11 +139,9 @@ export interface TerminalScreenConfig {
   rows?: number;
 
   /**
-   * Maximum number of lines retained in the scrollback buffer.
-   *
-   * When content scrolls off the top of the visible area, it's preserved
-   * in the scrollback buffer up to this limit. Set to 0 to disable
-   * scrollback entirely (only the visible screen is retained).
+   * Target number of physical history rows. Zero disables history. The engine evicts whole pages at a
+   * time, so the actual depth can be smaller or larger. Applications needing an exact number of log
+   * records should retain those records at the source.
    *
    * @default 0
    */

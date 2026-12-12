@@ -22,12 +22,10 @@
  *
  * ## Write anchoring
  *
- * When new output pushes lines into scrollback while the user is scrolled
- * up, the viewport must shift by the same delta or the content they're
- * reading visually jumps. `shiftAnchor()` applies that correction to the
- * position AND any in-flight animation's target/origin (otherwise the
- * animation would unwind the correction and snap to the bottom). See
- * coder/ghostty-web#150 for the original bug this fixes.
+ * A write can add a row and prune an entire page. The caller tracks the
+ * first visible cell and gives `reanchor()` its new distance from live.
+ * Shift an in-flight animation by the same displacement so it does not
+ * undo the correction. See coder/ghostty-web#150.
  */
 
 /** Dependencies injected by {@link Terminal} — kept as closures so the scroller owns no Terminal reference. */
@@ -120,23 +118,19 @@ export class ViewportScroller {
     this.animate();
   }
 
-  /**
-   * Follow the scrollback after a write while scrolled up. When output grew it by `delta` lines, the position (and any
-   * in-flight animation's target) moves up by as much, so the content the user is reading stays put. When it shrank,
-   * erased or pruned from the top (`CSI 3 J`, a reset), the rows still in it keep their place, and a viewport above
-   * what is left goes to the top of it, or to the live screen when nothing is left: Ghostty's `fixupViewport`
-   * (`src/terminal/PageList.zig` 4147-4186).
-   */
-  shiftAnchor(delta: number): void {
+  /** Restore a tracked row after output or reflow, shifting any in-flight animation by the actual displacement. */
+  reanchor(distance: number): void {
     if (this._y === 0) return;
-    const maxScroll = this.deps.getScrollbackLength();
-    const grown = Math.max(0, delta);
-    const y = Math.min(maxScroll, this._y + grown);
-    const target = Math.min(maxScroll, this.targetY + grown);
-    if (y === this._y && target === this.targetY) return;
-    this._y = y;
-    if (this.animationFrame !== undefined) this.targetY = target;
-    this.deps.onScroll(Math.floor(this._y));
+    const max = this.deps.getScrollbackLength();
+    const next = Math.max(0, Math.min(max, distance));
+    const delta = next - this._y;
+    if (this.animationFrame !== undefined) {
+      if (next === 0) this.cancelAnimation();
+      else this.targetY = Math.max(0, Math.min(max, this.targetY + delta));
+    }
+    if (delta === 0) return;
+    this._y = next;
+    this.deps.onScroll(Math.floor(next));
   }
 
   /** True when the viewport is scrolled up into history. */

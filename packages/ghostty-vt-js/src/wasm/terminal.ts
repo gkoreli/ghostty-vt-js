@@ -1,8 +1,8 @@
 /**
  * @module wasm/terminal
  *
- * The one way a libghostty-vt terminal is made, shared by the headless screen emulator and the browser terminal, so a
- * scrollback setting means the same lines in both, and text takes the same cells in both.
+ * The one way a libghostty-vt terminal is made, shared by the headless screen emulator and the browser terminal, so both
+ * use the same scrollback policy and measure text the same way.
  */
 import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
@@ -21,12 +21,14 @@ export const DEFAULT_GRAPHEME_WIDTH_METHOD: GraphemeWidthMethod = "unicode";
 const NO_BYTE_LIMIT = 0xffff_ffff;
 
 /**
- * Create a terminal of `columns` × `rows` that keeps `scrollbackLines` lines of history, and none for 0.
+ * Create a terminal of `columns` × `rows` with a `scrollbackLines` physical row target. Zero disables history.
  *
  * libghostty-vt has two scrollback limits, and "the first-reached limit is used first" (`terminal.h`,
  * `GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES`). Its byte limit defaults to 10,000 bytes, a single page in practice,
  * which ended an 80-column terminal's history at about 800 lines whatever line limit was set. So a line count lifts the
- * byte limit and the lines decide; 0 sets the byte limit to 0, which "disables scrollback".
+ * byte limit. Zero disables scrollback. A positive target is an estimate. The engine evicts whole pages, so a write
+ * may add one row and remove hundreds. Read SCROLLBACK_ROWS for current depth. Never infer positions or the number
+ * of rows appended from a change in depth.
  *
  * @throws {GhosttyError} If the terminal cannot be created or an option is refused; no terminal is left behind.
  */
@@ -64,7 +66,7 @@ export function measureText(exports: GhosttyExports, terminal: number, widths: G
 }
 
 /**
- * Keep `scrollbackLines` lines of history, and none for 0, by the rule {@link newTerminal} explains. Also for a
+ * Apply the scrollback target described by {@link newTerminal}. Also for a
  * terminal restored from a snapshot, which comes with the limits of the terminal that made it.
  *
  * @throws {GhosttyError} If an option is refused.

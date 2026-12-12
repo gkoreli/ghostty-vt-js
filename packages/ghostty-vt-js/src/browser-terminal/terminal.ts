@@ -43,6 +43,8 @@ function ligaturesOf(option: boolean | readonly string[] | undefined): LigatureS
   return ligatureSequences(option);
 }
 import { nextCommand, NO_COMMAND, type Command, type CommandState, type ShellStep } from '../domain/shell.ts';
+import { distanceFromLive, viewportTop } from '../domain/scrollback.ts';
+import { trackRow } from '../wasm/tracked-row.ts';
 import { cursorAtPrompt, promptJump } from '../wasm/prompts.ts';
 import { selectOutput } from '../wasm/selection.ts';
 import { scrollbarPartAt, scrollbarShape, scrolledRowsAfterDrag, scrolledRowsAtTrack, type ScrollbarShape } from '../domain/scrollbar.ts';
@@ -976,6 +978,7 @@ export class Terminal implements ITerminalCore {
     restored.setTitleReport(this.options.titleReport);
     restored.resize(this.cols, this.rows, this.cellPixels());
     this.installTerminalEffects();
+    this.scroller.cancelAnimation();
     this.scroller.scrollToBottom();
     this.renderer!.clear();
     this.progressIndicator.clear();
@@ -1083,35 +1086,27 @@ export class Terminal implements ITerminalCore {
     // preserve selection when new data arrives. Selection is cleared by user actions
     // like clicking or typing, not by incoming data.
 
-    // Capture scrollback length before the write so we can preserve the user's
-    // viewport position if they're reading history. See coder/ghostty-web#150 —
-    // the upstream code unconditionally called `scrollToBottom()` on every write,
-    // which yanked the viewport away from whatever the user was reading.
-    const scrolledUp = this.scroller.scrolledUp;
-    const savedScrollback = scrolledUp ? this.getScrollbackLength() : 0;
-
-    // Write directly to WASM terminal (handles VT parsing internally).
-    // Title, pwd, and bell all arrive as effect callbacks fired synchronously
-    // from inside this call — see the installEffects() wiring in
-    // installTerminalEffects(). Nothing is polled here anymore.
-    this.wasmTerm!.write(data);
-
-    // Invalidate link cache (content changed)
+    const term = this.wasmTerm!;
+    if (this.scroller.scrolledUp) this.preserveReadingPosition(() => term.write(data));
+    else term.write(data);
     this.linkDetector?.invalidateCache();
-
-    // Anchor viewport to whatever the user is reading. If new lines pushed into
-    // scrollback while we were scrolled up, shift `viewportY` by the same delta
-    // so the on-screen content stays visually stable. If a smooth-scroll
-    // animation is in flight, shift its target/start anchor too — otherwise the
-    // animation would unwind the correction and snap back to the bottom.
-    if (scrolledUp) {
-      const delta = this.getScrollbackLength() - savedScrollback;
-      this.scroller.shiftAnchor(delta);
-    }
 
     // Per-chunk callbacks are fired by the WriteBuffer after this returns —
     // "parsed" is the contract (xterm.js semantics), not "painted". Rendering
     // happens on the next animation frame via the render loop's dirty tracking.
+  }
+
+  /**
+   * A write can append one row and evict hundreds. Net depth cannot tell which cell was being read.
+   * Pin only while reading history, resolve after parsing, and never carry a pin across terminal replacement.
+   */
+  private preserveReadingPosition(mutate: () => void): void {
+    const term = this.wasmTerm!;
+    const previous = this.viewportY;
+    const row = trackRow(this.ghostty!.exports, term.handle, this.topRow(), mutate);
+    if (term !== this.wasmTerm || previous !== this.viewportY) return;
+    const retained = term.isAlternateScreen() ? 0 : term.getScrollbackLength();
+    this.scroller.reanchor(distanceFromLive(retained, row, previous));
   }
 
   /**
@@ -1261,7 +1256,9 @@ export class Terminal implements ITerminalCore {
       // Resize WASM terminal (may reallocate buffers, invalidating TypedArray views)
       // With one cell's pixels: the engine answers size queries from them, and sends a program that set mode 2048
       // the new size itself.
-      this.wasmTerm!.resize(cols, rows, this.cellPixels());
+      const resize = () => this.wasmTerm!.resize(cols, rows, this.cellPixels());
+      if (this.scroller.scrolledUp) this.preserveReadingPosition(resize);
+      else resize();
 
       // Adopt the new grid in the geometry owner FIRST — the renderer reads the
       // canvas box from it. (Previously this method re-derived canvas.width
@@ -1284,12 +1281,12 @@ export class Terminal implements ITerminalCore {
   }
 
   /**
-   * Clear terminal screen
+   * Clear the live display and home the cursor in write order. Existing history remains available.
    */
   clear(): void {
     this.assertOpen();
     // Send ANSI clear screen and cursor home sequences
-    this.wasmTerm!.write('\x1b[2J\x1b[H');
+    this.write('\x1b[2J\x1b[H');
   }
 
   /**
@@ -1320,6 +1317,9 @@ export class Terminal implements ITerminalCore {
     this.wasmTerm!.resize(this.cols, this.rows, this.cellPixels());
     this.installTerminalEffects();
 
+    this.scroller.cancelAnimation();
+    this.scroller.scrollToBottom();
+    this.linkDetector?.invalidateCache();
     // Clear renderer
     this.renderer!.clear();
 
@@ -1441,7 +1441,7 @@ export class Terminal implements ITerminalCore {
     const term = this.wasmTerm;
     if (!term || !this.ghostty || delta === 0) return;
     const scrollback = term.getScrollbackLength();
-    const top = promptJump(this.ghostty.exports, term.handle, scrollback - Math.floor(this.viewportY), Math.trunc(delta));
+    const top = promptJump(this.ghostty.exports, term.handle, viewportTop(scrollback, this.viewportY), Math.trunc(delta));
     this.scroller.cancelAnimation();
     this.scroller.scrollToLine(scrollback - top);
   }
@@ -1524,7 +1524,7 @@ export class Terminal implements ITerminalCore {
   /** Scroll as little as shows buffer row `row`. */
   private showRow(row: number): void {
     const scrollback = this.wasmTerm!.getScrollbackLength();
-    const top = scrollback - Math.floor(this.viewportY);
+    const top = viewportTop(scrollback, this.viewportY);
     if (row < top) this.scroller.scrollToLine(scrollback - row);
     else if (row > top + this.rows - 1) this.scroller.scrollToLine(scrollback - (row - this.rows + 1));
   }
@@ -1599,8 +1599,7 @@ export class Terminal implements ITerminalCore {
   /**
    * Top line of viewport in scrollback buffer (0 = at bottom, can be
    * fractional during smooth scroll). Owned by {@link ViewportScroller};
-   * exposed as a readonly accessor for xterm.js API compatibility
-   * (`ITerminalCore.viewportY`) — mutate via the scroll methods.
+   * used for painting. `buffer.active.viewportY` counts down from the oldest row.
    */
   public get viewportY(): number {
     return this.scroller.y;
@@ -2219,7 +2218,7 @@ export class Terminal implements ITerminalCore {
 
   /** The buffer row at the top of the viewport. The renderers draw whole rows, so a fractional scroll is floored. */
   private topRow(): number {
-    return this.wasmTerm!.getScrollbackLength() - Math.floor(this.viewportY);
+    return viewportTop(this.getScrollbackLength(), this.viewportY);
   }
 
   /** Surface pixels per pixel on screen, vertically: 1 unless the page draws the terminal under a scale. */

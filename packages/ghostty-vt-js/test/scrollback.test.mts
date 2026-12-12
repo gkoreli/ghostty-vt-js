@@ -1,5 +1,5 @@
 /**
- * Scrollback keeps the lines asked for (src/wasm/terminal.ts): libghostty-vt's byte limit, 10,000 bytes and a single
+ * Physical row targets (src/wasm/terminal.ts). libghostty-vt's byte limit, 10,000 bytes and a single
  * page by default, no longer ends a terminal's history at about 800 lines whatever line limit is set.
  *
  * Run: bun test test/scrollback.test.mts
@@ -37,7 +37,7 @@ function scrollbackRows(terminal: number): number {
   return getScalar(exports, "ghostty_terminal_get(SCROLLBACK_ROWS)", "u32", (out) => exports.ghostty_terminal_get(terminal, GhosttyTerminalData.SCROLLBACK_ROWS, out));
 }
 
-test("10,000 lines of scrollback keep 10,000 lines, not the byte limit's one page", () => {
+test("before the row target is reached, history can span several pages", () => {
   const terminal = newTerminal(exports, 80, 24, 10_000);
   for (let i = 0; i < 10; i++) write(terminal, lines(1000, i * 1000));
   // 10,000 lines and the cursor's empty one: all but the 24 on the screen are history.

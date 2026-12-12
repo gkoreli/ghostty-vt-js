@@ -66,7 +66,7 @@ export interface TerminalSessionHostOptions {
   initialGeometry: TerminalGrid;
   /** Arbitration policy across attached clients. Default `latest`. */
   policy?: GeometryPolicy;
-  /** Mirror-engine scrollback (lines). Default 0 — replay restores the screen. */
+  /** Mirror history target in physical rows, subject to whole-page eviction. Default 0 disables history. */
   mirrorScrollback?: number;
   /** How the mirror measures text: the clients' `graphemeWidthMethod`. Default `unicode`, as theirs. */
   graphemeWidthMethod?: "unicode" | "legacy";
