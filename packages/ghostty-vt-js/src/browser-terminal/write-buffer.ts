@@ -33,9 +33,8 @@
  *   chosen to stay near 60 fps).
  * - **Per-chunk callbacks**: `write(data, cb)` fires `cb` immediately after
  *   *that chunk* has been parsed — the only reliable "parse complete" signal.
- * - **Compacted lazily**: consumed slots are cleared and the array is
- *   compacted every {@link CLEAR_THRESHOLD} chunks (xterm.js keeps 50),
- *   trading occasional `splice` cost against per-chunk `shift()` churn.
+ * - **Compacted lazily**: release each consumed slot immediately. Only
+ *   move pending entries at a yield, after consuming at least half the queue.
  *
  * # Deviations from xterm.js (deliberate)
  *
@@ -52,7 +51,7 @@
 /** Max ms to spend parsing per drain pass before yielding (xterm.js value). */
 const WRITE_TIMEOUT_MS = 12;
 
-/** Compact the consumed queue head after this many processed chunks (xterm.js value). */
+/** Minimum consumed prefix worth compacting when yielding. */
 const CLEAR_THRESHOLD = 50;
 
 /** What the buffer orders: VT bytes or text by default, or whatever its action takes, such as a snapshot to restore. */
@@ -139,17 +138,17 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
 
       if (this.disposed) return;
 
-      // Lazy compaction (xterm.js CLEAR_THRESHOLD behavior).
-      if (this.offset > CLEAR_THRESHOLD) {
-        this.queue.splice(0, this.offset);
-        this.callbacks.splice(0, this.offset);
-        this.offset = 0;
-      }
-
       if (Date.now() - start >= WRITE_TIMEOUT_MS) break;
     }
 
     if (this.offset < this.queue.length) {
+      // Splicing every 51 chunks repeatedly shifts the entire remaining burst.
+      // Copy at most as many slots as we retired, so total copying stays linear.
+      if (this.offset > CLEAR_THRESHOLD && this.offset >= this.pending) {
+        this.queue = this.queue.slice(this.offset);
+        this.callbacks = this.callbacks.slice(this.offset);
+        this.offset = 0;
+      }
       this.timer = setTimeout(() => this.drain(), 0);
     } else if (this.offset > 0) {
       // Fully drained — reset storage.

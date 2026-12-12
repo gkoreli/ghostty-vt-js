@@ -34,10 +34,10 @@ import {
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
   GhosttyTerminalData,
 } from "../wasm/abi.ts";
-import { getScalar, withMemory } from "../wasm/conventions.ts";
+import { getScalar } from "../wasm/conventions.ts";
 import { formatTerminal } from "../wasm/formatter.ts";
 import { check } from "../wasm/result.ts";
-import { newTerminal } from "../wasm/terminal.ts";
+import { newTerminal, TerminalInput } from "../wasm/terminal.ts";
 import { encodeSnapshot, engineVersion, trackContinuation } from "../wasm/snapshot.ts";
 
 // ─── Formatter extras ────────────────────────────────────────────────────────
@@ -127,6 +127,7 @@ export async function createScreen(
     throw error;
   }
 
+  const input = new TerminalInput(exports);
   let isDisposed = false;
 
   /** @throws {Error} If the screen has been disposed. */
@@ -142,12 +143,7 @@ export async function createScreen(
   const screen: SessionScreen = {
     write(data: string | Uint8Array): void {
       assertAlive();
-      const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
-      if (bytes.length === 0) return;
-      withMemory(exports, bytes.length, (pointer) => {
-        new Uint8Array(exports.memory.buffer).set(bytes, pointer);
-        exports.ghostty_terminal_vt_write(terminal, pointer, bytes.length);
-      });
+      input.write(terminal, data);
     },
 
     render(options?: RenderOptions | OutputFormat): string {
@@ -194,6 +190,7 @@ export async function createScreen(
       if (isDisposed) return;
       isDisposed = true;
       effects?.dispose();
+      input.dispose();
       exports.ghostty_terminal_free(terminal);
     },
   };

@@ -39,7 +39,7 @@ import {
 } from "../wasm/abi.ts";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.ts";
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.ts";
-import { DEFAULT_GRAPHEME_WIDTH_METHOD, newTerminal, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, newTerminal, TerminalInput, type GraphemeWidthMethod } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
 import { ptyString } from "./encoding.ts";
@@ -210,12 +210,14 @@ export class Terminal {
    * Owns u8/u16/u32 slots backed by the C ABI allocators.
    */
   private readonly scratch: ScratchPool;
+  private readonly input: TerminalInput;
 
   constructor(ghostty: Ghostty, opts: { cols: number; rows: number; maxScrollback: number; graphemeWidthMethod?: GraphemeWidthMethod }, adoptHandle?: number) {
     this.ghostty = ghostty;
     this._cols = opts.cols;
     this._rows = opts.rows;
     this.scratch = new ScratchPool(ghostty.exports);
+    this.input = new TerminalInput(ghostty.exports);
     if (adoptHandle !== undefined) {
       this.handle = adoptHandle;
       return;
@@ -294,6 +296,7 @@ export class Terminal {
       this._renderState.dispose();
       this._renderState = undefined;
     }
+    this.input.dispose();
     this.scratch.dispose();
     this.ghostty.exports.ghostty_terminal_free(this.handle);
   }
@@ -307,15 +310,11 @@ export class Terminal {
    */
   write(data: string | Uint8Array): void {
     this.assertAlive();
-    const buf = typeof data === "string" ? new TextEncoder().encode(data) : data;
-    if (buf.length === 0) return;
+    if (data.length === 0) return;
     // Writes are the ONLY mutation of scrollback (push + eviction shifting
     // offsets), so this is the one place the row memo must be dropped.
     this.invalidateScrollbackCache();
-    withBytes(this.ghostty.exports, buf.length, (ptr) => {
-      new Uint8Array(this.ghostty.exports.memory.buffer).set(buf, ptr);
-      this.ghostty.exports.ghostty_terminal_vt_write(this.handle, ptr, buf.length);
-    });
+    this.input.write(this.handle, data);
   }
 
   // ─── Modes ─────────────────────────────────────────────────────────────

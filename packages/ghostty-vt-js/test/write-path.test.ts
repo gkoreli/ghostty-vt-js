@@ -1,0 +1,125 @@
+import { expect, jest, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { WriteBuffer } from "../src/browser-terminal/write-buffer.ts";
+import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
+
+test("a burst moves no more queue slots than it retires, even across yields", () => {
+  jest.useFakeTimers();
+  const parsed: number[] = [];
+  const completed: number[] = [];
+  const queue = new WriteBuffer<number>(i => {
+    parsed.push(i);
+    // Yield first with most of the burst pending, then with a short tail.
+    if (i === 99 || i === 799) jest.setSystemTime(Date.now() + 20);
+  });
+  try {
+    for (let i = 0; i < 1000; i++) queue.write(i, () => completed.push(i));
+    jest.runOnlyPendingTimers();
+    expect(queue.pending).toBe(900);
+    // The consumed prefix has released its references without shifting the 900 live entries.
+    expect(queue["queue"].length).toBe(1000);
+    expect(queue["callbacks"].length).toBe(1000);
+    expect(queue["queue"][99]).toBeUndefined();
+    expect(queue["callbacks"][99]).toBeUndefined();
+    jest.runOnlyPendingTimers();
+    expect(queue.pending).toBe(200);
+    expect(queue["queue"].length).toBe(200);
+    expect(queue["callbacks"].length).toBe(200);
+    queue.write(1000, () => completed.push(1000));
+    jest.runAllTimers();
+    expect(parsed).toEqual(Array.from({ length: 1001 }, (_, i) => i));
+    expect(completed).toEqual(parsed);
+    expect(queue.idle).toBe(true);
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});
+
+async function load() {
+  const wasm = readFileSync(join(import.meta.dir, "../wasm/ghostty-vt.wasm"));
+  return (await instantiateModule(await compileFromBytes(wasm))).exports;
+}
+
+test("short writes share one allocation per terminal, preserve byte boundaries and survive memory growth", async () => {
+  const ex = await load();
+  const allocations = new Map<number, number>();
+  const writes: Uint8Array[] = [];
+  let count = 0;
+  const ghostty = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_wasm_alloc(size) {
+      const ptr = ex.ghostty_wasm_alloc(size);
+      allocations.set(ptr, size);
+      count++;
+      return ptr;
+    },
+    ghostty_wasm_free(ptr, size) {
+      expect(allocations.get(ptr)).toBe(size);
+      allocations.delete(ptr);
+      ex.ghostty_wasm_free(ptr, size);
+    },
+    ghostty_terminal_vt_write(handle, ptr, length) {
+      writes.push(new Uint8Array(ex.memory.buffer, ptr, length).slice());
+      ex.ghostty_terminal_vt_write(handle, ptr, length);
+    },
+  } });
+  const t = ghostty.createTerminal();
+  try {
+    const start = count;
+    t.write("");
+    t.write(new Uint8Array());
+    expect(count).toBe(start);
+    const encoder = new TextEncoder();
+    const inputs = [
+      "hello", "東".repeat(1365), "a", "👋e\u0301", "\ud800", "\udc00",
+      new Uint8Array([0, 0xf0, 0x9f, 0]).subarray(1, 3), new Uint8Array([0x99, 0x82]),
+      new Uint8Array(4096),
+    ];
+    for (const chunk of inputs) {
+      t.write(chunk);
+      ex.memory.grow(1);
+    }
+    expect(count - start).toBe(1);
+    const large = ["東".repeat(1366), new Uint8Array(4097).fill(65)];
+    for (const chunk of large) t.write(chunk);
+    expect(allocations.size).toBe(1);
+    t.write("end");
+    expect(count - start).toBe(3);
+    expect(writes).toEqual([...inputs, ...large, "end"].map(d => typeof d === "string" ? encoder.encode(d) : d));
+  } finally {
+    t.dispose();
+    t.dispose();
+  }
+  expect(allocations.size).toBe(0);
+});
+
+test("a write from the same WASM memory survives allocation growing that memory", async () => {
+  const ex = await load();
+  let grow = false;
+  const ghostty = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_wasm_alloc(size) {
+      if (grow) ex.memory.grow(1);
+      return ex.ghostty_wasm_alloc(size);
+    },
+  } });
+  const t = ghostty.createTerminal();
+  const ptr = ex.ghostty_wasm_alloc(4097);
+  try {
+    grow = true;
+    for (const size of [1, 4097]) {
+      const data = new Uint8Array(ex.memory.buffer, ptr, size);
+      data.fill(0);
+      data[0] = 65;
+      t.write(data);
+    }
+    grow = false;
+    expect(t.getCursor().x).toBe(2);
+  } finally {
+    ex.ghostty_wasm_free(ptr, 4097);
+    t.dispose();
+  }
+});
