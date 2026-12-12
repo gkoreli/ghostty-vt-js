@@ -322,9 +322,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
   // Owns the re-entrancy invariant: effect callbacks fire synchronously
   // inside `vt_write`, so a `write()` from any event handler must append,
   // never recurse into the parser. See write-buffer.ts for the full contract.
-  // Restores and geometry decisions take their place between the writes they affect (ADR-027).
+  // Resets, restores and geometry decisions take their place between the writes they affect (ADR-027).
   private readonly writeBuffer = new WriteBuffer<string | Uint8Array | (() => void)>((data) =>
     typeof data === 'function' ? data() : this.writeInternal(data));
+
+  // The public option may already reflect a change queued after a reset or restore.
+  private linefeedDefault?: boolean;
 
   /**
    * The geometry owner (the geometry-authority design) — sole source of cell metrics, the grid, and
@@ -429,7 +432,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
     switch (key) {
       case 'convertEol': {
-        const apply = () => setModeDefault(this.ghostty!.exports, this.wasmTerm!.handle, GHOSTTY_MODE_LINEFEED, newValue);
+        const apply = () => {
+          this.linefeedDefault = !!newValue;
+          setModeDefault(this.ghostty!.exports, this.wasmTerm!.handle, GHOSTTY_MODE_LINEFEED, this.linefeedDefault);
+        };
         if (this.writeBuffer.idle) apply();
         else this.writeBuffer.write(apply);
         break;
@@ -1075,9 +1081,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
     // ANSI mode 20 handles LF for both bytes and strings, including split writes. A snapshot
     // restores the program's live mode while this pane supplies its own reset default.
     const term = this.wasmTerm!;
-    if (this.options.convertEol || restoring) {
+    this.linefeedDefault ??= !!this.options.convertEol;
+    if (this.linefeedDefault || restoring) {
       const live = restoring && term.getMode(GHOSTTY_MODE_LINEFEED);
-      setModeDefault(this.ghostty!.exports, term.handle, GHOSTTY_MODE_LINEFEED, !!this.options.convertEol);
+      setModeDefault(this.ghostty!.exports, term.handle, GHOSTTY_MODE_LINEFEED, this.linefeedDefault);
       if (restoring) term.setMode(GHOSTTY_MODE_LINEFEED, live);
     }
     this.endCommandTracking();
@@ -1352,12 +1359,14 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.write('\x1b[2J\x1b[H');
   }
 
-  /**
-   * Reset terminal state
-   */
+  /** Start a fresh stream, including both screens and history. Immediate when idle, otherwise in write order. */
   reset(): void {
     this.assertOpen();
+    if (this.writeBuffer.idle) this.resetInternal();
+    else this.writeBuffer.write(() => this.resetInternal());
+  }
 
+  private resetInternal(): void {
     // Free old WASM terminal and create new one. Effects are bound to the
     // handle: dispose FIRST (clears registrations + recycles table slots —
     // vt/effects.ts contract), then re-install on the new handle below.
@@ -1387,8 +1396,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.renderer?.clear();
     this.requestRender();
 
-    // Reset title
+    // The next stream may report the same title and directory as the last one.
     this.currentTitle = '';
+    this.currentPwd = '';
 
     // A new terminal shows no progress until its program reports some.
     this.progressIndicator.clear();

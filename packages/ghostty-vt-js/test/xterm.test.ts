@@ -32,6 +32,24 @@ test('the root uses the native browser module and /xterm has its own entry and c
   t.dispose();
 });
 
+test('removing an onData observer preserves both cursor reports for the transport', async () => {
+  const reference = new Reference();
+  const term = new Adapter({}, fixture);
+  async function trace(t: InstanceType<typeof Reference> | Adapter) {
+    const sent: string[] = [];
+    const once = t.onData(() => once.dispose());
+    t.onData(data => sent.push(data));
+    await new Promise<void>(done => t.write('a\x1b[6nb\x1b[6n', done));
+    return sent;
+  }
+  try {
+    await term.open(host);
+    const expected = await trace(reference);
+    assert.deepEqual(expected, ['\x1b[1;2R', '\x1b[1;3R']);
+    assert.deepEqual(await trace(term), expected);
+  } finally { reference.dispose(); term.dispose(); }
+});
+
 test('shared browser initialization can recover from a failed load', async () => {
   setGhosttyWasmUrl('data:application/wasm,');
   const first = init();

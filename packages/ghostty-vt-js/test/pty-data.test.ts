@@ -3,6 +3,56 @@ import { InputHandler } from "../src/browser-terminal/input-handler.ts";
 import type { PtyData } from "../src/browser-terminal/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
+test("a one-shot observer cannot skip the transport or add a listener to a reply in flight", async () => {
+  const term = await headlessTerminal();
+  try {
+    const sent: string[] = [], late: string[] = [];
+    const once = term.onPtyData(() => {
+      once.dispose();
+      term.onPtyData(event => late.push(event.data));
+    });
+    term.onPtyData(event => sent.push(event.data));
+    await new Promise<void>(done => term.write("a\x1b[6nb\x1b[6n", done));
+    expect(sent).toEqual(["\x1b[1;2R", "\x1b[1;3R"]);
+    expect(late).toEqual(["\x1b[1;3R"]);
+  } finally { term.dispose(); }
+});
+
+test("each registration of the same callback owns its subscription", async () => {
+  const term = await headlessTerminal();
+  try {
+    const sent: string[] = [];
+    const send = (event: PtyData) => sent.push(event.data);
+    const first = term.onPtyData(send);
+    term.onData(data => sent.push("other " + data));
+    const second = term.onPtyData(send);
+    second.dispose();
+    second.dispose();
+    term.input("a", true);
+    first.dispose();
+    term.input("b", true);
+    expect(sent).toEqual(["a", "other a", "other b"]);
+  } finally { term.dispose(); }
+});
+
+test("a reset requested from a bell runs after the parser finishes the current chunk", async () => {
+  const term = await headlessTerminal();
+  try {
+    const events: string[] = [];
+    const done = Promise.withResolvers<void>();
+    term.onData(data => events.push(data));
+    term.onPwdChange(pwd => events.push(pwd));
+    const cwd = "\x1b]7;file:///work\x07";
+    term.onBell(() => {
+      term.reset();
+      term.write(cwd + "b\x1b[6n", done.resolve);
+    });
+    term.write(cwd + "aa\x07a\x1b[6n", () => events.push("parsed"));
+    await done.promise;
+    expect(events).toEqual(["file:///work", "\x1b[1;4R", "parsed", "file:///work", "\x1b[1;2R"]);
+  } finally { term.dispose(); }
+});
+
 test("a read-only pane leaves focus traversal to the browser and handles paging locally", async () => {
   const t = await headlessTerminal({ disableStdin: true });
   const target = new EventTarget();
