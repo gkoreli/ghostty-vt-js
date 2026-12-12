@@ -72,12 +72,18 @@ export interface TerminalSessionHostOptions {
   graphemeWidthMethod?: "unicode" | "legacy";
   /** Session colors for OSC color queries and CSI ? 996 n. Defaults to the browser terminal's theme. */
   theme?: ITheme;
+  /**
+   * Allow at most one interactive client that cannot defer query replies. A second receives an error frame
+   * and the session stays unchanged. Watchers never count. Default false for older clients.
+   */
+  limitLegacyInteractiveClients?: boolean;
 }
 
 export class TerminalSessionHost {
   readonly sessionId: string;
   private readonly pty: PtyHandle;
   private readonly policy: GeometryPolicy;
+  private readonly limitLegacyInteractiveClients: boolean;
   private readonly screen: SessionScreen;
   private readonly queries: SessionQueries;
   /** Attached clients, in attach order: each one's latest proposal, and whether its first attach made it a watcher. */
@@ -88,6 +94,7 @@ export class TerminalSessionHost {
     this.sessionId = opts.sessionId;
     this.pty = opts.pty;
     this.policy = opts.policy ?? "latest";
+    this.limitLegacyInteractiveClients = opts.limitLegacyInteractiveClients ?? false;
     this.screen = screen;
     this.queries = queries;
   }
@@ -144,11 +151,20 @@ export class TerminalSessionHost {
   attach(client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string, proposal: QueryProposal = {}): void {
     if (this.disposed) return;
     // Whether a client watches is its first attach's: attaching again cannot make a watcher type (rule 5).
-    const attached = this.clients.get(client);
+    const watching = this.clients.get(client)?.watch ?? watch;
     const canDeferQueries = proposal.canDeferQueries === true;
-    this.clients.set(client, {
-      viewport: { ...viewport }, watch: attached ? attached.watch : watch, canDeferQueries, cellPixels: proposal.cellPixels,
-    });
+    if (this.limitLegacyInteractiveClients && !watching && !canDeferQueries) {
+      // Check before registration so a refused attach cannot change the grid or an existing attachment.
+      for (const [other, peer] of this.clients) {
+        if (other === client || peer.watch || peer.canDeferQueries) continue;
+        client.send({
+          kind: "error",
+          message: "Another client already answers terminal queries. Upgrade this client or attach as a watcher.",
+        });
+        return;
+      }
+    }
+    this.clients.set(client, { viewport: { ...viewport }, watch: watching, canDeferQueries, cellPixels: proposal.cellPixels });
     // Re-arbitrate first: the replay must describe the screen at the geometry
     // the client is about to adopt, not the previous one. The newcomer is
     // excluded from the broadcast — its decided geometry rides the `attached`

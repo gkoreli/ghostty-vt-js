@@ -147,9 +147,14 @@ for consistent color reports. The React adapter negotiates replies automatically
 `terminal.options.deferQueries = frame.deferQueries === true` before applying each `attached` frame. Keep forwarding
 `onData` for user input.
 
-An older host leaves replies to the browser. While an older interactive client is attached, the host lets that client
-answer and newer clients defer. Two older clients can still reply twice because their protocol sends replies and
-keystrokes as identical input frames. Watchers never take over.
+An older host leaves replies to the browser. The 1.8.1 React client and custom clients that omit `canDeferQueries`
+answer queries in the browser. While one such interactive client is attached, the host lets that client
+answer and newer clients defer. By default, two older clients can still reply twice because their protocol sends
+replies and keystrokes as identical input frames.
+
+To prevent duplicate replies during an upgrade, pass `limitLegacyInteractiveClients: true` to
+`TerminalSessionHost.create()`. A second interactive client without `canDeferQueries: true` receives an `error` frame
+instead of attaching. It can retry after the first leaves. Watchers and clients that can defer replies do not count toward the limit.
 
 Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. Replay does not yet restore every cursor/application-mode detail. The [Bun demo server](../packages/ghostty-vt-js/demo/server.ts) deliberately creates a fresh process per WebSocket and terminates it on disconnect.
 
