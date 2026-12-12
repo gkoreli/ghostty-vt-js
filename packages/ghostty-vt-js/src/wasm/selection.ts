@@ -23,7 +23,7 @@ import {
   GhosttyTerminalOption,
   type GhosttyExports,
 } from "./abi.ts";
-import { createHandle, withMemory } from "./conventions.ts";
+import { createHandle, type ScratchBuffer, withMemory } from "./conventions.ts";
 import { offsetOf, readU16, readU32, readU8, sizeOf, writeU16, writeU32, writeU8 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenCell, ScreenRange } from "../domain/screen-range.ts";
@@ -45,22 +45,23 @@ function writeRef(exports: GhosttyExports, terminal: number, cell: ScreenCell, r
 }
 
 /** The screen cell of the grid reference at `refPointer`, or null when it no longer resolves. */
-function readCell(exports: GhosttyExports, terminal: number, refPointer: number): ScreenCell | null {
-  return withMemory(exports, sizeOf("GhosttyPointCoordinate"), (out) => {
-    if (exports.ghostty_terminal_point_from_grid_ref(terminal, refPointer, GhosttyPointTag.SCREEN, out) !== GhosttyResult.SUCCESS) return null;
-    return { x: readU16(exports.memory, out + offsetOf("GhosttyPointCoordinate", "x")), y: readU32(exports.memory, out + offsetOf("GhosttyPointCoordinate", "y")) };
-  });
+function readCell(exports: GhosttyExports, terminal: number, refPointer: number, out: number): ScreenCell | null {
+  if (exports.ghostty_terminal_point_from_grid_ref(terminal, refPointer, GhosttyPointTag.SCREEN, out) !== GhosttyResult.SUCCESS) return null;
+  return { x: readU16(exports.memory, out + offsetOf("GhosttyPointCoordinate", "x")), y: readU32(exports.memory, out + offsetOf("GhosttyPointCoordinate", "y")) };
 }
 
 /** Read the `GhosttySelection` at `pointer`, its ends put in reading order by the engine. */
-export function readRange(exports: GhosttyExports, terminal: number, pointer: number): ScreenRange | null {
-  return withMemory(exports, SELECTION_SIZE, (ordered) => {
+export function readRange(exports: GhosttyExports, terminal: number, pointer: number, scratch?: ScratchBuffer): ScreenRange | null {
+  // Copy each coordinate into JS before reusing the same output slot for the other end.
+  const size = SELECTION_SIZE + sizeOf("GhosttyPointCoordinate");
+  const read = (ordered: number) => {
     if (exports.ghostty_terminal_selection_ordered(terminal, pointer, GhosttySelectionOrder.FORWARD, ordered) !== GhosttyResult.SUCCESS) return null;
-    const start = readCell(exports, terminal, ordered + offsetOf("GhosttySelection", "start"));
-    const end = readCell(exports, terminal, ordered + offsetOf("GhosttySelection", "end"));
+    const start = readCell(exports, terminal, ordered + offsetOf("GhosttySelection", "start"), ordered + SELECTION_SIZE);
+    const end = readCell(exports, terminal, ordered + offsetOf("GhosttySelection", "end"), ordered + SELECTION_SIZE);
     if (!start || !end) return null;
     return { start, end, rectangle: readU8(exports.memory, ordered + offsetOf("GhosttySelection", "rectangle")) !== 0 };
-  });
+  };
+  return scratch ? scratch.with(size, read) : withMemory(exports, size, read);
 }
 
 /** Write `range` as a `GhosttySelection` at `pointer`; false when an end is not on the screen. */

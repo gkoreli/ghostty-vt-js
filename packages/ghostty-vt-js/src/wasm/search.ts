@@ -7,8 +7,8 @@
  */
 
 import { GhosttyResult, GhosttySearchData, GhosttySearchOption, GhosttySearchScroll, type GhosttyExports } from "./abi.ts";
-import { createHandle, withMemory } from "./conventions.ts";
-import { offsetOf, readU32, sizeOf, writeU32 } from "./memory.ts";
+import { createHandle, ScratchBuffer, withMemory } from "./conventions.ts";
+import { sizeOf, writeU32 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { readRange } from "./selection.ts";
@@ -28,10 +28,15 @@ export class TerminalSearch {
   private readonly exports: GhosttyExports;
   private readonly terminal: number;
   private readonly handle: number;
+  private readonly scratch: ScratchBuffer;
+  private readonly range: ScratchBuffer;
+  private needle?: string;
 
   constructor(exports: GhosttyExports, terminal: number) {
     this.exports = exports;
     this.terminal = terminal;
+    this.scratch = new ScratchBuffer(exports);
+    this.range = new ScratchBuffer(exports);
     this.handle = createHandle(exports, "ghostty_search_new", (slot) => exports.ghostty_search_new(0, slot, terminal));
     // Our viewport is not the engine's (ADR-031 decision 7), so the engine must not scroll its own.
     withMemory(exports, 4, (scroll) => {
@@ -56,28 +61,44 @@ export class TerminalSearch {
   /** The count, the selected index and the selected match, as of the last step. */
   state(): SearchState {
     const exports = this.exports;
-    const size = (data: number) =>
-      withMemory(exports, 4, (out) => (exports.ghostty_search_get(this.handle, data, out) === GhosttyResult.SUCCESS ? readU32(exports.memory, out) : null));
-    const match = withMemory(exports, sizeOf("GhosttySelection"), (out) =>
-      exports.ghostty_search_get(this.handle, GhosttySearchData.SELECTED_MATCH, out) === GhosttyResult.SUCCESS ? readRange(exports, this.terminal, out) : null,
-    );
-    return { total: size(GhosttySearchData.TOTAL_MATCHES) ?? 0, index: size(GhosttySearchData.SELECTED_INDEX), match };
+    // wasm32: three enum keys, three output pointers, out_written, total, index, then the selection.
+    // search.h stops at the first absent field. Read total first so a missing selection retains the count.
+    const matchOffset = 9 * 4;
+    return this.scratch.with(matchOffset + sizeOf("GhosttySelection"), (ptr) => {
+      const match = ptr + matchOffset;
+      const words = new Uint32Array(exports.memory.buffer, ptr, 9);
+      words[0] = GhosttySearchData.TOTAL_MATCHES;
+      words[1] = GhosttySearchData.SELECTED_INDEX;
+      words[2] = GhosttySearchData.SELECTED_MATCH;
+      words[3] = ptr + 7 * 4;
+      words[4] = ptr + 8 * 4;
+      words[5] = match;
+      const result = exports.ghostty_search_get_multi(this.handle, 3, ptr, ptr + 3 * 4, ptr + 6 * 4);
+      const [written, total, index] = new Uint32Array(exports.memory.buffer, ptr + 6 * 4, 3);
+      if (result !== GhosttyResult.NO_VALUE || written === 0) check("ghostty_search_get_multi", result);
+      return {
+        total,
+        index: written >= 2 ? index : null,
+        match: written === 3 ? readRange(exports, this.terminal, match, this.range) : null,
+      };
+    });
   }
 
   /** Free the search. Its terminal stays. */
   free(): void {
+    this.scratch.dispose();
+    this.range.dispose();
+    this.needle = undefined;
     this.exports.ghostty_search_free(this.handle);
   }
 
   private setNeedle(needle: string): void {
-    const exports = this.exports;
-    const bytes = new TextEncoder().encode(needle);
-    withMemory(exports, bytes.length + sizeOf("GhosttyString"), (pointer) => {
-      const text = pointer + sizeOf("GhosttyString");
-      new Uint8Array(exports.memory.buffer, text, bytes.length).set(bytes);
-      writeU32(exports.memory, pointer + offsetOf("GhosttyString", "ptr"), text);
-      writeU32(exports.memory, pointer + offsetOf("GhosttyString", "len"), bytes.length);
-      check("ghostty_search_set", exports.ghostty_search_set(this.handle, GhosttySearchOption.NEEDLE, bytes.length > 0 ? pointer : 0));
-    });
+    if (needle === this.needle) return;
+    // The search copies its input. Continue to run it on every step to pick up terminal changes.
+    const set = (ptr: number) => check("ghostty_search_set", this.exports.ghostty_search_set(this.handle, GhosttySearchOption.NEEDLE, ptr));
+    if (needle) this.scratch.withString(needle, set);
+    else set(0);
+    // Avoid keeping a second copy of an arbitrarily large paste.
+    this.needle = needle.length <= 256 ? needle : undefined;
   }
 }

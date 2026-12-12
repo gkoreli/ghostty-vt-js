@@ -81,6 +81,23 @@ Run `bun scripts/check-scrollback.mjs` with Playwright Chromium. After scrolling
 
 Canvas 2D remains available. `auto` chooses WebGL2 when context acquisition succeeds; it falls back at acquisition time when WebGL2 is unavailable. Runtime renderer failures are reported to the host, rather than silently promising that every GPU failure recovers automatically.
 
+## Count work across the WebAssembly boundary
+
+Start with the [1.1.0 API](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/dist/doxygen/pages/release-notes.md) and the exact module in [release.json](../packages/ghostty-vt-js/wasm/release.json). A cheap native call can become expensive when the wrapper allocates, copies and frees for every cell, key or chunk. Keep scratch storage bounded, local to the owner and scoped to a synchronous operation. Reacquire views after growth. Copy results that outlive the call.
+
+- **Drawing and inspection have different lifetimes.** Use [bulk render rows](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/dist/doxygen/pages/guides/rendering.md) for the viewport. A buffer consumer can request any [history point](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/dist/doxygen/pages/guides/grid.md) without moving that viewport. Resolve each borrowed reference, read its packed cell using the same manifest as the renderer, and fetch only the missing information. Style IDs are page-local. A row is safe for reuse of decoded styles.
+- **Keep event handles and reset their fields.** [Ghostling](https://github.com/ghostty-org/ghostling/blob/63842bf8e5e481160f81d348da9ff6fd27986798/main.c#L1367-L1409) creates its keyboard and mouse events once. It [pins a different revision](https://github.com/ghostty-org/ghostling/blob/63842bf8e5e481160f81d348da9ff6fd27986798/CMakeLists.txt#L38-L41). Follow [our engine's text ownership rules](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/include/ghostty/vt/key/event.h#L542-L570) and clear borrowed key text before returning the buffer, including on errors.
+- **Batch related reads.** [Search](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/include/ghostty/vt/search.h#L434-L470) returns the number of fields read before a missing value. Read the total before the optional index and selection. Keep running the live search as new output arrives even when the query stays the same.
+
+The [boundary tests](../packages/ghostty-vt-js/test/boundary.test.ts) count calls into the real module, exercise memory growth and compare history with visible cells. Count host requests to the WASM allocator separately from internal engine work and JavaScript allocations. Keep timing out of correctness tests.
+
+Run these from `packages/ghostty-vt-js` under Node 24. Use the host's xterm.js browser build. The history benchmark clears the JavaScript row cache before each sample. The write benchmark alternates engines, includes a separate idle queue case and checks the last screen and first retained row after timing. Neither measures UI latency.
+
+```sh
+node scripts/bench-history.ts
+node scripts/bench-write-bursts.ts /path/to/@xterm/xterm/lib/xterm.js
+```
+
 ## Keep output ordered and give other work a turn
 
 The [write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts) preserves FIFO ordering and yields between time slices. Output triggered during an engine callback is queued instead of recursively entering the parser. A slice can still exceed its target when a single chunk takes longer to parse; this is cooperative scheduling, not a hard latency bound or background-worker parsing.

@@ -37,14 +37,13 @@ import {
   GhosttyTerminalScrollViewportTag as ScrollViewportTag,
   type GhosttyExports,
 } from "../wasm/abi.ts";
-import { createHandle, getScalar, readOutput, setScalar, withMemory } from "../wasm/conventions.ts";
-import { offsetOf, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../wasm/memory.ts";
+import { createHandle, getScalar, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
+import { offsetOf, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
 import { DEFAULT_GRAPHEME_WIDTH_METHOD, newTerminal, TerminalInput, type GraphemeWidthMethod } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
 import { ptyString } from "./encoding.ts";
 import {
-  CellWide,
   type GhosttyCell,
   GhosttyResult,
   type KeyEvent as KeyEventInput,
@@ -56,13 +55,14 @@ import {
   VtModes,
   type VtMode,
   vtMode,
-  styleToFlags,
   toGhosttyCell,
 } from "./types.ts";
 import { setColors } from "./vt/colors.ts";
 import { MouseEncoder } from "./vt/mouse.ts";
 import { RenderState } from "./vt/render-state.ts";
-import { readStyle, resolveStyleColor } from "./vt/style.ts";
+import { historyRow } from "./vt/history-row.ts";
+import { cellFields, type CellFields } from "./vt/row-cells.ts";
+import { readStyle } from "./vt/style.ts";
 
 /**
  * Convenience: alloc a zero-filled byte block in WASM memory.
@@ -210,6 +210,8 @@ export class Terminal {
    * Owns u8/u16/u32 slots backed by the C ABI allocators.
    */
   private readonly scratch: ScratchPool;
+  private readonly work: ScratchBuffer;
+  private historyFields?: CellFields;
   private readonly input: TerminalInput;
 
   constructor(ghostty: Ghostty, opts: { cols: number; rows: number; maxScrollback: number; graphemeWidthMethod?: GraphemeWidthMethod }, adoptHandle?: number) {
@@ -217,6 +219,7 @@ export class Terminal {
     this._cols = opts.cols;
     this._rows = opts.rows;
     this.scratch = new ScratchPool(ghostty.exports);
+    this.work = new ScratchBuffer(ghostty.exports);
     this.input = new TerminalInput(ghostty.exports);
     if (adoptHandle !== undefined) {
       this.handle = adoptHandle;
@@ -298,6 +301,7 @@ export class Terminal {
     }
     this.input.dispose();
     this.scratch.dispose();
+    this.work.dispose();
     this.ghostty.exports.ghostty_terminal_free(this.handle);
   }
 
@@ -385,7 +389,7 @@ export class Terminal {
   private withModeConfig<T>(mode: VtMode, value: boolean, fn: (ptr: number, valueOffset: number) => T): T {
     const modeOffset = offsetOf("GhosttyTerminalModeConfig", "mode");
     const valueOffset = offsetOf("GhosttyTerminalModeConfig", "value");
-    return withBytes(this.ghostty.exports, sizeOf("GhosttyTerminalModeConfig"), (ptr) => {
+    return this.work.with(sizeOf("GhosttyTerminalModeConfig"), (ptr) => {
       const view = new DataView(this.ghostty.exports.memory.buffer);
       view.setUint16(ptr + modeOffset, mode, true);
       view.setUint8(ptr + valueOffset, value ? 1 : 0);
@@ -401,7 +405,6 @@ export class Terminal {
    */
   private getU16(kind: number): number {
     const outPtr = this.scratchU16Ptr();
-    writeU32(this.ghostty.exports.memory, outPtr, 0);
     checkResult("ghostty_terminal_get", this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr));
     return readU16(this.ghostty.exports.memory, outPtr);
   }
@@ -409,7 +412,6 @@ export class Terminal {
   /** Read a single u32 data kind. */
   private getU32(kind: number): number {
     const outPtr = this.scratchU32Ptr();
-    writeU32(this.ghostty.exports.memory, outPtr, 0);
     checkResult("ghostty_terminal_get", this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr));
     return readU32(this.ghostty.exports.memory, outPtr);
   }
@@ -530,7 +532,7 @@ export class Terminal {
   /** Fill a `GhosttyTerminalScrollViewport` (passed by pointer on wasm32) and scroll. */
   private writeScrollViewport(tag: number, writeValue: (view: DataView, valuePtr: number) => void): void {
     const ex = this.ghostty.exports;
-    withMemory(ex, sizeOf("GhosttyTerminalScrollViewport"), (ptr) => {
+    this.work.with(sizeOf("GhosttyTerminalScrollViewport"), (ptr) => {
       const view = new DataView(ex.memory.buffer);
       view.setUint32(ptr + offsetOf("GhosttyTerminalScrollViewport", "tag"), tag, true);
       writeValue(view, ptr + offsetOf("GhosttyTerminalScrollViewport", "value"));
@@ -911,72 +913,11 @@ export class Terminal {
   }
 
   private readScrollbackRowUncached(offset: number): GhosttyCell[] | null {
-    const cells: GhosttyCell[] = [];
-    // Resolved theme defaults — used for cells where the style doesn't pin an
-    // explicit color. Without this, scrollback rows would render as #cccccc on
-    // any theme that isn't VS Code's dark default (i.e. invisible on light).
+    this.assertAlive();
     if (!this._renderState) this.updateRenderState();
-    const { foreground: defaultFg, background: defaultBg, palette } = this.renderState.colors;
-    for (let x = 0; x < this._cols; x++) {
-      const ref = this.gridRef({ tag: PointTag.HISTORY, x, y: offset });
-      if (!ref) {
-        if (x === 0) return null;
-        // Past the row's last cell — pad with empty cells.
-        for (let i = x; i < this._cols; i++) {
-          cells.push({
-            codepoint: 0,
-            fg_r: defaultFg.r, fg_g: defaultFg.g, fg_b: defaultFg.b,
-            bg_r: defaultBg.r, bg_g: defaultBg.g, bg_b: defaultBg.b,
-            flags: 0, width: 1, hyperlink_id: 0, grapheme_len: 0,
-          });
-        }
-        return cells;
-      }
-      try {
-        const raw = ref.rawCell();
-        const style = ref.style();
-        const uri = ref.hyperlinkUri();
-        const gph = ref.graphemes();
-        let codepoint = 0;
-        let width = 1;
-        if (raw !== null) {
-          // Decode the raw u64 cell via cell_get for codepoint and wide.
-          const memory = this.ghostty.exports.memory;
-          const u32Ptr = this.scratchU32Ptr();
-          writeU32(memory, u32Ptr, 0);
-          if (this.ghostty.exports.ghostty_cell_get(raw, /* CODEPOINT */ 1, u32Ptr) === GhosttyResult.SUCCESS) {
-            codepoint = readU32(memory, u32Ptr);
-          }
-          writeU32(memory, u32Ptr, 0);
-          if (this.ghostty.exports.ghostty_cell_get(raw, /* WIDE */ 3, u32Ptr) === GhosttyResult.SUCCESS) {
-            const w = readU32(memory, u32Ptr) as CellWide;
-            width = w === CellWide.WIDE ? 2 : (w === CellWide.SPACER_TAIL || w === CellWide.SPACER_HEAD) ? 0 : 1;
-          }
-        }
-        const flags = style ? styleToFlags(style) : 0;
-        // Resolve the style's tagged colors exactly like the active-screen
-        // path: RGB directly, PALETTE via the render state's 256-entry
-        // palette, NONE falls back to the resolved theme defaults. This used
-        // to substitute theme defaults for EVERYTHING (the row reader was
-        // written for selection/copy, which only reads codepoints) — once the
-        // renderer started painting scrollback through it, all history lost
-        // its colors while the live screen kept them.
-        const fg = resolveStyleColor(style?.fgColor, palette, defaultFg);
-        const bg = resolveStyleColor(style?.bgColor, palette, defaultBg);
-        cells.push({
-          codepoint: codepoint,
-          fg_r: fg.r, fg_g: fg.g, fg_b: fg.b,
-          bg_r: bg.r, bg_g: bg.g, bg_b: bg.b,
-          flags,
-          width,
-          hyperlink_id: uri ? 1 : 0,
-          grapheme_len: gph.length > 1 ? gph.length - 1 : 0,
-        });
-      } finally {
-        ref.dispose();
-      }
-    }
-    return cells;
+    const ex = this.ghostty.exports;
+    this.historyFields ??= cellFields(ex);
+    return historyRow(ex, this.handle, offset, this._cols, this.renderState.colors, this.historyFields, this.work);
   }
 
   // ─── Internal helpers ──────────────────────────────────────────────────
@@ -1170,12 +1111,17 @@ export class GridRef {
  * a terminal write to pick up mode changes, then `encode()` per key event.
  */
 export class KeyEncoder {
+  private readonly input: ScratchBuffer;
+  private readonly output: ScratchBuffer;
+  private eventHandle?: number;
   private readonly ghostty: Ghostty;
   private readonly handle: number;
   private _disposed = false;
 
   constructor(ghostty: Ghostty) {
     this.ghostty = ghostty;
+    this.input = new ScratchBuffer(ghostty.exports);
+    this.output = new ScratchBuffer(ghostty.exports);
     this.handle = createHandle(ghostty.exports, "ghostty_key_encoder_new", (slot) => ghostty.exports.ghostty_key_encoder_new(0, slot));
   }
 
@@ -1187,7 +1133,7 @@ export class KeyEncoder {
   setOption(option: number, value: boolean | number): void {
     this.assertAlive();
     const type = option === GhosttyKeyEncoderOption.MACOS_OPTION_AS_ALT ? "u32" : option === GhosttyKeyEncoderOption.KITTY_FLAGS ? "u8" : "bool";
-    setScalar(this.ghostty.exports, "ghostty_key_encoder_set", type, value, (ptr) => this.ghostty.exports.ghostty_key_encoder_set(this.handle, option, ptr));
+    setScalar(this.ghostty.exports, "ghostty_key_encoder_set", type, value, (ptr) => this.ghostty.exports.ghostty_key_encoder_set(this.handle, option, ptr), this.output);
   }
 
   /**
@@ -1213,34 +1159,29 @@ export class KeyEncoder {
   encode(event: KeyEventInput): Uint8Array {
     this.assertAlive();
     const ex = this.ghostty.exports;
-    const evt = createHandle(ex, "ghostty_key_event_new", (slot) => ex.ghostty_key_event_new(0, slot));
-    try {
-      checkResult("ghostty_key_event_set_action", ex.ghostty_key_event_set_action(evt, event.action));
-      checkResult("ghostty_key_event_set_key", ex.ghostty_key_event_set_key(evt, event.key));
-      checkResult("ghostty_key_event_set_mods", ex.ghostty_key_event_set_mods(evt, event.mods));
-      if (event.consumedMods !== undefined) checkResult("ghostty_key_event_set_consumed_mods", ex.ghostty_key_event_set_consumed_mods(evt, event.consumedMods));
-      if (event.composing !== undefined) checkResult("ghostty_key_event_set_composing", ex.ghostty_key_event_set_composing(evt, event.composing ? 1 : 0));
-      if (event.unshiftedCodepoint !== undefined) {
-        checkResult("ghostty_key_event_set_unshifted_codepoint", ex.ghostty_key_event_set_unshifted_codepoint(evt, event.unshiftedCodepoint));
+    const evt = this.eventHandle ??= createHandle(ex, "ghostty_key_event_new", (slot) => ex.ghostty_key_event_new(0, slot));
+    // Unlike a new event, a reused event remembers EVERYTHING. Reset even the omitted fields.
+    checkResult("ghostty_key_event_set_action", ex.ghostty_key_event_set_action(evt, event.action));
+    checkResult("ghostty_key_event_set_key", ex.ghostty_key_event_set_key(evt, event.key));
+    checkResult("ghostty_key_event_set_mods", ex.ghostty_key_event_set_mods(evt, event.mods));
+    checkResult("ghostty_key_event_set_consumed_mods", ex.ghostty_key_event_set_consumed_mods(evt, event.consumedMods ?? 0));
+    checkResult("ghostty_key_event_set_composing", ex.ghostty_key_event_set_composing(evt, event.composing ? 1 : 0));
+    checkResult("ghostty_key_event_set_unshifted_codepoint", ex.ghostty_key_event_set_unshifted_codepoint(evt, event.unshiftedCodepoint ?? 0));
+
+    const encode = () => readOutput(ex, "ghostty_key_encoder_encode",
+      (buf, len, written) => ex.ghostty_key_encoder_encode(this.handle, evt, buf, len, written), 64, this.output);
+    const text = event.utf8;
+    if (!text) return encode();
+    return this.input.withString(text, (ptr) => {
+      checkResult("ghostty_key_event_set_utf8", ex.ghostty_key_event_set_utf8(evt, ptr));
+      try {
+        return encode();
+      } finally {
+        // key/event.h borrows the text. Clear the reference before returning or freeing its storage.
+        new Uint8Array(ex.memory.buffer, ptr, sizeOf("GhosttyString")).fill(0);
+        checkResult("ghostty_key_event_set_utf8", ex.ghostty_key_event_set_utf8(evt, ptr));
       }
-      const utf8 = event.utf8 ? new TextEncoder().encode(event.utf8) : new Uint8Array(0);
-      // The event borrows the text until it is encoded, so the bytes live for the whole encode.
-      return withMemory(ex, utf8.length, (utf8Ptr) => {
-        if (utf8.length > 0) {
-          new Uint8Array(ex.memory.buffer).set(utf8, utf8Ptr);
-          // `GhosttyString` by value is passed by pointer on wasm32 (abi.ts).
-          withMemory(ex, sizeOf("GhosttyString"), (stringPtr) => {
-            const view = new DataView(ex.memory.buffer);
-            view.setUint32(stringPtr + offsetOf("GhosttyString", "ptr"), utf8Ptr, true);
-            view.setUint32(stringPtr + offsetOf("GhosttyString", "len"), utf8.length, true);
-            checkResult("ghostty_key_event_set_utf8", ex.ghostty_key_event_set_utf8(evt, stringPtr));
-          });
-        }
-        return readOutput(ex, "ghostty_key_encoder_encode", (buf, len, written) => ex.ghostty_key_encoder_encode(this.handle, evt, buf, len, written), 64);
-      });
-    } finally {
-      ex.ghostty_key_event_free(evt);
-    }
+    });
   }
 
   /**
@@ -1257,6 +1198,9 @@ export class KeyEncoder {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    if (this.eventHandle !== undefined) this.ghostty.exports.ghostty_key_event_free(this.eventHandle);
+    this.input.dispose();
+    this.output.dispose();
     this.ghostty.exports.ghostty_key_encoder_free(this.handle);
   }
 

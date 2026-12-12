@@ -26,6 +26,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 - Bursts of small writes no longer shift the pending browser queue every 51 chunks. Browser and headless
   terminals reuse a bounded WebAssembly buffer for short writes, preserving each write and callback in order.
+- Random history reads reuse memory across columns and preserve erased backgrounds and the number of
+  Unicode code points in a grapheme. Links resolve their target only on request.
+- Reuse keyboard events, mouse and mode buffers, and read the search count and selected result together.
+  Omitted keyboard fields reset on each event. A repeated search still sees new output.
 
 ## [1.9.1] - 2026-12-11
 
