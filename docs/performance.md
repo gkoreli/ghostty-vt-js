@@ -10,6 +10,10 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 We measured [the source at `9de9d4e`](https://github.com/gkoreli/ghostty-vt-js/commit/9de9d4efd7e78a71bfd337c07a7bab0b82045455) on Linux x64 with an AMD EPYC 9V74 and nine logical CPUs available. It uses the signed libghostty-vt 1.1.0 module. The manifest still reads 1.8.1 in these records. The published 1.8.1 package used the older engine. Each recording includes the WASM hash.
 
+### Compared with 1.8.1
+
+We ran [six alternating pairs on each runtime](benchmarks/compare-181.md) using the same parser harness and input bytes on a single CPU. Median paired changes ranged from 3.4% less time to 3.0% more. Every workload moved in both directions. This sample shows no clear overall parser speedup or slowdown. The session fixes change what programs can do while disconnected.
+
 ### Parsing, against xterm.js's engine
 
 Each cell gives the median time in milliseconds to parse **8 MiB** and the range of three round medians. Lower is better. The ratio divides xterm.js time by ghostty-vt-js time using unrounded medians.
@@ -99,6 +103,6 @@ The [showcase](../packages/ghostty-vt-js/demo/showcase.ts) opens with 10,000 sty
 
 Cadence depends on the browser, refresh rate, scheduling, and recording overhead. The workload is deliberately paced to be watchable, so lines per second would mostly report the demo's pacing. That is why the overlay shows actual volume rather than advertising throughput. The last displayed window remains visible on the closing card; sampling stops when the active demonstration ends.
 
-The checked-in [recording metadata](media/recording.json) records the browser, backend, WASM hash, and per-chapter measurements. Chapter summaries cover each full chapter; the onscreen numbers cover rolling windows. The MP4 and GIF are encoded at lower frame rates than the browser's cadence, so watch the live page to assess motion at your display's refresh rate.
+[Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [README recording](media/README.md) demonstrates session continuity separately.
 
 For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). For cross-library claims, follow the reproducible methodology there and publish the raw results. No competitive speed ranking has been established yet.

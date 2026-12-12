@@ -1,5 +1,5 @@
 /** README footage: real VT writes, wheel input, and measured browser/render cadence. */
-import { init, Terminal } from "../src/browser-terminal/index.ts";
+import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.ts";
 import { summarizePerformanceStats } from "./perf-stats.ts";
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -85,6 +85,7 @@ async function main(): Promise<void> {
   }
 
   await document.fonts.ready;
+  setGhosttyWasmUrl(new URL("./ghostty-vt.wasm", document.baseURI));
   await init();
   const terminal = new Terminal({
     fontFamily: 'Menlo, "DejaVu Sans Mono", monospace',

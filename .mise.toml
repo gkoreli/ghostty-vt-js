@@ -31,11 +31,11 @@ description = "Run the browser terminal demo"
 run = "bun run demo"
 
 [tasks."demo:record"]
-description = "Record the browser showcase (requires Chromium and ffmpeg)"
+description = "Record the session demo (requires Chromium and ffmpeg)"
 run = "bun scripts/record-demo.mjs"
 
 [tasks."pages:build"]
-description = "Build the static GitHub Pages terminal playground"
+description = "Build the GitHub Pages session demo, playground and renderer showcase"
 run = "bun scripts/build-pages.ts"
 
 [tasks."wasm:update"]
