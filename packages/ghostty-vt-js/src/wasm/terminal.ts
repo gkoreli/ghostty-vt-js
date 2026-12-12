@@ -1,13 +1,67 @@
 /**
  * @module wasm/terminal
  *
- * The one way a libghostty-vt terminal is made, shared by the headless screen emulator and the browser terminal, so both
- * use the same scrollback policy and measure text the same way.
+ * The headless screen and the browser share terminal construction, scrollback policy, text measurement
+ * and the transfer of VT output into WebAssembly.
  */
-import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
+import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyResult, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
 import { offsetOf, sizeOf, writeU16, writeU8 } from "./memory.ts";
-import { check } from "./result.ts";
+import { check, GhosttyError } from "./result.ts";
+
+const encoder = new TextEncoder();
+const INPUT_BYTES = 4096;
+
+/**
+ * Scratch space owned by one terminal. Each write still makes one synchronous
+ * ghostty_terminal_vt_write call, so effects and write callbacks keep their boundaries.
+ * Keep only a pointer between calls, since parsing or another terminal can grow memory (wasm.h).
+ */
+export class TerminalInput {
+  private pointer = 0;
+  private readonly exports: GhosttyExports;
+
+  constructor(exports: GhosttyExports) {
+    this.exports = exports;
+  }
+
+  write(terminal: number, data: string | Uint8Array): void {
+    if (!data.length) return;
+    const ex = this.exports;
+    // An embedder may pass a view into this instance. Allocation can detach that view.
+    if (typeof data !== "string" && data.buffer === ex.memory.buffer) data = new Uint8Array(data);
+
+    // A UTF-16 code unit needs at most three UTF-8 bytes, including lone surrogates.
+    // Give larger writes a temporary allocation without growing every pane permanently.
+    if ((typeof data === "string" ? data.length * 3 : data.length) > INPUT_BYTES) {
+      const bytes = typeof data === "string" ? encoder.encode(data) : data;
+      withMemory(ex, bytes.length, (ptr) => {
+        new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
+        ex.ghostty_terminal_vt_write(terminal, ptr, bytes.length);
+      });
+      return;
+    }
+    if (!this.pointer) {
+      this.pointer = ex.ghostty_wasm_alloc(INPUT_BYTES);
+      if (!this.pointer) throw new GhosttyError("ghostty_wasm_alloc", GhosttyResult.OUT_OF_MEMORY);
+    }
+    // Both paths overwrite the entire prefix we pass to the engine, including after a shorter write.
+    const target = new Uint8Array(ex.memory.buffer, this.pointer, INPUT_BYTES);
+    let length: number;
+    if (typeof data === "string") {
+      length = encoder.encodeInto(data, target).written;
+    } else {
+      target.set(data);
+      length = data.length;
+    }
+    ex.ghostty_terminal_vt_write(terminal, this.pointer, length);
+  }
+
+  dispose(): void {
+    if (this.pointer) this.exports.ghostty_wasm_free(this.pointer, INPUT_BYTES);
+    this.pointer = 0;
+  }
+}
 
 /**
  * How a terminal measures the text it prints, as Ghostty's `grapheme-width-method` (`src/config/Config.zig`):

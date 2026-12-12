@@ -22,6 +22,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - The optional `/xterm` adapter supports [simple standalone embeds](../../docs/getting-started.md#migrating-a-standalone-xtermjs-embed).
   It has asynchronous readiness, a bounded startup queue and explicit fit. It does not support arbitrary xterm addons.
 
+### Fixed
+
+- Bursts of small writes no longer shift the pending browser queue every 51 chunks. Browser and headless
+  terminals reuse a bounded WebAssembly buffer for short writes, preserving each write and callback in order.
+
 ## [1.9.1] - 2026-12-11
 
 ### Fixed
