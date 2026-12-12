@@ -8,6 +8,7 @@ import { snapshotFromWire, type TerminalGrid, type TerminalServerFrame } from '.
 
 /** The part of a terminal a frame acts on. */
 export interface ServerFrameTarget {
+  readonly options?: { deferQueries: boolean };
   applyGeometry(geometry: TerminalGrid): void;
   write(data: string): void;
   showAttachment(data: string | Uint8Array, onAttach?: () => void): void;
@@ -27,6 +28,8 @@ export interface ServerFrameCallbacks {
 export function applyServerFrame(frame: TerminalServerFrame, terminal: ServerFrameTarget, callbacks: ServerFrameCallbacks): boolean {
   switch (frame.kind) {
     case 'attached':
+      // Before even a resize, which can generate a mode 2048 report. Older hosts still need our replies.
+      if (terminal.options) terminal.options.deferQueries = frame.deferQueries === true;
       // The host's decision wins over our proposal, always.
       terminal.applyGeometry(frame.geometry);
       // The host's terminal, exactly (a snapshot), or its screen rebuilt (a RIS-prefixed replay); never a byte fragment.

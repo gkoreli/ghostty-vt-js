@@ -26,7 +26,7 @@ import {
   decideSynchronizedOutputFrameHold,
 } from './frame-hold.ts';
 import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
-import { VtModes, type RGB } from './types.ts';
+import { VtModes } from './types.ts';
 import { getGhostty } from './index.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
@@ -48,7 +48,6 @@ import { selectOutput } from '../wasm/selection.ts';
 import { scrollbarPartAt, scrollbarShape, scrolledRowsAfterDrag, scrolledRowsAtTrack, type ScrollbarShape } from '../domain/scrollbar.ts';
 import { DEFAULT_RENDERER_PREFERENCE } from './interfaces.ts';
 import type {
-  ITheme,
   IBufferNamespace,
   IBufferRange,
   SearchResults,
@@ -66,7 +65,9 @@ import { LinkDetector } from './link-detector.ts';
 import { linkOpens } from './link-policy.ts';
 import { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
 import { UrlRegexProvider } from './providers/url-regex-provider.ts';
-import { DEFAULT_THEME, DEFAULT_FONT_FAMILY } from './renderer.ts';
+import { DEFAULT_FONT_FAMILY } from './renderer.ts';
+import { applyTheme, themeScheme } from './theme.ts';
+export { defaultIndexedColor } from './theme.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
 import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import { TerminalSelection } from './selection.ts';
@@ -86,7 +87,7 @@ import {
   type GridSize,
 } from './geometry.ts';
 import { installEffects, type InstalledEffects } from './vt/effects.ts';
-import { colorSchemeOf, type TerminalSizeReport } from './vt/reports.ts';
+import type { TerminalSizeReport } from './vt/reports.ts';
 import { focusReportOf, watchFocus } from './focus.ts';
 import { ProgressIndicator, type TerminalProgress } from './vt/progress.ts';
 import { decideClipboardWrite, systemClipboard } from './clipboard.ts';
@@ -279,6 +280,8 @@ export class Terminal implements ITerminalCore {
   // Set in open(), disposed in cleanupComponents() BEFORE wasmTerm.free()
   // — clearing registrations before the handle dies (vt/effects.ts contract).
   private effects?: InstalledEffects;
+  // Pasting and answering queries both use WRITE_PTY. Only the latter belongs to the session host.
+  private pasting = false;
 
   // Phase 2: Viewport scrolling + scrollbar overlay (extracted modules —
   // see viewport-scroller.ts and scrollbar-overlay.ts for the semantics)
@@ -329,6 +332,7 @@ export class Terminal implements ITerminalCore {
       disableStdin: options.disableStdin ?? false,
       smoothScrollDuration: options.smoothScrollDuration ?? 100, // Default: 100ms smooth scroll
       titleReport: options.titleReport ?? false,
+      deferQueries: options.deferQueries ?? false,
       focusReport: options.focusReport ?? true,
       allowClipboardWrite: options.allowClipboardWrite,
       allowUnsafePaste: options.allowUnsafePaste,
@@ -428,14 +432,17 @@ export class Terminal implements ITerminalCore {
    */
   private handleFontChange(): void {
     // Metrics are owned by geometry; re-measure there and re-propose.
-    if (this.geometry?.remeasure()) {
+    if (!this.geometry) return;
+    const before = this.cellPixels();
+    const gridChanged = this.geometry.remeasure();
+    const cell = this.cellPixels();
+    if (gridChanged || before.width !== cell.width || before.height !== cell.height) {
       this.proposalEmitter.fire(this.geometry.proposal);
     }
     if (!this.renderer || !this.wasmTerm || !this.canvas) return;
 
     // The cell changed size in pixels: the engine's size reports follow (mode 2048 hears it).
-    this.wasmTerm.resize(this.cols, this.rows, this.cellPixels());
-
+    this.wasmTerm.resize(this.cols, this.rows, cell);
 
     // Resize the surface via the geometry owner. NOTHING else may touch
     // canvas.width/height: the grid×cell sizing that used to follow here was a
@@ -447,85 +454,9 @@ export class Terminal implements ITerminalCore {
     this.renderer.render(this.wasmTerm, true, this.viewportY, this);
   }
 
-  /**
-   * Parse a CSS color string to 0xRRGGBB format.
-   * Returns 0 if the color is undefined or invalid.
-   */
-  private parseColorToHex(color?: string): number {
-    if (!color) return 0;
-
-    // Handle hex colors (#RGB, #RRGGBB)
-    if (color.startsWith('#')) {
-      let hex = color.slice(1);
-      if (hex.length === 3) {
-        hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
-      }
-      const value = Number.parseInt(hex, 16);
-      return Number.isNaN(value) ? 0 : value;
-    }
-
-    // Handle rgb(r, g, b) format
-    const match = color.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
-    if (match) {
-      const r = Number.parseInt(match[1], 10);
-      const g = Number.parseInt(match[2], 10);
-      const b = Number.parseInt(match[3], 10);
-      return (r << 16) | (g << 8) | b;
-    }
-
-    return 0;
-  }
-
-  /**
-   * Apply this.options.theme to a freshly-created `wasmTerm`.
-   *
-   * In the upstream wrapper (ghostty-web) palette + default colors went into a
-   * `GhosttyTerminalConfig` passed at construction. Our local ABI splits that
-   * into separate setter calls (`setForegroundColor`, `setBackgroundColor`,
-   * `setCursorColor`, `setPalette`) that map 1:1 to
-   * `ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_*, ...)` from `terminal.h`.
-   * This helper bridges the gap.
-   */
+  /** Set the same resolved colors the renderer paints, including after reset and restore. */
   private applyThemeToWasm(): void {
-    if (!this.wasmTerm) return;
-    // The RESOLVED theme (user theme over DEFAULT_THEME), never the raw
-    // option. The renderer resolves the same way, and both sides must hold the
-    // same answer: the wasm terminal's built-in default background is black,
-    // so skipping this push when no theme was passed left cells reporting
-    // black while the renderer filled lines and gutter with the default
-    // theme's #1e1e1e — a two-tone terminal (gray gutter, black grid).
-    const theme: Required<ITheme> = { ...DEFAULT_THEME, ...this.options.theme };
-
-    this.wasmTerm.setForegroundColor(this.parseColorToRgb(theme.foreground));
-    this.wasmTerm.setBackgroundColor(this.parseColorToRgb(theme.background));
-    this.wasmTerm.setCursorColor(this.parseColorToRgb(theme.cursor));
-
-    // Build palette array — only set if at least one entry is defined.
-    const themeKeys = [
-      theme.black, theme.red, theme.green, theme.yellow,
-      theme.blue, theme.magenta, theme.cyan, theme.white,
-      theme.brightBlack, theme.brightRed, theme.brightGreen, theme.brightYellow,
-      theme.brightBlue, theme.brightMagenta, theme.brightCyan, theme.brightWhite,
-    ];
-    if (themeKeys.some((c) => c !== undefined)) {
-      const palette = new Array<RGB>(256);
-      for (let i = 0; i < 256; i++) {
-        const themeColor = i < 16 ? this.parseColorToRgb(themeKeys[i]) : null;
-        palette[i] = themeColor ?? defaultIndexedColor(i);
-      }
-      this.wasmTerm.setPalette(palette);
-    }
-  }
-
-  /**
-   * Parse a CSS color string to `{r, g, b}` (0–255 channels). Returns `null` for
-   * invalid input so callers can skip the corresponding setter.
-   */
-  private parseColorToRgb(color?: string): RGB | null {
-    if (!color) return null;
-    const hex = this.parseColorToHex(color);
-    if (hex === 0 && !color.match(/^#0{3,6}$|^rgb\(0,\s*0,\s*0\)$/)) return null;
-    return { r: (hex >> 16) & 0xff, g: (hex >> 8) & 0xff, b: hex & 0xff };
+    if (this.wasmTerm) applyTheme(this.ghostty!.exports, this.wasmTerm.handle, this.options.theme);
   }
 
   // ==========================================================================
@@ -1081,15 +1012,8 @@ export class Terminal implements ITerminalCore {
   private installTerminalEffects(): void {
     this.commandState = NO_COMMAND;
     this.effects = installEffects(this.ghostty!.exports, this.wasmTerm!.handle, {
-      // Query responses (DSR / DA / ...) → the PTY, through the same channel
-      // as keystrokes. Mirrors xterm.js (`CoreService.triggerDataEvent`) and
-      // Ghostty's own reference embedder (`example/c-vt-effects` forwards to
-      // the pty fd). The consumer ships this to the process; whatever the
-      // process prints returns later as ordinary input — the loop never
-      // closes synchronously. Bytes are decoded latin1 (byte == charCode),
-      // matching how xterm.js represents PTY-bound bytes in `onData` strings.
       onWritePty: (bytes) => {
-        this.dataEmitter.fire(ptyString(bytes));
+        if (this.pasting || !this.options.deferQueries) this.dataEmitter.fire(ptyString(bytes));
       },
       // Real BEL from the parser — replaces the old input byte-sniff, which
       // false-positived on 0x07 inside OSC payloads (BEL doubles as an OSC
@@ -1122,8 +1046,7 @@ export class Terminal implements ITerminalCore {
         return { rows: this.rows, columns: this.cols, cellWidth: cell.width, cellHeight: cell.height };
       },
       // CSI ? 996 n: dark or light, from the background the theme resolves to.
-      reportColorScheme: () =>
-        colorSchemeOf(this.parseColorToRgb({ ...DEFAULT_THEME, ...this.options.theme }.background) ?? this.parseColorToRgb(DEFAULT_THEME.background)!),
+      reportColorScheme: () => themeScheme(this.options.theme),
       // OSC 9;4. The indicator decides what shows and tells onProgress when that changes.
       onProgressReport: (progress) => this.progressIndicator.report(progress),
       // OSC 52 / OSC 1337 Copy / OSC 5522: the page decides (ITerminalOptions.allowClipboardWrite, clipboard.ts).
@@ -1142,7 +1065,7 @@ export class Terminal implements ITerminalCore {
   }
 
   /** One cell in device pixels, as the engine's size reports give it (0 before the cell is measured). */
-  private cellPixels(): { width: number; height: number } {
+  cellPixels(): { width: number; height: number } {
     if (!this.geometry) return { width: 0, height: 0 };
     const { width, height } = this.geometry.metrics;
     const ratio = this.geometry.devicePixelRatio;
@@ -1241,7 +1164,17 @@ export class Terminal implements ITerminalCore {
     const term = this.wasmTerm;
     if (this.options.disableStdin || !this.ghostty || !term) return;
     const exports = this.ghostty.exports;
-    if (pasteText(exports, term.handle, { text, source, allowUnsafe: false }) !== 'refused') return;
+    // The engine emits the paste synchronously, including the brackets if mode 2004 is on.
+    const paste = (allowUnsafe: boolean) => {
+      const previous = this.pasting;
+      this.pasting = true;
+      try {
+        return pasteText(exports, term.handle, { text, source, allowUnsafe });
+      } finally {
+        this.pasting = previous;
+      }
+    };
+    if (paste(false) !== 'refused') return;
     const allow = this.options.allowUnsafePaste;
     if (allow === undefined) {
       console.warn('browser-terminal: paste refused, it could run commands; set allowUnsafePaste to ask the person');
@@ -1249,7 +1182,7 @@ export class Terminal implements ITerminalCore {
     }
     const confirmed = (allowed: boolean): void => {
       // The person may answer after a reset or dispose: paste only into the terminal they were asked about.
-      if (allowed && this.wasmTerm === term && !this.options.disableStdin) pasteText(exports, term.handle, { text, source, allowUnsafe: true });
+      if (allowed && this.wasmTerm === term && !this.options.disableStdin) paste(true);
     };
     const answer = allow(text);
     if (typeof answer === 'boolean') confirmed(answer);
@@ -2415,23 +2348,4 @@ export class Terminal implements ITerminalCore {
     this.assertOpen();
     return this.wasmTerm!.hasMouseTracking();
   }
-}
-
-/**
- * Standard xterm 256-color fallback for palette slots not supplied by a theme.
- * Themes normally define only ANSI 0-15; indexed SGR still needs 16-255.
- */
-export function defaultIndexedColor(index: number): RGB {
-  if (index < 16) return { r: 0, g: 0, b: 0 };
-  if (index < 232) {
-    const cube = [0, 95, 135, 175, 215, 255];
-    const offset = index - 16;
-    return {
-      r: cube[Math.floor(offset / 36)],
-      g: cube[Math.floor(offset / 6) % 6],
-      b: cube[offset % 6],
-    };
-  }
-  const channel = 8 + (index - 232) * 10;
-  return { r: channel, g: channel, b: channel };
 }

@@ -114,6 +114,16 @@ Serve WASM as described above. The component handles initialization, socket life
 
 On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` accepts a `PtyHandle` supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
 
+The host answers program queries once, even with no browser connected. Pass the same `theme` to the host and browser
+for consistent color reports. The React adapter negotiates replies automatically. Custom clients should send
+`canDeferQueries: true` on `attach`, include `cellPixels: terminal.cellPixels()` on `attach` and `viewport`, and set
+`terminal.options.deferQueries = frame.deferQueries === true` before applying each `attached` frame. Keep forwarding
+`onData` for user input.
+
+An older host leaves replies to the browser. While an older interactive client is attached, the host lets that client
+answer and newer clients defer. Two older clients can still reply twice because their protocol sends replies and
+keystrokes as identical input frames. Watchers never take over.
+
 Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. Replay does not yet restore every cursor/application-mode detail. The [Bun demo server](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/demo/server.ts) shows the complete wiring; it creates a fresh process per WebSocket rather than retaining sessions.
 
 ## Headless terminal

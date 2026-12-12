@@ -56,7 +56,7 @@ export interface GhosttyTerminalProps {
    */
   style?: React.CSSProperties;
   /** Terminal appearance/behavior. Geometry is NOT configurable here — the host decides it. */
-  options?: Omit<ITerminalOptions, 'cols' | 'rows'>;
+  options?: Omit<ITerminalOptions, 'cols' | 'rows' | 'deferQueries'>;
   /**
    * Attach as a watcher (the protocol's rule 5): the engine takes no input (`disableStdin`), and after its attach
    * the client sends nothing. The host enforces the same rule, so a modified client gains nothing. Changing it
@@ -160,7 +160,10 @@ export function GhosttyTerminal({
         // The proposal rides the attach frame — the whole point. There is no
         // "send dimensions once connected" step left to drop.
         // The engine version asks for a snapshot, which a host of the same version sends (ADR-032 decision 4).
-        send({ kind: 'attach', sessionId, viewport: terminal!.proposal, engine: terminal!.engineVersion, ...(watch ? { watch: true } : {}) });
+        send({
+          kind: 'attach', sessionId, viewport: terminal!.proposal, engine: terminal!.engineVersion,
+          canDeferQueries: true, cellPixels: terminal!.cellPixels(), ...(watch ? { watch: true } : {}),
+        });
       };
       socket.onmessage = (event) => {
         let frame: TerminalServerFrame;
@@ -197,10 +200,10 @@ export function GhosttyTerminal({
       terminal.open(host);
 
       if (!watch) {
-        // Keystrokes and engine-generated query responses (DSR/DA) go to the pty.
+        // User input, plus query responses only when the host did not take them over.
         terminal.onData((data) => send({ kind: 'input', data }));
         // Measurements are proposals, never applied locally.
-        terminal.onProposal((viewport: TerminalGrid) => send({ kind: 'viewport', viewport }));
+        terminal.onProposal((viewport: TerminalGrid) => send({ kind: 'viewport', viewport, cellPixels: terminal!.cellPixels() }));
       }
       terminal.onTitleChange((title) => callbacks.current.onTitleChange?.(title));
       terminal.onProgress((progress) => callbacks.current.onProgress?.(progress));
