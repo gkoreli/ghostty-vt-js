@@ -25,7 +25,7 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 | `mise run check` | Build, typecheck, package tests, and CLI smoke tests (about 5 s) |
 | `bun test --changed` (in `packages/ghostty-vt-js`) | Only the tests the changed files reach; `-t <name>` for one test, `--watch` to rerun on save |
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
-| `bun scripts/check-scrollback.mjs` | Check that WebGL2 stops drawing on static history and redraws on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
+| `bun scripts/check-scrollback.mjs` | Check that idle Canvas and WebGL2 panes stop requesting frames and wake on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
 | `mise run demo:record` | Record the renderer, four workloads and live performance counters. See [prerequisites](media/README.md) |
 | `mise run demo:record-session` | Record the session demo. See [prerequisites](media/README.md) |
 | `mise run pages:build` | Build the landing page, playground and renderer showcase into `dist/pages` |

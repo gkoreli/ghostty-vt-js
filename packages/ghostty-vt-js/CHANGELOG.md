@@ -11,6 +11,21 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- The optional `/xterm` entry supports line-oriented output, input, protected paste, selection, scrolling,
+  frame events and public addon lifecycle. Its `FitAddon` uses the terminal's measured proposal.
+- Browser terminals expose `onWriteParsed` for frame-coalesced notifications and report painted rows via `onRender`.
+
+### Changed
+
+- An idle browser terminal wakes for visual changes. WebGL2 skips redundant zero uploads and shares a bounded
+  clearing buffer for reused glyph layers. Object readers decode only the rows they request in each snapshot.
+
+### Fixed
+
+- `convertEol` now uses the engine's ANSI new line mode for both UTF-8 bytes and strings, including full resets.
+
 ## [1.10.0] - 2026-12-12
 
 ### Added

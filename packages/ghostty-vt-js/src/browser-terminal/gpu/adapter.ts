@@ -8,7 +8,7 @@
 import type { TerminalGeometry } from '../geometry.ts';
 import { Terminal as GhosttyTerminal } from '../ghostty.ts';
 import type { ITheme, RendererFailure } from '../interfaces.ts';
-import type { ITerminalRenderer } from '../renderer-interface.ts';
+import type { ITerminalRenderer, RenderedRows } from '../renderer-interface.ts';
 import {
   DEFAULT_THEME,
   type FontMetrics,
@@ -35,6 +35,8 @@ export interface GpuRendererOptions {
   devicePixelRatio?: number;
   onBackendFailure?: (failure: RendererFailure) => void;
   onContextLost?: () => void;
+  /** Ask the owning terminal for a frame when a backend timer or context event changes the image. */
+  requestRender?: () => void;
   /** The sequences drawn together for the font's ligatures (ADR-036). Default: none. */
   ligatures?: LigatureSequences;
 }
@@ -70,6 +72,7 @@ export class GpuRenderer implements ITerminalRenderer {
   private fontSize: number;
   private fontFamily: string;
   private cursorStyle: 'block' | 'underline' | 'bar';
+  private readonly requestRender?: () => void;
   private cursorBlink: boolean;
   private cursorVisible = true;
   private cursorBlinkInterval?: number;
@@ -91,6 +94,7 @@ export class GpuRenderer implements ITerminalRenderer {
     this.fontSize = options.fontSize ?? 15;
     this.fontFamily = options.fontFamily ?? 'monospace';
     this.cursorStyle = options.cursorStyle ?? 'block';
+    this.requestRender = options.requestRender;
     this.cursorBlink = options.cursorBlink ?? false;
     this.ligatures = options.ligatures ?? NO_LIGATURES;
     const theme = { ...DEFAULT_THEME, ...options.theme };
@@ -108,6 +112,7 @@ export class GpuRenderer implements ITerminalRenderer {
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
       onContextLost: options.onContextLost,
+      onContextRestored: this.requestRender,
       onContextLossTimeout: (message) => {
         options.onBackendFailure?.({
           backend: this.backend,
@@ -125,7 +130,7 @@ export class GpuRenderer implements ITerminalRenderer {
     viewportY: number = 0,
     scrollbackProvider?: IScrollbackProvider,
     scrollbarOpacity: number = 1,
-  ): void {
+  ): RenderedRows | void {
     const terminal = this.requireTerminal(buffer);
     const renderState = this.ensureRenderState(terminal);
     const scrollbackLength = scrollbackProvider?.getScrollbackLength() ?? 0;
@@ -163,8 +168,9 @@ export class GpuRenderer implements ITerminalRenderer {
       if (scrolledRows > 0) terminal.scrollViewportBottom();
     }
 
+    let drawn: boolean;
     try {
-      this.core.render(
+      drawn = this.core.render(
         this.frame,
         {
           viewportY,
@@ -189,6 +195,7 @@ export class GpuRenderer implements ITerminalRenderer {
     // Context loss suspends drawing. Retain engine damage until restoration
     // instead of acknowledging a frame that never reached the surface.
     if (this.core.contextAvailable) renderState.clearDirty();
+    if (drawn) return { start: 0, end: this.frame.rows - 1 };
   }
 
   resize(_cols: number, _rows: number): void {
@@ -323,6 +330,7 @@ export class GpuRenderer implements ITerminalRenderer {
     this.cursorBlinkInterval = window.setInterval(() => {
       this.cursorVisible = !this.cursorVisible;
       this.visualDirty = true;
+      this.requestRender?.();
     }, 530);
   }
 

@@ -77,7 +77,11 @@ The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-
 
 When you stop scrolling, the WebGL2 adapter checks for changes **before** asking Ghostty to move its viewport into history. Visiting a historical row and returning to the live screen would itself mark the frame for redraw. For partial changes the adapter reads only the rows Ghostty reports through `ghostty_render_state_row_iterator_next_dirty`. A complete frame is acknowledged with `ghostty_render_state_clean`.
 
-Run `bun scripts/check-scrollback.mjs` with Playwright Chromium. After scrolling up 100 rows and letting the scrollbar fade, it checks for zero instanced draw calls over 60 browser frames with cursor blinking disabled. It also checks that selecting text, changing a visible row and returning to the bottom trigger draws. The browser still runs the frame callback and checks the engine for changes.
+Run `bun scripts/check-scrollback.mjs` with Playwright Chromium. With cursor blinking disabled, both Canvas and WebGL2 must request zero animation frames and perform zero scheduled renders over 60 display ticks. The test checks the live view and a view scrolled up 100 rows after the scrollbar fades. It also counts WebGL2 draws and checks that selection, output, scrolling and supported context restoration wake the renderer.
+
+On the object path, the engine still captures a coherent screen. JavaScript decodes only the rows a reader asks for. The [counting tests](../packages/ghostty-vt-js/test/gpu-render-state.test.mts) verify the calls on a 200×50 screen, including a clean snapshot, two changed rows and one line inspected after a packed GPU frame.
+
+A fresh [WebGL2 texture](https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6) already has zeroed storage. Clearing a reused glyph layer shares at most 1 MiB of zeroes across renderers in one module instance. This removes a 1 MiB CPU allocation per default renderer at startup. The requested GPU texture capacity stays the same.
 
 Canvas 2D remains available. `auto` chooses WebGL2 when context acquisition succeeds; it falls back at acquisition time when WebGL2 is unavailable. Runtime renderer failures are reported to the host, rather than silently promising that every GPU failure recovers automatically.
 
@@ -138,3 +142,11 @@ Cadence depends on the browser, refresh rate, scheduling, and recording overhead
 [Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [README recording](media/README.md) preserves the original Mac capture and its per-scene timings. A [second demo](https://gkoreli.github.io/ghostty-vt-js/#sessions) covers session continuity.
 
 For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). For cross-library claims, follow the reproducible methodology there and publish the raw results. No competitive speed ranking has been established yet.
+
+## Measure browser downloads and engine memory
+
+Run `bun run build && bun scripts/bench-footprint.ts` from `packages/ghostty-vt-js` with Node 24 on PATH. The JSON report gives bytes before and after Brotli quality 11. Each minified Bun browser build exports `Terminal` and `init` and configures the WASM URL. Compare the native entry with the optional `/xterm` adapter, adding the separate WASM once to either. The script checks the module graph for adapter isolation and verifies both emitted WASM files against the signed release's recorded SHA-256.
+
+The [benchmark](../packages/ghostty-vt-js/scripts/bench-footprint.ts) starts a fresh Node process for each group of one or ten native terminals. They share one engine per process, with a 120×32 grid and a 1,000-row history target per terminal. Compare each group's loaded engine baseline with its post-GC samples at the prompt, after reading one row and after draining 2,048 styled writes per terminal. The script checks the last line and reports the retained history.
+
+RSS includes Node and the harness. JavaScript heap use and WASM linear memory capacity are separate diagnostics and should not be added to RSS. Repeat runs to assess variation. These samples exclude the DOM, drawing and GPU memory.

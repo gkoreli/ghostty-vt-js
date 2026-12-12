@@ -3,14 +3,16 @@ import { strict as assert } from 'node:assert';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Terminal as Native, init, setGhosttyWasmUrl } from '../src/browser-terminal/index.ts';
-import { Terminal } from '../src/xterm/index.ts';
+import { EventEmitter, Terminal as Native, init, setGhosttyWasmUrl, type ITerminalOptions } from '../src/browser-terminal/index.ts';
+import { TerminalSelection } from '../src/browser-terminal/selection.ts';
+import { FitAddon, Terminal } from '../src/xterm/index.ts';
 import { Adapter } from '../src/xterm/adapter.ts';
 import { headlessTerminal } from './headless-terminal.ts';
 
 const host = {} as HTMLElement;
-const fixture = async () => {
-  const native = await headlessTerminal();
+const { Terminal: Reference } = createRequire(import.meta.url)('@xterm/headless') as typeof import('@xterm/headless');
+const fixture = async (options?: ITerminalOptions) => {
+  const native = await headlessTerminal(options);
   // The helper already opened a real WASM terminal, with a renderer that can refresh without a DOM.
   native.open = (element) => assert.equal(element, host);
   return native;
@@ -47,7 +49,6 @@ test('shared browser initialization can recover from a failed load', async () =>
 });
 
 test('pre-open strings, owned UTF-8 bytes, effects and parsed callbacks match a small xterm trace', async () => {
-  const { Terminal: Reference } = createRequire(import.meta.url)('@xterm/headless') as typeof import('@xterm/headless');
   const reference = new Reference({ allowProposedApi: true });
   const native = await fixture();
   const term = new Adapter({}, async options => {
@@ -86,11 +87,195 @@ test('pre-open strings, owned UTF-8 bytes, effects and parsed callbacks match a 
   }
 });
 
+test('convertEol and callback order agree with xterm for strings and UTF-8 bytes', async () => {
+  for (const convertEol of [false, true]) {
+    const actual = new Adapter({ convertEol }, fixture);
+    const reference = new Reference({ convertEol });
+    async function trace(t: InstanceType<typeof Reference> | Adapter) {
+      const events: string[] = [];
+      t.onData(value => events.push(value));
+      t.write('ab\nc\x1b[6n', () => events.push('text'));
+      if (t === actual) await actual.open(host);
+      await new Promise<void>(done => t.write(new TextEncoder().encode('dé\nf\x1b[6n'), done));
+      return events;
+    }
+    try {
+      const expected = await trace(reference);
+      assert.deepEqual(expected, [
+        convertEol ? '\x1b[2;2R' : '\x1b[2;4R', 'text',
+        convertEol ? '\x1b[3;2R' : '\x1b[3;7R',
+      ]);
+      assert.deepEqual(await trace(actual), expected);
+    } finally { actual.dispose(); reference.dispose(); }
+  }
+});
+
+test('the adapter forwards native frame events after open and stops forwarding on disposal', async () => {
+  const native = await fixture();
+  const parsed = new EventEmitter<void>();
+  const render = new EventEmitter<{ start: number; end: number }>();
+  Object.assign(native, { onWriteParsed: parsed.event, onRender: render.event });
+  native.open = () => render.fire({ start: 0, end: 23 });
+  const t = new Adapter({}, async () => native);
+  const events: string[] = [];
+  t.onWriteParsed(() => events.push('parsed'));
+  t.onRender(({ start, end }) => events.push(start + '-' + end));
+  await t.open(host);
+  parsed.fire();
+  render.fire({ start: 3, end: 6 });
+  t.dispose();
+  parsed.fire();
+  render.fire({ start: 0, end: 1 });
+  assert.deepEqual(events, ['parsed', '3-6']);
+});
+
+test('scrolling and outbound input match xterm, including overlapping pages and disabled stdin', async () => {
+  for (const disableStdin of [false, true]) {
+    const options = { rows: 4, disableStdin };
+    const reference = new Reference({ ...options, allowProposedApi: true });
+    const actual = new Adapter(options, async given => {
+      const native = await fixture(given);
+      native['scrollbar'].dispose(); // No overlay animation in a headless test.
+      return native;
+    });
+    async function trace(t: InstanceType<typeof Reference> | Adapter) {
+      const output: string[] = [];
+      t.onData(value => output.push(value));
+      t.input('early');
+      if (t === actual) await actual.open(host);
+      await new Promise<void>(done => t.write('x\r\n'.repeat(12) + '\x1b[6n', done));
+      const positions: number[] = [];
+      const record = () => positions.push(t.buffer.active.viewportY);
+      record();
+      t.scrollToTop(); record();
+      t.scrollPages(1); record();
+      t.scrollLines(-2); record();
+      t.scrollToLine(7); record();
+      t.scrollToBottom(); record();
+      t.scrollPages(-1); record();
+      t.input('report', false); record();
+      t.input('key'); record();
+      assert.throws(() => t.scrollLines(0.5), /integers/);
+      return { positions, output };
+    }
+    try {
+      const expected = await trace(reference);
+      assert.deepEqual(expected, {
+        positions: [9, 0, 3, 1, 7, 9, 6, 6, disableStdin ? 6 : 9],
+        output: disableStdin ? [] : ['early', '\x1b[4;1R', 'report', 'key'],
+      });
+      assert.deepEqual(await trace(actual), expected);
+    } finally { actual.dispose(); reference.dispose(); }
+  }
+});
+
+test('queued selection uses the engine, with an exclusive right edge and full buffer select-all', async () => {
+  const native = await fixture({ cols: 8, rows: 3 });
+  // Keep the real selection and formatter. Skip the constructor's DOM pointer listeners.
+  native['selection'] = Object.assign(Object.create(TerminalSelection.prototype), {
+    host: { exports: native['ghostty']!.exports, terminal: () => native.wasmTerm!.handle },
+    events: { change: () => native['selectionChangeEmitter'].fire() }, listeners: [],
+  });
+  const t = new Adapter({ cols: 8, rows: 3 }, async () => native);
+  try {
+    let changes = 0;
+    t.onSelectionChange(() => changes++);
+    t.select(0, 0, 1);
+    t.clearSelection();
+    await t.open(host);
+    assert.equal(changes, 2);
+    assert.equal(t.getSelectionPosition(), undefined);
+    await new Promise<void>(done => t.write('abcdefghij\r\nend', done));
+    t.select(6, 0, 4);
+    assert.equal(t.getSelection(), 'ghij');
+    assert.deepEqual(t.getSelectionPosition(), { start: { x: 6, y: 0 }, end: { x: 2, y: 1 } });
+    t.selectLines(0, 1);
+    assert.equal(t.getSelection(), 'abcdefghij');
+    assert.deepEqual(t.getSelectionPosition()?.end, { x: 8, y: 1 });
+    t.selectAll();
+    assert.equal(t.getSelection(), 'abcdefghij\nend');
+    assert.deepEqual(t.getSelectionPosition()?.end, { x: 8, y: 2 });
+    t.input('report', false);
+    assert.ok(t.hasSelection());
+    t.input('key');
+    assert.equal(t.hasSelection(), false);
+  } finally { t.dispose(); }
+});
+
+test('queued paste counts against startup capacity and follows Ghostty bracketed paste mode', async () => {
+  const t = new Adapter({}, fixture);
+  try {
+    const events: string[] = [];
+    t.onData(data => events.push(data));
+    t.paste('early');
+    assert.throws(() => t.paste('x'.repeat(2 * 1024 * 1024)), /queue full/);
+    await t.open(host);
+    await new Promise<void>(done => t.write('\x1b[?2004h', done));
+    t.paste('café');
+    assert.equal(events.join(''), 'early\x1b[200~café\x1b[201~');
+  } finally { t.dispose(); }
+});
+
+test('addons activate synchronously and dispose once in reverse order, including before open', () => {
+  function trace(t: InstanceType<typeof Reference> | Terminal) {
+    const events: string[] = [];
+    const load = (id: number) => {
+      const addon = {
+        activate(terminal: unknown) { assert.equal(t, terminal); events.push('+' + id); },
+        dispose() { events.push('-' + id); },
+      };
+      t.loadAddon(addon);
+      return addon;
+    };
+    const early = load(1);
+    load(2);
+    early.dispose();
+    early.dispose();
+    load(3);
+    t.dispose();
+    t.dispose();
+    return events;
+  }
+  const expected = trace(new Reference());
+  assert.deepEqual(expected, ['+1', '+2', '-1', '+3', '-3', '-2']);
+  assert.deepEqual(trace(new Terminal()), expected);
+});
+
+test('addon errors leave no partial activation or undisposed peer', () => {
+  const t = new Terminal();
+  const released: string[] = [];
+  assert.throws(() => t.loadAddon({
+    activate() { throw new Error('activation failed'); },
+    dispose() { released.push('partial'); },
+  }), /activation failed/);
+  t.loadAddon({ activate() {}, dispose() { released.push('peer'); } });
+  t.loadAddon({ activate() {}, dispose() { throw new Error('cleanup failed'); } });
+  assert.throws(() => t.dispose(), AggregateError);
+  t.dispose();
+  assert.deepEqual(released, ['partial', 'peer']);
+});
+
+test('disposing from a queued input listener interrupts startup and drops later operations', async () => {
+  const native = await fixture();
+  const t = new Adapter({}, async () => native);
+  const events: string[] = [];
+  t.onData(data => { events.push(data); t.dispose(); });
+  t.input('first');
+  t.input('second');
+  t.write('drop me', () => assert.fail('not parsed'));
+  await assert.rejects(t.open(host), { name: 'AbortError' });
+  assert.deepEqual(events, ['first']);
+  assert.equal(native['isDisposed'], true);
+});
+
 test('a standalone fit applies the native proposal once and keeps write, resize and reply order', async () => {
   const native = await fixture();
   Object.defineProperty(native, 'proposal', { get: () => ({ cols: 55, rows: 11 }) });
   const t = new Adapter({}, async () => native);
+  const fit = new FitAddon();
+  t.loadAddon(fit);
   try {
+    assert.equal(fit.proposeDimensions(), undefined);
     const events: string[] = [];
     t.onResize(({ cols, rows }) => events.push(cols + 'x' + rows));
     t.onData(data => events.push(data));
@@ -99,12 +284,14 @@ test('a standalone fit applies the native proposal once and keeps write, resize 
     t.open(host);
     t.write('a', () => events.push('a'));
     t.resize(90, 21);
-    t.fit();
+    fit.fit();
     await t.ready;
+    assert.deepEqual(fit.proposeDimensions(), { cols: 55, rows: 11 });
     await new Promise<void>(done => t.write('\x1b]2;title\x07\x07\x1b[6n', done));
     assert.deepEqual(events, ['a', '90x21', '55x11', 'title', 'bell', '\x1b[1;2R']);
     assert.deepEqual([t.cols, t.rows], [55, 11]);
   } finally { t.dispose(); }
+  assert.equal(fit.proposeDimensions(), undefined);
 });
 
 test('startup bounds are explicit and disposal during loading drops pending operations and late mounts', async () => {
@@ -114,6 +301,9 @@ test('startup bounds are explicit and disposal during loading drops pending oper
   let called = false;
   native.open = () => { called = true; };
   t.open(host);
+  t.paste('dropped');
+  t.input('dropped');
+  t.onData(() => { called = true; });
   t.write('will be dropped', () => { called = true; });
   assert.throws(() => t.write(new Uint8Array(4 * 1024 * 1024)), /queue full/);
   t.dispose();
@@ -129,12 +319,15 @@ test('mount failure rejects readiness, releases the engine and never acknowledge
   const native = await fixture();
   native.open = () => { throw new Error('mount failed'); };
   const t = new Adapter({}, async () => native);
+  let disposed = 0;
+  t.loadAddon({ activate() {}, dispose() { disposed++; } });
   t.write('drop me', () => assert.fail('not parsed'));
   t.open(host);
   await assert.rejects(t.ready, /mount failed/);
   assert.equal(native['isDisposed'], true);
   assert.throws(() => t.write('more'), /failed/);
   t.dispose();
+  assert.equal(disposed, 1);
 });
 
 test('the native browser bundle is independent of compatibility modules and xterm packages', async () => {

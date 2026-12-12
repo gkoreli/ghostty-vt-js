@@ -18,7 +18,7 @@ import { deviceSpan, type CellMetrics, type TerminalGeometry } from './geometry.
  */
 
 import type { ITheme, RendererFailure } from './interfaces.ts';
-import type { ITerminalRenderer } from './renderer-interface.ts';
+import type { ITerminalRenderer, RenderedRows } from './renderer-interface.ts';
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
 import { scrollbarShape, type ScrollbarShape, type SurfaceSize } from '../domain/scrollbar.ts';
 import { ligatureRanges, NO_LIGATURES, type LigatureCell, type LigatureRange, type LigatureSequences } from '../domain/ligatures.ts';
@@ -90,6 +90,8 @@ export interface RendererOptions {
   onBackendFailure?: (failure: RendererFailure) => void;
   /** The browser took the GPU backend's context (Chromium drops the oldest past its limit). Canvas never calls it. */
   onContextLost?: () => void;
+  /** Ask the owning terminal for a frame when a backend timer or context event changes the image. */
+  requestRender?: () => void;
   /** The sequences drawn together for the font's ligatures (ADR-036). Default: none, one glyph per cell. */
   ligatures?: LigatureSequences;
 }
@@ -165,6 +167,7 @@ export class CanvasRenderer implements ITerminalRenderer {
   private fontSize: number;
   private fontFamily: string;
   private cursorStyle: 'block' | 'underline' | 'bar';
+  private readonly requestRender?: () => void;
   private cursorBlink: boolean;
   private theme: Required<ITheme>;
   // Pre-parsed RGB form of `theme.background`, used to identify cells whose bg
@@ -235,6 +238,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.fontFamily = options.fontFamily ?? DEFAULT_FONT_FAMILY;
     this.geometry = options.geometry;
     this.cursorStyle = options.cursorStyle ?? 'block';
+    this.requestRender = options.requestRender;
     this.cursorBlink = options.cursorBlink ?? false;
     this.ligatures = options.ligatures ?? NO_LIGATURES;
     this.theme = { ...DEFAULT_THEME, ...options.theme };
@@ -301,6 +305,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // re-derived here — that duplicate derivation is what let the canvas and
     // the grid disagree.
     const box = this.geometry.canvasBox();
+    this.devicePixelRatio = box.devicePixelRatio;
 
     // The canvas covers the WHOLE pane; the grid is painted inset within it
     // (box.gridOrigin*). Consumers just size the host 100%/100% — there is no
@@ -350,7 +355,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     viewportY: number = 0,
     scrollbackProvider?: IScrollbackProvider,
     scrollbarOpacity: number = 1
-  ): void {
+  ): RenderedRows | void {
     // Store buffer reference for grapheme lookups in renderCell
     this.currentBuffer = buffer;
 
@@ -403,30 +408,15 @@ export class CanvasRenderer implements ITerminalRenderer {
     const scrollbarRepaint = scrollbar !== null || this.scrollbarDrawn;
     if (scrollbarRepaint) forceAll = true;
 
+    let start = dims.rows;
+    let end = -1;
     this.withGridClip(dims, () => {
 
-    // Check if cursor position changed or if blinking (need to redraw cursor line)
+    // Erase the previous cursor and paint its new row in the regular pass. This avoids
+    // decoding a row twice and keeps selection, overflow and reported damage consistent.
     const cursorMoved =
       cursor.x !== this.lastCursorPosition.x || cursor.y !== this.lastCursorPosition.y;
-    if (cursorMoved || this.cursorBlink) {
-      // Mark cursor lines as needing redraw
-      if (!forceAll && !buffer.isRowDirty(cursor.y)) {
-        // Need to redraw cursor line
-        const line = buffer.getLine(cursor.y);
-        if (line) {
-          this.renderLine(line, cursor.y, dims.cols);
-        }
-      }
-      if (cursorMoved && this.lastCursorPosition.y !== cursor.y) {
-        // Also redraw old cursor line if cursor moved to different line
-        if (!forceAll && !buffer.isRowDirty(this.lastCursorPosition.y)) {
-          const line = buffer.getLine(this.lastCursorPosition.y);
-          if (line) {
-            this.renderLine(line, this.lastCursorPosition.y, dims.cols);
-          }
-        }
-      }
-    }
+    const repaintCursor = cursorMoved || this.cursorBlink;
 
     // The engine's selection, once per frame. Displayed row y is screen row frameTopRow + y, on both branches of
     // the row fetch below. When the selection changed, the rows it covers now and covered last frame are redrawn.
@@ -448,8 +438,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // Track rows with hyperlinks that need redraw when hover changes
     const hyperlinkRows = new Set<number>();
     const hyperlinkChanged = this.hoveredHyperlinkId !== this.previousHoveredHyperlinkId;
-    // Field comparison, not JSON.stringify — this runs at 60fps and
-    // stringifying two objects per frame is pure allocation churn.
+    // Compare fields directly to avoid allocating strings on the paint path.
     const a = this.hoveredLinkRange;
     const b = this.previousHoveredLinkRange;
     const linkRangeChanged =
@@ -517,9 +506,6 @@ export class CanvasRenderer implements ITerminalRenderer {
       this.previousHoveredLinkRange = this.hoveredLinkRange;
     }
 
-    // Track if anything was actually rendered
-    let anyLinesRendered = false;
-
     // Determine which rows need rendering.
     // We also include adjacent rows (above and below) for each dirty row to handle
     // glyph overflow - tall glyphs like Devanagari vowel signs can extend into
@@ -530,7 +516,8 @@ export class CanvasRenderer implements ITerminalRenderer {
       const needsRender =
         viewportY > 0
           ? true
-          : forceAll || buffer.isRowDirty(y) || selectionRows.has(y) || hyperlinkRows.has(y);
+          : forceAll || buffer.isRowDirty(y) || selectionRows.has(y) || hyperlinkRows.has(y) ||
+            (repaintCursor && (y === cursor.y || y === this.lastCursorPosition.y));
 
       if (needsRender) {
         rowsToRender.add(y);
@@ -545,8 +532,6 @@ export class CanvasRenderer implements ITerminalRenderer {
       if (!rowsToRender.has(y)) {
         continue;
       }
-
-      anyLinesRendered = true;
 
       // Fetch line from scrollback or visible screen
       let line: GhosttyCell[] | null = null;
@@ -574,6 +559,8 @@ export class CanvasRenderer implements ITerminalRenderer {
 
       if (line) {
         this.renderLine(line, y, dims.cols);
+        start = Math.min(start, y);
+        end = y;
       }
     }
 
@@ -585,6 +572,8 @@ export class CanvasRenderer implements ITerminalRenderer {
     // Render cursor (only if we're at the bottom, not scrolled)
     if (viewportY === 0 && cursor.visible && this.cursorVisible) {
       this.renderCursor(cursor.x, cursor.y);
+      start = Math.min(start, cursor.y);
+      end = Math.max(end, cursor.y);
     }
     });
 
@@ -604,6 +593,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     } else {
       buffer.clearDirty();
     }
+    if (end >= start) return { start, end };
   }
 
   /**
@@ -934,7 +924,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // xterm.js uses ~530ms blink interval
     this.cursorBlinkInterval = window.setInterval(() => {
       this.cursorVisible = !this.cursorVisible;
-      // Note: Render loop should redraw cursor line automatically
+      this.requestRender?.();
     }, 530);
   }
 
@@ -996,6 +986,7 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Update cursor style
    */
   public setCursorStyle(style: 'block' | 'underline' | 'bar'): void {
+    if (style !== this.cursorStyle) this.surfaceCleared = true;
     this.cursorStyle = style;
   }
 
@@ -1003,6 +994,7 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Enable/disable cursor blinking
    */
   public setCursorBlink(enabled: boolean): void {
+    if (enabled !== this.cursorBlink) this.surfaceCleared = true;
     if (enabled && !this.cursorBlink) {
       this.cursorBlink = true;
       this.startCursorBlink();

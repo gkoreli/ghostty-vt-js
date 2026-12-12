@@ -62,3 +62,8 @@ jobs:
 
       - name: Verify package contents
         run: bun run pack:dry-run
+
+      - name: Check idle scheduling and wakeups in Chromium
+        run: |
+          bun run playwright install --with-deps --only-shell chromium
+          bun scripts/check-scrollback.mjs

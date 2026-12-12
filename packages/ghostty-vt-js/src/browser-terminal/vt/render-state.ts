@@ -8,20 +8,18 @@
  * a per-frame view of what to paint. Lifecycle:
  *
  * 1. `update(termHandle)` — mirrors `ghostty_render_state_update(state, term)`.
- *    Re-snapshots cols/rows, dirty flags, cursor, colors, and the per-row
- *    cell data.
+ *    Captures dimensions, dirty flags, cursor, colors, and cells.
  * 2. The renderer reads `cursor`, `colors`, `getRow(y)`, `isRowDirty(y)`.
  * 3. `clearDirty()` — acknowledge a complete frame with `ghostty_render_state_clean`.
  *
- * Dirty tracking is global+per-row. Per `render.h:139-144`, row data is only
- * valid until the next `update()`; we eagerly cache it on the JS side so
- * the canvas renderer can do O(1) `getRow(y)` lookups.
+ * Per `render.h`, rows remain readable from the snapshot until the next
+ * update. Copy only rows callers request, including clean ones (e.g. the
+ * cursor blinks). Keep those mutable JS copies for this frame alone.
  */
 
 import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
   GhosttyRenderStateData as RenderStateData,
-  GhosttyRenderStateRowData as RenderStateRowData,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { createHandle } from "../../wasm/conventions.ts";
@@ -121,10 +119,12 @@ export class RenderState {
   /** Viewport height in cells from the last `update()`. (`render.h:134`) */
   private _rows: number = 0;
 
-  /** Per-row cached data after `update()`. */
-  private rowCache: Array<{ dirty: boolean; cells: RenderCell[] }> = [];
-  /** False after an SoA update until an object-oriented caller asks for a row. */
-  private rowsMaterialized = false;
+  /** Object rows requested during this frame. Never mutate a row a reader might still hold. */
+  private readonly rowCache: RenderCell[][] = [];
+  /** Position of the lazy reader and contents of decodedRow. -1 requires a fresh bind. */
+  private decodedY = -1;
+  /** Only partial Canvas frames need per-row flags. */
+  private canvasDirtyRows = new Uint8Array(0);
 
   /** Cursor data after `update()`. */
   private _cursor: RenderStateCursor = {
@@ -160,7 +160,7 @@ export class RenderState {
   private _batchBuf?: { ptr: number; capacity: number };
   /** Current views, refreshed only after `memory.grow()` replaces the buffer. */
   private _memoryViews?: MemoryViews;
-  /** Dirty rows from the latest SoA snapshot, until legacy rows materialize. */
+  /** Dirty rows from the latest SoA snapshot, also identifying its backing storage. */
   private _soaDirtyRows?: Uint8Array;
 
   constructor(deps: RenderStateDeps) {
@@ -182,11 +182,8 @@ export class RenderState {
    * The renderer should call `clearDirty()` after painting.
    */
   update(terminalHandle: number): RenderStateDirty {
-    this.assertAlive();
-    checkResult(
-      "ghostty_render_state_update",
-      this.deps.exports.ghostty_render_state_update(this.handle, terminalHandle),
-    );
+    this.snapshot(terminalHandle);
+    this._soaDirtyRows = undefined;
 
     // Read snapshot dimensions FIRST — every subsequent step (rows array sizing,
     // row-iterator walk) reads from these instead of the live terminal handle,
@@ -197,10 +194,15 @@ export class RenderState {
 
     this.dirty = this.readDirty();
     this.refreshCursor();
-    this.refreshColors();
-    this.refreshRows();
-    this.rowsMaterialized = true;
-    this._soaDirtyRows = undefined;
+    if (this.dirty === RenderStateDirty.PARTIAL) {
+      if (this.canvasDirtyRows.length !== this._rows) this.canvasDirtyRows = new Uint8Array(this._rows);
+      else this.canvasDirtyRows.fill(0);
+      const iter = this.rebindRowIter();
+      const yPtr = this.scratchU32Ptr();
+      while (this.deps.exports.ghostty_render_state_row_iterator_next_dirty(iter, yPtr)) {
+        this.canvasDirtyRows[this.memoryViews().data.getUint16(yPtr, true)] = 1;
+      }
+    }
     return this.dirty;
   }
 
@@ -213,11 +215,7 @@ export class RenderState {
    * render-state update.
    */
   updateInto(terminalHandle: number, target: RenderFrameWriter): RenderStateDirty {
-    this.assertAlive();
-    checkResult(
-      "ghostty_render_state_update",
-      this.deps.exports.ghostty_render_state_update(this.handle, terminalHandle),
-    );
+    this.snapshot(terminalHandle);
 
     this.cellArena.reset();
     // Fixed slots for the frame's scalar reads.
@@ -245,19 +243,16 @@ export class RenderState {
       ],
     );
 
-    // Initialize every lazy iterator/scratch handle before caching memory
-    // views. Their first allocation may grow WASM memory and detach old views.
-    const iter = this.rebindRowIter();
     let views = this.memoryViews();
     this._cols = views.data.getUint16(colsPtr, true);
     this._rows = views.data.getUint16(rowsPtr, true);
     this.dirty = views.data.getUint32(dirtyPtr, true) as RenderStateDirty;
     const resized = target.ensureSize(this._cols, this._rows);
-    const fullRedraw = resized || this.dirty === RenderStateDirty.FULL;
+    // A different frame (even one already sized) may have missed updates, as
+    // may this one if a Canvas frame consumed the damage in between.
+    const fullRedraw = resized || target.dirtyRows !== this._soaDirtyRows || this.dirty === RenderStateDirty.FULL;
     target.beginWrite(fullRedraw, this.dirty !== RenderStateDirty.NONE);
-    this.rowsMaterialized = false;
-    this._soaDirtyRows = target.dirtyRows;
-    this._colors = null;
+    this._soaDirtyRows = undefined;
 
     const defaultFgPtr = this.cellArena.borrow(3);
     const defaultBgPtr = this.cellArena.borrow(3);
@@ -316,11 +311,13 @@ export class RenderState {
     // let Ghostty walk only the changed rows. With no overscan the index is viewport y.
     const row = this.decodedRow;
     if (fullRedraw) {
+      const iter = this.rebindRowIter();
       for (let y = 0; y < this._rows && this.deps.exports.ghostty_render_state_row_iterator_next(iter); y++) {
         this.rowReader.read(iter, this._cols, row);
         writeRow(row, y * this._cols, target);
       }
     } else if (this.dirty !== RenderStateDirty.NONE) {
+      const iter = this.rebindRowIter();
       const yPtr = this.cellArena.borrow(2, 2);
       while (this.deps.exports.ghostty_render_state_row_iterator_next_dirty(iter, yPtr)) {
         const y = this.memoryViews().data.getUint16(yPtr, true);
@@ -331,6 +328,7 @@ export class RenderState {
     }
 
     target.endWrite();
+    this._soaDirtyRows = target.dirtyRows;
     return this.dirty;
   }
 
@@ -348,16 +346,15 @@ export class RenderState {
     this.assertAlive();
     checkResult("ghostty_render_state_clean", this.deps.exports.ghostty_render_state_clean(this.handle));
     this.dirty = RenderStateDirty.NONE;
-    for (const row of this.rowCache) row.dirty = false;
     this._soaDirtyRows?.fill(0);
   }
 
   /** True if row `y` is dirty (cached from the last `update()`). */
   isRowDirty(y: number): boolean {
-    if (y < 0 || y >= this._rows) return false;
+    if (!Number.isInteger(y) || y < 0 || y >= this._rows) return false;
     if (this.dirty === RenderStateDirty.FULL) return true;
-    if (!this.rowsMaterialized) return this._soaDirtyRows?.[y] !== 0;
-    return this.rowCache[y].dirty;
+    if (this._soaDirtyRows) return this._soaDirtyRows[y] !== 0;
+    return this.dirty === RenderStateDirty.PARTIAL && this.canvasDirtyRows[y] !== 0;
   }
 
   /** Read-only snapshot of the cursor at the time of the last `update()`. */
@@ -367,20 +364,16 @@ export class RenderState {
 
   /** Read-only snapshot of effective colors at the time of the last `update()`. */
   get colors(): RenderStateColors {
-    // SoA frames keep only packed defaults. Materialize the palette object
-    // lazily when a legacy buffer/link caller asks for it.
+    this.assertAlive();
     if (!this._colors) this.refreshColors();
     return this._colors!;
   }
 
-  /** Cells of row `y` cached from the last `update()`. */
+  /** Copy row `y` on first access in this snapshot. */
   getRow(y: number): RenderCell[] | null {
-    if (!this.rowsMaterialized) {
-      this.refreshRows();
-      this.rowsMaterialized = true;
-    }
-    if (y < 0 || y >= this.rowCache.length) return null;
-    return this.rowCache[y].cells;
+    this.assertAlive();
+    if (!Number.isInteger(y) || y < 0 || y >= this._rows) return null;
+    return this.rowCache[y] ??= renderCellsOf(this.readRow(y));
   }
 
   /**
@@ -391,12 +384,7 @@ export class RenderState {
     this.assertAlive();
     const result: string[] = [];
     if (!Number.isInteger(y) || y < 0 || y >= this._rows) return result;
-    const iter = this.rebindRowIter();
-    for (let i = 0; i <= y; i++) {
-      if (!this.deps.exports.ghostty_render_state_row_iterator_next(iter)) return result;
-    }
-    const row = this.decodedRow;
-    this.rowReader.read(iter, this._cols, row);
+    const row = this.readRow(y);
     for (let x = 0; x < row.columns; x++) {
       const length = row.graphemeLengths[x];
       if (length < 2) continue;
@@ -412,6 +400,9 @@ export class RenderState {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.rowCache.length = 0;
+    this._colors = null;
+    this._soaDirtyRows = undefined;
     this.rowReader.dispose();
     if (this.rowIter !== undefined) {
       this.deps.exports.ghostty_render_state_row_iterator_free(this.rowIter);
@@ -525,31 +516,32 @@ export class RenderState {
     // Buffer is reused next frame; do NOT free it here.
   }
 
-  private refreshRows(): void {
-    // VT_NOTE: B5 — walk the snapshot's own dims, not the live Terminal._cols/_rows.
-    // The render-state row iterator yields exactly `this._rows` rows of `this._cols`
-    // cells; if we sized our cache from the live Terminal handle we'd risk truncating
-    // or padding mid-resize.
-    const cols = this._cols;
-    const rows = this._rows;
-    if (this.rowCache.length !== rows) {
-      this.rowCache = Array.from({ length: rows }, () => ({ dirty: false, cells: [] }));
-    }
+  private snapshot(terminalHandle: number): void {
+    this.assertAlive();
+    this.decodedY = -1;
+    this.rowCache.length = 0;
+    this._colors = null;
+    checkResult(
+      "ghostty_render_state_update",
+      this.deps.exports.ghostty_render_state_update(this.handle, terminalHandle),
+    );
+  }
 
-    const iter = this.rebindRowIter();
-    const memory = this.deps.exports.memory;
-    const dirtyPtr = this.scratchU8Ptr();
-    const row = this.decodedRow;
-    let y = 0;
-    while (this.deps.exports.ghostty_render_state_row_iterator_next(iter) !== 0 && y < rows) {
-      const cached = this.rowCache[y];
-      new Uint8Array(memory.buffer)[dirtyPtr] = 0;
-      this.deps.exports.ghostty_render_state_row_get(iter, RenderStateRowData.DIRTY, dirtyPtr);
-      cached.dirty = readU8(memory, dirtyPtr) !== 0;
-      this.rowReader.read(iter, cols, row);
-      cached.cells = renderCellsOf(row);
-      y++;
+  /** A top-to-bottom paint walks the iterator once. A backward lookup rebinds it. */
+  private readRow(y: number): RowCells {
+    if (this.decodedY === y) return this.decodedRow;
+    const previous = this.decodedY < y ? this.decodedY : -1;
+    // If a read fails, the next attempt must start from a known position.
+    this.decodedY = -1;
+    const iter = previous < 0 ? this.rebindRowIter() : this.rowIter!;
+    for (let i = previous + 1; i <= y; i++) {
+      if (!this.deps.exports.ghostty_render_state_row_iterator_next(iter)) {
+        throw new Error("Render-state iterator ended before the requested row");
+      }
     }
+    this.rowReader.read(iter, this._cols, this.decodedRow);
+    this.decodedY = y;
+    return this.decodedRow;
   }
 
   // ─── Internal: handle/scratch lifecycle ────────────────────────────────
@@ -565,25 +557,15 @@ export class RenderState {
     return this.rowIter;
   }
 
-  /**
-   * Re-bind the row iterator to the start of the current render state.
-   *
-   * VT_NOTE: per `render.h`, an iterator obtained via
-   * `ghostty_render_state_row_iterator_new` is undefined until populated by
-   * `ghostty_render_state_get(state, ROW_ITERATOR, &iter)`. Each `_get` call
-   * repositions the iterator at the start of the frame — there is no
-   * `_reset` function. After walking the iterator to its end (the natural
-   * end of `refreshRows`/`clearDirty`), `_next()` keeps returning false
-   * until we re-bind. Without this, only the *first* `update()` populates
-   * cells; every subsequent update walks an exhausted iterator and leaves
-   * row cells empty, which is exactly the "canvas paints nothing despite
-   * 100KB of bytes arriving" symptom we hit when adopting a newer libghostty-vt.
-   */
+  /** ROW_ITERATOR binds a new iterator or rewinds an existing one to the current snapshot. */
   private rebindRowIter(): number {
     const iter = this.ensureRowIter();
     const u32Ptr = this.scratchU32Ptr();
     writeU32(this.deps.exports.memory, u32Ptr, iter);
-    this.deps.exports.ghostty_render_state_get(this.handle, RenderStateData.ROW_ITERATOR, u32Ptr);
+    checkResult(
+      "ghostty_render_state_get(ROW_ITERATOR)",
+      this.deps.exports.ghostty_render_state_get(this.handle, RenderStateData.ROW_ITERATOR, u32Ptr),
+    );
     return iter;
   }
 

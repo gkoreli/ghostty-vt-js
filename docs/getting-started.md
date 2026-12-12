@@ -213,17 +213,21 @@ A key sequence identical to a cursor report still has source `keyboard`. Paste b
 
 ## Migrating a standalone xterm.js embed
 
-For a simple embed that serves the same WASM asset as the browser quickstart, change the import to try the adapter.
+Serve the same WASM asset as in the browser quickstart. For an embed using
+[xterm.js addons](https://xtermjs.org/docs/guides/using-addons/), import both the terminal and the replacement
+fit addon from the adapter.
 
 ```ts
-import { Terminal } from "@gkoreli/ghostty-vt-js/xterm";
+import { FitAddon, Terminal } from "@gkoreli/ghostty-vt-js/xterm";
 
 const terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000 });
+const fit = new FitAddon();
+terminal.loadAddon(fit);
 terminal.onData(sendToProcess);
 terminal.onResize(({ cols, rows }) => resizeProcess(cols, rows));
 try {
   await terminal.open(host);
-  terminal.fit();
+  fit.fit();
   terminal.writeln("Connected");
 } catch (error) {
   terminal.dispose();
@@ -233,9 +237,32 @@ try {
 
 - `open(host)` starts loading WASM and returns `terminal.ready`. Handle rejection to show an error or mount a fallback. Set `setGhosttyWasmUrl` before opening if needed. Multiple terminals share one load. Disposing a pending terminal rejects readiness with `AbortError`.
 - Before readiness, up to 8,192 operations and 4 MiB of input can wait for mounting. Strings count as two bytes per UTF-16 code unit. Overflow throws synchronously. For bulk output, await readiness before starting the stream. A write callback still means parsed. It gives no guarantee about paint.
-- Use `resize(cols, rows)` for a fixed grid. `fit()` adopts the native grid proposal once. For a session where a host owns PTY size, use the native API and forward proposals to the authority. Keep existing xterm addons off this path.
-- Other supported calls include `write`, `writeln`, focus and blur, selection reads and clearing, `onBell`, `onTitleChange`, `onSelectionChange`, and disposal. Read `buffer.active` after readiness. Rendered rows follow native frame timing. The 1,000-row default history target is subject to whole-page eviction.
-- The constructor accepts only the documented TypeScript subset. Unsupported option keys throw. Dynamic options, xterm CSS, custom parser handlers, screen-reader mode, binary input events, serialization, third-party addons and private services are outside this contract. A dependency alias cannot target the `/xterm` subpath.
+- Use `resize(cols, rows)` for a fixed grid. Both `terminal.fit()` and `fit.fit()` adopt the current native proposal once. `fit.proposeDimensions()` reads that proposal without resizing and returns `undefined` before mount. For a host-managed PTY, use the native proposal and decision API.
+- `loadAddon` calls `activate(terminal)` immediately, even before opening. Dispose an addon early or let the terminal dispose the remaining addons in reverse order. Use addons written for this subset. The upstream `@xterm/addon-fit` depends on private renderer services.
+
+### Supported xterm.js subset
+
+The [adapter tests](../packages/ghostty-vt-js/test/xterm.test.ts) compare output, input, scrolling and addon
+lifecycle with `@xterm/headless` 6. Browser operations use Ghostty's selection, paste and geometry.
+
+| Area | Behavior |
+| --- | --- |
+| Output | `write` and `writeln` accept strings and UTF-8 bytes. `onWriteParsed` coalesces parsed writes per animation frame. Read `buffer.active` after readiness and use `onRender` for updated viewport rows. `onBell` and `onTitleChange` report engine effects. |
+| Input | `focus`, `blur`, `input` and `paste` are available. Both forms of `input(data, wasUserInput)` send data to `onData`. The default `true` clears selection and returns to live output. `disableStdin` suppresses all `onData`, including replies. For separate reply routing use native `onPtyData`. |
+| Paste | `paste` follows Ghostty's paste protection and bracketed paste mode. Wait for a mode-setting write's callback before pasting. Use the native `allowUnsafePaste` option for a consent prompt. |
+| Selection | `select`, `selectLines`, `selectAll`, `getSelection`, `getSelectionPosition`, `hasSelection`, `clearSelection` and `onSelectionChange`. The end column is exclusive and can equal `cols`. Ghostty formats copied text. |
+| Scroll | `scrollLines`, `scrollPages`, `scrollToTop`, `scrollToBottom`, `scrollToLine`. Pages overlap by one row. Row zero is the oldest retained row. Read `buffer.active.viewportY` for position. |
+
+Constructor options include `cols` (80), `rows` (24), `scrollback` (1,000 rows, subject to whole-page eviction),
+`fontFamily` (monospace), `fontSize` (15), `lineHeight` (1), `smoothScrollDuration` (0), `cursorStyle` (block),
+`cursorBlink`, `theme`, `macOptionIsMeta`, `disableStdin` and `convertEol`. For line-oriented logs,
+`convertEol: true` starts Ghostty in ANSI new line mode (20). A program can change this mode. Leave it off
+for ordinary PTY output. The adapter still accepts `allowTransparency`, but it has no effect on the renderer.
+
+Unsupported option keys throw. Dynamic options, xterm CSS, parser handlers, screen-reader mode, `onBinary`,
+`onScroll`, serialization and private services are outside this contract. Native `clear()` retains history and
+homes the cursor, so the adapter omits xterm's different `clear()` operation. A dependency alias cannot target
+the `/xterm` subpath.
 
 ## Scope and compatibility
 

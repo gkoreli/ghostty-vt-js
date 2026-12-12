@@ -1,15 +1,24 @@
-import { EventEmitter, type Terminal as NativeTerminal, type ITerminalOptions as NativeOptions } from '../browser-terminal/index.ts';
+import { EventEmitter, type IBufferRange, type Terminal as NativeTerminal, type ITerminalOptions as NativeOptions } from '../browser-terminal/index.ts';
 
 // The same list defines compile-time and runtime support. In particular, never silently accept screenReaderMode.
 const supported = [
-  'cols', 'rows', 'scrollback', 'cursorStyle', 'cursorBlink', 'disableStdin', 'macOptionIsMeta',
+  'cols', 'rows', 'scrollback', 'cursorStyle', 'cursorBlink', 'disableStdin', 'macOptionIsMeta', 'convertEol',
   'fontSize', 'fontFamily', 'theme', 'lineHeight', 'smoothScrollDuration', 'allowTransparency',
 ] as const satisfies readonly (keyof NativeOptions)[];
 
 export type ITerminalOptions = Pick<NativeOptions, typeof supported[number]>;
+/** Addons receive the public migration subset, including before open(). */
+export interface ITerminalAddon {
+  activate(terminal: Adapter): void;
+  dispose(): void;
+}
 type Grid = { cols: number; rows: number };
 type Create = (options: NativeOptions) => Promise<NativeTerminal>;
 type Operation = (terminal: NativeTerminal) => void;
+
+function integers(...values: number[]): void {
+  if (!values.every(Number.isSafeInteger)) throw new RangeError('Terminal coordinates and counts must be integers');
+}
 
 function grid(cols: number, rows: number): Grid {
   if (![cols, rows].every(value => Number.isSafeInteger(value) && value <= 65535)) {
@@ -30,6 +39,9 @@ export class Adapter {
   private readonly title = new EventEmitter<string>();
   private readonly bell = new EventEmitter<void>();
   private readonly selection = new EventEmitter<void>();
+  private readonly parsed = new EventEmitter<void>();
+  private readonly render = new EventEmitter<{ start: number; end: number }>();
+  private readonly addons = new Set<() => void>();
   private readonly startup = Promise.withResolvers<void>();
   private readonly pending: Operation[] = [];
   private pendingBytes = 0;
@@ -41,6 +53,8 @@ export class Adapter {
   readonly onTitleChange = this.title.event;
   readonly onBell = this.bell.event;
   readonly onSelectionChange = this.selection.event;
+  readonly onWriteParsed = this.parsed.event;
+  readonly onRender = this.render.event;
 
   /** Resolves after mount and submission of pending operations. Write callbacks indicate parsing, not paint. */
   readonly ready = this.startup.promise;
@@ -83,12 +97,15 @@ export class Adapter {
         return;
       }
       this.terminal = terminal;
-      terminal.onData(value => this.data.fire(value));
+      // xterm's disableStdin suppresses replies too. The native API preserves them for session hosts.
+      if (!this.initial.disableStdin) terminal.onData(value => this.data.fire(value));
       terminal.onResize(value => this.resizeEvent.fire(value));
       terminal.onTitleChange(value => this.title.fire(value));
       terminal.onBell(() => this.bell.fire());
       terminal.onSelectionChange(() => this.selection.fire());
+      terminal.onWriteParsed(() => this.parsed.fire());
       terminal.open(parent);
+      terminal.onRender(rows => this.render.fire(rows));
       // A listener may enqueue another operation or dispose the pane during startup.
       for (const apply of this.pending) apply(terminal);
       if (!this.terminal) return;
@@ -98,8 +115,9 @@ export class Adapter {
     } catch (error) {
       if (this.state === 'disposed') return;
       this.state = 'failed';
+      try { this.release(); }
+      catch (cleanup) { error = new AggregateError([error, cleanup], 'Terminal mount and cleanup failed'); }
       this.startup.reject(error);
-      this.release();
     }
   }
 
@@ -131,6 +149,23 @@ export class Adapter {
   write(input: string | Uint8Array, done?: () => void): void { this.output(false, input, done); }
   writeln(input: string | Uint8Array, done?: () => void): void { this.output(true, input, done); }
 
+  /** Both forms are outbound. Native input(data, false) would instead write to the display. */
+  input(data: string, wasUserInput = true): void {
+    if (this.initial.disableStdin) return;
+    this.enqueue(term => {
+      if (wasUserInput) {
+        term.scrollToBottom();
+        term.clearSelection();
+      }
+      this.data.fire(data);
+    }, data.length * 2);
+  }
+
+  /** Ghostty encodes the paste under the program's current modes and enforces paste protection. */
+  paste(data: string): void {
+    if (!this.initial.disableStdin) this.enqueue(term => term.paste(data), data.length * 2);
+  }
+
   resize(cols: number, rows: number): void {
     const next = grid(cols, rows);
     this.enqueue(term => term.resize(next.cols, next.rows));
@@ -138,11 +173,57 @@ export class Adapter {
 
   /** One explicit standalone fit. Host-managed sessions must use the native proposal/decision API. */
   fit(): void { this.enqueue(term => term.applyGeometry(term.proposal)); }
+  proposeDimensions(): Grid | undefined { return this.terminal?.proposal; }
   focus(): void { this.enqueue(term => term.focus()); }
   blur(): void { this.enqueue(term => term.blur()); }
+  scrollLines(amount: number): void {
+    integers(amount);
+    this.enqueue(term => term.scrollLines(amount));
+  }
+  /** xterm keeps one row of context between pages. */
+  scrollPages(count: number): void {
+    integers(count);
+    this.enqueue(term => term.scrollLines(count * (term.rows - 1)));
+  }
+  scrollToLine(line: number): void {
+    integers(line);
+    this.enqueue(term => term.scrollToLine(line));
+  }
+  scrollToTop(): void { this.enqueue(term => term.scrollToTop()); }
+  scrollToBottom(): void { this.enqueue(term => term.scrollToBottom()); }
+  select(column: number, row: number, length: number): void {
+    integers(column, row, length);
+    this.enqueue(term => term.select(column, row, length));
+  }
+  selectLines(start: number, end: number): void {
+    integers(start, end);
+    this.enqueue(term => term.selectLines(Math.max(0, start), Math.min(end, term.buffer.active.length - 1)));
+  }
+  /** Include blank rows too. Native selectAll() ends at the last content cell. */
+  selectAll(): void { this.enqueue(term => term.selectLines(0, term.buffer.active.length - 1)); }
   getSelection(): string { return this.terminal?.getSelection() ?? ''; }
+  getSelectionPosition(): IBufferRange | undefined {
+    const range = this.terminal?.getSelectionPosition();
+    // Ghostty includes the final cell. xterm returns the boundary after it, even at the right margin.
+    if (range) return { start: range.start, end: { x: range.end.x + 1, y: range.end.y } };
+  }
   hasSelection(): boolean { return this.terminal?.hasSelection() ?? false; }
-  clearSelection(): void { this.terminal?.clearSelection(); }
+  clearSelection(): void { this.enqueue(term => term.clearSelection()); }
+
+  /** Activate immediately. Manual disposal removes the addon from terminal teardown. */
+  loadAddon(addon: ITerminalAddon): void {
+    if (this.state === 'disposed' || this.state === 'failed') throw new Error('Cannot load addon in state ' + this.state);
+    const dispose = addon.dispose.bind(addon);
+    const addons = this.addons;
+    const release = () => { if (addons.delete(release)) dispose(); };
+    addon.dispose = release;
+    addons.add(release);
+    try { addon.activate(this); }
+    catch (error) {
+      release();
+      throw error;
+    }
+  }
 
   dispose(): void {
     if (this.state === 'disposed') return;
@@ -162,7 +243,14 @@ export class Adapter {
     this.title.dispose();
     this.bell.dispose();
     this.selection.dispose();
+    this.parsed.dispose();
+    this.render.dispose();
     this.terminal?.dispose();
     this.terminal = undefined;
+    const errors: unknown[] = [];
+    for (const dispose of [...this.addons].reverse()) {
+      try { dispose(); } catch (error) { errors.push(error); }
+    }
+    if (errors.length) throw new AggregateError(errors, 'Failed to dispose terminal addons');
   }
 }

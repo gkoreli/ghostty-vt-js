@@ -15,8 +15,8 @@
  * - The geometry owner (`TerminalGeometry`) is the single authority for cell
  *   metrics and the canvas box. Renderers read from it; they never measure or
  *   derive sizes themselves.
- * - `render()` is called every animation frame. Implementations own their
- *   dirty tracking and must be cheap when nothing changed.
+ * - Frames run on demand. A backend with its own invalidations (cursor blink,
+ *   restored context) calls requestRender. Dirty tracking remains per backend.
  */
 import type { TerminalRendererBackend } from './interfaces.ts';
 import type { GhosttyCell } from './types.ts';
@@ -29,18 +29,21 @@ export interface SelectionSource {
   current(): ScreenRange | null;
 }
 
+/** Inclusive viewport rows touched by a paint. A skipped paint has no range. */
+export interface RenderedRows { start: number; end: number }
+
 export interface ITerminalRenderer {
   /** Actual backend after preference resolution and fallback. */
   readonly backend: TerminalRendererBackend;
 
-  /** Paint a frame. Called per rAF tick; must self-limit via dirty tracking. */
+  /** Submit a frame and report its damage, if any. */
   render(
     buffer: IRenderable,
     forceAll?: boolean,
     viewportY?: number,
     scrollbackProvider?: IScrollbackProvider,
     scrollbarOpacity?: number,
-  ): void;
+  ): RenderedRows | void;
 
   /** Adopt the geometry owner's current canvas box (surface + grid origin). */
   resize(cols: number, rows: number): void;
