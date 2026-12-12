@@ -34,6 +34,8 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 
 An upgrade commits the module, `wasm/release.json`, the submodule pin and the generated ABI together, with the wrappers and tests the header diff calls for. CI validates both packages; stable version changes on `main` use npm Trusted Publishing. See [releasing](releasing.md), [ADR-029](adr/029-track-libghostty-vt-stable-releases.md) and the [ADR index](adr/README.md).
 
+For native search and resize failures, see the [libghostty-vt 1.1.0 reports and standalone reproducer](upstream/libghostty-vt-1.1.0/README.md). Run the affected cases against the candidate module when upgrading.
+
 ## CI runners
 
 CI and the Pages build run on `ubuntu-26.04-arm`; publishing runs on `ubuntu-26.04`. Both use Ubuntu 26.04, the newest image GitHub hosts ([runner images](https://github.com/actions/runner-images#available-images)). Both are standard runners, which are free and unlimited for public repositories; larger runners need a GitHub Team or Enterprise Cloud organization ([GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)). No job needs macOS: every check passes on Linux, the darwin-only `ghostty-mcp` pack included, and npm Trusted Publishing accepts any GitHub-hosted runner ([npm docs](https://docs.npmjs.com/trusted-publishers)).
