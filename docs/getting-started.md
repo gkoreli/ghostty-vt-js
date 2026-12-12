@@ -73,7 +73,32 @@ function dispose() {
 
 This example transports raw output only. Your backend must also receive size changes using its own protocol. For synchronized PTY geometry and reconnect handling, use the React/session integration below instead. Its WebSocket frames are JSON protocol messages, not raw terminal bytes.
 
+## Run a terminal without a browser
+
+A program can ask its terminal a question and wait for an answer. For example, after printing `abc`, it can write `ESC [ 6 n` to ask for the cursor position. It expects the terminal to send `ESC [ 1 ; 4 R` back through the pseudoterminal (PTY). An ordinary output log has no way to answer.
+
+Try the [Bash example](../packages/ghostty-vt-js/demo/no-viewers.ts) on macOS or Linux with Bun, Bash and a checkout of this repository. Run this from the repository root after `bun install`.
+
+```bash
+bun packages/ghostty-vt-js/demo/no-viewers.ts
+# Row 1, column 4. No browser connected.
+```
+
+1. Bun starts Bash in a PTY. The PTY's output callback passes the decoded bytes to `host.ingest()`.
+2. Ghostty updates the host's screen and produces the cursor reply. The host waits until parsing returns before writing the reply to the PTY.
+3. Bash checks the actual bytes it read and exits. A wrong reply or a three-second timeout fails the example.
+
+### Let a browser join later
+
+Keep the process and its `TerminalSessionHost` together in your application. Look up the authorized session on each connection. Pass the client's frames to `host.handle(client, frame)` and call `host.detach(client)` on disconnect. Keep feeding output to `host.ingest()` while the viewer is away.
+
+A new viewer proposes a grid size and identifies its engine version. The host decides the grid, sends a snapshot or VT replay, then forwards live output in order. The React adapter calls `onAttach` after it applies the restored screen. At that point a caller can read `terminal.buffer.active` from the terminal supplied by `onTerminal`.
+
+When the program exits, call `host.notifyExit(code)` to notify connected viewers. Call `host.dispose()` when you are done with the session. Disposing the host frees the mirror and leaves process termination to your application. A snapshot alone cannot restart the process.
+
 ## React and PTY sessions
+
+Give the component its own dimensions through `style` or `className`. A percentage height needs a parent with a definite height.
 
 ```tsx
 import { GhosttyTerminal } from "@gkoreli/ghostty-vt-js/react";
@@ -82,6 +107,7 @@ export function Shell() {
   return (
     <div style={{ height: 480, width: "100%" }}>
       <GhosttyTerminal
+        style={{ width: "100%", height: "100%" }}
         sessionId="my-session"
         url="/ws"
         options={{ fontSize: 14 }}
@@ -98,6 +124,7 @@ terminal once it is open and `undefined` before it goes. A bar beside a finished
 
 ```tsx
 <GhosttyTerminal
+  style={{ width: "100%", height: 480 }}
   sessionId="my-session"
   url="/ws"
   onTerminal={(terminal) => {
@@ -124,7 +151,7 @@ An older host leaves replies to the browser. While an older interactive client i
 answer and newer clients defer. Two older clients can still reply twice because their protocol sends replies and
 keystrokes as identical input frames. Watchers never take over.
 
-Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. Replay does not yet restore every cursor/application-mode detail. The [Bun demo server](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/demo/server.ts) shows the complete wiring; it creates a fresh process per WebSocket rather than retaining sessions.
+Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. Replay does not yet restore every cursor/application-mode detail. The [Bun demo server](../packages/ghostty-vt-js/demo/server.ts) deliberately creates a fresh process per WebSocket and terminates it on disconnect.
 
 ## Headless terminal
 
