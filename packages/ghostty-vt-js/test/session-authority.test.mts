@@ -61,6 +61,28 @@ test("arbitration: tmux vocabulary, no invented defaults, per-dimension min", ()
     { cols: 50, rows: 10 }, "per-dimension minimum");
 });
 
+test("manual geometry stays fixed when the first client joins and the second leaves", async () => {
+  const { pty, resizes } = fakePty();
+  const h = await host(pty, "manual");
+  const a = fakeClient();
+  const b = fakeClient();
+  const initial = h.geometry;
+  try {
+    h.attach(a.client, { cols: 90, rows: 24 });
+    const first = a.frames[0];
+    assert.equal(first.kind, "attached");
+    assert.deepEqual(first.geometry, initial);
+    h.handle(a.client, { kind: "viewport", viewport: { cols: 100, rows: 30 } });
+    h.attach(b.client, { cols: 200, rows: 50 });
+    h.detach(b.client);
+    assert.deepEqual(h.geometry, initial);
+    assert.deepEqual(resizes, []);
+    assert.deepEqual(a.frames.map(frame => frame.kind), ["attached"]);
+  } finally {
+    h.dispose();
+  }
+});
+
 // ─── the client proposes, the host decides, the pty has one writer ───────────
 test("authority: client proposes, host decides, pty written only by the host", async () => {
   const { pty, resizes } = fakePty();
