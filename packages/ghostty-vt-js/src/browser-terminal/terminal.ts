@@ -31,6 +31,7 @@ import { getGhostty } from './index.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
 import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute, type WheelRoute } from '../domain/wheel.ts';
+import { CommandIndex, type CommandHistory, type CommandIndexOptions } from '../domain/command-index.ts';
 import { pinchFontSize } from '../domain/touch.ts';
 import { ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureSequences } from '../domain/ligatures.ts';
 
@@ -128,6 +129,12 @@ function createPaintCanvas(): HTMLCanvasElement {
 // Terminal Class
 // ============================================================================
 
+/** An outbound PTY write. The producer determines its source, never the byte pattern. */
+export interface PtyData {
+  readonly data: string;
+  readonly source: InputSource | 'paste' | 'focus' | 'reply';
+}
+
 export class Terminal implements ITerminalCore {
   // Public properties (xterm.js compatibility)
   public cols: number;
@@ -178,7 +185,7 @@ export class Terminal implements ITerminalCore {
   private pendingMouseMove?: MouseEvent;
 
   // Event emitters
-  private dataEmitter = new EventEmitter<string>();
+  private readonly ptyDataEmitter = new EventEmitter<PtyData>();
   private resizeEmitter = new EventEmitter<{ cols: number; rows: number }>();
   /** Fires when the measured host box yields a new grid PROPOSAL (not a decision). */
   private proposalEmitter = new EventEmitter<GridSize>();
@@ -198,10 +205,19 @@ export class Terminal implements ITerminalCore {
   private commandEndEmitter = new EventEmitter<Command>();
   /** The command the shell reported running, from its OSC 133 steps (`domain/shell.ts`). */
   private commandState: CommandState = NO_COMMAND;
+  private commandIndex?: CommandIndex;
   /** OSC 9;4 progress from the program, and Ghostty's 15 s timeout (vt/progress.ts). */
   private readonly progressIndicator = new ProgressIndicator((progress) => this.progressEmitter.fire(progress));
   // Public event accessors (xterm.js compatibility)
-  public readonly onData: IEvent<string> = this.dataEmitter.event;
+  /** Outbound writes with their origin. Forward either this stream or onData, never both. */
+  public readonly onPtyData: IEvent<PtyData> = this.ptyDataEmitter.event;
+  /** The same writes with only the data, for byte-stream consumers. */
+  public readonly onData: IEvent<string> = listener => this.onPtyData(({ data }) => listener(data));
+
+  private emitPty(data: string, source: PtyData['source']): void {
+    this.ptyDataEmitter.fire(Object.freeze({ data, source }));
+  }
+
   public readonly onResize: IEvent<{ cols: number; rows: number }> = this.resizeEmitter.event;
   /**
    * A new grid PROPOSAL from measuring the host box (host resized, font
@@ -241,6 +257,23 @@ export class Terminal implements ITerminalCore {
   public readonly onShellStep: IEvent<ShellStep> = this.shellStepEmitter.event;
   /** A command the shell ran ended: its command line, exit code and times (`Date.now()`), from its OSC 133 steps. */
   public readonly onCommandEnd: IEvent<Command> = this.commandEndEmitter.event;
+
+  /** Local command metadata for the current observation epoch, if tracking is enabled. */
+  get commands(): CommandHistory | undefined {
+    return this.commandIndex?.active ? this.commandIndex : undefined;
+  }
+
+  /**
+   * Observe future OSC 133 starts in this open terminal. Supply a fresh epoch per observation. A successful
+   * restore, session replay, reset or disposal ends the observation. Start again after the new attachment.
+   * This never records output. Shell-reported lines and errors are omitted unless maxTextLength is positive.
+   */
+  trackCommands(options: CommandIndexOptions): CommandHistory {
+    this.assertOpen();
+    if (this.commands) throw new Error('Command tracking is already active');
+    this.commandIndex = new CommandIndex(options);
+    return this.commandIndex;
+  }
 
   // Lifecycle state
   private isOpen = false;
@@ -843,7 +876,7 @@ export class Terminal implements ITerminalCore {
         const term = this.wasmTerm;
         if (!term) return;
         const report = focusReportOf((next) => term.focusReport(next), focused, this.options);
-        if (report) this.dataEmitter.fire(report);
+        if (report) this.emitPty(report, 'focus');
       });
 
       // The page decides where the keyboard focus goes; open() takes it only when asked (autoFocus: true).
@@ -902,8 +935,11 @@ export class Terminal implements ITerminalCore {
       this.renderer!.render(this.wasmTerm!, true, this.viewportY, this, this.scrollbar.opacity);
       onAttach?.();
     };
-    if (typeof data === 'string') this.write(data, ready);
-    else this.writeBuffer.write(() => {
+    if (typeof data === 'string') {
+      // A replay replaces the stream without replacing its WASM handle. End observation in queue order.
+      this.writeBuffer.write(() => this.endCommandTracking());
+      this.write(data, ready);
+    } else this.writeBuffer.write(() => {
       if (this.restoreFrom(data)) ready();
     });
   }
@@ -1003,6 +1039,12 @@ export class Terminal implements ITerminalCore {
     return this.geometry;
   }
 
+  private endCommandTracking(): void {
+    this.commandState = NO_COMMAND;
+    this.commandIndex?.dispose();
+    this.commandIndex = undefined;
+  }
+
   /**
    * Install VT effect callbacks on the current `wasmTerm` handle.
    *
@@ -1014,10 +1056,11 @@ export class Terminal implements ITerminalCore {
    * WriteBuffer, not on this stack.
    */
   private installTerminalEffects(): void {
-    this.commandState = NO_COMMAND;
+    this.endCommandTracking();
     this.effects = installEffects(this.ghostty!.exports, this.wasmTerm!.handle, {
       onWritePty: (bytes) => {
-        if (this.pasting || !this.options.deferQueries) this.dataEmitter.fire(ptyString(bytes));
+        if (this.pasting) this.emitPty(ptyString(bytes), 'paste');
+        else if (!this.options.deferQueries) this.emitPty(ptyString(bytes), 'reply');
       },
       // Real BEL from the parser — replaces the old input byte-sniff, which
       // false-positived on 0x07 inside OSC payloads (BEL doubles as an OSC
@@ -1063,6 +1106,7 @@ export class Terminal implements ITerminalCore {
         this.shellStepEmitter.fire(step);
         const { state, ended } = nextCommand(this.commandState, step, Date.now());
         this.commandState = state;
+        this.commandIndex?.observe(step.kind, state, ended);
         if (ended) this.commandEndEmitter.fire(ended);
       },
     });
@@ -1152,7 +1196,7 @@ export class Terminal implements ITerminalCore {
   private sendInput(data: string, source: InputSource): void {
     if (this.options.disableStdin) return;
     if (source === 'keyboard') this.selection?.select(null);
-    this.dataEmitter.fire(data);
+    this.emitPty(data, source);
   }
 
   /** Every paste, from the API or the browser: through the engine, and to the page's consent when it is refused. */
@@ -1201,7 +1245,7 @@ export class Terminal implements ITerminalCore {
 
     if (wasUserInput) {
       // Trigger onData event as if user typed it
-      this.dataEmitter.fire(data);
+      this.emitPty(data, 'keyboard');
     } else {
       // Just write to terminal without triggering onData
       this.write(data);
@@ -1666,6 +1710,7 @@ export class Terminal implements ITerminalCore {
     // Stop render loop and drop unparsed writes
     this.cancelRenderLoop();
     this.writeBuffer.dispose();
+    this.endCommandTracking();
 
     // Stop smooth scroll animation + scrollbar timers/fades
     this.scroller.cancelAnimation();
@@ -1690,7 +1735,7 @@ export class Terminal implements ITerminalCore {
     // Dispose event emitters
     this.hostObserver?.disconnect();
     this.hostObserver = undefined;
-    this.dataEmitter.dispose();
+    this.ptyDataEmitter.dispose();
     this.resizeEmitter.dispose();
     this.proposalEmitter.dispose();
     this.bellEmitter.dispose();
