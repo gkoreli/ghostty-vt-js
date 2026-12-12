@@ -8,6 +8,10 @@
       "types": "./dist/browser-terminal/index.d.ts",
       "import": "./dist/browser-terminal/index.js"
     },
+    "./xterm": {
+      "types": "./dist/xterm/index.d.ts",
+      "import": "./dist/xterm/index.js"
+    },
     "./terminal-screen-emulator": {
       "types": "./dist/terminal-screen-emulator/index.d.ts",
       "import": "./dist/terminal-screen-emulator/index.js"

@@ -30,7 +30,7 @@ Give the terminal an explicitly sized host:
 Then initialize and write terminal output:
 
 ```ts
-import { init, Terminal } from "@gkoreli/ghostty-vt-js/browser-terminal";
+import { init, Terminal } from "@gkoreli/ghostty-vt-js";
 
 await init();
 const terminal = new Terminal({ fontSize: 14, renderer: "auto" });
@@ -185,7 +185,9 @@ The emulator tracks terminal screen state, including cursor-addressed updates. I
 
 | Import suffix | Purpose | Runtime |
 |---|---|---|
-| `/browser-terminal` | Interactive terminal, input, selection, links, scrolling, WebGL2/Canvas rendering | Browser |
+| Package root | Native terminal, input, selection, links, scrolling and WebGL2/Canvas rendering | Browser |
+| `/browser-terminal` | Existing spelling for the same native module | Browser |
+| `/xterm` | Optional standalone compatibility subset for migration | Browser |
 | `/terminal-screen-emulator` | Headless screen; plain text, HTML, or ANSI output | Node.js, Bun |
 | `/react` | React component with WebSocket session handling | Browser, React 18+ |
 | `/server` | PTY session host, geometry arbitration, mirror state, screen replay | Node.js, Bun |
@@ -194,7 +196,46 @@ The emulator tracks terminal screen state, including cursor-addressed updates. I
 | `/themes` | Optional terminal themes | Browser |
 | `/wasm` | `ghostty-vt.wasm`, libghostty-vt's signed release module (`wasm/release.json` records which) | WebAssembly host |
 
-Use explicit entry points; there is no root JavaScript export. Importing the browser or headless API does not require React.
+Use the root for new browser applications. It shares the constructor, loader and types of `/browser-terminal`. React, server code and the compatibility adapter are separate imports.
+
+## Forward terminal replies separately from user input
+
+Choose one outbound subscription per connection. `onData` delivers each string. `onPtyData` adds the origin of the same string at the point where it was produced.
+
+```ts
+term.onPtyData(({ data, source }) => {
+  if (source === "reply") sendTerminalReply(data)
+  else sendViewerInput(data, source)
+})
+```
+
+A key sequence identical to a cursor report still has source `keyboard`. Paste bytes, including bracket markers, have source `paste`. Pointer reports and wheel keys use `mouse`. Focus reports use `focus`. The host decides which viewer may send input. In a session where the host already answers queries, set `deferQueries` on the client as usual. A client-supplied source is never proof of authority.
+
+## Migrating a standalone xterm.js embed
+
+For a simple embed that serves the same WASM asset as the browser quickstart, change the import to try the adapter.
+
+```ts
+import { Terminal } from "@gkoreli/ghostty-vt-js/xterm";
+
+const terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000 });
+terminal.onData(sendToProcess);
+terminal.onResize(({ cols, rows }) => resizeProcess(cols, rows));
+try {
+  await terminal.open(host);
+  terminal.fit();
+  terminal.writeln("Connected");
+} catch (error) {
+  terminal.dispose();
+  throw error;
+}
+```
+
+- `open(host)` starts loading WASM and returns `terminal.ready`. Handle rejection to show an error or mount a fallback. Set `setGhosttyWasmUrl` before opening if needed. Multiple terminals share one load. Disposing a pending terminal rejects readiness with `AbortError`.
+- Before readiness, up to 8,192 operations and 4 MiB of input can wait for mounting. Strings count as two bytes per UTF-16 code unit. Overflow throws synchronously. For bulk output, await readiness before starting the stream. A write callback still means parsed. It gives no guarantee about paint.
+- Use `resize(cols, rows)` for a fixed grid. `fit()` adopts the native grid proposal once. For a session where a host owns PTY size, use the native API and forward proposals to the authority. Keep existing xterm addons off this path.
+- Other supported calls include `write`, `writeln`, focus and blur, selection reads and clearing, `onBell`, `onTitleChange`, `onSelectionChange`, and disposal. Read `buffer.active` after readiness. Rendered rows follow native frame timing. The 1,000-row default history target is subject to whole-page eviction.
+- The constructor accepts only the documented TypeScript subset. Unsupported option keys throw. Dynamic options, xterm CSS, custom parser handlers, screen-reader mode, binary input events, serialization, third-party addons and private services are outside this contract. A dependency alias cannot target the `/xterm` subpath.
 
 ## Scope and compatibility
 
