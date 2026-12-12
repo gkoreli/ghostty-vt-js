@@ -391,3 +391,54 @@ test('binary reports and identical keyboard text take separate channels exactly 
     assert.deepEqual(data, [report, '\x1b[<0;6;5M']);
   } finally { t.dispose(); }
 });
+
+test('isWrapped describes the previous row in /xterm, even when a wrap crosses into history', async () => {
+  const options = { cols: 4, rows: 3, scrollback: 50 };
+  const native = await fixture(options);
+  const term = new Adapter(options, async () => native);
+  const reference = new Reference({ ...options, allowProposedApi: true });
+  const trace = async (t: InstanceType<typeof Reference> | Adapter) => {
+    await new Promise<void>(done => t.write('abcdef\r\nghijklmnop\r\nZ', done));
+    if (t === term) native.renderer!.render(native.wasmTerm!, true, 0, native);
+    const b = t.buffer.active;
+    return Array.from({ length: b.length }, (_, y) => {
+      const row = b.getLine(y)!;
+      return [row.translateToString(true), row.isWrapped, row.getCell(0)?.getChars()];
+    });
+  };
+  try {
+    await term.open(host);
+    const expected = await trace(reference);
+    assert.deepEqual(expected.map(row => row[1]), [false, true, false, true, true, false]);
+    assert.deepEqual(await trace(term), expected);
+    assert.equal(native.buffer.active.getLine(0)?.isWrapped, true);
+    assert.equal(term.buffer.active.getLine(0)?.isWrapped, false);
+    assert.equal(term.buffer.active.getLine(6), undefined);
+
+    const normal = term.buffer.active;
+    const held = normal.getLine(1)!;
+    const paint = () => native.renderer!.render(native.wasmTerm!, true, 0, native);
+    const rows = () => {
+      const b = term.buffer.active;
+      return Array.from({ length: b.length }, (_, y) => {
+        const row = b.getLine(y)!;
+        return [row.translateToString(true), row.isWrapped];
+      });
+    };
+    term.resize(6, 3);
+    assert.equal(normal.baseY, 1);
+    assert.deepEqual(rows(), [['abcdef', false], ['ghijkl', false], ['mnop', true], ['Z', false]]);
+    assert.deepEqual([held.translateToString(true), held.isWrapped], ['ef', true]);
+    await new Promise<void>(done => term.write('\x1b[?1049h\x1b[Habcdefg', done));
+    paint();
+    assert.equal(term.buffer.active.type, 'alternate');
+    assert.deepEqual(rows(), [['abcdef', false], ['g', true], ['', false]]);
+    await new Promise<void>(done => term.write('\x1b[?1049l', done));
+    paint();
+    assert.equal(term.buffer.active, normal);
+    assert.deepEqual(rows(), [['abcdef', false], ['ghijkl', false], ['mnop', true], ['Z', false]]);
+  } finally {
+    term.dispose();
+    reference.dispose();
+  }
+});

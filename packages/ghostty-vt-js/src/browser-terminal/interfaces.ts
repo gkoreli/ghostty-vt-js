@@ -294,6 +294,8 @@ export interface IBufferLine {
   readonly length: number;
   /** Whether this line wraps to the next line */
   readonly isWrapped: boolean;
+  /** Whether this line continues a soft wrap from the previous row. Both flags can be true. */
+  readonly isWrapContinuation: boolean;
 
   /**
    * Get a cell from this line

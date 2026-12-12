@@ -158,7 +158,7 @@ export class Buffer implements IBuffer {
     if (!wasmTerm) return undefined;
 
     const history = this.baseY;
-    if (y < 0 || y >= history + wasmTerm.rows) return undefined;
+    if (!Number.isInteger(y) || y < 0 || y >= history + wasmTerm.rows) return undefined;
 
     const inHistory = y < history;
     const row = inHistory ? y : y - history;
@@ -176,7 +176,9 @@ export class Buffer implements IBuffer {
     } else if (cells.some(cell => cell.grapheme_len > 0)) {
       graphemes = wasmTerm.renderState.getRowGraphemes(row);
     }
-    return new BufferLine(cells, !inHistory && wasmTerm.isRowWrapped(row), wasmTerm.cols, graphemes);
+    const wrap = wasmTerm.rowWrap(row, inHistory);
+    if (!wrap) return undefined;
+    return new BufferLine(cells, wrap.wrapsToNext, cells.length, graphemes, wrap.continuesPrevious);
   }
 
   getNullCell(): IBufferCell {
@@ -197,23 +199,21 @@ export class Buffer implements IBuffer {
  */
 export class BufferLine implements IBufferLine {
   private cells: GhosttyCell[];
-  private _isWrapped: boolean;
+  readonly isWrapped: boolean;
+  readonly isWrapContinuation: boolean;
   private _length: number;
   private graphemes?: string[];
 
-  constructor(cells: GhosttyCell[], isWrapped: boolean, length: number, graphemes?: string[]) {
+  constructor(cells: GhosttyCell[], isWrapped: boolean, length: number, graphemes?: string[], isWrapContinuation = false) {
     this.cells = cells;
-    this._isWrapped = isWrapped;
+    this.isWrapped = isWrapped;
+    this.isWrapContinuation = isWrapContinuation;
     this._length = length;
     this.graphemes = graphemes;
   }
 
   get length(): number {
     return this._length;
-  }
-
-  get isWrapped(): boolean {
-    return this._isWrapped;
   }
 
   getCell(x: number): IBufferCell | undefined {

@@ -1,4 +1,5 @@
 import { EventEmitter, type IBufferRange, type Terminal as NativeTerminal, type ITerminalOptions as NativeOptions } from '../browser-terminal/index.ts';
+import { bufferView } from './buffer.ts';
 
 // The same list defines compile-time and runtime support. In particular, never silently accept screenReaderMode.
 const supported = [
@@ -96,9 +97,10 @@ export class Adapter {
 
   get cols(): number { return this.terminal?.cols ?? this.initial.cols; }
   get rows(): number { return this.terminal?.rows ?? this.initial.rows; }
-  get buffer(): Pick<NativeTerminal['buffer'], 'active'> {
+  private buffers?: ReturnType<typeof bufferView>;
+  get buffer(): ReturnType<typeof bufferView> {
     if (!this.terminal) throw new Error('Await terminal.ready before reading the buffer');
-    return this.terminal.buffer;
+    return this.buffers ??= bufferView(this.terminal.buffer);
   }
 
   open(parent: HTMLElement): Promise<void> {
@@ -269,6 +271,7 @@ export class Adapter {
     this.render.dispose();
     this.terminal?.dispose();
     this.terminal = undefined;
+    this.buffers = undefined;
     const errors: unknown[] = [];
     for (const dispose of [...this.addons].reverse()) {
       try { dispose(); } catch (error) { errors.push(error); }

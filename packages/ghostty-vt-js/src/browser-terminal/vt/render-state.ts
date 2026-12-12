@@ -20,10 +20,12 @@
 import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
   GhosttyRenderStateData as RenderStateData,
+  GhosttyRenderStateRowData,
+  GhosttyRowData,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { createHandle } from "../../wasm/conventions.ts";
-import { offsetOf, readRgb, readU8, readU16, readU32, sizeOf, writeU32 } from "../../wasm/memory.ts";
+import { offsetOf, readRgb, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import {
   CursorVisualStyle,
@@ -61,6 +63,13 @@ export interface RenderFrameWriter {
   setGrapheme(cellIndex: number, codepoints: Uint32Array, sourceOffset?: number, length?: number): void;
   endWrite(): void;
 }
+
+export interface RowWrap {
+  readonly wrapsToNext: boolean;
+  readonly continuesPrevious: boolean;
+}
+
+const WRAP_KEYS = [GhosttyRowData.WRAP, GhosttyRowData.WRAP_CONTINUATION] as const;
 
 const FRAME_KEYS = [
   RenderStateData.COLS,
@@ -121,7 +130,9 @@ export class RenderState {
 
   /** Object rows requested during this frame. Never mutate a row a reader might still hold. */
   private readonly rowCache: RenderCell[][] = [];
-  /** Position of the lazy reader and contents of decodedRow. -1 requires a fresh bind. */
+  private readonly wrapCache: RowWrap[] = [];
+  /** Metadata can move the iterator without decoding cells. A new frame invalidates both positions. */
+  private iteratorY = -1;
   private decodedY = -1;
   /** Only partial Canvas frames need per-row flags. */
   private canvasDirtyRows = new Uint8Array(0);
@@ -376,6 +387,27 @@ export class RenderState {
     return this.rowCache[y] ??= renderCellsOf(this.readRow(y));
   }
 
+  /** Read flags from the same snapshot as the cells. Ordinary paints need neither flag. */
+  getRowWrap(y: number): RowWrap | undefined {
+    this.assertAlive();
+    if (!Number.isInteger(y) || y < 0 || y >= this._rows) return undefined;
+    if (this.wrapCache[y]) return this.wrapCache[y];
+    const iter = this.positionRow(y);
+    const ex = this.deps.exports;
+    const out = this.scratch.u64();
+    check("ghostty_render_state_row_get(RAW)", ex.ghostty_render_state_row_get(iter, GhosttyRenderStateRowData.RAW, out));
+    return this.wrapCache[y] = this.decodeRowWrap(readU64(ex.memory, out));
+  }
+
+  /** @internal GhosttyRow is opaque. Query both screen.h flags in one call for live and historical rows. */
+  decodeRowWrap(raw: bigint): RowWrap {
+    this.assertAlive();
+    const ex = this.deps.exports;
+    const out = this.scratch.u64();
+    this.callMulti(ex.ghostty_row_get_multi, raw, WRAP_KEYS, [out, out + 1]);
+    return { wrapsToNext: !!readU8(ex.memory, out), continuesPrevious: !!readU8(ex.memory, out + 1) };
+  }
+
   /**
    * @internal Copy multi-codepoint cells for a buffer line from the same frame as getRow().
    * A grid reference would read the live terminal, which can already contain the next write.
@@ -401,6 +433,7 @@ export class RenderState {
     if (this._disposed) return;
     this._disposed = true;
     this.rowCache.length = 0;
+    this.wrapCache.length = 0;
     this._colors = null;
     this._soaDirtyRows = undefined;
     this.rowReader.dispose();
@@ -518,8 +551,9 @@ export class RenderState {
 
   private snapshot(terminalHandle: number): void {
     this.assertAlive();
-    this.decodedY = -1;
+    this.iteratorY = this.decodedY = -1;
     this.rowCache.length = 0;
+    this.wrapCache.length = 0;
     this._colors = null;
     checkResult(
       "ghostty_render_state_update",
@@ -528,18 +562,25 @@ export class RenderState {
   }
 
   /** A top-to-bottom paint walks the iterator once. A backward lookup rebinds it. */
-  private readRow(y: number): RowCells {
-    if (this.decodedY === y) return this.decodedRow;
-    const previous = this.decodedY < y ? this.decodedY : -1;
+  private positionRow(y: number): number {
+    if (this.iteratorY === y) return this.rowIter!;
+    const previous = this.iteratorY < y ? this.iteratorY : -1;
     // If a read fails, the next attempt must start from a known position.
-    this.decodedY = -1;
+    this.iteratorY = -1;
     const iter = previous < 0 ? this.rebindRowIter() : this.rowIter!;
     for (let i = previous + 1; i <= y; i++) {
       if (!this.deps.exports.ghostty_render_state_row_iterator_next(iter)) {
         throw new Error("Render-state iterator ended before the requested row");
       }
     }
-    this.rowReader.read(iter, this._cols, this.decodedRow);
+    this.iteratorY = y;
+    return iter;
+  }
+
+  private readRow(y: number): RowCells {
+    if (this.decodedY === y) return this.decodedRow;
+    this.decodedY = -1;
+    this.rowReader.read(this.positionRow(y), this._cols, this.decodedRow);
     this.decodedY = y;
     return this.decodedRow;
   }

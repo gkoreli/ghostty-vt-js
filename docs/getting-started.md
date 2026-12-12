@@ -58,6 +58,14 @@ Write callbacks and `onWriteParsed` can run while hidden. Wait for `onRender` be
 painted viewport. The terminal recreates its surface on reveal, so avoid holding a reference to
 `terminal.renderer` or its canvas across a visibility change. Call `dispose()` to close a pane permanently.
 
+### Read wrapped lines
+
+A four-column pane displaying `abcdef` has two physical rows. On `abcd`, native `isWrapped` is true
+because text continues on the next row. On `ef`, native `isWrapContinuation` is true because the row
+continues the previous one. A middle row can have both flags. To reconstruct text across rows, insert
+a newline before each subsequent row only when `isWrapContinuation` is false. A line can fill the
+last column and still end with an explicit newline.
+
 ### Connect raw terminal bytes
 
 For an existing backend that sends terminal bytes over WebSocket, wire the already-created `terminal` when the socket opens:
@@ -264,6 +272,7 @@ lifecycle with `@xterm/headless` 6. Browser operations use Ghostty's selection, 
 | Input | `focus`, `blur`, `input` and `paste` are available. Both forms of `input(data, wasUserInput)` send data to `onData`. The default `true` clears selection and returns to live output. `disableStdin` suppresses both input channels, including replies. `onBinary` carries fixed-width mouse packets. SGR mouse and keyboard events use `onData`. For separate reply routing use native `onPtyData`. |
 | Paste | `paste` follows Ghostty's paste protection and bracketed paste mode. Wait for a mode-setting write's callback before pasting. Use the native `allowUnsafePaste` option for a consent prompt. |
 | Selection | `select`, `selectLines`, `selectAll`, `getSelection`, `getSelectionPosition`, `hasSelection`, `clearSelection` and `onSelectionChange`. The end column is exclusive and can equal `cols`. Ghostty formats copied text. |
+| Wrapped lines | `buffer.active.getLine(y)?.isWrapped` uses the [xterm.js convention](https://xtermjs.org/docs/api/terminal/interfaces/ibufferline/#iswrapped). It means the row continues from the previous one. The [native equivalent](#read-wrapped-lines) is `isWrapContinuation`. |
 | Scroll | `scrollLines`, `scrollPages`, `scrollToTop`, `scrollToBottom`, `scrollToLine`. Pages overlap by one row. Row zero is the oldest retained row. Read `buffer.active.viewportY` for position. |
 
 Constructor options include `cols` (80), `rows` (24), `scrollback` (1,000 rows, subject to whole-page eviction),

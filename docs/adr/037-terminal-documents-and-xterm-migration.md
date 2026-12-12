@@ -114,6 +114,13 @@ At 120 columns the first native row was 31,789. Searching for error 31,750 would
 
 **Shipped in [1.9.1](https://github.com/gkoreli/ghostty-vt-js/pull/73).** Read actual depth from the engine. In the active buffer, `baseY` is the first live row and `viewportY` is the first visible row measured from the oldest survivor. Internally the renderer measures up from live. The conversion is `max(0, baseY - floor(distanceFromLive))`. The alternate screen has no history. While reading history, track the first visible cell around an ordered write or reflow. If evicted, clamp to the oldest survivor. A terminal replacement abandons that position. No pin is needed at the live tail.
 
+**Wrap direction.** Keep both [engine flags](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/include/ghostty/vt/screen.h#L276-L288)
+on native buffer lines. A single logical line can span history and the live screen, and either neighbor
+may be unavailable. Reading the flags from each row preserves this information even at the boundary.
+Query them together on inspection. A renderer drawing cells does not need them. Only the adapter maps
+the continuation flag to [xterm.js `isWrapped`](https://xtermjs.org/docs/api/terminal/interfaces/ibufferline/#iswrapped).
+See [the four-column example](../getting-started.md#read-wrapped-lines).
+
 **Exact log requirement.** Retain framed records at the source, keyed by stream epoch and sequence. Bound both count and record size. Apply the same visible interval to search, copy, export and accessibility. Clear invalidates old IDs and in-flight deliveries. A generic VT clear and a log reset have different semantics. For a strict physical-row API, all operations including native selection, search, wrapping and snapshots must respect the same boundary. Keep the native target honest until that invariant holds. Consider an upstream exact-trim primitive if a consumer needs it. [ADR-029](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.9.1/docs/adr/029-track-libghostty-vt-stable-releases.md) keeps the signed release and generated bindings intact.
 
 ## 3. Make migration cheap at the boundary

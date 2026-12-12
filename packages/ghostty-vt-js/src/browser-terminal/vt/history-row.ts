@@ -2,7 +2,7 @@
 import { GhosttyCellContentTag as Tag, GhosttyCellData as Data, GhosttyResult, type GhosttyExports } from "../../wasm/abi.ts";
 import type { ScratchBuffer } from "../../wasm/conventions.ts";
 import { readBits } from "../../wasm/manifest.ts";
-import { offsetOf, readU32, sizeOf } from "../../wasm/memory.ts";
+import { offsetOf, readU32, readU64, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
 import { cellWidth, type CellFields } from "./row-cells.ts";
@@ -15,6 +15,23 @@ const EXTRA = STYLE + sizeOf("GhosttyStyle");
 const X = offsetOf("GhosttyPoint", "value") + offsetOf("GhosttyPointCoordinate", "x");
 const Y = offsetOf("GhosttyPoint", "value") + offsetOf("GhosttyPointCoordinate", "y");
 
+function historyPoint(view: DataView, point: number, offset: number) {
+  view.setUint32(point + offsetOf("GhosttyPoint", "tag"), PointTag.HISTORY, true);
+  view.setUint32(point + Y, offset, true);
+}
+
+/** Resolve one history row for buffer inspection. Leave the renderer's cell-only walk unchanged. */
+export function historyRowValue(ex: GhosttyExports, terminal: number, offset: number, scratch: ScratchBuffer): bigint {
+  return scratch.with(CELL + sizeOf("GhosttyRow"), point => {
+    const view = new DataView(ex.memory.buffer);
+    historyPoint(view, point, offset);
+    view.setUint16(point + X, 0, true);
+    check("ghostty_terminal_grid_ref", ex.ghostty_terminal_grid_ref(terminal, point, point + REF));
+    check("ghostty_grid_ref_row", ex.ghostty_grid_ref_row(point + REF, point + CELL));
+    return readU64(ex.memory, point + CELL);
+  });
+}
+
 interface Paint { fg: RGB; bg: RGB; flags: number }
 
 export function historyRow(
@@ -24,8 +41,7 @@ export function historyRow(
   return scratch.with(EXTRA + 4, (point) => {
     const ref = point + REF, cell = point + CELL, style = point + STYLE, extra = point + EXTRA;
     let view = new DataView(ex.memory.buffer);
-    view.setUint32(point + offsetOf("GhosttyPoint", "tag"), PointTag.HISTORY, true);
-    view.setUint32(point + Y, offset, true);
+    historyPoint(view, point, offset);
     const defaults = { fg: colors.foreground, bg: colors.background, flags: 0 };
     // Style IDs belong to one page. A row is on one page, so forget its IDs at the end of the row.
     const styles = new Map<number, Paint>();

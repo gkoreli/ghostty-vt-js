@@ -5,7 +5,7 @@ import { Ghostty } from "../src/browser-terminal/ghostty.ts";
 import { Key, KeyAction, Mods } from "../src/browser-terminal/types.ts";
 import { MouseAction, MouseButton } from "../src/browser-terminal/vt/mouse.ts";
 import { TerminalSearch } from "../src/wasm/search.ts";
-import { GhosttyResult, GhosttySearchOption } from "../src/wasm/abi.ts";
+import { GhosttyRenderStateRowData, GhosttyResult, GhosttySearchOption } from "../src/wasm/abi.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 import { readOutput, ScratchBuffer } from "../src/wasm/conventions.ts";
 
@@ -13,7 +13,7 @@ async function fixture() {
   const wasm = readFileSync(join(import.meta.dir, "../wasm/ghostty-vt.wasm"));
   const { exports: ex } = await instantiateModule(await compileFromBytes(wasm));
   const live = new Map<number, number>();
-  const counts = { alloc: 0, needles: 0, batches: 0, event: 0, freed: 0, cell: 0, style: 0, uri: 0, cluster: 0 };
+  const counts = { alloc: 0, needles: 0, batches: 0, event: 0, freed: 0, cell: 0, style: 0, wraps: 0, decoded: 0, uri: 0, cluster: 0 };
   const ghostty = Ghostty.fromInstance({ exports: {
     ...ex,
     ghostty_wasm_alloc(size) {
@@ -38,6 +38,15 @@ async function fixture() {
     },
     ghostty_key_event_new(...args) { counts.event++; return ex.ghostty_key_event_new(...args); },
     ghostty_key_event_free(evt) { counts.freed++; ex.ghostty_key_event_free(evt); },
+    ghostty_render_state_row_get(...args) {
+      if (args[1] === GhosttyRenderStateRowData.CELLS_RAW) counts.decoded++;
+      return ex.ghostty_render_state_row_get(...args);
+    },
+    ghostty_row_get_multi(...args) {
+      const result = ex.ghostty_row_get_multi(...args);
+      if (++counts.wraps === 1) ex.memory.grow(1);
+      return result;
+    },
     ghostty_grid_ref_cell(...args) {
       const result = ex.ghostty_grid_ref_cell(...args);
       if (++counts.cell === 2) ex.memory.grow(1);
@@ -49,6 +58,36 @@ async function fixture() {
   } });
   return { ex, ghostty, counts, live };
 }
+
+test("only buffer inspection reads wrap metadata, once per requested row and snapshot", async () => {
+  const { ghostty, counts, live } = await fixture();
+  const t = ghostty.createTerminal({ cols: 4, rows: 3, maxScrollback: 50 });
+  try {
+    t.write("abcdef\r\nghijklmnop\r\nZ");
+    t.beginFrame();
+    t.getLine(0);
+    t.getScrollbackLine(2);
+    t.endFrame();
+    expect(counts.wraps).toBe(0);
+    for (let i = 0; i < 3; i++) {
+      expect(t.rowWrap(0, false)).toEqual({ wrapsToNext: true, continuesPrevious: true });
+      expect(t.rowWrap(2, true)).toEqual({ wrapsToNext: true, continuesPrevious: false });
+    }
+    expect(counts.wraps).toBe(2);
+    t.beginFrame();
+    t.endFrame();
+    expect(t.isRowWrapped(0)).toBe(true);
+    expect(t.rowWrap(2, true)?.wrapsToNext).toBe(true);
+    expect(counts.wraps).toBe(3);
+    expect(counts.decoded).toBe(1); // One getLine, even across memory growth and a new snapshot.
+    t.write("\r\n");
+    expect(t.rowWrap(2, true)?.wrapsToNext).toBe(true);
+    expect(counts.wraps).toBe(4);
+  } finally {
+    t.dispose();
+  }
+  expect(live.size).toBe(0);
+});
 
 test("random history reads agree with visible cells and defer link and grapheme text", async () => {
   const { ghostty, counts, live } = await fixture();

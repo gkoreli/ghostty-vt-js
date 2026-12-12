@@ -13,6 +13,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- Native buffer lines expose `isWrapContinuation` when a row continues text from its predecessor.
 - The optional `/xterm` entry supports line-oriented output, input, protected paste, selection, scrolling,
   frame events, mutable input and newline settings, and public addon lifecycle. Its `FitAddon` uses the terminal's measured proposal.
 - Browser terminals expose `onWriteParsed` for frame-coalesced notifications and report painted rows via `onRender`.
@@ -27,6 +28,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Fixed
 
+- Soft wraps survive buffer reads across the history boundary. Native `isWrapped` describes a wrap to
+  the next row. The optional `/xterm` entry follows xterm.js and reports a wrap from the previous row.
 - A collapsed host keeps its last fit or the assigned grid until first layout.
 - Direct scroll jumps cancel pending animation. Short smooth scrolls stay inside the available history.
 - `convertEol` now uses the engine's ANSI new line mode for both UTF-8 bytes and strings, including full resets.
