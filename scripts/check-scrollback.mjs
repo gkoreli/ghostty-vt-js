@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
 const pkg = "packages/ghostty-vt-js";
-const bundle = await Bun.build({ entrypoints: [pkg + "/src/browser-terminal/index.ts"], target: "browser" });
-if (!bundle.success) throw new AggregateError(bundle.logs, "Browser build failed");
-const js = await bundle.outputs[0].text();
+async function bundle(entry) {
+  const result = await Bun.build({ entrypoints: [pkg + "/src/" + entry + "/index.ts"], target: "browser" });
+  if (!result.success) throw new AggregateError(result.logs, "Browser build failed");
+  return result.outputs[0].text();
+}
+const js = await bundle("browser-terminal");
+const compat = await bundle("xterm");
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
   const page = await browser.newPage();
@@ -15,6 +19,7 @@ try {
     switch (new URL(route.request().url()).pathname) {
       case "/": return route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="host" style="width:900px;height:480px"></div>' });
       case "/term.js": return route.fulfill({ contentType: "text/javascript", body: js });
+      case "/xterm.js": return route.fulfill({ contentType: "text/javascript", body: compat });
       case "/term.wasm": return route.fulfill({ path: pkg + "/wasm/ghostty-vt.wasm" });
       default: return route.abort();
     }
@@ -125,6 +130,48 @@ try {
     assert.equal(result.offset, 1);
     assert.match(result.live, /^updated/);
   }
+
+  // A standalone log viewer, then an interactive terminal. Use only the migration entry point.
+  const log = await page.evaluate(async () => {
+    const { Terminal, FitAddon, setGhosttyWasmUrl } = await import("/xterm.js");
+    setGhosttyWasmUrl(new URL("/term.wasm", location.href));
+    const host = document.querySelector("#host");
+    const t = new Terminal({ disableStdin: true, convertEol: true });
+    const fit = new FitAddon();
+    const data = [], binary = [];
+    t.loadAddon(fit);
+    t.onData(value => data.push(value));
+    t.onBinary(value => binary.push(value));
+    try {
+      await t.open(host);
+      fit.fit();
+      const painted = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error("Missing parsed or painted notification")), 3000);
+        t.onWriteParsed(() => t.onRender(({ start, end }) => {
+          if (start <= 1 && end >= 1) { clearTimeout(timer); resolve(); }
+        }));
+      });
+      t.write(new TextEncoder().encode("first\nsecond\x1b[6n"));
+      await painted;
+      const line = t.buffer.active.getLine(1).translateToString(true);
+      t.select(0, 1, 6);
+      const selection = t.getSelection();
+      t.clearSelection();
+      t.options.disableStdin = false;
+      await new Promise(resolve => t.write("\x1b[?1000h", resolve));
+      const canvas = host.querySelector("canvas");
+      const rect = canvas.getBoundingClientRect();
+      for (const type of ["mousedown", "mouseup"]) {
+        canvas.dispatchEvent(new MouseEvent(type, {
+          bubbles: true, button: 0, clientX: rect.left + 42, clientY: rect.top + 42,
+        }));
+      }
+      return { line, selection, data, bytes: binary.map(s => s.length),
+        fits: t.cols === fit.proposeDimensions().cols && t.rows === fit.proposeDimensions().rows };
+    } finally { t.dispose(); }
+  });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(log, { line: "second", selection: "second", data: [], bytes: [6, 6], fits: true });
 } finally {
   await browser.close();
 }

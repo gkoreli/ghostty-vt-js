@@ -203,13 +203,14 @@ Use the root for new browser applications. It shares the constructor, loader and
 Choose one outbound subscription per connection. `onData` delivers each string. `onPtyData` adds the origin of the same string at the point where it was produced.
 
 ```ts
-term.onPtyData(({ data, source }) => {
+term.onPtyData(({ data, source, binary }) => {
   if (source === "reply") sendTerminalReply(data)
+  else if (binary) sendViewerBytes(Uint8Array.from(data, c => c.charCodeAt(0)))
   else sendViewerInput(data, source)
 })
 ```
 
-A key sequence identical to a cursor report still has source `keyboard`. Paste bytes, including bracket markers, have source `paste`. Pointer reports and wheel keys use `mouse`. Focus reports use `focus`. The host decides which viewer may send input. In a session where the host already answers queries, set `deferQueries` on the client as usual. A client-supplied source is never proof of authority.
+A key sequence identical to a cursor report still has source `keyboard`. Paste bytes, including bracket markers, have source `paste`. Pointer reports and wheel keys use `mouse`. A legacy mouse packet carries `binary: true`. Its coordinate bytes can form a valid UTF-8 sequence by coincidence. Send each character as a single byte. Focus reports use `focus`. The host decides which viewer may send input. In a session where the host already answers queries, set `deferQueries` on the client as usual. A client-supplied source is never proof of authority.
 
 ## Migrating a standalone xterm.js embed
 
@@ -224,6 +225,7 @@ const terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000 });
 const fit = new FitAddon();
 terminal.loadAddon(fit);
 terminal.onData(sendToProcess);
+terminal.onBinary(data => sendBytes(Uint8Array.from(data, c => c.charCodeAt(0))));
 terminal.onResize(({ cols, rows }) => resizeProcess(cols, rows));
 try {
   await terminal.open(host);
@@ -248,7 +250,7 @@ lifecycle with `@xterm/headless` 6. Browser operations use Ghostty's selection, 
 | Area | Behavior |
 | --- | --- |
 | Output | `write` and `writeln` accept strings and UTF-8 bytes. `onWriteParsed` coalesces parsed writes per animation frame. Read `buffer.active` after readiness and use `onRender` for updated viewport rows. `onBell` and `onTitleChange` report engine effects. |
-| Input | `focus`, `blur`, `input` and `paste` are available. Both forms of `input(data, wasUserInput)` send data to `onData`. The default `true` clears selection and returns to live output. `disableStdin` suppresses all `onData`, including replies. For separate reply routing use native `onPtyData`. |
+| Input | `focus`, `blur`, `input` and `paste` are available. Both forms of `input(data, wasUserInput)` send data to `onData`. The default `true` clears selection and returns to live output. `disableStdin` suppresses both input channels, including replies. `onBinary` carries fixed-width mouse packets. SGR mouse and keyboard events use `onData`. For separate reply routing use native `onPtyData`. |
 | Paste | `paste` follows Ghostty's paste protection and bracketed paste mode. Wait for a mode-setting write's callback before pasting. Use the native `allowUnsafePaste` option for a consent prompt. |
 | Selection | `select`, `selectLines`, `selectAll`, `getSelection`, `getSelectionPosition`, `hasSelection`, `clearSelection` and `onSelectionChange`. The end column is exclusive and can equal `cols`. Ghostty formats copied text. |
 | Scroll | `scrollLines`, `scrollPages`, `scrollToTop`, `scrollToBottom`, `scrollToLine`. Pages overlap by one row. Row zero is the oldest retained row. Read `buffer.active.viewportY` for position. |
@@ -259,7 +261,8 @@ Constructor options include `cols` (80), `rows` (24), `scrollback` (1,000 rows, 
 `convertEol: true` starts Ghostty in ANSI new line mode (20). A program can change this mode. Leave it off
 for ordinary PTY output. The adapter still accepts `allowTransparency`, but it has no effect on the renderer.
 
-Unsupported option keys throw. Dynamic options, xterm CSS, parser handlers, screen-reader mode, `onBinary`,
+Change `terminal.options.disableStdin` and `terminal.options.convertEol` before or after mounting.
+Other runtime options and unsupported constructor keys throw on assignment. xterm CSS, parser handlers, screen-reader mode,
 `onScroll`, serialization and private services are outside this contract. Native `clear()` retains history and
 homes the cursor, so the adapter omits xterm's different `clear()` operation. A dependency alias cannot target
 the `/xterm` subpath.

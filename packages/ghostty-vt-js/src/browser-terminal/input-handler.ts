@@ -15,6 +15,7 @@
  */
 
 import type { Ghostty, KeyEncoder, Terminal as EngineTerminal } from './ghostty.ts';
+import { GHOSTTY_MODE_MOUSE_FORMAT_UTF8 } from '../wasm/abi.ts';
 import { ptyString } from './encoding.ts';
 import {
   boundAction,
@@ -68,8 +69,8 @@ export type InputSource = 'keyboard' | 'mouse';
 
 /** What an {@link InputHandler} reports to, and reads from, the terminal it serves. */
 export interface InputHandlerOptions {
-  /** Input for the pty, as text (`ptyString`), and where it came from. */
-  readonly onData: (data: string, source: InputSource) => void;
+  /** PTY input and its origin. A binary report carries one character per byte. */
+  readonly onData: (data: string, source: InputSource, binary?: true) => void;
   /** The engine terminal keys are encoded for, its modes and kitty flags; null while there is none. */
   readonly terminal: () => EngineTerminal | null;
   /** What the platform's modifiers mean, read for each key so a changed option applies at once. */
@@ -485,7 +486,14 @@ export class InputHandler {
     this.mouseEncoder.setAnyButtonPressed(this.mouseButtonsPressed !== 0);
 
     const report = this.mouseEncoder.encode(input);
-    if (report) this.options.onData(ptyString(report), 'mouse');
+    if (!report) return;
+    // Only the engine's mouse encoder reaches here. X10 encodes CSI M + three raw bytes.
+    // Mode 1005 uses the same prefix with UTF-8 coordinates, even for a six-byte event.
+    if (report.length === 6 && report[2] === 0x4d && !this.options.terminal()?.getMode(GHOSTTY_MODE_MOUSE_FORMAT_UTF8)) {
+      this.options.onData(String.fromCharCode(...report), 'mouse', true);
+    } else {
+      this.options.onData(ptyString(report), 'mouse');
+    }
   }
 
   private tracksMouse(event: MouseEvent): boolean {

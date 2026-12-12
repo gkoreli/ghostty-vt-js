@@ -14,8 +14,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 ### Added
 
 - The optional `/xterm` entry supports line-oriented output, input, protected paste, selection, scrolling,
-  frame events and public addon lifecycle. Its `FitAddon` uses the terminal's measured proposal.
+  frame events, mutable input and newline settings, and public addon lifecycle. Its `FitAddon` uses the terminal's measured proposal.
 - Browser terminals expose `onWriteParsed` for frame-coalesced notifications and report painted rows via `onRender`.
+- Native `onPtyData` marks fixed-width mouse reports with `binary: true`. The adapter routes them to `onBinary`.
 
 ### Changed
 

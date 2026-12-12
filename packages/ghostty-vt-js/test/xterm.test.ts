@@ -345,3 +345,49 @@ test('the native browser bundle is independent of compatibility modules and xter
   });
   assert.ok(result.success, result.logs.join('\n'));
 });
+
+test('mutable input and newline options preserve startup order and reject unsupported settings', async () => {
+  const t = new Adapter({ disableStdin: true }, fixture);
+  const output: string[] = [];
+  t.onData(data => output.push(data));
+  try {
+    t.input('blocked');
+    t.options.disableStdin = false;
+    t.input('early');
+    t.write('ab\nc');
+    t.options.convertEol = true;
+    await t.open(host);
+    await new Promise<void>(done => t.write('d\ne\x1b[6n', done));
+    assert.deepEqual(output, ['early', '\x1b[3;2R']);
+    t.options.disableStdin = true;
+    t.input('blocked again');
+    t.paste('blocked too');
+    await new Promise<void>(done => t.write('\x1b[6n', done));
+    assert.equal(output.length, 2);
+    t.options.disableStdin = false;
+    t.options.convertEol = false;
+    await new Promise<void>(done => t.write('\nf\x1b[6n', done));
+    assert.equal(output.at(-1), '\x1b[4;3R');
+    assert.throws(() => Object.assign(t.options, { screenReaderMode: true }), /screenReaderMode/);
+    assert.throws(() => Object.assign(t.options, { disableStdin: 'false' }), /boolean/);
+  } finally { t.dispose(); }
+});
+
+test('binary reports and identical keyboard text take separate channels exactly once', async () => {
+  const native = await fixture();
+  const t = new Adapter({}, async () => native);
+  const data: string[] = [], bytes: string[] = [];
+  t.onBinary(value => bytes.push(value));
+  t.onData(value => data.push(value));
+  await t.open(host);
+  const report = '\x1b[M \xc3\xa9';
+  try {
+    native['sendInput'](report, 'mouse', true);
+    native.input(report, true);
+    native['sendInput']('\x1b[<0;6;5M', 'mouse');
+    t.options.disableStdin = true;
+    native['sendInput'](report, 'mouse', true);
+    assert.deepEqual(bytes, [report]);
+    assert.deepEqual(data, [report, '\x1b[<0;6;5M']);
+  } finally { t.dispose(); }
+});

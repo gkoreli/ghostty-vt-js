@@ -35,6 +35,8 @@ export class Adapter {
   private readonly create: Create;
   private readonly initial: NativeOptions & Grid;
   private readonly data = new EventEmitter<string>();
+  private readonly binary = new EventEmitter<string>();
+  readonly options: { disableStdin: boolean; convertEol: boolean };
   private readonly resizeEvent = new EventEmitter<Grid>();
   private readonly title = new EventEmitter<string>();
   private readonly bell = new EventEmitter<void>();
@@ -49,6 +51,7 @@ export class Adapter {
   private state: 'new' | 'opening' | 'open' | 'failed' | 'disposed' = 'new';
 
   readonly onData = this.data.event;
+  readonly onBinary = this.binary.event;
   readonly onResize = this.resizeEvent.event;
   readonly onTitleChange = this.title.event;
   readonly onBell = this.bell.event;
@@ -72,6 +75,22 @@ export class Adapter {
       fontFamily: options.fontFamily ?? 'monospace', lineHeight: options.lineHeight ?? 1,
       smoothScrollDuration: options.smoothScrollDuration ?? 0, padding: 0,
     };
+    // The adapter can change while WASM loads. Keep the original constructor values intact
+    // and replay each change in order with the pending input and output.
+    this.options = new Proxy({
+      disableStdin: options.disableStdin ?? false,
+      convertEol: options.convertEol ?? false,
+    }, {
+      set: (current, key, value) => {
+        if (key !== 'disableStdin' && key !== 'convertEol') throw new Error('Unsupported mutable /xterm option: ' + String(key));
+        if (typeof value !== 'boolean') throw new TypeError(key + ' requires a boolean');
+        if (current[key] !== value) {
+          this.enqueue(term => { term.options[key] = value; });
+          current[key] = value;
+        }
+        return true;
+      },
+    });
     this.create = create;
   }
 
@@ -98,7 +117,9 @@ export class Adapter {
       }
       this.terminal = terminal;
       // xterm's disableStdin suppresses replies too. The native API preserves them for session hosts.
-      if (!this.initial.disableStdin) terminal.onData(value => this.data.fire(value));
+      terminal.onPtyData(({ data, binary }) => {
+        if (!terminal.options.disableStdin) (binary ? this.binary : this.data).fire(data);
+      });
       terminal.onResize(value => this.resizeEvent.fire(value));
       terminal.onTitleChange(value => this.title.fire(value));
       terminal.onBell(() => this.bell.fire());
@@ -151,7 +172,7 @@ export class Adapter {
 
   /** Both forms are outbound. Native input(data, false) would instead write to the display. */
   input(data: string, wasUserInput = true): void {
-    if (this.initial.disableStdin) return;
+    if (this.options.disableStdin) return;
     this.enqueue(term => {
       if (wasUserInput) {
         term.scrollToBottom();
@@ -163,7 +184,7 @@ export class Adapter {
 
   /** Ghostty encodes the paste under the program's current modes and enforces paste protection. */
   paste(data: string): void {
-    if (!this.initial.disableStdin) this.enqueue(term => term.paste(data), data.length * 2);
+    if (!this.options.disableStdin) this.enqueue(term => term.paste(data), data.length * 2);
   }
 
   resize(cols: number, rows: number): void {
@@ -239,6 +260,7 @@ export class Adapter {
   private release(): void {
     this.pending.length = this.pendingBytes = 0;
     this.data.dispose();
+    this.binary.dispose();
     this.resizeEvent.dispose();
     this.title.dispose();
     this.bell.dispose();

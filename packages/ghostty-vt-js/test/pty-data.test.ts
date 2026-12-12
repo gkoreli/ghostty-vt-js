@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { InputHandler } from "../src/browser-terminal/input-handler.ts";
 import type { PtyData } from "../src/browser-terminal/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
@@ -41,4 +42,38 @@ test("deferring replies retains all bracketed paste bytes with their origin acro
     await new Promise<void>(done => term.write("\x1b[6n", done));
     expect(events.at(-1)).toEqual({ data: "\x1b[1;1R", source: "reply" });
   } finally { term.dispose(); }
+});
+
+test("legacy coordinates that happen to form valid UTF-8 remain two distinct bytes", async () => {
+  const t = await headlessTerminal({ cols: 200, rows: 150 });
+  const input = new InputHandler(t["ghostty"]!, new EventTarget() as HTMLElement, {
+    terminal: () => t.wasmTerm!,
+    platform: () => ({ mac: false, macOptionIsMeta: false }),
+    onData: (data, source, binary) => t["sendInput"](data, source, binary),
+    mouse: {
+      getTerminalHandle: () => t.wasmTerm?.handle, hasMouseTracking: () => true,
+      getCellDimensions: () => ({ width: 1, height: 1 }),
+      getScreenSize: () => ({ width: 200, height: 150 }),
+      gridPoint: (x, y) => ({ x, y }),
+    },
+  });
+  const events: PtyData[] = [];
+  const click = (clientX: number, clientY: number) => input.reportClick({
+    clientX, clientY, altKey: false, shiftKey: false, metaKey: false, ctrlKey: false,
+  });
+  t.onPtyData(data => events.push(data));
+  try {
+    await new Promise<void>(done => t.write("\x1b[?1000h", done));
+    click(162, 136);
+    expect(events[0]).toEqual({ source: "mouse", data: "\x1b[M \xc3\xa9", binary: true });
+    expect(events[1]).toEqual({ source: "mouse", data: "\x1b[M#\xc3\xa9", binary: true });
+    click(1, 2);
+    expect(events[2].binary).toBe(true);
+    await new Promise<void>(done => t.write("\x1b[?1005h", done));
+    click(1, 2);
+    expect(events[4].binary).toBeUndefined();
+    await new Promise<void>(done => t.write("\x1b[?1005l\x1b[?1006h", done));
+    click(162, 136);
+    expect(events[6]).toEqual({ source: "mouse", data: "\x1b[<0;163;137M" });
+  } finally { input.dispose(); t.dispose(); }
 });

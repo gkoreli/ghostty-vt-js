@@ -134,6 +134,8 @@ function createPaintCanvas(): HTMLCanvasElement {
 export interface PtyData {
   readonly data: string;
   readonly source: InputSource | 'paste' | 'focus' | 'reply';
+  /** A legacy mouse report. Send data as one byte per character without UTF-8 encoding. */
+  readonly binary?: true;
 }
 
 export class Terminal implements ITerminalCore {
@@ -217,8 +219,8 @@ export class Terminal implements ITerminalCore {
   /** The same writes with only the data, for byte-stream consumers. */
   public readonly onData: IEvent<string> = listener => this.onPtyData(({ data }) => listener(data));
 
-  private emitPty(data: string, source: PtyData['source']): void {
-    this.ptyDataEmitter.fire(Object.freeze({ data, source }));
+  private emitPty(data: string, source: PtyData['source'], binary?: true): void {
+    this.ptyDataEmitter.fire(Object.freeze(binary ? { data, source, binary } : { data, source }));
   }
 
   public readonly onResize: IEvent<{ cols: number; rows: number }> = this.resizeEmitter.event;
@@ -770,7 +772,7 @@ export class Terminal implements ITerminalCore {
       // Create input handler
       const mac = runsOnMac(globalThis.navigator);
       this.inputHandler = new InputHandler(this.ghostty!, parent, {
-        onData: (data: string, source: InputSource) => this.sendInput(data, source),
+        onData: (data, source, binary) => this.sendInput(data, source, binary),
         terminal: () => this.wasmTerm ?? null,
         platform: () => ({ mac, macOptionIsMeta: this.options.macOptionIsMeta ?? false }),
         onKey: (keyEvent: IKeyEvent) => this.keyEmitter.fire(keyEvent),
@@ -1214,10 +1216,10 @@ export class Terminal implements ITerminalCore {
    * disabled. Typing clears the selection, as Ghostty's `selection-clear-on-typing` does by default; a mouse report
    * does not (`keyCallback` in Ghostty's `src/Surface.zig`).
    */
-  private sendInput(data: string, source: InputSource): void {
+  private sendInput(data: string, source: InputSource, binary?: true): void {
     if (this.options.disableStdin) return;
     if (source === 'keyboard') this.selection?.select(null);
-    this.emitPty(data, source);
+    this.emitPty(data, source, binary);
   }
 
   /** Every paste, from the API or the browser: through the engine, and to the page's consent when it is refused. */
