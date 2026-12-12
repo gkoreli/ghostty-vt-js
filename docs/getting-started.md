@@ -259,6 +259,11 @@ first choice. Switch `terminal.options.disableStdin` off to send these keys to t
 The read-only state and keyboard navigation do not expose the painted output as accessible text.
 Provide a text view when users need screen-reader access to the logs.
 
+When switching log sources, stop the old feed, call `terminal.reset()`, then write the new feed.
+Reset runs in write order and starts with fresh normal and alternate screens, history and parser
+state. It runs immediately when idle. Reapply any display sequences, such as hiding the cursor,
+after reset. Use `terminal.clear()` to clear just the display and keep the same stream's history.
+
 ## Migrating a standalone xterm.js embed
 
 Serve the same WASM asset as in the browser quickstart. For an embed using

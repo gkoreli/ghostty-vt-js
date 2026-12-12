@@ -11,6 +11,16 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-12
+
+### Fixed
+
+- Removing an event listener during delivery could skip the next listener and lose a terminal reply.
+  Each event now reaches the subscriptions present when delivery began.
+- `reset()` now runs in order with pending writes. Switching log streams clears both screens, history
+  and search state after the old output finishes. A reset from an event handler waits for the parser
+  to return. When idle, reset still takes effect immediately.
+
 ## [1.11.0] - 2026-12-12
 
 ### Added

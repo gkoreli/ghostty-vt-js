@@ -35,6 +35,26 @@ test("an output option change takes its place between the writes it affects", as
   } finally { t.dispose(); }
 });
 
+test("switching streams resets both screens and history between queued writes", async () => {
+  const t = await headlessTerminal({ rows: 4, cols: 24, scrollback: 1000, disableStdin: true });
+  const events: string[] = [];
+  t.onData(data => events.push(data));
+  try {
+    t.write("OLD\r\n".repeat(12) + "\x1b[?1049hALT", () => events.push(t.buffer.active.type));
+    t.options.convertEol = true;
+    t.reset();
+    t.write("NEW\nNEXT\x1b[6n");
+    t.options.convertEol = false;
+    await new Promise<void>(done => t.write("\nx\x1b[6n\x1b[?1049l", done));
+    expect(events).toEqual(["alternate", "\x1b[2;5R", "\x1b[3;6R"]);
+    expect(t.buffer.active.type).toBe("normal");
+    expect(t.buffer.active.baseY).toBe(0);
+    expect(t.findPrevious("OLD")).toBe(false);
+    expect(t.findPrevious("ALT")).toBe(false);
+    expect(t.findPrevious("NEW")).toBe(true);
+  } finally { t.dispose(); }
+});
+
 test("a snapshot keeps its live mode and takes the receiving pane's reset default", async () => {
   const source = await createTerminalScreen({ columns: 80, rows: 24 });
   const t = await headlessTerminal({ convertEol: true });
