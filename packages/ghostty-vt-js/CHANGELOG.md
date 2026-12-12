@@ -11,6 +11,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-12
+
 ### Added
 
 - The package root exposes the native browser terminal. Existing `/browser-terminal` imports share the same
