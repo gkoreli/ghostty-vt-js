@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Terminal } from "../src/browser-terminal/terminal.ts";
+import type { TerminalServerFrame } from "../src/protocol/index.ts";
 import { applyServerFrame } from "../src/react/server-frame.ts";
 import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
@@ -8,10 +9,10 @@ const grid = { cols: 80, rows: 24 };
 const drain = (term: Terminal) => new Promise<void>((done) => term.write("", done));
 
 /** A real mirror and browser terminals, with the React adapter's two directions connected in memory. */
-async function session() {
+async function session(limitLegacyInteractiveClients?: boolean) {
   const writes: string[] = [];
   const host = await TerminalSessionHost.create({
-    sessionId: "s", initialGeometry: grid,
+    sessionId: "s", initialGeometry: grid, limitLegacyInteractiveClients,
     pty: { write: (data) => writes.push(data), resize() {}, kill() {} },
   });
   const terminals: Terminal[] = [];
@@ -85,6 +86,73 @@ test("a legacy interactive client answers until it leaves, but an old watcher ne
     expect(s.writes.at(-1)).toBe("\x1b[1;4R");
     await s.drain();
     expect(s.writes).toHaveLength(2);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("the default still accepts input from multiple clients that cannot defer queries", async () => {
+  const s = await session();
+  try {
+    const a = await s.attach(true);
+    const b = await s.attach(true);
+    a.term.input("a", true);
+    b.term.input("b", true);
+    expect(s.writes).toEqual(["a", "b"]);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("the optional limit rejects a second legacy interactive client before registration or resize", async () => {
+  const s = await session(true);
+  try {
+    const { client } = await s.attach(true);
+    await s.attach();
+    const frames: TerminalServerFrame[] = [];
+    const other: TerminalClient = { send: (frame) => frames.push(frame) };
+    const attach = { kind: "attach", sessionId: "s", viewport: { cols: 40, rows: 10 } } as const;
+    s.host.handle(other, attach);
+    s.host.handle(other, { kind: "input", data: "x" });
+    s.host.ingest("abc\x1b[6n");
+    await s.drain();
+    expect(frames).toEqual([{ kind: "error", message: "Another client already answers terminal queries. Upgrade this client or attach as a watcher." }]);
+    expect(s.host.clientCount).toBe(2);
+    expect(s.host.geometry).toEqual(grid);
+    expect(s.writes).toEqual(["\x1b[1;4R"]);
+
+    s.host.detach(client);
+    s.host.handle(other, attach);
+    expect(frames.at(-1)?.kind).toBe("attached");
+    expect(s.host.geometry).toEqual(attach.viewport);
+    s.host.handle(other, { kind: "input", data: "y" });
+    expect(s.writes.at(-1)).toBe("y");
+  } finally {
+    s.dispose();
+  }
+});
+
+test("the limit counts other interactive clients only and keeps the first watch decision on reattach", async () => {
+  const s = await session(true);
+  try {
+    const frames: string[] = [];
+    const legacy = { send: (frame: TerminalServerFrame) => frames.push(frame.kind) };
+    const watcher = { send: (frame: TerminalServerFrame) => frames.push(frame.kind) };
+    const modern = { send: (frame: TerminalServerFrame) => frames.push(frame.kind) };
+    s.host.attach(watcher, grid, true);
+    s.host.attach(legacy, grid);
+    s.host.attach(legacy, grid);
+    s.host.attach(watcher, grid);
+    s.host.handle(watcher, { kind: "input", data: "ignored" });
+    s.host.attach(modern, grid, false, undefined, { canDeferQueries: true });
+    // A second attach cannot turn an interactive client into a watcher to bypass the limit.
+    s.host.attach(modern, grid, true);
+    expect(frames).toEqual(["attached", "attached", "attached", "attached", "attached", "error"]);
+    s.host.handle(modern, { kind: "input", data: "still attached" });
+    expect(s.writes).toEqual(["still attached"]);
+    s.host.attach(legacy, grid, false, undefined, { canDeferQueries: true });
+    s.host.ingest("\x1b[6n");
+    expect(s.writes.at(-1)).toBe("\x1b[1;1R");
   } finally {
     s.dispose();
   }
