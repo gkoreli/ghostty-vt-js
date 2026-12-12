@@ -249,6 +249,16 @@ term.onPtyData(({ data, source, binary }) => {
 
 A key sequence identical to a cursor report still has source `keyboard`. Paste bytes, including bracket markers, have source `paste`. Pointer reports and wheel keys use `mouse`. A legacy mouse packet carries `binary: true`. Its coordinate bytes can form a valid UTF-8 sequence by coincidence. Send each character as a single byte. Focus reports use `focus`. The host decides which viewer may send input. In a session where the host already answers queries, set `deferQueries` on the client as usual. A client-supplied source is never proof of authority.
 
+## Read logs with the keyboard
+
+Set `disableStdin: true` for a read-only viewer and give the host a descriptive `aria-label`.
+Tab and Shift+Tab move between the viewer and the surrounding page. Page Up and Page Down scroll
+through history with one row of overlap, with or without Shift. A custom key handler still gets
+first choice. Switch `terminal.options.disableStdin` off to send these keys to the program.
+
+The read-only state and keyboard navigation do not expose the painted output as accessible text.
+Provide a text view when users need screen-reader access to the logs.
+
 ## Migrating a standalone xterm.js embed
 
 Serve the same WASM asset as in the browser quickstart. For an embed using

@@ -1,6 +1,6 @@
 {
   "name": "@gkoreli/ghostty-vt-js",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "A programmable terminal runtime for humans and agents, powered by Ghostty. WebGL2 rendering, headless screens and reconnectable PTY sessions for JavaScript and React.",
   "type": "module",
   "sideEffects": false,

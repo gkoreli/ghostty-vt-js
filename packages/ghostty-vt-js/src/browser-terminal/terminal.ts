@@ -153,6 +153,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   public rows: number;
   public element?: HTMLElement;
   public textarea?: HTMLTextAreaElement;
+  private restoreHost?: () => void;
 
   // Buffer API (xterm.js compatibility)
   public readonly buffer: IBufferNamespace;
@@ -435,8 +436,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       }
 
       case 'disableStdin':
-        // Input handler already checks this.options.disableStdin dynamically
-        // No action needed
+        this.syncInputMode();
         break;
 
       case 'cursorBlink':
@@ -523,6 +523,20 @@ export abstract class BrowserTerminal implements ITerminalCore {
   // Lifecycle Methods
   // ==========================================================================
 
+  /** A log pane has one tab stop. Its hidden input must not summon a software keyboard. */
+  private syncInputMode(): void {
+    const host = this.element;
+    const input = this.textarea;
+    if (!host || !input) return;
+    const readOnly = !!this.options.disableStdin;
+    host.setAttribute('contenteditable', String(!readOnly));
+    host.setAttribute('aria-readonly', String(readOnly));
+    input.readOnly = readOnly;
+    input.tabIndex = readOnly ? -1 : 0;
+    input.setAttribute('aria-label', readOnly ? 'Terminal selection' : 'Terminal input');
+    if (readOnly && host.ownerDocument.activeElement === input) host.focus({ preventScroll: true });
+  }
+
   /**
    * Open terminal in a parent element
    *
@@ -542,14 +556,22 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.isOpen = true;
 
     try {
+      const attributes = ['tabindex', 'contenteditable', 'role', 'aria-label', 'aria-multiline', 'aria-readonly'];
+      const initial = attributes.map(name => [name, parent.getAttribute(name)] as const);
+      const caret = parent.style.caretColor;
+      this.restoreHost = () => {
+        for (const [name, value] of initial) {
+          if (value === null) parent.removeAttribute(name);
+          else parent.setAttribute(name, value);
+        }
+        parent.style.caretColor = caret;
+      };
+
       // Make parent focusable if it isn't already
       if (!parent.hasAttribute('tabindex')) {
         parent.setAttribute('tabindex', '0');
       }
 
-      // Mark as contenteditable so browser extensions (Vimium, etc.) recognize
-      // this as an input element and don't intercept keyboard events.
-      parent.setAttribute('contenteditable', 'true');
       // Suppress the browser's native caret. `contenteditable` + focusable
       // makes engines paint a blinking caret inside the container — visible
       // noise, since the real cursor is drawn on the canvas by renderer.ts.
@@ -561,7 +583,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
       // Add accessibility attributes for screen readers and extensions
       parent.setAttribute('role', 'textbox');
-      parent.setAttribute('aria-label', 'Terminal input');
+      if (!parent.hasAttribute('aria-label') && !parent.hasAttribute('aria-labelledby')) {
+        parent.setAttribute('aria-label', 'Terminal');
+      }
       parent.setAttribute('aria-multiline', 'true');
 
       // Create WASM terminal with current dimensions, then apply theme via setters.
@@ -606,8 +630,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // Create hidden textarea for keyboard input (must be inside parent for event bubbling)
       this.textarea = document.createElement('textarea');
       for (const [name, value] of Object.entries(KEYBOARD_ATTRIBUTES)) this.textarea.setAttribute(name, value);
-      this.textarea.setAttribute('tabindex', '0'); // Allow focus for mobile keyboard
-      this.textarea.setAttribute('aria-label', 'Terminal input');
+      this.syncInputMode();
       // Use clip-path to completely hide the textarea and its caret
       this.textarea.style.position = 'absolute';
       this.textarea.style.left = '0';
@@ -628,13 +651,13 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.textarea.style.caretColor = 'transparent';
       this.root.appendChild(this.textarea);
 
-      // Focus textarea on interaction - preventDefault before focus. Pointer listeners go on the root, not the canvas,
-      // so a canvas replaced after a lost WebGL context (`fallBackToCanvas`) keeps them.
+      // Keep focus on the visible host in a viewer and use the textarea for interactive input.
+      // Listen on the root so a canvas replacement after context loss keeps the handler.
       const textarea = this.textarea;
-      // A mouse press focuses the textarea; a finger's tap does in touch.ts (ADR-034 decision 3).
+      const focusInput = () => (this.options.disableStdin ? parent : textarea).focus();
       this.root.addEventListener('mousedown', (ev) => {
         ev.preventDefault();
-        textarea.focus();
+        focusInput();
       });
 
       // The geometry owner: measures the font, proposes a grid from the host
@@ -712,6 +735,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
         platform: () => ({ mac, macOptionIsMeta: this.options.macOptionIsMeta ?? false }),
         onKey: (keyEvent: IKeyEvent) => this.keyEmitter.fire(keyEvent),
         customKeyEventHandler: this.customKeyEventHandler,
+        readOnly: () => !!this.options.disableStdin,
+        // Keep one line in view so the reader can follow the page boundary.
+        onPage: direction => this.scrollLines(direction * Math.max(1, this.rows - 1)),
         // Every paste the browser delivers goes through the engine (wasm/paste.ts).
         onPaste: (text: string) => this.pasteFrom(text, 'clipboard'),
         inputElement: this.textarea,
@@ -781,7 +807,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
         tap: (clientX, clientY) => {
           this.selection?.select(null);
           if (this.wasmTerm?.hasMouseTracking()) this.inputHandler?.reportClick({ clientX, clientY, ...noKeys });
-          this.textarea?.focus();
+          focusInput();
         },
         selection: this.selection,
         zoom: (steps) => {
@@ -1910,13 +1936,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.element.removeEventListener('mouseleave', this.handleMouseLeave);
       this.element.removeEventListener('click', this.handleClick);
 
-      // Remove contenteditable and accessibility attributes added in open()
-      this.element.removeAttribute('contenteditable');
-      this.element.removeAttribute('role');
-      this.element.removeAttribute('aria-label');
-      this.element.removeAttribute('aria-multiline');
-      // Restore the native caret we suppressed in open()
-      this.element.style.caretColor = '';
+      this.restoreHost?.();
+      this.restoreHost = undefined;
     }
 
     // Dispose link detector

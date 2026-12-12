@@ -112,6 +112,21 @@ node scripts/bench-history.ts
 node scripts/bench-write-bursts.ts /path/to/@xterm/xterm/lib/xterm.js
 ```
 
+To reproduce a release comparison, use the script at the release tag and pass the unpacked VT package
+directory as a second argument. This loads the published JavaScript and WASM together. Both engines
+receive identical chunks with newline conversion enabled. Ghostty uses ANSI mode 20, as in the browser.
+The benchmark times the Ghostty write queue and VT handle against xterm.js writes through the last
+parse callback. It omits browser event handling, rendering and transport.
+
+```sh
+for run in 1 2 3 4 5 6 7; do
+  node scripts/bench-write-bursts.ts /path/to/@xterm/xterm/lib/xterm.js /path/to/package > "run-$run.jsonl"
+done
+```
+
+For each workload, take the median of each engine's seven process medians and divide the xterm.js
+time by Ghostty's time. Each process runs two warmups and nine measured trials in alternating order.
+
 ## Keep output ordered and give other work a turn
 
 The [write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts) preserves FIFO ordering and yields between time slices. Output triggered during an engine callback is queued instead of recursively entering the parser. A slice can still exceed its target when a single chunk takes longer to parse; this is cooperative scheduling, not a hard latency bound or background-worker parsing.

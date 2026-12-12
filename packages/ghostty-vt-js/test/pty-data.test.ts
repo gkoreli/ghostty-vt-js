@@ -3,6 +3,42 @@ import { InputHandler } from "../src/browser-terminal/input-handler.ts";
 import type { PtyData } from "../src/browser-terminal/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
+test("a read-only pane leaves focus traversal to the browser and handles paging locally", async () => {
+  const t = await headlessTerminal({ disableStdin: true });
+  const target = new EventTarget();
+  const output: string[] = [], pages: number[] = [];
+  const input = new InputHandler(t["ghostty"]!, target as HTMLElement, {
+    terminal: () => t.wasmTerm!,
+    platform: () => ({ mac: false, macOptionIsMeta: false }),
+    readOnly: () => !!t.options.disableStdin,
+    onData: data => output.push(data),
+    onPage: direction => pages.push(direction),
+    customKeyEventHandler: event => event.altKey,
+  });
+  const press = (key: string, modifiers: KeyboardEventInit = {}) => {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), {
+      code: key, key, getModifierState: () => false, ...modifiers,
+    });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  try {
+    expect(press("Tab")).toBe(false);
+    expect(press("Tab", { shiftKey: true })).toBe(false);
+    expect(press("PageUp", { shiftKey: true })).toBe(true);
+    expect(press("PageDown")).toBe(true);
+    expect(press("PageUp", { ctrlKey: true })).toBe(false);
+    expect(press("PageUp", { isComposing: true })).toBe(false);
+    expect(press("PageUp", { altKey: true })).toBe(true); // the host's custom binding
+    expect(output).toEqual([]);
+    t.options.disableStdin = false;
+    expect(press("Tab")).toBe(true);
+    expect(press("PageUp", { shiftKey: true })).toBe(true);
+    expect(output).toEqual(["\t", "\x1b[5;2~"]);
+    expect(pages).toEqual([-1, 1]);
+  } finally { input.dispose(); t.dispose(); }
+});
+
 test("identical strings retain distinct PTY origins without duplicating onData", async () => {
   const term = await headlessTerminal();
   try {
