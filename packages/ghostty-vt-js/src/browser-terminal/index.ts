@@ -21,45 +21,19 @@
  * ```
  */
 
-import { Ghostty } from './ghostty.ts';
-import { loadGhosttyWasm, setGhosttyWasmUrl } from './wasm-loader.ts';
+import { BrowserTerminal } from './terminal.ts';
+import { createTerminalRenderer } from './gpu/create-renderer.ts';
+import type { ITerminalOptions } from './interfaces.ts';
 
-export { setGhosttyWasmUrl };
+export { init, getGhostty, setGhosttyWasmUrl } from './init.ts';
+export type { PtyData } from './terminal.ts';
 
-// Module-level Ghostty instance, populated by `init()`.
-let ghosttyInstance: Ghostty | null = null;
-let initializing: Promise<void> | undefined;
-
-/**
- * Initialize the library — loads `ghostty-vt.wasm` and caches a {@link Ghostty}.
- *
- * Concurrent panes share one load. A failure allows another attempt, including after changing the WASM URL.
- */
-export function init(): Promise<void> {
-  return initializing ??= loadGhosttyWasm()
-    .then(({ exports }) => { ghosttyInstance = Ghostty.fromInstance({ exports }); })
-    .catch((error) => {
-      initializing = undefined;
-      throw error;
-    });
-}
-
-/**
- * Get the initialized Ghostty instance. Throws if `init()` hasn't been called.
- * @internal
- */
-export function getGhostty(): Ghostty {
-  if (!ghosttyInstance) {
-    throw new Error(
-      'browser-terminal not initialized. Call init() before constructing Terminal instances.\n' +
-        'Example:\n  import { init, Terminal } from "@gkoreli/ghostty-vt-js/browser-terminal";\n  await init();\n  const term = new Terminal();',
-    );
+/** GPU-first terminal with synchronous Canvas fallback (ADR-028). */
+export class Terminal extends BrowserTerminal {
+  constructor(options: ITerminalOptions = {}) {
+    super(options, createTerminalRenderer);
   }
-  return ghosttyInstance;
 }
-
-// ─── High-level Terminal class (xterm.js-style) ──────────────────────────────
-export { Terminal, type PtyData } from './terminal.ts';
 
 // ─── xterm.js-compatible interfaces ──────────────────────────────────────────
 export type {

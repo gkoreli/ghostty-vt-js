@@ -14,7 +14,7 @@ import {
 import { WEBGL2_CONTEXT_ATTRIBUTES } from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
 import type { RendererOptions } from '../src/browser-terminal/renderer.ts';
 import type { ITerminalRenderer } from '../src/browser-terminal/renderer-interface.ts';
-import { Terminal } from '../src/browser-terminal/terminal.ts';
+import { Terminal } from '../src/browser-terminal/index.ts';
 
 const geometry = {
   metrics: { width: 8, height: 16, baseline: 12 },

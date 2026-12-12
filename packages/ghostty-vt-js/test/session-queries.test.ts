@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Terminal } from "../src/browser-terminal/terminal.ts";
+import type { Terminal } from "../src/browser-terminal/index.ts";
 import type { TerminalServerFrame } from "../src/protocol/index.ts";
 import { applyServerFrame } from "../src/react/server-frame.ts";
 import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";

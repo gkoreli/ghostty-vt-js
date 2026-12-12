@@ -295,6 +295,7 @@ export class Terminal {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.invalidateScrollbackCache();
     if (this._renderState) {
       this._renderState.dispose();
       this._renderState = undefined;
@@ -404,6 +405,7 @@ export class Terminal {
    * from `terminal.h`.
    */
   private getU16(kind: number): number {
+    this.assertAlive();
     const outPtr = this.scratchU16Ptr();
     checkResult("ghostty_terminal_get", this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr));
     return readU16(this.ghostty.exports.memory, outPtr);
@@ -411,6 +413,7 @@ export class Terminal {
 
   /** Read a single u32 data kind. */
   private getU32(kind: number): number {
+    this.assertAlive();
     const outPtr = this.scratchU32Ptr();
     checkResult("ghostty_terminal_get", this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr));
     return readU32(this.ghostty.exports.memory, outPtr);
@@ -420,6 +423,7 @@ export class Terminal {
   private getBool(kind: typeof TerminalData.MOUSE_SHIFT_CAPTURE): boolean | null;
   private getBool(kind: typeof TerminalData.MOUSE_TRACKING | typeof TerminalData.MODIFY_OTHER_KEYS_STATE_2): boolean;
   private getBool(kind: TerminalData): boolean | null {
+    this.assertAlive();
     const outPtr = this.scratchU8Ptr();
     const ex = this.ghostty.exports;
     const result = ex.ghostty_terminal_get(this.handle, kind, outPtr);
@@ -441,6 +445,7 @@ export class Terminal {
    * Returns `""` for `len == 0` (the API's "no value" signal for these kinds).
    */
   private getString(kind: number): string {
+    this.assertAlive();
     const ex = this.ghostty.exports;
     return withMemory(ex, sizeOf("GhosttyString"), (outPtr) => {
       checkResult("ghostty_terminal_get", ex.ghostty_terminal_get(this.handle, kind, outPtr));
@@ -610,6 +615,7 @@ export class Terminal {
    */
   get renderState(): RenderState {
     if (!this._renderState) {
+      this.assertAlive();
       this._renderState = new RenderState({ exports: this.ghostty.exports });
     }
     return this._renderState;
@@ -906,6 +912,13 @@ export class Terminal {
   /** @internal Called on any state-mutating write/reset — see {@link scrollbackRowCache}. */
   invalidateScrollbackCache(): void {
     this.scrollbackRowCache.clear();
+    this.historyWraps = undefined;
+  }
+
+  /** @internal A suspended display can discard JS copies while the engine keeps history and the last painted frame. */
+  releaseCachedRows(): void {
+    this.invalidateScrollbackCache();
+    this._renderState?.releaseCachedRows();
   }
 
   private readScrollbackRow(offset: number): GhosttyCell[] | null {

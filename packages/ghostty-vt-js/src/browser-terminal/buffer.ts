@@ -31,7 +31,7 @@ import type {
   IDisposable,
   IEvent,
 } from './interfaces.ts';
-import type { Terminal } from './terminal.ts';
+import type { BrowserTerminal as Terminal } from './terminal.ts';
 import type { GhosttyCell } from './types.ts';
 
 // ============================================================================

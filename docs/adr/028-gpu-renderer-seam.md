@@ -172,3 +172,11 @@ would violate the renderer seam; increment 4 must solve ownership first.
   contract leans on; `canvasBox()`/`cellAt()` invariants above.
 - Repository tests cover the data-layer fix, renderer seam, and contract
   invariants described above.
+
+## Fixed Canvas entry
+
+The default entry resolves WebGL2 acquisition and Canvas fallback synchronously. A page that always
+uses Canvas can import `/canvas` to exclude the GPU dependency graph. Both constructors pass a renderer
+factory to the same browser terminal and share the engine initializer. A delayed renderer import at
+`open()` would change when the first frame and input are ready. The explicit entry preserves that
+contract and keeps bundling independent of runtime feature detection. See the [bundle checks](../performance.md#measure-browser-downloads-and-engine-memory).

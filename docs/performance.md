@@ -145,7 +145,7 @@ For measurements without recording, use the [Canvas/GPU scroll harness](comparis
 
 ## Measure browser downloads and engine memory
 
-Run `bun run build && bun scripts/bench-footprint.ts` from `packages/ghostty-vt-js` with Node 24 on PATH. The JSON report gives bytes before and after Brotli quality 11. Each minified Bun browser build exports `Terminal` and `init` and configures the WASM URL. Compare the native entry with the optional `/xterm` adapter, adding the separate WASM once to either. The script checks the module graph for adapter isolation and verifies both emitted WASM files against the signed release's recorded SHA-256.
+Run `bun run build && bun scripts/bench-footprint.ts` from `packages/ghostty-vt-js` with Node 24 on PATH. The JSON report gives bytes before and after Brotli quality 11. Each minified Bun browser build exports `Terminal` and `init` and configures the WASM URL. Compare the native root, the fixed `/canvas` entry and the optional `/xterm` adapter, adding the separate WASM once per application. The Canvas build must contain no GPU modules. The script checks the module graph for adapter isolation and verifies all emitted WASM files against the signed release's recorded SHA-256.
 
 The [benchmark](../packages/ghostty-vt-js/scripts/bench-footprint.ts) starts a fresh Node process for each group of one or ten native terminals. They share one engine per process, with a 120×32 grid and a 1,000-row history target per terminal. Compare each group's loaded engine baseline with its post-GC samples at the prompt, after reading one row and after draining 2,048 styled writes per terminal. The script checks the last line and reports the retained history.
 
@@ -174,3 +174,16 @@ Run `bun scripts/check-scrollback.mjs` from the repository root with Playwright 
 checks. They count backing pixels, frame requests and actual paints, and verify that a retired WebGL context
 is lost when supported. A hidden pane still needs its terminal pages. Browser and GPU allocators decide when
 to return memory to the OS, so a zero-sized surface gives no exact process RSS saving.
+
+### Inspecting a large history
+
+The `retainedRows` fixture in the same benchmark keeps one terminal wrapper reachable throughout. It
+writes 2,200 lines to a 200×40 terminal, reads 2,000 history rows, releases cached rows as a hidden
+pane does, then reads them again before disposal. The checks count cells held by the history cache.
+They also record Bun's whole JS heap after forced collection. This deliberately fills the cache and
+does not represent an untouched prompt.
+
+On Bun 1.4.5, macOS arm64, three runs went from 400,000 cached cells to zero on suspension and again
+on disposal. Median heap use went from 64.1 MB after inspection to 15.5 MB after suspension. All 2,161
+retained history rows remained available on suspension and WASM capacity stayed at 5.5 MiB. A caller
+holding a line keeps that line alive. Reading the buffer while hidden can populate the cache again.

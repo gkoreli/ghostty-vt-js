@@ -28,7 +28,7 @@ import {
 import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
 import { GHOSTTY_MODE_LINEFEED } from '../wasm/abi.ts';
 import { VtModes } from './types.ts';
-import { getGhostty } from './index.ts';
+import { getGhostty } from './init.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
 import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute, type WheelRoute } from '../domain/wheel.ts';
@@ -69,11 +69,10 @@ import { LinkDetector } from './link-detector.ts';
 import { linkOpens } from './link-policy.ts';
 import { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
 import { UrlRegexProvider } from './providers/url-regex-provider.ts';
-import { DEFAULT_FONT_FAMILY } from './renderer.ts';
+import { DEFAULT_FONT_FAMILY, type RendererOptions } from './renderer.ts';
 import { applyTheme, themeScheme } from './theme.ts';
 export { defaultIndexedColor } from './theme.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
-import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import { TerminalSelection } from './selection.ts';
 import { TerminalTouch } from './touch.ts';
 import { CompositionView } from './composition.ts';
@@ -141,7 +140,14 @@ export interface PtyData {
   readonly binary?: true;
 }
 
-export class Terminal implements ITerminalCore {
+type RendererFactory = (
+  canvas: HTMLCanvasElement, options: RendererOptions, preference: TerminalRendererPreference,
+) => ITerminalRenderer;
+
+/** Both public constructors share this lifecycle. Only their renderer factories differ. */
+export abstract class BrowserTerminal implements ITerminalCore {
+  private readonly makeRenderer: RendererFactory;
+
   // Public properties (xterm.js compatibility)
   public cols: number;
   public rows: number;
@@ -355,7 +361,8 @@ export class Terminal implements ITerminalCore {
   private scrollbarDragStart: number | null = null;
   private scrollbarDragStartViewportY: number = 0;
 
-  constructor(options: ITerminalOptions = {}) {
+  protected constructor(options: ITerminalOptions, makeRenderer: RendererFactory) {
+    this.makeRenderer = makeRenderer;
     // Use provided Ghostty instance (for test isolation) or get module-level instance
     this.ghostty = options.ghostty ?? getGhostty();
 
@@ -924,6 +931,7 @@ export class Terminal implements ITerminalCore {
     this.pendingMouseMove = undefined;
     this.currentHoveredLink = undefined;
     this.retireRenderer();
+    this.wasmTerm?.releaseCachedRows();
     const next = createPaintCanvas();
     this.canvas!.replaceWith(next);
     this.canvas = next;
@@ -936,7 +944,7 @@ export class Terminal implements ITerminalCore {
    * page after `WEBGL2_CONTEXT_LOSS_TIMEOUT_MS` (`onRendererFailure`).
    */
   private createRenderer(canvas: HTMLCanvasElement, preference: TerminalRendererPreference): ITerminalRenderer {
-    return createTerminalRenderer(canvas, {
+    return this.makeRenderer(canvas, {
       geometry: this.geometry!,
       fontSize: this.options.fontSize,
       fontFamily: this.options.fontFamily,
