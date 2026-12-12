@@ -47,6 +47,18 @@ terminal.focus();
 
 `write()` queues output in order. Its optional callback runs after the chunk is parsed. `onData` emits keyboard input and engine-generated terminal responses; route both toward the process.
 
+### Omit WebGL when Canvas 2D is the only backend
+
+An application that always uses Canvas can replace its import and keep the same initialization and terminal methods.
+
+```ts
+import { init, Terminal } from "@gkoreli/ghostty-vt-js/canvas";
+```
+
+The fixed entry accepts `renderer: "canvas"` or no renderer option. It excludes the GPU implementation
+from the dependency graph and shares initialization with the native root. Keep the root if you want
+automatic GPU selection or runtime renderer choices. Both entry points use the same signed WASM asset.
+
 ### Keep a pane mounted while hidden
 
 Use `display: none` on the host or an ancestor, or collapse either host dimension to zero. The terminal
@@ -206,6 +218,7 @@ The emulator tracks terminal screen state, including cursor-addressed updates. I
 |---|---|---|
 | Package root | Native terminal, input, selection, links, scrolling and WebGL2/Canvas rendering | Browser |
 | `/browser-terminal` | Existing spelling for the same native module | Browser |
+| `/canvas` | Native terminal with a fixed Canvas 2D backend | Browser |
 | `/xterm` | Optional standalone compatibility subset for migration | Browser |
 | `/terminal-screen-emulator` | Headless screen; plain text, HTML, or ANSI output | Node.js, Bun |
 | `/react` | React component with WebSocket session handling | Browser, React 18+ |

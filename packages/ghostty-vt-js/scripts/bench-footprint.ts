@@ -15,7 +15,7 @@ function sizes(bytes: Uint8Array) {
   return { raw: bytes.length, brotli: brotliCompressSync(bytes, { params }).length };
 }
 
-async function bundle(suffix: "" | "/xterm") {
+async function bundle(suffix: "" | "/canvas" | "/xterm") {
   const root = join(import.meta.dirname, "..");
   const entry = join(root, "embed.js");
   const build = await Bun.build({
@@ -34,6 +34,7 @@ async function bundle(suffix: "" | "/xterm") {
   const inputs = Object.keys(build.metafile!.inputs);
   assert.equal(inputs.some(path => path.includes("dist/xterm/")), suffix === "/xterm");
   assert(!inputs.some(path => path.includes("@xterm/")));
+  assert.equal(inputs.some(path => path.includes("dist/browser-terminal/gpu/")), suffix !== "/canvas");
   assert.equal(build.outputs.length, 2);
   const js = build.outputs.find(file => file.kind === "entry-point");
   const asset = build.outputs.find(file => file.kind === "asset" && file.path.endsWith(".wasm"));
@@ -124,17 +125,56 @@ async function memory(count: number) {
   }
 }
 
+/** A retained wrapper makes cache ownership visible even after disposal. Counts exclude caller-held rows. */
+async function retainedRows() {
+  const { Ghostty } = await import("../src/browser-terminal/ghostty.ts");
+  const { instantiateEmulator } = await import("../src/terminal-screen-emulator/wasm-loader.ts");
+  const { heapStats } = await import("bun:jsc");
+  const engine = Ghostty.fromInstance(await instantiateEmulator());
+  const vt = engine.createTerminal({ cols: 200, rows: 40, maxScrollback: 10000 });
+  function sample() {
+    Bun.gc(true);
+    let cachedCells = 0;
+    for (const row of vt["scrollbackRowCache"].values()) cachedCells += row?.length ?? 0;
+    return { cachedCells, heapBytes: heapStats().heapSize, wasmCapacity: engine.exports.memory.buffer.byteLength };
+  }
+  function read() {
+    for (let y = 0; y < 2000; y++) assert(vt.getScrollbackLine(y));
+  }
+  try {
+    vt.write("row\r\n".repeat(2200));
+    vt.beginFrame();
+    vt.endFrame();
+    const history = vt.getScrollbackLength();
+    read();
+    const inspected = sample();
+    vt.releaseCachedRows();
+    const suspended = sample();
+    assert.equal(vt.getScrollbackLength(), history);
+    read(); // Exercise disposal with a full cache again.
+    vt.dispose();
+    const disposed = sample();
+    assert.equal(suspended.cachedCells, 0);
+    assert.equal(disposed.cachedCells, 0);
+    return { history, inspected, suspended, disposed };
+  } finally {
+    vt.dispose();
+  }
+}
+
 async function report() {
   const native = await bundle("");
+  const canvas = await bundle("/canvas");
   const adapter = await bundle("/xterm");
   const samples = [1, 10].map(count => JSON.parse(execFileSync("node", [
     "--expose-gc", import.meta.filename, "--memory", String(count),
   ], { encoding: "utf8" })));
   console.log(JSON.stringify({
     bun: Bun.version, platform: process.platform, arch: process.arch,
-    js: { native: native.js, xtermAdapter: adapter.js },
+    js: { native: native.js, canvas: canvas.js, xtermAdapter: adapter.js },
     wasm: { version: release.version, sha256: release.sha256, ...sizes(native.wasm) },
     engine: { grid, linesPerPane: lines, samples },
+    retainedRows: await retainedRows(),
   }, null, 2));
 }
 

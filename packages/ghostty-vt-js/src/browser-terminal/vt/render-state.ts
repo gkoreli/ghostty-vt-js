@@ -428,13 +428,19 @@ export class RenderState {
     return result;
   }
 
+  /** @internal Drop decoded copies. Buffer readers can still decode the same snapshot until the next update. */
+  releaseCachedRows(): void {
+    this.iteratorY = this.decodedY = -1;
+    this.rowCache.length = 0;
+    this.wrapCache.length = 0;
+    this._colors = null;
+  }
+
   /** Free the WASM render-state handle and any iterator/scratch slots. */
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
-    this.rowCache.length = 0;
-    this.wrapCache.length = 0;
-    this._colors = null;
+    this.releaseCachedRows();
     this._soaDirtyRows = undefined;
     this.rowReader.dispose();
     if (this.rowIter !== undefined) {
@@ -551,10 +557,7 @@ export class RenderState {
 
   private snapshot(terminalHandle: number): void {
     this.assertAlive();
-    this.iteratorY = this.decodedY = -1;
-    this.rowCache.length = 0;
-    this.wrapCache.length = 0;
-    this._colors = null;
+    this.releaseCachedRows();
     checkResult(
       "ghostty_render_state_update",
       this.deps.exports.ghostty_render_state_update(this.handle, terminalHandle),

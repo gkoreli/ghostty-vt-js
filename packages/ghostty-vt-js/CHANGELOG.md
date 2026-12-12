@@ -13,6 +13,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- Applications that always render with Canvas 2D can import the native `/canvas` entry to omit WebGL2 code.
 - Native buffer lines expose `isWrapContinuation` when a row continues text from its predecessor.
 - The optional `/xterm` entry supports line-oriented output, input, protected paste, selection, scrolling,
   frame events, mutable input and newline settings, and public addon lifecycle. Its `FitAddon` uses the terminal's measured proposal.
@@ -21,6 +22,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Changed
 
+- Hidden and disposed terminals release decoded history rows. Reading a suspended pane can recreate
+  those rows from the retained engine state. Bundlers can drop unused entry point exports.
 - Hidden documents and zero-area panes release the paint surface. PTY replies, history and write callbacks
   stay live. `onWriteParsed` coalesces per hidden drain and the renderer is recreated on reveal.
 - An idle browser terminal wakes for visual changes. WebGL2 skips redundant zero uploads and shares a bounded

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { Terminal } from '../src/browser-terminal/terminal.ts';
+import { Terminal } from '../src/browser-terminal/index.ts';
 import { headlessTerminal } from './headless-terminal.ts';
 
 // Use the shipped parser, effects, write queue and frame snapshot. Drive the display clock by hand.

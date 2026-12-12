@@ -1,6 +1,6 @@
 import { Ghostty, type GhosttyTerminal } from "../src/browser-terminal/ghostty.ts";
 import type { ITerminalOptions } from "../src/browser-terminal/interfaces.ts";
-import { Terminal } from "../src/browser-terminal/terminal.ts";
+import { Terminal } from "../src/browser-terminal/index.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 
 /** A browser terminal with real writes, effects and frame reads, without a DOM or a running paint loop. */

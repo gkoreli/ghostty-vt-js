@@ -4,12 +4,16 @@ import { chromium } from "playwright";
 
 const pkg = "packages/ghostty-vt-js";
 async function bundle(entry) {
-  const result = await Bun.build({ entrypoints: [pkg + "/src/" + entry + "/index.ts"], target: "browser" });
+  const result = await Bun.build({ entrypoints: [pkg + "/src/" + entry + "/index.ts"], target: "browser", metafile: true });
   if (!result.success) throw new AggregateError(result.logs, "Browser build failed");
+  const sources = Object.keys(result.metafile.inputs);
+  assert.equal(sources.some(path => path.includes("/browser-terminal/gpu/")), entry !== "canvas");
+  assert.equal(sources.some(path => path.includes("/xterm/")), entry === "xterm");
   return result.outputs[0].text();
 }
 const js = await bundle("browser-terminal");
 const compat = await bundle("xterm");
+const canvasOnly = await bundle("canvas");
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
   const page = await browser.newPage();
@@ -19,6 +23,7 @@ try {
     switch (new URL(route.request().url()).pathname) {
       case "/": return route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="host" style="width:900px;height:480px"></div>' });
       case "/term.js": return route.fulfill({ contentType: "text/javascript", body: js });
+      case "/canvas.js": return route.fulfill({ contentType: "text/javascript", body: canvasOnly });
       case "/xterm.js": return route.fulfill({ contentType: "text/javascript", body: compat });
       case "/term.wasm": return route.fulfill({ path: pkg + "/wasm/ghostty-vt.wasm" });
       default: return route.abort();
@@ -133,7 +138,12 @@ try {
 
   // An inactive pane still parses output and answers the PTY without a paint surface.
   const exercisePane = renderer => page.evaluate(async renderer => {
-    const { Terminal } = await import("/term.js");
+    const fixed = renderer === "canvas-only";
+    const { Terminal, init, setGhosttyWasmUrl } = await import(fixed ? "/canvas.js" : "/term.js");
+    if (fixed) {
+      setGhosttyWasmUrl("/term.wasm");
+      await init();
+    }
     const host = document.querySelector("#host");
     const { display, height } = host.style;
     const restoreHost = () => Object.assign(host.style, { display, height });
@@ -143,7 +153,7 @@ try {
       Object.defineProperty(document, "hidden", { configurable: true, value });
       document.dispatchEvent(new Event("visibilitychange"));
     };
-    const term = new Terminal({ renderer, cols: 80, rows: 24, cursorBlink: false });
+    const term = new Terminal({ renderer: fixed ? undefined : renderer, cols: 80, rows: 24, cursorBlink: false });
     const write = data => new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error("Hidden write did not drain")), 3000);
       term.write(data, () => { clearTimeout(timer); resolve(); });
@@ -178,8 +188,16 @@ try {
       if (!canvas.width || !canvas.height || (renderer === "gpu" && (!gl || gl.isContextLost()))) {
         throw Error("Missing live paint surface before hiding");
       }
+      const vt = term.wasmTerm;
+      const historyRow = vt.getScrollbackLine(0);
+      const liveRow = vt.renderState.getRow(0);
       renders = 0;
       collapse();
+      await settle();
+      // Check before a write can independently invalidate history.
+      if (vt.getScrollbackLine(0) === historyRow || vt.renderState.getRow(0) === liveRow) {
+        throw Error("Suspension retained decoded rows");
+      }
       const sample = await hiddenWrite(data);
       if (canvas.width || canvas.height) throw Error("Hidden canvas retained its backing store");
       if (loss && !gl.isContextLost()) throw Error("Hidden pane retained its WebGL context");
@@ -226,7 +244,7 @@ try {
     }
     return { ...result, disposed: !term.renderer && !host.querySelector("canvas") };
   }, renderer);
-  for (const renderer of ["canvas", "gpu"]) {
+  for (const renderer of ["canvas", "gpu", "canvas-only"]) {
     const pane = await exercisePane(renderer);
     console.log("Chromium pane", renderer, pane);
     assert.deepEqual(errors, []);

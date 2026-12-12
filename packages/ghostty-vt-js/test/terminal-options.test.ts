@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Ghostty } from "../src/browser-terminal/ghostty.ts";
 import type { ITerminalOptions } from "../src/browser-terminal/interfaces.ts";
-import { Terminal } from "../src/browser-terminal/terminal.ts";
+import { Terminal } from "../src/browser-terminal/index.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 
 let ghostty: Ghostty;

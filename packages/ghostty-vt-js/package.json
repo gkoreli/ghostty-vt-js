@@ -3,10 +3,15 @@
   "version": "1.10.0",
   "description": "A programmable terminal runtime for humans and agents, powered by Ghostty. WebGL2 rendering, headless screens and reconnectable PTY sessions for JavaScript and React.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/browser-terminal/index.d.ts",
       "import": "./dist/browser-terminal/index.js"
+    },
+    "./canvas": {
+      "types": "./dist/canvas/index.d.ts",
+      "import": "./dist/canvas/index.js"
     },
     "./xterm": {
       "types": "./dist/xterm/index.d.ts",
