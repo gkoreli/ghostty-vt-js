@@ -19,7 +19,7 @@ Configure the same GitHub Actions trusted publisher on both npm packages:
 | Environment | `npm` |
 | Allowed action | `npm publish` |
 
-The GitHub repository has an `npm` environment restricted to the `main` branch. The workflow has `id-token: write`, runs on a GitHub-hosted Linux runner (`ubuntu-26.04`, see [CI runners](development.md#ci-runners)), and uses npm 12.0.2. It requires no npm token and requests npm provenance for every automated release.
+The GitHub repository has an `npm` environment restricted to the `main` branch. The workflow has `id-token: write`, runs on a GitHub-hosted Linux runner (`ubuntu-26.04`, see [CI runners](development.md#ci-runners)), and uses npm 12.2.3. It requires no npm token and requests npm provenance for every automated release.
 
 After both trusted publishers work, set each package's publishing access to require 2FA and disallow traditional tokens.
 

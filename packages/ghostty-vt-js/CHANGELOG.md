@@ -11,6 +11,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-11
+
+A session can answer an interactive program with zero viewers. Keep the host and PTY alive in your application,
+then reconnect to the current screen. [Try the session demo](https://gkoreli.github.io/ghostty-vt-js/)
+or [run a real PTY locally](../../docs/getting-started.md#run-a-terminal-without-a-browser).
+
 ### Changed
 
 - Updated to Ghostty's signed [libghostty-vt 1.1.0](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/dist/doxygen/pages/release-notes.md).
@@ -21,6 +27,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- The React adapter negotiates query handling automatically. Custom clients can advertise `canDeferQueries` and
+  send cell dimensions for size reports. The host confirms ownership with `deferQueries`.
+- Set `limitLegacyInteractiveClients: true` on the host to reject a second older interactive client during a
+  rolling upgrade. The default keeps accepting older clients. Watchers never count toward the limit.
 - `VtTerminal.mouseShiftCapture()` and `VtTerminal.modifyOtherKeysState2()` read the engine's input settings.
   `VtModes.WIN32_INPUT` reports mode 9001. Hosts that need Windows key records can set `KeyEncoderOption.WIN32_INPUT`
   after `setoptFromTerminal()` and before `encode()`. The browser keeps normal VT input by default.
@@ -33,6 +43,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - Resizes keep their place in the output queue. React's `onAttach` sees the restored screen and skips stale connections.
 - Browser buffer reads preserve empty columns, wide-cell spacing and combining marks across frames and scrollback.
 - The demo loads its regular and bold fonts from the pinned Ghostty checkout.
+
+### Performance
+
+[Six paired parser runs per runtime](../../docs/benchmarks/compare-181.md) found no consistent overall speedup
+or slowdown against 1.8.1. The signed WASM module increased from 839,034 to 875,305 bytes.
 
 ## [1.8.1] - 2026-12-08
 

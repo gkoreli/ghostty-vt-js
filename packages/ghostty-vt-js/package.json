@@ -1,7 +1,7 @@
 {
   "name": "@gkoreli/ghostty-vt-js",
-  "version": "1.8.1",
-  "description": "Direct JavaScript bindings to Ghostty's canonical libghostty-vt C ABI, with browser, headless, session, server, React, and WASM surfaces.",
+  "version": "1.9.0",
+  "description": "A programmable terminal runtime for humans and agents, powered by Ghostty. WebGL2 rendering, headless screens and reconnectable PTY sessions for JavaScript and React.",
   "type": "module",
   "exports": {
     "./terminal-screen-emulator": {
@@ -61,7 +61,7 @@
     "url": "git+https://github.com/gkoreli/ghostty-vt-js.git",
     "directory": "packages/ghostty-vt-js"
   },
-  "homepage": "https://github.com/gkoreli/ghostty-vt-js#readme",
+  "homepage": "https://gkoreli.github.io/ghostty-vt-js/",
   "bugs": {
     "url": "https://github.com/gkoreli/ghostty-vt-js/issues"
   },
@@ -71,7 +71,12 @@
     "terminal",
     "wasm",
     "webassembly",
-    "typescript"
+    "typescript",
+    "terminal-emulator",
+    "webgl2",
+    "headless",
+    "pty",
+    "react"
   ],
   "license": "MIT",
   "devDependencies": {
