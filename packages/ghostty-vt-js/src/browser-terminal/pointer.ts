@@ -1,9 +1,14 @@
+/** Mouse state read at the event, shared by selection and the input handler. */
+export interface MouseTracking {
+  hasMouseTracking(): boolean;
+  /** XTSHIFTESCAPE, or null before the program sets it. */
+  mouseShiftCapture?(): boolean | null;
+}
+
 /**
- * Who a mouse button belongs to, Ghostty's rule (`mouseButtonCallback` in `src/Surface.zig`, with the default
- * `mouse-shift-capture = false`): while the program reports the mouse (DEC 1000 and later), its presses, releases
- * and motion are the program's; Shift takes them back for selecting text. The input handler reports what this gives
- * the program, and the selection handles the rest, so a press is never both.
+ * Ghostty's mouseButtonCallback and mouseShiftCapture (src/Surface.zig). Shift selects text by default.
+ * While tracking, the program can request shifted events too. A press goes to exactly one handler.
  */
-export function mouseGoesToProgram(event: { readonly shiftKey: boolean }, programTracksMouse: boolean): boolean {
-  return programTracksMouse && !event.shiftKey;
+export function mouseGoesToProgram(event: { readonly shiftKey: boolean }, mouse: MouseTracking | undefined): boolean {
+  return !!mouse?.hasMouseTracking() && (!event.shiftKey || mouse.mouseShiftCapture?.() === true);
 }

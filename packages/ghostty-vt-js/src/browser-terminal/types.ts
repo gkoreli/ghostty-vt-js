@@ -38,6 +38,7 @@ import {
   GHOSTTY_MODE_MOUSE_EVENT_NORMAL,
   GHOSTTY_MODE_MOUSE_FORMAT_SGR,
   GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
+  GHOSTTY_MODE_WIN32_INPUT,
   GHOSTTY_MODS_ALT,
   GHOSTTY_MODS_ALT_SIDE,
   GHOSTTY_MODS_CAPS_LOCK,
@@ -179,6 +180,8 @@ export const VtModes = {
   SYNC_OUTPUT: GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
   /** DEC private mode 2027 — grapheme clustering: text measured by grapheme cluster (`graphemeWidthMethod`). */
   GRAPHEME_CLUSTER: GHOSTTY_MODE_GRAPHEME_CLUSTER,
+  /** DEC private mode 9001. The encoder still requires explicit KeyEncoderOption.WIN32_INPUT. */
+  WIN32_INPUT: GHOSTTY_MODE_WIN32_INPUT,
 } as const;
 
 // =============================================================================

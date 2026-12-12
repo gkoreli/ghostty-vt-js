@@ -415,12 +415,16 @@ export class Terminal {
     return readU32(this.ghostty.exports.memory, outPtr);
   }
 
-  /** Read a single bool data kind. */
-  private getBool(kind: number): boolean {
+  /** Only MOUSE_SHIFT_CAPTURE can be unset (terminal.h). */
+  private getBool(kind: typeof TerminalData.MOUSE_SHIFT_CAPTURE): boolean | null;
+  private getBool(kind: typeof TerminalData.MOUSE_TRACKING | typeof TerminalData.MODIFY_OTHER_KEYS_STATE_2): boolean;
+  private getBool(kind: TerminalData): boolean | null {
     const outPtr = this.scratchU8Ptr();
-    new Uint8Array(this.ghostty.exports.memory.buffer)[outPtr] = 0;
-    checkResult("ghostty_terminal_get", this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr));
-    return readU8(this.ghostty.exports.memory, outPtr) !== 0;
+    const ex = this.ghostty.exports;
+    const result = ex.ghostty_terminal_get(this.handle, kind, outPtr);
+    if (kind === TerminalData.MOUSE_SHIFT_CAPTURE && result === GhosttyResult.NO_VALUE) return null;
+    checkResult("ghostty_terminal_get", result);
+    return readU8(ex.memory, outPtr) !== 0;
   }
 
   /**
@@ -450,6 +454,16 @@ export class Terminal {
   /** True if any mouse-tracking mode is enabled. */
   hasMouseTracking(): boolean {
     return this.getBool(TerminalData.MOUSE_TRACKING);
+  }
+
+  /** GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE, null until the program sets XTSHIFTESCAPE. */
+  mouseShiftCapture(): boolean | null {
+    return this.getBool(TerminalData.MOUSE_SHIFT_CAPTURE);
+  }
+
+  /** GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_STATE_2, also copied by KeyEncoder.setoptFromTerminal. */
+  modifyOtherKeysState2(): boolean {
+    return this.getBool(TerminalData.MODIFY_OTHER_KEYS_STATE_2);
   }
 
   /** True if the active screen is the alternate (full-screen-app) screen. */
@@ -1183,7 +1197,8 @@ export class KeyEncoder {
    *
    * Mirrors `ghostty_key_encoder_set_from_terminal(encoder, terminal)` from
    * `key/encoder.h`. Useful when terminal modes change at runtime (cursor
-   * keys, keypad app mode, Kitty flags).
+   * keys, keypad app mode, Kitty flags). This resets WIN32_INPUT even in mode 9001. A host that
+   * knows the console wants Windows records can set that option after syncing, before encode().
    */
   setoptFromTerminal(terminal: Terminal): void {
     this.assertAlive();

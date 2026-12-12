@@ -1,12 +1,12 @@
 # Comparing web terminal libraries
 
-Reviewed September 28, 2026; engine versions checked December 3, 2026. This comparison describes the integrations exposed by this repository and the upstream sources below. It does not certify full VT conformance or rank runtime performance.
+The original comparison dates to September 28, 2026. We updated the libghostty-vt information on December 11, 2026. This comparison describes the integrations exposed by this repository and the upstream sources below. It does not certify full VT conformance or rank runtime performance.
 
 ## The architectural difference
 
 Both ghostty-vt-js and Coder's ghostty-web bring Ghostty's VT engine to the browser through WebAssembly. The distinction is the embedding contract.
 
-ghostty-vt-js runs libghostty-vt's latest stable release, [1.0.2](https://github.com/ghostty-org/ghostty/releases/tag/vt-1.0.2), as Ghostty builds, signs and publishes it, and calls it through the public C ABI. The TypeScript declarations, enums and struct layouts are generated from that release's own ABI manifest (`ghostty_type_json()`) and headers; callbacks use the exported function table. Browser and headless surfaces share the WASM integration. See the [architecture](architecture.md), the [generated ABI](../packages/ghostty-vt-js/src/wasm/abi.ts), the [release record](../packages/ghostty-vt-js/wasm/release.json) and [ADR-029](adr/029-track-libghostty-vt-stable-releases.md).
+ghostty-vt-js runs libghostty-vt [1.1.0](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0) as Ghostty builds, signs and publishes it, and calls it through the public C ABI. The TypeScript declarations, enums and struct layouts are generated from that release's own ABI manifest (`ghostty_type_json()`) and headers; callbacks use the exported function table. Browser and headless surfaces share the WASM integration. See the [architecture](architecture.md), the [generated ABI](../packages/ghostty-vt-js/src/wasm/abi.ts), the [release record](../packages/ghostty-vt-js/wasm/release.json) and [ADR-029](adr/029-track-libghostty-vt-stable-releases.md).
 
 Coder's implementation uses a [custom WASM API patch](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/patches/ghostty-wasm-api.patch), a [Canvas renderer](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/renderer.ts), and a [public API](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/index.ts) organized around xterm.js compatibility. Its [README](https://github.com/coder/ghostty-web/tree/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab#readme) describes that direction. These links pin the reviewed implementation, rather than assuming future releases keep the same design. On December 3, 2026, its `main` branch pinned Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (December 1, 2025), 5,708 commits before libghostty-vt 1.0.2 and before the first stable libghostty-vt release.
 
@@ -16,7 +16,7 @@ Using the public ABI removes this project's need to maintain a custom Ghostty AP
 
 | Area | ghostty-vt-js | coder/ghostty-web | xterm.js |
 |---|---|---|---|
-| Engine and its source | libghostty-vt 1.0.2, Ghostty's signed release module, recorded in `wasm/release.json` | Ghostty `5714ed07a`, built from source with Zig and [a patch](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/patches/ghostty-wasm-api.patch); its README says it "will eventually consume a native Ghostty WASM distribution once available" | Its own TypeScript engine |
+| Engine and its source | libghostty-vt 1.1.0, Ghostty's signed release module, recorded in `wasm/release.json` | Ghostty `5714ed07a`, built from source with Zig and [a patch](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/patches/ghostty-wasm-api.patch); its README says it "will eventually consume a native Ghostty WASM distribution once available" | Its own TypeScript engine |
 | Engine upgrades | `mise run wasm:update` verifies the release's minisign signatures and checksum, moves the Ghostty pin to its tag and regenerates the bindings; `test/release.test.mts` checks the result | Rebuild with Zig and carry the patch | — |
 | Renderer | WebGL2 and Canvas 2D | Canvas 2D ([`lib/renderer.ts`](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/lib/renderer.ts)) | DOM, WebGL2 addon |
 | Headless surface | Included; text, HTML, ANSI, and a replay with modes and cursor | Browser-focused public API, one entry point | Separate `@xterm/headless`; serialize addon |
