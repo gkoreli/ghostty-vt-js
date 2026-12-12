@@ -11,6 +11,22 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-11
+
+### Fixed
+
+- Reading scrollback now stays on the same text when new output evicts a page or a resize reflows the rows.
+  If the first visible cell expires, the viewport moves to the oldest remaining row.
+- `buffer.active.baseY` reports the actual number of history rows. `buffer.active.viewportY` reports the first
+  visible row counted from the oldest retained row. Both previously returned zero. The renderer's
+  `terminal.viewportY` still measures distance up from live output.
+- `clear()` runs in order with pending writes and keeps existing scrollback. Reset returns to the live screen.
+
+### Performance
+
+- WebGL2 skips drawing an unchanged scrollback view once the scrollbar fades. See the
+  [scrolling and rendering notes](../../docs/performance.md) for the checks and history limits.
+
 ## [1.9.0] - 2026-12-11
 
 A session can answer an interactive program with zero viewers. Keep the host and PTY alive in your application,
