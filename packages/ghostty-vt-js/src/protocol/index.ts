@@ -44,7 +44,7 @@
  *    (`resize.c`, `recalculate_size`).
  */
 
-/** A cell grid. Cols/rows only — pixels never cross the wire. */
+/** A cell grid. Only rows and columns participate in geometry arbitration. */
 export interface TerminalGrid {
   readonly cols: number;
   readonly rows: number;
@@ -68,6 +68,18 @@ export type GeometryPolicy =
   /** Ignore proposals; geometry is set out of band. */
   | 'manual';
 
+/** One measured cell in device pixels, for size reports only. */
+export interface CellPixels {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A client that can leave replies to the session asks on attach, and waits for confirmation in `attached`. */
+export interface QueryProposal {
+  readonly canDeferQueries?: boolean;
+  readonly cellPixels?: CellPixels;
+}
+
 /** Client → host. */
 export type TerminalClientFrame =
   /**
@@ -79,16 +91,16 @@ export type TerminalClientFrame =
    * restores snapshots with (`Terminal.engineVersion`); a host that runs the
    * same one answers with a snapshot (rule 4).
    */
-  | {
+  | (QueryProposal & {
       readonly kind: 'attach';
       readonly sessionId: string;
       readonly viewport: TerminalGrid;
       readonly watch?: boolean;
       readonly engine?: string;
-    }
+    })
   /** A new proposal (host box resized, font changed). Still only a proposal. */
-  | { readonly kind: 'viewport'; readonly viewport: TerminalGrid }
-  /** Keystrokes and query responses, as text: a JavaScript string, which the host writes to the pty as UTF-8. */
+  | { readonly kind: 'viewport'; readonly viewport: TerminalGrid; readonly cellPixels?: CellPixels }
+  /** User input (and query responses unless deferred), as text: a JavaScript string, which the host writes to the pty as UTF-8. */
   | { readonly kind: 'input'; readonly data: string }
   /** Terminate the session's process. */
   | { readonly kind: 'kill' };
@@ -103,6 +115,8 @@ export type TerminalServerFrame =
    */
   | {
       readonly kind: 'attached';
+      /** Leave program queries to the session. Absent on older hosts. */
+      readonly deferQueries?: boolean;
       readonly sessionId: string;
       readonly geometry: TerminalGrid;
       /** A VT sequence that rebuilds the screen, for a client that did not ask for a snapshot or runs another engine. */
@@ -111,6 +125,8 @@ export type TerminalServerFrame =
     }
   | {
       readonly kind: 'attached';
+      /** Leave program queries to the session. Absent on older hosts. */
+      readonly deferQueries?: boolean;
       readonly sessionId: string;
       readonly geometry: TerminalGrid;
       /** Ghostty's snapshot of the host's terminal, base64 ({@link snapshotFromWire}), for `Terminal.restore`. */

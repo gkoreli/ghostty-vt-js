@@ -59,6 +59,7 @@ import {
   styleToFlags,
   toGhosttyCell,
 } from "./types.ts";
+import { setColors } from "./vt/colors.ts";
 import { MouseEncoder } from "./vt/mouse.ts";
 import { RenderState } from "./vt/render-state.ts";
 import { readStyle, resolveStyleColor } from "./vt/style.ts";
@@ -578,38 +579,12 @@ export class Terminal {
    */
   setPalette(palette: RGB[] | null): void {
     this.assertAlive();
-    if (palette === null) {
-      checkResult("ghostty_terminal_set(OPT_COLOR_PALETTE)", this.ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.COLOR_PALETTE, 0));
-      return;
-    }
-    if (palette.length !== 256) {
-      throw new Error(`Palette must have 256 entries, got ${palette.length}`);
-    }
-    withMemory(this.ghostty.exports, 256 * 3, (ptr) => {
-      const bytes = new Uint8Array(this.ghostty.exports.memory.buffer);
-      for (let i = 0; i < 256; i++) {
-        const c = palette[i];
-        bytes[ptr + i * 3] = c.r & 0xff;
-        bytes[ptr + i * 3 + 1] = c.g & 0xff;
-        bytes[ptr + i * 3 + 2] = c.b & 0xff;
-      }
-      checkResult("ghostty_terminal_set(OPT_COLOR_PALETTE)", this.ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.COLOR_PALETTE, ptr));
-    });
+    setColors(this.ghostty.exports, this.handle, TerminalOption.COLOR_PALETTE, palette);
   }
 
   private setColorOption(option: number, rgb: RGB | null): void {
     this.assertAlive();
-    if (rgb === null) {
-      checkResult("ghostty_terminal_set(color)", this.ghostty.exports.ghostty_terminal_set(this.handle, option, 0));
-      return;
-    }
-    withMemory(this.ghostty.exports, 3, (ptr) => {
-      const bytes = new Uint8Array(this.ghostty.exports.memory.buffer);
-      bytes[ptr] = rgb.r & 0xff;
-      bytes[ptr + 1] = rgb.g & 0xff;
-      bytes[ptr + 2] = rgb.b & 0xff;
-      checkResult("ghostty_terminal_set(color)", this.ghostty.exports.ghostty_terminal_set(this.handle, option, ptr));
-    });
+    setColors(this.ghostty.exports, this.handle, option, rgb);
   }
 
   // ─── RenderState (lazy) ────────────────────────────────────────────────

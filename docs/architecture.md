@@ -24,7 +24,7 @@ Ghostty reports PTY writes, bell, title, working-directory changes, and other ef
 
 Effects fire synchronously during parsing. Borrowed WASM memory is copied before dispatch, callbacks stay short, and callback slots are released before the terminal handle is freed.
 
-Incoming output passes through a FIFO, time-sliced write queue. If an effect causes more output, the new bytes append to the queue instead of re-entering the parser recursively. Query responses flow outward to the PTY through `onData`; they never feed directly back into the parser.
+Browser output passes through a FIFO, time-sliced write queue. A standalone terminal sends query responses to the PTY through `onData`. In a session the mirror collects replies during parsing and writes them to the PTY after broadcasting the corresponding output or resize. A synchronous response can safely produce more output then. A browser that defers replies still forwards user input, including the paste bytes Ghostty emits through the same `WRITE_PTY` callback.
 
 ## Memory and render state
 
@@ -51,6 +51,8 @@ For attached PTY sessions, clients propose geometry and the server decides. The 
 ## Session protocol and replay
 
 The protocol carries attach, viewport proposal, input, output, geometry decision, exit, and error frames. Geometry decisions share the ordered output channel so terminal bytes are parsed under the dimensions that produced them.
+
+The mirror answers size queries from the decided grid and one measured cell in device pixels. The first interactive client whose proposal matches the decision supplies the cell. If two proposals determine the rows and columns independently, the column winner supplies it. The host retains the last measurement when no client is attached. Before the first measurement, pixel dimensions are zero. A pixel-only change updates the mirror for mode 2048 without resizing the PTY.
 
 A host maintains a headless mirror terminal. A new client that runs the host's libghostty-vt version, and says so in its attach frame, receives the mirror's snapshot: the terminal's complete state, which `Terminal.restore()` shows exactly (ADR-032 decision 4). Any other client receives a self-contained rendered screen prefixed by a terminal reset rather than an arbitrary suffix of historical bytes. Both prevent a reattach from starting inside an escape sequence or relying on discarded mode and style state.
 

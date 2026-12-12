@@ -2,6 +2,8 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 
+import { DEFAULT_THEME } from './theme.ts';
+export { DEFAULT_THEME } from './theme.ts';
 import { deviceSpan, type CellMetrics, type TerminalGeometry } from './geometry.ts';
 /**
  * Canvas Renderer for Terminal Display
@@ -120,38 +122,6 @@ export const DEFAULT_FONT_FAMILY =
   "'MesloLGS NF', 'MesloLGS Nerd Font', 'JetBrainsMono Nerd Font', "
   + "'FiraCode Nerd Font', 'Hack Nerd Font', 'CaskaydiaCove Nerd Font', "
   + "'Symbols Nerd Font', ui-monospace, Menlo, Consolas, monospace";
-
-export const DEFAULT_THEME: Required<ITheme> = {
-  foreground: '#d4d4d4',
-  // Black, matching the wasm terminal's own built-in default. This constant is
-  // pushed INTO the wasm terminal (one authority for 'default background', so
-  // grid and gutter can never disagree) — keeping it identical to what the
-  // engine would choose alone means adopting the resolved default is not a
-  // visual change for anyone.
-  background: '#000000',
-  cursor: '#ffffff',
-  cursorAccent: '#000000',
-  // Selection colors: solid colors that replace cell bg/fg when selected
-  // Using Ghostty's approach: selection bg = default fg, selection fg = default bg
-  selectionBackground: '#d4d4d4',
-  selectionForeground: '#000000',
-  black: '#000000',
-  red: '#cd3131',
-  green: '#0dbc79',
-  yellow: '#e5e510',
-  blue: '#2472c8',
-  magenta: '#bc3fbc',
-  cyan: '#11a8cd',
-  white: '#e5e5e5',
-  brightBlack: '#666666',
-  brightRed: '#f14c4c',
-  brightGreen: '#23d18b',
-  brightYellow: '#f5f543',
-  brightBlue: '#3b8eea',
-  brightMagenta: '#d670d6',
-  brightCyan: '#29b8db',
-  brightWhite: '#ffffff',
-};
 
 // ============================================================================
 // Helpers

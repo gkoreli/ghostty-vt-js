@@ -95,6 +95,19 @@ function cursorPosition(exports: GhosttyExports, terminal: number): string {
 export async function createTerminalScreen(
   config: TerminalScreenConfig = {},
 ): Promise<TerminalScreen> {
+  return createScreen(config);
+}
+
+/** @internal The session mirror also has effects bound to its handle and measured pixels on resize. */
+export interface SessionScreen extends TerminalScreen {
+  resize(columns: number, rows: number, cellPixels?: { width: number; height: number }): void;
+}
+
+/** @internal A session installs its handlers before the first write and unregisters them before the handle dies. */
+export async function createScreen(
+  config: TerminalScreenConfig,
+  install?: (exports: GhosttyExports, terminal: number) => { dispose(): void },
+): Promise<SessionScreen> {
   const {
     columns = 80,
     rows = 24,
@@ -105,7 +118,14 @@ export async function createTerminalScreen(
   const { exports } = await instantiateEmulator();
   const terminal = newTerminal(exports, columns, rows, maxScrollbackLines, graphemeWidthMethod);
   // Before any write, so a snapshot taken between writes carries the input a write left unfinished.
-  trackContinuation(exports, terminal);
+  let effects: { dispose(): void } | undefined;
+  try {
+    trackContinuation(exports, terminal);
+    effects = install?.(exports, terminal);
+  } catch (error) {
+    exports.ghostty_terminal_free(terminal);
+    throw error;
+  }
 
   let isDisposed = false;
 
@@ -119,7 +139,7 @@ export async function createTerminalScreen(
     }
   }
 
-  const screen: TerminalScreen = {
+  const screen: SessionScreen = {
     write(data: string | Uint8Array): void {
       assertAlive();
       const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
@@ -155,15 +175,14 @@ export async function createTerminalScreen(
 
     engineVersion: engineVersion(exports),
 
-    resize(newColumns: number, newRows: number): void {
+    resize(newColumns, newRows, cellPixels): void {
       assertAlive();
       if (newColumns <= 0 || newRows <= 0) {
         throw new Error(
           `Invalid dimensions: ${newColumns}×${newRows}. Both must be positive integers.`,
         );
       }
-      // No cell pixel size: a headless screen has no pixels, and only size reports (CSI 14 t) read them.
-      check("ghostty_terminal_resize", exports.ghostty_terminal_resize(terminal, newColumns, newRows, 0, 0));
+      check("ghostty_terminal_resize", exports.ghostty_terminal_resize(terminal, newColumns, newRows, cellPixels?.width ?? 0, cellPixels?.height ?? 0));
     },
 
     reset(): void {
@@ -174,6 +193,7 @@ export async function createTerminalScreen(
     dispose(): void {
       if (isDisposed) return;
       isDisposed = true;
+      effects?.dispose();
       exports.ghostty_terminal_free(terminal);
     },
   };
