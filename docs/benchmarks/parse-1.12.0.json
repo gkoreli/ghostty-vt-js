@@ -1,0 +1,1027 @@
+{
+  "measuredAt": "2026-12-22T19:08:34.918Z",
+  "machine": {
+    "platform": "darwin/arm64",
+    "cpu": "Apple M5",
+    "cores": 10,
+    "loadAverageAtStart": 1.75146484375,
+    "loadAverageAtEnd": 2.2802734375
+  },
+  "engines": {
+    "ghostty": "@gkoreli/ghostty-vt-js 1.12.0, libghostty-vt 1.1.0",
+    "xterm": "@xterm/headless 6.0.0"
+  },
+  "wasmSha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+  "method": {
+    "grid": "200x50",
+    "scrollback": 10000,
+    "chunkBytes": 65536,
+    "corpusBytes": 8388608,
+    "runsPerProcess": 7,
+    "warmUpRuns": 1,
+    "rounds": 3,
+    "order": "alternating, a fresh process per engine per round",
+    "correctness": "visible grapheme text and spacer columns on the last run of each corpus in every round",
+    "times": "write through completion in ms, median and range of round medians, wall p95 by nearest rank over all measured runs"
+  },
+  "results": [
+    {
+      "runtime": "Bun 1.4.5",
+      "summary": [
+        {
+          "output": "Plain lines (a build log)",
+          "bytes": 8388614,
+          "ghostty": {
+            "wallMs": {
+              "median": 7.564334000000002,
+              "p95": 7.8006659999999926,
+              "range": [
+                7.412582999999998,
+                7.579959000000002
+              ]
+            },
+            "cpuMs": {
+              "median": 7.805,
+              "range": [
+                7.781,
+                7.887
+              ]
+            },
+            "mbPerSecond": 1108.9692760790306
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 39.04649999999998,
+              "p95": 47.112458000000004,
+              "range": [
+                38.657667000000004,
+                41.448582999999985
+              ]
+            },
+            "cpuMs": {
+              "median": 39.44,
+              "range": [
+                38.799,
+                41.297
+              ]
+            },
+            "mbPerSecond": 214.83651543672303
+          },
+          "fasterBy": {
+            "wall": 5.161921723710239,
+            "cpu": 5.0531710442024345
+          }
+        },
+        {
+          "output": "SGR-heavy (a color per word)",
+          "bytes": 8388677,
+          "ghostty": {
+            "wallMs": {
+              "median": 38.72137500000002,
+              "p95": 38.89837499999999,
+              "range": [
+                38.287125,
+                38.80529100000001
+              ]
+            },
+            "cpuMs": {
+              "median": 39.057,
+              "range": [
+                38.871,
+                39.158
+              ]
+            },
+            "mbPerSecond": 216.64202265544534
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 59.59895899999992,
+              "p95": 69.62245800000005,
+              "range": [
+                59.137459000000035,
+                60.17654200000004
+              ]
+            },
+            "cpuMs": {
+              "median": 59.697,
+              "range": [
+                59.304,
+                60.395
+              ]
+            },
+            "mbPerSecond": 140.75207253200531
+          },
+          "fasterBy": {
+            "wall": 1.5391746548256586,
+            "cpu": 1.5284584069436977
+          }
+        },
+        {
+          "output": "Unicode (CJK and combining marks)",
+          "bytes": 8388671,
+          "ghostty": {
+            "wallMs": {
+              "median": 25.53974999999997,
+              "p95": 25.77150000000006,
+              "range": [
+                25.308374999999955,
+                25.577624999999898
+              ]
+            },
+            "cpuMs": {
+              "median": 25.691,
+              "range": [
+                25.677,
+                25.829
+              ]
+            },
+            "mbPerSecond": 328.4554860560503
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 42.71670900000004,
+              "p95": 43.76237499999979,
+              "range": [
+                42.261167000000114,
+                43.18962499999998
+              ]
+            },
+            "cpuMs": {
+              "median": 44.261,
+              "range": [
+                42.894,
+                44.273
+              ]
+            },
+            "mbPerSecond": 196.3791499012715
+          },
+          "fasterBy": {
+            "wall": 1.6725578363139846,
+            "cpu": 1.7228212214394147
+          }
+        },
+        {
+          "output": "Full-screen redraws (a TUI's frames)",
+          "bytes": 8388840,
+          "ghostty": {
+            "wallMs": {
+              "median": 27.907459000000017,
+              "p95": 31.38854200000003,
+              "range": [
+                27.687416999999982,
+                29.291833999999994
+              ]
+            },
+            "cpuMs": {
+              "median": 28.113,
+              "range": [
+                28.079,
+                29.551
+              ]
+            },
+            "mbPerSecond": 300.59490546953754
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 69.01216700000009,
+              "p95": 72.02420800000004,
+              "range": [
+                68.6902500000001,
+                69.25829199999998
+              ]
+            },
+            "cpuMs": {
+              "median": 63.97,
+              "range": [
+                62.68,
+                64.377
+              ]
+            },
+            "mbPerSecond": 121.55595693727439
+          },
+          "fasterBy": {
+            "wall": 2.472893250510555,
+            "cpu": 2.275459751716288
+          }
+        }
+      ],
+      "rounds": {
+        "ghostty": [
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 7.579959000000002,
+              "SGR-heavy (a color per word)": 38.72137500000002,
+              "Unicode (CJK and combining marks)": 25.308374999999955,
+              "Full-screen redraws (a TUI's frames)": 27.687416999999982
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 7.887,
+              "SGR-heavy (a color per word)": 39.057,
+              "Unicode (CJK and combining marks)": 25.677,
+              "Full-screen redraws (a TUI's frames)": 28.079
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                7.742166999999995,
+                7.529958000000008,
+                7.480415999999991,
+                7.579959000000002,
+                7.849916000000007,
+                7.8006659999999926,
+                7.461458999999991
+              ],
+              "SGR-heavy (a color per word)": [
+                38.670625,
+                38.73083299999999,
+                38.577042000000006,
+                38.91112499999997,
+                38.70329099999998,
+                38.72137500000002,
+                38.85904199999999
+              ],
+              "Unicode (CJK and combining marks)": [
+                25.602708000000007,
+                25.175917000000027,
+                25.308374999999955,
+                25.657542000000035,
+                25.270332999999937,
+                25.648666999999932,
+                25.308374999999955
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                27.777416000000017,
+                28.352082999999993,
+                27.49537500000008,
+                27.687416999999982,
+                27.50958300000002,
+                27.29570799999999,
+                27.88366700000006
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 7.412582999999998,
+              "SGR-heavy (a color per word)": 38.287125,
+              "Unicode (CJK and combining marks)": 25.577624999999898,
+              "Full-screen redraws (a TUI's frames)": 29.291833999999994
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 7.781,
+              "SGR-heavy (a color per word)": 38.871,
+              "Unicode (CJK and combining marks)": 25.691,
+              "Full-screen redraws (a TUI's frames)": 29.551
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                7.548249999999996,
+                7.527124999999998,
+                7.412582999999998,
+                7.388917000000006,
+                7.400708000000009,
+                7.577874999999992,
+                7.355249999999998
+              ],
+              "SGR-heavy (a color per word)": [
+                38.801833000000016,
+                38.287125,
+                38.42512500000001,
+                38.19545800000003,
+                38.107583000000034,
+                38.38995799999998,
+                38.24933299999998
+              ],
+              "Unicode (CJK and combining marks)": [
+                25.90787499999999,
+                25.456416999999988,
+                25.577624999999898,
+                25.22270800000001,
+                25.77150000000006,
+                25.698624999999993,
+                25.490374999999972
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                27.489791999999966,
+                27.394957999999974,
+                27.26329199999998,
+                30.636875000000032,
+                29.944875000000025,
+                31.38854200000003,
+                29.291833999999994
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 7.564334000000002,
+              "SGR-heavy (a color per word)": 38.80529100000001,
+              "Unicode (CJK and combining marks)": 25.53974999999997,
+              "Full-screen redraws (a TUI's frames)": 27.907459000000017
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 7.805,
+              "SGR-heavy (a color per word)": 39.158,
+              "Unicode (CJK and combining marks)": 25.829,
+              "Full-screen redraws (a TUI's frames)": 28.113
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                7.599915999999993,
+                7.435083000000006,
+                7.673249999999996,
+                7.476792000000003,
+                7.436916999999994,
+                7.571665999999993,
+                7.564334000000002
+              ],
+              "SGR-heavy (a color per word)": [
+                38.589500000000015,
+                38.89837499999999,
+                38.814291999999995,
+                38.596416999999974,
+                38.80529100000001,
+                38.743124999999964,
+                38.85037500000004
+              ],
+              "Unicode (CJK and combining marks)": [
+                25.599874999999997,
+                25.53974999999997,
+                25.48316699999998,
+                25.38904100000002,
+                25.555000000000064,
+                25.69150000000002,
+                25.50187500000004
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                32.70266700000002,
+                28.94841699999995,
+                27.907459000000017,
+                28.125,
+                27.439209000000005,
+                27.385249999999928,
+                27.303375000000074
+              ]
+            }
+          }
+        ],
+        "xterm": [
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 39.04649999999998,
+              "SGR-heavy (a color per word)": 59.59895899999992,
+              "Unicode (CJK and combining marks)": 42.261167000000114,
+              "Full-screen redraws (a TUI's frames)": 69.01216700000009
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 41.297,
+              "SGR-heavy (a color per word)": 59.697,
+              "Unicode (CJK and combining marks)": 42.894,
+              "Full-screen redraws (a TUI's frames)": 64.377
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                43.461208,
+                38.64629199999999,
+                42.284166,
+                37.43441699999997,
+                39.04649999999998,
+                37.23079199999995,
+                39.68716699999999
+              ],
+              "SGR-heavy (a color per word)": [
+                66.58291699999995,
+                60.71245799999997,
+                58.42820800000004,
+                60.351708999999914,
+                58.75395800000001,
+                59.59895899999992,
+                57.939750000000004
+              ],
+              "Unicode (CJK and combining marks)": [
+                41.26770799999997,
+                42.77170799999999,
+                40.954125000000204,
+                43.348916000000145,
+                42.261167000000114,
+                41.444958999999926,
+                42.26475000000005
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                72.02420800000004,
+                68.47874999999999,
+                69.01216700000009,
+                69.45491599999991,
+                69.19483300000002,
+                52.181125000000065,
+                43.98633399999994
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 41.448582999999985,
+              "SGR-heavy (a color per word)": 59.137459000000035,
+              "Unicode (CJK and combining marks)": 42.71670900000004,
+              "Full-screen redraws (a TUI's frames)": 69.25829199999998
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 38.799,
+              "SGR-heavy (a color per word)": 59.304,
+              "Unicode (CJK and combining marks)": 44.273,
+              "Full-screen redraws (a TUI's frames)": 63.97
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                45.23291600000002,
+                47.112458000000004,
+                39.43862500000003,
+                41.448582999999985,
+                47.419167000000016,
+                37.981583,
+                38.714833999999996
+              ],
+              "SGR-heavy (a color per word)": [
+                69.62245800000005,
+                58.181917,
+                59.355125000000044,
+                59.137459000000035,
+                58.71950000000004,
+                60.10741699999994,
+                58.88741700000003
+              ],
+              "Unicode (CJK and combining marks)": [
+                42.71670900000004,
+                43.9922499999999,
+                41.678916999999956,
+                42.472582999999986,
+                42.77695799999992,
+                43.182832999999846,
+                41.83699999999999
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                71.71341699999994,
+                69.25829199999998,
+                68.834834,
+                69.71354100000008,
+                71.57537500000012,
+                51.91541600000005,
+                44.61220800000001
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 38.657667000000004,
+              "SGR-heavy (a color per word)": 60.17654200000004,
+              "Unicode (CJK and combining marks)": 43.18962499999998,
+              "Full-screen redraws (a TUI's frames)": 68.6902500000001
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 39.44,
+              "SGR-heavy (a color per word)": 60.395,
+              "Unicode (CJK and combining marks)": 44.261,
+              "Full-screen redraws (a TUI's frames)": 62.68
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                46.55366699999999,
+                37.83141699999999,
+                39.387125,
+                42.38733400000001,
+                37.49733399999997,
+                38.62458299999997,
+                38.657667000000004
+              ],
+              "SGR-heavy (a color per word)": [
+                83.19570900000002,
+                58.63145899999995,
+                60.234459000000015,
+                60.996208000000024,
+                58.16266600000006,
+                60.17654200000004,
+                60.07370800000001
+              ],
+              "Unicode (CJK and combining marks)": [
+                43.41954099999998,
+                42.62541699999997,
+                43.76237499999979,
+                42.75675000000001,
+                41.879459,
+                43.62024999999994,
+                43.18962499999998
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                68.39516600000002,
+                73.04404199999999,
+                68.6902500000001,
+                68.4167910000001,
+                68.53016700000012,
+                68.926334,
+                68.88462500000014
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "runtime": "Node v24.22.2",
+      "summary": [
+        {
+          "output": "Plain lines (a build log)",
+          "bytes": 8388614,
+          "ghostty": {
+            "wallMs": {
+              "median": 8.349874999999997,
+              "p95": 8.484250000000003,
+              "range": [
+                8.319166999999993,
+                8.357292000000001
+              ]
+            },
+            "cpuMs": {
+              "median": 8.421,
+              "range": [
+                8.349,
+                8.584
+              ]
+            },
+            "mbPerSecond": 1004.6394706507585
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 56.15020900000002,
+              "p95": 58.774666000000025,
+              "range": [
+                55.764625000000024,
+                57.18670800000001
+              ]
+            },
+            "cpuMs": {
+              "median": 53.772,
+              "range": [
+                52.398,
+                58.993
+              ]
+            },
+            "mbPerSecond": 149.39595327240897
+          },
+          "fasterBy": {
+            "wall": 6.724676596955049,
+            "cpu": 6.385464909155682
+          }
+        },
+        {
+          "output": "SGR-heavy (a color per word)",
+          "bytes": 8388677,
+          "ghostty": {
+            "wallMs": {
+              "median": 43.11775,
+              "p95": 43.46991700000001,
+              "range": [
+                42.520415999999955,
+                43.449957999999924
+              ]
+            },
+            "cpuMs": {
+              "median": 43.21,
+              "range": [
+                42.498,
+                43.446
+              ]
+            },
+            "mbPerSecond": 194.55275379629038
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 71.96787500000005,
+              "p95": 76.84666600000003,
+              "range": [
+                71.78645800000004,
+                72.85462499999994
+              ]
+            },
+            "cpuMs": {
+              "median": 75.649,
+              "range": [
+                75.63,
+                76.352
+              ]
+            },
+            "mbPerSecond": 116.56141021254267
+          },
+          "fasterBy": {
+            "wall": 1.669100892323928,
+            "cpu": 1.7507289979171488
+          }
+        },
+        {
+          "output": "Unicode (CJK and combining marks)",
+          "bytes": 8388671,
+          "ghostty": {
+            "wallMs": {
+              "median": 26.16300000000001,
+              "p95": 26.36133300000006,
+              "range": [
+                26.119957999999997,
+                26.304416999999944
+              ]
+            },
+            "cpuMs": {
+              "median": 26.314,
+              "range": [
+                26.255,
+                26.368
+              ]
+            },
+            "mbPerSecond": 320.6310820624545
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 51.502291000000014,
+              "p95": 53.981374999999844,
+              "range": [
+                50.98962499999993,
+                51.61991699999999
+              ]
+            },
+            "cpuMs": {
+              "median": 54.041,
+              "range": [
+                53.56,
+                55.447
+              ]
+            },
+            "mbPerSecond": 162.87956976515858
+          },
+          "fasterBy": {
+            "wall": 1.9685162634254478,
+            "cpu": 2.053697651440298
+          }
+        },
+        {
+          "output": "Full-screen redraws (a TUI's frames)",
+          "bytes": 8388840,
+          "ghostty": {
+            "wallMs": {
+              "median": 28.938041,
+              "p95": 30.87633399999993,
+              "range": [
+                28.72129199999995,
+                29.017666000000077
+              ]
+            },
+            "cpuMs": {
+              "median": 28.925,
+              "range": [
+                28.715,
+                29.004
+              ]
+            },
+            "mbPerSecond": 289.88969916795685
+          },
+          "xterm": {
+            "wallMs": {
+              "median": 52.86570800000004,
+              "p95": 56.572083999999904,
+              "range": [
+                52.80854199999999,
+                54.04708300000016
+              ]
+            },
+            "cpuMs": {
+              "median": 48.542,
+              "range": [
+                48.502,
+                49.007
+              ]
+            },
+            "mbPerSecond": 158.6820704264472
+          },
+          "fasterBy": {
+            "wall": 1.8268585630934742,
+            "cpu": 1.6782022471910112
+          }
+        }
+      ],
+      "rounds": {
+        "ghostty": [
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 8.319166999999993,
+              "SGR-heavy (a color per word)": 43.449957999999924,
+              "Unicode (CJK and combining marks)": 26.119957999999997,
+              "Full-screen redraws (a TUI's frames)": 28.72129199999995
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 8.584,
+              "SGR-heavy (a color per word)": 43.446,
+              "Unicode (CJK and combining marks)": 26.255,
+              "Full-screen redraws (a TUI's frames)": 28.715
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                8.298624999999987,
+                8.379582999999997,
+                8.235917,
+                8.219583999999998,
+                8.40195799999998,
+                8.319166999999993,
+                8.633959000000004
+              ],
+              "SGR-heavy (a color per word)": [
+                43.46991700000001,
+                43.33812500000005,
+                43.66300000000001,
+                43.351084000000014,
+                43.45954199999994,
+                43.42420800000002,
+                43.449957999999924
+              ],
+              "Unicode (CJK and combining marks)": [
+                26.331291999999962,
+                26.289750000000026,
+                26.119957999999997,
+                26.034665999999902,
+                26.207458000000088,
+                26.107250000000022,
+                26.036542000000054
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                29.063332999999943,
+                28.373249999999985,
+                28.674166000000014,
+                30.87633399999993,
+                32.59133300000008,
+                28.634500000000003,
+                28.72129199999995
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 8.349874999999997,
+              "SGR-heavy (a color per word)": 42.520415999999955,
+              "Unicode (CJK and combining marks)": 26.16300000000001,
+              "Full-screen redraws (a TUI's frames)": 28.938041
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 8.349,
+              "SGR-heavy (a color per word)": 42.498,
+              "Unicode (CJK and combining marks)": 26.314,
+              "Full-screen redraws (a TUI's frames)": 28.925
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                8.277291999999989,
+                8.356124999999992,
+                8.444124999999985,
+                8.30641700000001,
+                8.481041999999974,
+                8.109875000000017,
+                8.349874999999997
+              ],
+              "SGR-heavy (a color per word)": [
+                42.629542000000015,
+                42.475333000000035,
+                42.671041,
+                42.347958000000006,
+                42.55500000000001,
+                42.43599999999998,
+                42.520415999999955
+              ],
+              "Unicode (CJK and combining marks)": [
+                26.335209000000077,
+                26.345125000000053,
+                26.274917000000073,
+                26.147000000000048,
+                26.16300000000001,
+                25.934833000000026,
+                26.116708000000017
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                29.406083999999964,
+                29.103124999999977,
+                28.62854100000004,
+                28.85050000000001,
+                28.938041,
+                29.038792000000058,
+                28.776041000000077
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 8.357292000000001,
+              "SGR-heavy (a color per word)": 43.11775,
+              "Unicode (CJK and combining marks)": 26.304416999999944,
+              "Full-screen redraws (a TUI's frames)": 29.017666000000077
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 8.421,
+              "SGR-heavy (a color per word)": 43.21,
+              "Unicode (CJK and combining marks)": 26.368,
+              "Full-screen redraws (a TUI's frames)": 29.004
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                8.25004199999998,
+                8.357292000000001,
+                8.463458000000003,
+                8.307958000000013,
+                8.238,
+                8.36629099999999,
+                8.484250000000003
+              ],
+              "SGR-heavy (a color per word)": [
+                43.11775,
+                42.936582999999985,
+                43.10329100000001,
+                43.35145799999998,
+                43.230458999999996,
+                43.11291600000004,
+                43.44849999999997
+              ],
+              "Unicode (CJK and combining marks)": [
+                26.381709,
+                26.36133300000006,
+                26.304416999999944,
+                26.182665999999926,
+                26.32633300000009,
+                26.078457999999955,
+                26.290624999999977
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                29.239874999999984,
+                29.017666000000077,
+                29.118875000000003,
+                28.969749999999976,
+                29.028625000000034,
+                28.89745800000003,
+                28.896332999999913
+              ]
+            }
+          }
+        ],
+        "xterm": [
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 56.15020900000002,
+              "SGR-heavy (a color per word)": 71.78645800000004,
+              "Unicode (CJK and combining marks)": 50.98962499999993,
+              "Full-screen redraws (a TUI's frames)": 52.86570800000004
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 52.398,
+              "SGR-heavy (a color per word)": 76.352,
+              "Unicode (CJK and combining marks)": 53.56,
+              "Full-screen redraws (a TUI's frames)": 48.542
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                57.77258299999997,
+                56.66549999999995,
+                57.28729100000004,
+                55.01125000000002,
+                52.75745800000004,
+                56.15020900000002,
+                54.89070800000002
+              ],
+              "SGR-heavy (a color per word)": [
+                72.25675000000001,
+                72.05233300000009,
+                72.089833,
+                71.78645800000004,
+                69.47512500000005,
+                71.35904200000004,
+                68.9987500000002
+              ],
+              "Unicode (CJK and combining marks)": [
+                50.98962499999993,
+                49.88591700000006,
+                51.60416700000019,
+                50.17387499999995,
+                52.027333,
+                51.47575000000006,
+                50.6736249999999
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                52.68608300000005,
+                52.82895899999994,
+                56.572083999999904,
+                52.86570800000004,
+                52.41466700000001,
+                54.35945800000013,
+                58.411125000000084
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 57.18670800000001,
+              "SGR-heavy (a color per word)": 71.96787500000005,
+              "Unicode (CJK and combining marks)": 51.502291000000014,
+              "Full-screen redraws (a TUI's frames)": 54.04708300000016
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 58.993,
+              "SGR-heavy (a color per word)": 75.649,
+              "Unicode (CJK and combining marks)": 54.041,
+              "Full-screen redraws (a TUI's frames)": 49.007
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                57.943749999999994,
+                57.18670800000001,
+                59.07904100000002,
+                56.479083,
+                56.08316700000006,
+                57.306542000000036,
+                55.282375
+              ],
+              "SGR-heavy (a color per word)": [
+                77.01962500000002,
+                71.96787500000005,
+                72.75120800000002,
+                70.41333400000008,
+                71.27820900000006,
+                72.48233299999993,
+                71.5407909999999
+              ],
+              "Unicode (CJK and combining marks)": [
+                51.275499999999965,
+                51.502291000000014,
+                50.24920799999995,
+                53.981374999999844,
+                50.00212499999998,
+                52.68879200000015,
+                56.16120799999999
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                54.472667,
+                54.41320799999994,
+                51.35570800000005,
+                54.43095799999992,
+                54.04708300000016,
+                52.84533400000009,
+                53.20483399999989
+              ]
+            }
+          },
+          {
+            "wallMs": {
+              "Plain lines (a build log)": 55.764625000000024,
+              "SGR-heavy (a color per word)": 72.85462499999994,
+              "Unicode (CJK and combining marks)": 51.61991699999999,
+              "Full-screen redraws (a TUI's frames)": 52.80854199999999
+            },
+            "cpuMs": {
+              "Plain lines (a build log)": 53.772,
+              "SGR-heavy (a color per word)": 75.63,
+              "Unicode (CJK and combining marks)": 55.447,
+              "Full-screen redraws (a TUI's frames)": 48.502
+            },
+            "wallSamplesMs": {
+              "Plain lines (a build log)": [
+                58.398042000000004,
+                56.62141600000001,
+                58.774666000000025,
+                54.21004100000005,
+                53.750666999999964,
+                55.75020900000004,
+                55.764625000000024
+              ],
+              "SGR-heavy (a color per word)": [
+                76.84666600000003,
+                74.09104200000002,
+                71.88366700000006,
+                72.27729199999999,
+                71.17437500000005,
+                74.31449999999995,
+                72.85462499999994
+              ],
+              "Unicode (CJK and combining marks)": [
+                52.977750000000015,
+                50.511999999999944,
+                52.580375000000004,
+                51.61991699999999,
+                50.41075000000001,
+                52.363166999999976,
+                50.39387499999998
+              ],
+              "Full-screen redraws (a TUI's frames)": [
+                53.008334000000104,
+                52.80854199999999,
+                52.06441599999994,
+                54.200374999999894,
+                52.59466599999996,
+                52.82129199999986,
+                52.47320800000011
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

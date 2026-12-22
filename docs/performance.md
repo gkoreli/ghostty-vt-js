@@ -8,6 +8,25 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ## The numbers
 
+### Version 1.12.0 on an Apple M5
+
+Each cell gives the median time in milliseconds to parse **8 MiB** and the range of three round medians. Lower is better. [The method is below](#parsing-against-xtermjss-engine). [Raw results](benchmarks/parse-1.12.0.json)
+
+| Runtime | Output | ghostty-vt-js | `@xterm/headless` 6.0.0 | Ratio |
+|---|---|---:|---:|---:|
+| Node 24.22.2 | Plain lines | 8.3 (8.3–8.4) | 56.2 (55.8–57.2) | 6.7× |
+| Node 24.22.2 | A color per word | 43.1 (42.5–43.4) | 72.0 (71.8–72.9) | 1.7× |
+| Node 24.22.2 | CJK and combining marks | 26.2 (26.1–26.3) | 51.5 (51.0–51.6) | 2.0× |
+| Node 24.22.2 | Full-screen redraws | 28.9 (28.7–29.0) | 52.9 (52.8–54.0) | 1.8× |
+| Bun 1.4.5 | Plain lines | 7.6 (7.4–7.6) | 39.0 (38.7–41.4) | 5.2× |
+| Bun 1.4.5 | A color per word | 38.7 (38.3–38.8) | 59.6 (59.1–60.2) | 1.5× |
+| Bun 1.4.5 | CJK and combining marks | 25.5 (25.3–25.6) | 42.7 (42.3–43.2) | 1.7× |
+| Bun 1.4.5 | Full-screen redraws | 27.9 (27.7–29.3) | 69.0 (68.7–69.3) | 2.5× |
+
+[The session benchmark](#session-ingest-and-reattach) on the same machine took 4.97 ms to ingest, 0.16 ms to attach by snapshot and 0.15 ms by replay. [Raw results](benchmarks/session-1.12.0.json). Version 1.11.1 took 4.9–5.1, 0.15 and 0.11–0.12 ms there. A replay costs more now because it carries more: the cursor's shape, the title and lines that stay joined.
+
+### An earlier version on an AMD EPYC
+
 We measured [the source at `9de9d4e`](https://github.com/gkoreli/ghostty-vt-js/commit/9de9d4efd7e78a71bfd337c07a7bab0b82045455) on Linux x64 with an AMD EPYC 9V74 and nine logical CPUs available. It uses the signed libghostty-vt 1.1.0 module. The manifest still reads 1.8.1 in these records. The published 1.8.1 package used the older engine. Each recording includes the WASM hash.
 
 ### Compared with 1.8.1

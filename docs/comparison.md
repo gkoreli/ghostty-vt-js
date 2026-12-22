@@ -1,29 +1,29 @@
 # Comparing web terminal libraries
 
-The original comparison dates to September 28, 2026. We updated the libghostty-vt information on December 11, 2026. This comparison describes the integrations exposed by this repository and the upstream sources below. It does not certify full VT conformance or rank runtime performance.
+Checked on December 22, 2026, against ghostty-web at [`d38d37652`](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0. This page describes what each project exposes. It doesn't certify VT conformance or rank speed.
 
 ## The architectural difference
 
-Both ghostty-vt-js and Coder's ghostty-web bring Ghostty's VT engine to the browser through WebAssembly. The distinction is the embedding contract.
+ghostty-vt-js and Coder's ghostty-web now run the same engine: the libghostty-vt 1.1.0 WebAssembly module that Ghostty builds and publishes, with the same SHA-256. They differ in what they build around it. Here the core is a terminal without a screen, which the browser terminal and the session host run on. ghostty-web is a browser terminal with xterm.js's API.
 
 ghostty-vt-js runs libghostty-vt [1.1.0](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0) as Ghostty builds, signs and publishes it, and calls it through the public C ABI. The TypeScript declarations, enums and struct layouts are generated from that release's own ABI manifest (`ghostty_type_json()`) and headers; callbacks use the exported function table. Browser and headless surfaces share the WASM integration. See the [architecture](architecture.md), the [generated ABI](../packages/ghostty-vt-js/src/wasm/abi.ts), the [release record](../packages/ghostty-vt-js/wasm/release.json) and [ADR-029](adr/029-track-libghostty-vt-stable-releases.md).
 
-Coder's implementation uses a [custom WASM API patch](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/patches/ghostty-wasm-api.patch), a [Canvas renderer](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/renderer.ts), and a [public API](https://github.com/coder/ghostty-web/blob/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab/lib/index.ts) organized around xterm.js compatibility. Its [README](https://github.com/coder/ghostty-web/tree/1858a5947767a3e1c9e98dbf53b2ff87fedb2aab#readme) describes that direction. These links pin the reviewed implementation, rather than assuming future releases keep the same design. On December 3, 2026, its `main` branch pinned Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (December 1, 2025), 5,708 commits before libghostty-vt 1.0.2 and before the first stable libghostty-vt release.
+ghostty-web [moved to that module on December 18, 2026](https://github.com/coder/ghostty-web/commit/5946cc1f2) and records it in [`ghostty-build.json`](https://github.com/coder/ghostty-web/blob/d38d37652/ghostty-build.json). Its `main` branch and `next` builds have it. The version npm installs by default, 0.4.0, still has Ghostty at [`5714ed07a`](https://github.com/ghostty-org/ghostty/commit/5714ed07a1012573261b7b7e3ed2add9c1504496) (December 1, 2025), built from source with [a patch](https://github.com/coder/ghostty-web/tree/v0.4.0/patches). It draws with [Canvas 2D](https://github.com/coder/ghostty-web/blob/d38d37652/lib/renderer.ts), and its [README](https://github.com/coder/ghostty-web/tree/d38d37652#readme) describes the goal as xterm.js compatibility.
 
-Using the public ABI removes this project's need to maintain a custom Ghostty API patch. Since libghostty-vt 1.0 the ABI is stable within a major version: a minor release only adds functions, types, enum values and sized-struct fields (`stability.md` in Ghostty's libghostty-vt documentation). An upgrade within 1.x is `mise run wasm:update` and the tests; new engine features still need browser-side implementation. See the [upstream update process](development.md#upgrade-libghostty-vt).
+Neither project has to maintain a patch to Ghostty for this. Since libghostty-vt 1.0 the ABI is stable within a major version: a minor release only adds functions, types, enum values and sized-struct fields (`stability.md` in Ghostty's libghostty-vt documentation). An upgrade within 1.x is `mise run wasm:update` and the tests; new engine features still need browser-side implementation. See the [upstream update process](development.md#upgrade-libghostty-vt).
 
-## What the README table means
+## In detail
 
 | Area | ghostty-vt-js | coder/ghostty-web | xterm.js |
 |---|---|---|---|
-| Engine and its source | libghostty-vt 1.1.0, Ghostty's signed release module, recorded in `wasm/release.json` | Ghostty `5714ed07a`, built from source with Zig and [a patch](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/patches/ghostty-wasm-api.patch); its README says it "will eventually consume a native Ghostty WASM distribution once available" | Its own TypeScript engine |
-| Engine upgrades | `mise run wasm:update` verifies the release's minisign signatures and checksum, moves the Ghostty pin to its tag and regenerates the bindings; `test/release.test.mts` checks the result | Rebuild with Zig and carry the patch | — |
-| Renderer | WebGL2 and Canvas 2D | Canvas 2D ([`lib/renderer.ts`](https://github.com/coder/ghostty-web/blob/835eb2749f640a139693bb64fd67de3c1b50a598/lib/renderer.ts)) | DOM, WebGL2 addon |
-| Headless surface | Included; the screen as data, text, HTML and ANSI; events, replies and input encoding; snapshots, and a replay limited by rows or bytes | Browser-focused public API, one entry point | Separate `@xterm/headless`; serialize addon |
+| Engine and its source | libghostty-vt 1.1.0, Ghostty's signed release module, recorded in `wasm/release.json` | The same module, recorded in [`ghostty-build.json`](https://github.com/coder/ghostty-web/blob/d38d37652/ghostty-build.json). In 0.4.0, a patched build of Ghostty `5714ed07a` | Its own TypeScript engine |
+| Engine upgrades | `mise run wasm:update` verifies the release's minisign signatures and checksum, moves the Ghostty pin to its tag and regenerates the bindings; `test/release.test.mts` checks the result | Change the version and checksum; [a script](https://github.com/coder/ghostty-web/blob/d38d37652/scripts/fetch-wasm.ts) downloads the module and compares its SHA-256 | — |
+| Renderer | WebGL2 and Canvas 2D | Canvas 2D ([`lib/renderer.ts`](https://github.com/coder/ghostty-web/blob/d38d37652/lib/renderer.ts)) | DOM, WebGL2 addon |
+| Headless surface | Included; the screen as data, text, HTML and ANSI; events, replies and input encoding; snapshots, and a replay limited by rows or bytes | None documented. It exports its [engine classes](https://github.com/coder/ghostty-web/blob/d38d37652/lib/index.ts) "for advanced usage", and a terminal can give a snapshot | Separate `@xterm/headless`; serialize addon |
 | Session integration | Included React adapter, protocol, PTY host, geometry arbitration, watchers | Terminal API and a demo server | Terminal API and addons; application supplies session integration |
-| Shell integration (OSC 133) | The engine's prompt marks: an event for each command that ends, with its exit code; prompt jumps on Ghostty's keys; a command's output as a selection; snapshots keep the marks | No API; "prompt" appears only in its engine patch (GitHub code search, `835eb27`) | Not in the library; applications build it on markers, as VS Code does with its own OSC 633 ([xterm.js#5807](https://github.com/xtermjs/xterm.js/issues/5807)) |
-| Ligatures | On by default in both renderers: the sequences VS Code and xterm.js join (Iosevka's `calt` set) are drawn together, so the browser forms the font's ligature; none across a color change, a selection edge or the cursor | None found (GitHub code search for "ligature" in the repository: no results, `835eb27`) | `@xterm/addon-ligatures`: the font's tables through Local Font Access (Chromium, with a permission), else the same list; open WebGL defects ([xterm.js#3303](https://github.com/xtermjs/xterm.js/issues/3303)) |
-| API approach | Familiar `Terminal`, `write`, `onData`; explicit geometry protocol | xterm.js API compatibility: "change your import" | Established xterm.js API and addon ecosystem |
+| Shell integration (OSC 133) | The engine's prompt marks: an event for each command that ends, with its exit code; prompt jumps on Ghostty's keys; a command's output as a selection; snapshots keep the marks | Prompt jumps ([`scrollPrompts`](https://github.com/coder/ghostty-web/blob/d38d37652/lib/terminal.ts)); no command events found | Not in the library; applications build it on markers, as VS Code does with its own OSC 633 ([xterm.js#5807](https://github.com/xtermjs/xterm.js/issues/5807)) |
+| Ligatures | On by default in both renderers: the sequences VS Code and xterm.js join (Iosevka's `calt` set) are drawn together, so the browser forms the font's ligature; none across a color change, a selection edge or the cursor | None found in its source | `@xterm/addon-ligatures`: the font's tables through Local Font Access (Chromium, with a permission), else the same list; open WebGL defects ([xterm.js#3303](https://github.com/xtermjs/xterm.js/issues/3303)) |
+| API approach | Its own, with an explicit grid. `Terminal`, `write` and `onData` have familiar names. The optional `/xterm` adapter covers simple embeds | xterm.js API compatibility: "changing your import" | Established xterm.js API and addon ecosystem |
 | Screen-reader support | No equivalent screen-reader mode implemented | No equivalent mode documented in reviewed API | Documented screen-reader mode |
 
 | Claim about this library | Implementation evidence |
@@ -40,6 +40,30 @@ Using the public ABI removes this project's need to maintain a custom Ghostty AP
 xterm.js has an established API/addon ecosystem, a separate headless package, a WebGL2 addon, and documented accessibility options. Its [README and addon list](https://github.com/xtermjs/xterm.js#readme), [public API](https://github.com/xtermjs/xterm.js/blob/master/typings/xterm.d.ts), and [screen-reader option](https://xtermjs.org/docs/api/terminal/interfaces/iterminaloptions/#screenreadermode) are the sources for those entries. These links follow upstream and may change. Accessibility and existing addon compatibility can be decisive reasons to choose xterm.js.
 
 The “no equivalent mode documented” entry for ghostty-web is limited to the reviewed public API; it is not an accessibility audit. This project has not established screen-reader parity either.
+
+## Open xterm.js issues that don't occur here
+
+All of these were open on December 22, 2026.
+
+| xterm.js issue | Here |
+|---|---|
+| Unicode and emoji widths: [#2668](https://github.com/xtermjs/xterm.js/issues/2668), [#2693](https://github.com/xtermjs/xterm.js/issues/2693) (2020) | Ghostty's grapheme-cluster widths: ZWJ sequences, flags and skin tones take two cells and stay whole |
+| Ligatures with WebGL: [#3303](https://github.com/xtermjs/xterm.js/issues/3303) (2021) | Ligatures in both renderers, broken at a color change, a selection edge and the cursor |
+| Touch: [#5377](https://github.com/xtermjs/xterm.js/issues/5377) | Pan, fling, tap, long press to select, pinch to zoom |
+| IME: [#4486](https://github.com/xtermjs/xterm.js/issues/4486), [#5839](https://github.com/xtermjs/xterm.js/issues/5839), [#6336](https://github.com/xtermjs/xterm.js/issues/6336) | Composition drawn at the cursor; the preedit stays visible at the right edge |
+| Keys: [#5823](https://github.com/xtermjs/xterm.js/issues/5823), [#4904](https://github.com/xtermjs/xterm.js/issues/4904) | Ghostty's encoder with the full kitty protocol; `macOptionIsMeta` |
+| Wheel: [#6181](https://github.com/xtermjs/xterm.js/issues/6181), [#6105](https://github.com/xtermjs/xterm.js/issues/6105), [#5194](https://github.com/xtermjs/xterm.js/issues/5194) | Fractional wheel deltas accumulate; alternate-scroll mode |
+| Shell integration: [#5807](https://github.com/xtermjs/xterm.js/issues/5807) | Prompt jumps, command events with exit codes, output selection |
+| Reattach: [#6232](https://github.com/xtermjs/xterm.js/issues/6232), [#6233](https://github.com/xtermjs/xterm.js/issues/6233) | A compatible snapshot preserves state such as saved cursors and pending wraps |
+| Many terminals per page: [#4379](https://github.com/xtermjs/xterm.js/issues/4379), [#6258](https://github.com/xtermjs/xterm.js/issues/6258) | A terminal whose WebGL context is reclaimed continues on Canvas |
+| Content Security Policy: [#4445](https://github.com/xtermjs/xterm.js/issues/4445) | No inline styles |
+| VT correctness: [#6302](https://github.com/xtermjs/xterm.js/issues/6302), [#6304](https://github.com/xtermjs/xterm.js/issues/6304), [#6305](https://github.com/xtermjs/xterm.js/issues/6305), [#6317](https://github.com/xtermjs/xterm.js/issues/6317) | Handled by Ghostty’s VT engine |
+
+How far each is checked:
+
+- Tests in this repository run the engine for the last row, the widths and the reattach row.
+- Ligatures, keys, wheel, touch, IME placement and shell integration have tests of their rules. How they behave in a page was checked in desktop Chromium when each was built. Those checks are [not in the repository yet](../packages/ghostty-vt-js/NEXT.md).
+- Touch has not been tried on a real phone.
 
 ## Performance evidence
 
@@ -62,10 +86,10 @@ Before publishing a competitive performance table, record:
 4. Warm-up, repeated trials in isolated pages, randomized library order, and median/p95 plus variation. Separate transport/PTY cost from the emulator and renderer.
 5. The runnable harness, raw results, and exact reproduction commands. Measure without video capture or developer tools attached.
 
-On the four 8 MiB corpora, the ratio of xterm.js time to ghostty-vt-js time was 2.0–6.9× under Node and 1.6–5.4× under Bun. The comparison covers the engines’ write APIs through parse completion. Drawing, input latency and memory use require separate benchmarks.
+On the four 8 MiB corpora, version 1.12.0 was 1.7–6.7 times as fast as xterm.js under Node on an Apple M5, and 1.5–5.2 times under Bun. An earlier version on an AMD EPYC was 2.0–6.9 and 1.6–5.4 times as fast. The comparison covers the engines’ write APIs through parse completion. Drawing, input latency and memory use require separate benchmarks.
 
 ## Provenance and maintenance
 
 Coder's ghostty-web was the original inspiration and a source for portions of this browser layer. xterm.js also informs the write queue. Attribution is preserved in source headers and [third-party notices](../THIRD_PARTY_NOTICES.md).
 
-On December 3, 2026, ghostty-web's main branch ended at [835eb27, November 18, 2026](https://github.com/coder/ghostty-web/commit/835eb2749f640a139693bb64fd67de3c1b50a598). The engine versions above describe what each project runs today; this comparison makes no claim about another project's future maintenance or bug count.
+ghostty-web is in active development, so this page can fall behind. It makes no claim about another project's future or its bugs.

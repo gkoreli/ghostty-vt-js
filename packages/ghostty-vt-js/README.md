@@ -2,35 +2,25 @@
 
 **A programmable terminal runtime for humans and agents, powered by Ghostty.**
 
-Embed a fast, fluid web terminal with **WebGL2 rendering, pixel-precise scrolling, 24-bit color and Unicode**. Ghostty handles parsing, character widths and input through its signed [libghostty-vt WebAssembly module](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0). The renderer falls back to Canvas 2D when needed.
+At its core is a terminal without a screen. It runs [libghostty-vt 1.1.0](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0), the WebAssembly module Ghostty builds and signs, and keeps what a program shows as data. Read that from code, draw it on a page, or keep it on a server for people to join. The browser terminal and the session host both run on this one terminal.
 
-[Run it on your display](https://gkoreli.github.io/ghostty-vt-js/) · [Try the playground](https://gkoreli.github.io/ghostty-vt-js/playground.html) · [Browser quickstart](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) · [Benchmarks](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers) · [Reconnect a session](https://gkoreli.github.io/ghostty-vt-js/#sessions)
-
-[![10,000 styled lines, smooth bidirectional scrolling, animated true color, Unicode and synchronized redraws with measured browser FPS and render CPU p95](https://raw.githubusercontent.com/gkoreli/ghostty-vt-js/main/docs/media/renderer-demo.gif)](https://gkoreli.github.io/ghostty-vt-js/showcase.html)
-
-**10,000 lines → smooth scrolling → color and Unicode → live redraws.** In this [September 2026 WebGL2 recording](https://raw.githubusercontent.com/gkoreli/ghostty-vt-js/main/docs/media/renderer-demo.mp4), browser frame cadence averaged 113, 82, 118 and 120 fps across the four scenes. These rates count browser callbacks on the original Mac. The GIF plays at 20 fps. [See capture details](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/media/README.md) or [measure the current build](https://gkoreli.github.io/ghostty-vt-js/). After playback, click the terminal and type `help` to try the built-in commands.
+| You want to | Import | You get |
+|---|---|---|
+| Read and drive a program from code | [`/headless`](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) | The screen as data, text or HTML. Titles, bells and replies as events. Keys, mouse and paste as bytes for the program. No DOM or drawing code |
+| Put a terminal on a page | [the package root](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) | WebGL2 with a Canvas 2D fallback, input, selection, search and scrolling |
+| Let people join and leave a running program | [`/server` and `/react`](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) | One process with several people typing or watching, on one agreed size, and a way back in after a disconnect |
 
 ```sh
 bun add @gkoreli/ghostty-vt-js
 ```
 
-## Performance
+It works with npm too, and includes the WebAssembly module and TypeScript types. You don't need Zig or the Ghostty app. Your application starts the processes and decides who may use them.
 
-On [four 8 MiB workloads](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers), ghostty-vt-js achieved 2.0–6.9× the parser throughput of `@xterm/headless` 6.0.0 under Node 24 and 1.6–5.4× under Bun 1.4.5. A 200×50 [snapshot attachment](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#session-ingest-and-reattach) took 0.60 ms median with a loaded engine and no scrollback, including JSON transfer in memory. Neither figure includes browser rendering or network latency.
-
-**Compared with 1.8.1**, parser performance was mixed. Across [six paired runs per runtime](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/compare-181.md), median time changes ranged from 3.4% faster to 3.0% slower. Every workload varied in both directions.
-
-## Pick an entry point
-
-Start browser apps with `import { init, Terminal } from "@gkoreli/ghostty-vt-js"`. The existing `/browser-terminal` path resolves to the same module. An [optional migration adapter](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#migrating-a-standalone-xtermjs-embed) lives at `/xterm` for simple standalone embeds.
-
-- [Browser terminal](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) for keyboard input, selection, search, WebGL2 and Canvas.
-- [Headless terminal](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) at `/headless` for reading an interactive CLI as data, text or HTML, hearing its events and sending it keys. No DOM, no renderer.
-- [React and session host](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) for joining a shared PTY from several tabs.
+[Live demo](https://gkoreli.github.io/ghostty-vt-js/) · [Playground](https://gkoreli.github.io/ghostty-vt-js/playground.html) · [Getting started](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md) · [What is missing](#know-the-limits)
 
 ## Read a screen from code
 
-Try this in Bun or Node.js. The program saves its cursor on the first line, prints a second line, then jumps back to finish the first.
+Run this in Bun or Node.js. The program saves its cursor on the first line, prints a second line, then jumps back to finish the first. A log of its output would show both versions. The terminal shows what a person would see.
 
 ```js
 import { createHeadlessTerminal } from "@gkoreli/ghostty-vt-js/headless";
@@ -48,25 +38,41 @@ console.log(terminal.screen().lines[0].spans[1]); // { x: 7, width: 2, cellWidth
 terminal.dispose();
 ```
 
-The first printout hides one important detail. `\x1b7` saved the cursor just before `--`. When `\x1b8` restores that position, `OK` replaces those two characters. A Ghostty snapshot taken between the writes preserves the saved cursor too.
+To run a real program, connect the terminal to its pseudoterminal (PTY). Here `pty` is yours, and `parseKey` comes from the same import.
 
-**Try it with a real process.** [Run the no-browser example](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#run-a-terminal-without-a-browser) to see Bash ask the terminal for its cursor position and verify the reply through a PTY.
+```js
+pty.onData((data) => terminal.write(data));
+terminal.onReply((bytes) => pty.write(bytes)); // answers to the program, such as where the cursor is
+terminal.onEvent((event) => console.log(event)); // a new title, a bell, a finished command
+pty.write(terminal.encode(parseKey("ctrl+c"))); // encoded for the modes the program set
+```
 
-The package includes WebAssembly and TypeScript declarations. React is optional. No Zig or Ghostty desktop installation is required.
+Finished commands and their exit codes need a shell with [OSC 133 integration](https://ghostty.org/docs/features/shell-integration).
 
-## When every viewer disconnects
+[Headless guide](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) · [Run it against real Bash](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#run-a-terminal-without-a-browser)
 
-An agent starts a debugger. You open it in a browser, inspect the stack, hit **continue** and close the tab. When the next breakpoint hits, a new terminal can join the same process. Your app keeps the PTY and process alive. Ghostty maintains the screen and answers the program even with zero viewers.
+## Put a terminal on a page
 
-[Try the handoff](https://gkoreli.github.io/ghostty-vt-js/#sessions) · [Watch the session recording](https://raw.githubusercontent.com/gkoreli/ghostty-vt-js/main/docs/media/terminal-demo.mp4) · [Run with a real PTY](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#run-a-terminal-without-a-browser)
+[![10,000 styled lines, smooth bidirectional scrolling, animated true color, Unicode and synchronized redraws with measured browser FPS and render CPU p95](https://raw.githubusercontent.com/gkoreli/ghostty-vt-js/main/docs/media/renderer-demo.gif)](https://gkoreli.github.io/ghostty-vt-js/showcase.html)
 
-The [demo reporter](https://github.com/gkoreli/ghostty-vt-js/blob/main/scripts/capture-handoff.ts) runs real Bun tests and asks for the cursor position between test files. The browser replays the PTY output, computes the answer live and restores the final screen into a new viewer.
+This is a recording from September 2026, before version 1.9, and the GIF plays at 20 fps. [Run the current version on your own display](https://gkoreli.github.io/ghostty-vt-js/) to see how it moves there. [What the numbers in it mean](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/media/README.md)
 
-Create a `TerminalSessionHost` for each running PTY and pass its output to `host.ingest()`. Forward browser frames to `host.handle()`. When a viewer leaves, call `host.detach(client)` and keep the host and process if someone will reconnect.
+- **Keyboard and mouse.** Ghostty encodes both by the program's modes, including the kitty keyboard protocol. Hold Shift to select text while a program has the mouse.
+- **Text.** Emoji and combined characters keep Ghostty's widths. Ligatures, input methods (IME) and Option as Meta on macOS work.
+- **Navigation.** Smooth wheel and trackpad scrolling, touch gestures, search and selection. With shell integration, jump between prompts.
+- **Consent.** A program can't write to the clipboard, and a paste can't run commands by itself, unless your page allows it. The page can keep a strict `style-src 'self'` policy.
 
-The React component negotiates the grid and asks for a Ghostty snapshot. A matching engine can restore hidden state such as a saved cursor or an unfinished escape sequence. Other clients can receive a VT replay. Your application controls process lifetime, permissions and session lookup.
+[Browser quickstart](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) · [Canvas only](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#omit-webgl-when-canvas-2d-is-the-only-backend) · [Move a simple xterm.js embed](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#migrating-a-standalone-xtermjs-embed)
 
-[Wire up a PTY and React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) · [Explore the protocol](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/src/protocol/index.ts)
+## Let people join and leave
+
+An agent starts a debugger. You open it in a browser, inspect the stack, hit **continue** and close the tab. When the next breakpoint hits, you open it again and see the current screen. Your application keeps the process running. The session host keeps the screen and answers the program while nobody watches.
+
+- **Joining.** A viewer on the same engine version gets a Ghostty snapshot, which is complete even in the middle of an escape sequence. Any other viewer gets a replay: the screen, its history, modes and cursor as escape sequences. [What a replay leaves out](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#show-it-somewhere-else)
+- **Size.** Every viewer proposes a size and the host decides, by rules like tmux's.
+- **Watching.** Read-only viewers can't type or change the size.
+
+[Try the handoff](https://gkoreli.github.io/ghostty-vt-js/#sessions) · [Set up a host and React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) · [Protocol](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/src/protocol/index.ts)
 
 ## Find the last failed command
 
@@ -87,19 +93,58 @@ The index keeps no output. Its `output.kind` is `"unavailable"` because a shell 
 
 Use a fresh epoch every time. The IDs are local to one observation and do not travel in a terminal snapshot. A reset, a successful snapshot restore, a session replay, `commands.dispose()` or terminal disposal clears the index. Start a new observation after a gap. Shells without OSC 133 produce no records.
 
-## What you get
+## The numbers
 
-- **Keyboard and mouse.** Ghostty encodes keys using the terminal's active modes, including the kitty keyboard protocol. Shift selects text locally unless a mouse-aware program explicitly requests shifted events.
-- **Text and editing.** Grapheme widths, programming ligatures, IME composition at the cursor and Option as Meta on macOS. Buffer reads preserve empty columns and combining marks.
-- **Navigation.** Pixel-precise wheel and trackpad scrolling, touch gestures, search and selection. With OSC 133 shell integration, jump between prompts and receive command completion events with exit codes.
-- **Sessions.** The host keeps output and resizes in order. Updated clients let the host answer terminal queries once. Set `limitLegacyInteractiveClients: true` during a rolling upgrade to prevent two older clients from both answering. [Compatibility with older clients](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions)
-- **Rendering.** WebGL2 uses a glyph atlas and instanced drawing. In `auto` mode the terminal can fall back to Canvas 2D if the browser reclaims its context.
-- **Application control.** Clipboard writes, potentially unsafe pastes and title reads require consent. The terminal supports a strict `style-src 'self'` policy.
+Version 1.12.0 parsed the same 8 MiB of output **1.7 to 6.7 times as fast as `@xterm/headless` 6.0.0 on Node** and **1.5 to 5.2 times as fast on Bun**, depending on what the output contains.
 
-WebGL2 accelerates browser rendering, with a Canvas 2D fallback. Servers can use Node.js 22+ or Bun 1.4.2+. React 18+ is optional.
+| Node 24.22.2 on an Apple M5, median | ghostty-vt-js | `@xterm/headless` 6.0.0 |
+|---|---:|---:|
+| Plain build log | 8.3 ms | 56.2 ms |
+| A color per word | 43.1 ms | 72.0 ms |
+| CJK and combining marks | 26.2 ms | 51.5 ms |
+| Full-screen redraws | 28.9 ms | 52.9 ms |
 
-The browser terminal currently lacks a screen-reader mode, clipboard reads and kitty inline graphics. See [scope and compatibility](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#scope-and-compatibility).
+This is parsing alone. It says nothing about drawing or about the delay between a key press and the screen, which we have not measured.
 
-[Comparison](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md) · [Performance](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md) · [Architecture](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/architecture.md) · [Development](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/development.md) · [License and attribution](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/THIRD_PARTY_NOTICES.md)
+A new viewer of a 200×50 screen without history was ready in 0.16 ms, not counting the network or drawing.
 
-MIT. Built on Ghostty; inspired by and partly derived from Coder's ghostty-web, with xterm.js write-queue attribution preserved. Unofficial; not affiliated with or endorsed by Ghostty.
+| What you load | Minified | Compressed (gzip) |
+|---|---:|---:|
+| `/headless` | 121 kB | 35 kB |
+| The browser terminal | 260 kB | 75 kB |
+| The WebAssembly module, for both | 875 kB | 314 kB |
+
+[Method, raw data and other machines](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md#the-numbers)
+
+## How it compares
+
+Checked on December 22, 2026.
+
+| | ghostty-vt-js | coder/ghostty-web | xterm.js |
+|---|---|---|---|
+| Engine | Ghostty's signed libghostty-vt 1.1.0 | The same module since December 18, on `main` and in the `next` builds. Version 0.4.0, npm's `latest`, has a patched Ghostty build from December 2025 | Its own, in TypeScript |
+| Drawing | WebGL2, with Canvas 2D as a fallback | Canvas 2D | DOM, with WebGL2 as an addon |
+| Without a browser | `/headless`: data, events, replies, input, snapshots and replays | No documented entry point | `@xterm/headless`, and an addon that serializes the screen |
+| Shared sessions | A host, a protocol and a React component | A demo server | An addon that connects a socket. The rest is yours |
+| API | Its own. An `/xterm` adapter covers simple embeds | xterm.js's: change the import | The original, with many addons |
+| Screen readers | No | No documented mode | Yes |
+
+**Choose xterm.js** if you need screen readers or its addons. **Choose ghostty-web** if you want Ghostty's engine behind the xterm.js API you already use. **Choose this** if you need the terminal in code or on a server, shared sessions, or WebGL2 with Ghostty's engine.
+
+[Full comparison and sources](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md) · [xterm.js issues that don't occur here](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md#open-xtermjs-issues-that-dont-occur-here)
+
+## Know the limits
+
+- **No screen-reader mode.** The browser terminal's text is drawn, not readable by assistive software.
+- **No inline images and no clipboard reads.** The images are missing from every WebAssembly build of Ghostty's engine.
+- **Touch is untested on real phones.** The gestures were built and checked in desktop Chromium.
+- **A slow viewer can end up with a wrong screen.** The host doesn't slow the program down or notice that output was lost. Some WebSocket servers drop messages when a viewer falls behind. Close the socket when a send fails, so that the viewer reconnects and gets the current screen.
+- **The headless terminal can't wait or search yet.** Waiting for text to appear, search and selection without a browser are [still open](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/adr/033-headless-terminal-primitives.md#amendment-2026-12-22-the-terminal-as-built).
+
+You need Node.js 22+ or Bun 1.4.2+ on a server, a browser with WebAssembly and Canvas on a page, and React 18+ for the React component. [Compatibility](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#scope-and-compatibility)
+
+[Architecture](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/architecture.md) · [Changelog](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/CHANGELOG.md) · [Development](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/development.md) · [Security](https://github.com/gkoreli/ghostty-vt-js/blob/main/SECURITY.md)
+
+MIT. [Coder's ghostty-web](https://github.com/coder/ghostty-web) inspired this project and parts of the browser code come from it. The write queue is ported from xterm.js. [License and attribution](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/THIRD_PARTY_NOTICES.md)
+
+Unofficial community project. Not affiliated with or endorsed by Ghostty.

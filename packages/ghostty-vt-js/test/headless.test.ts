@@ -336,6 +336,21 @@ test("reset starts over, also in the middle of a sequence", () => {
   expect(events).toEqual([{ type: "title", title: "title" }, { type: "title", title: "title" }]);
 });
 
+// docs/comparison.md lists these as open in xterm.js and absent here.
+test("what xterm.js has open issues for: RIS, reports at the last column, the cursor's style, huge counts", () => {
+  const terminal = make({ columns: 5 });
+  const { replies } = listen(terminal);
+  terminal.write("\x1b[?25l\x1b[20h\x1bca\nb"); // #6302: RIS shows the cursor and ends line feed/new line mode
+  expect(terminal.screen().cursor?.visible).toBe(true);
+  expect(lines(terminal).slice(0, 2)).toEqual(["a", " b"]);
+  terminal.write("\x1b[Habcde\x1b[6n"); // #6304: the last column, not the one after it
+  terminal.write("\x1b[5 q\x1bP$q q\x1b\\"); // #6305: the style the program set
+  expect(replies).toEqual(["\x1b[1;5R", "\x1bP1$r5 q\x1b\\"]);
+  const start = performance.now();
+  for (const command of "TSLM") terminal.write(`\x1b[2147483647${command}`); // #6317
+  expect(performance.now() - start).toBeLessThan(1000);
+});
+
 test("resize wraps the text anew and tells a program that asked", () => {
   const terminal = make({ columns: 5 });
   const { replies } = listen(terminal);
