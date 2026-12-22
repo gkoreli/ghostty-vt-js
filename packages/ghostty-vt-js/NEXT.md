@@ -1,9 +1,9 @@
 # NEXT — ghostty-vt work queue
 
 Written 2026-07-24 at the end of the effects/extraction session. Prioritized;
-each item has its entry points. Context: the capability map in
-[src/browser-terminal/AGENTS.md](./src/browser-terminal/AGENTS.md) is the
-source of truth for what's wired vs not.
+each item has its entry points. Context: the
+[capability map](../../docs/capabilities.md) is the source of truth for what's
+wired vs not.
 
 ## Next up (2026-12-11), in this order
 

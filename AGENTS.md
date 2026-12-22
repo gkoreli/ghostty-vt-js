@@ -1,13 +1,9 @@
 # ghostty-vt-js contributor guidance
 
-## Scope
-
 This Bun monorepo publishes two independent npm packages:
 
-- `@gkoreli/ghostty-vt-js`: reusable `libghostty-vt` runtime and integrations;
-- `@gkoreli/ghostty-mcp`: macOS AppleScript CLI and MCP adapter.
-
-Do not move application authentication, authorization, process policy, or product UI into the VT package.
+- `@gkoreli/ghostty-vt-js`: the reusable `libghostty-vt` runtime and its integrations. Keep application authentication, authorization, process selection, retention policy and product UI out of it.
+- `@gkoreli/ghostty-mcp`: a thin macOS AppleScript CLI and MCP adapter. Reusable terminal behavior belongs in the VT package.
 
 ## Keep the native API uncompromised
 
@@ -23,20 +19,25 @@ library and public software only. Name no employer's internal systems, no privat
 the library, no messages between agent sessions and no paths from a contributor's machine. A fix found in a private
 project is described by what the library did wrong, with a public reproduction.
 
-## Toolchain
+## Commands
 
-- Bun 1.4.5 owns installation, workspaces, scripts, and `bun.lock`.
-- Mise pins Bun and minisign and exposes repository commands. No Zig: the engine is libghostty-vt's signed release module (ADR-029).
-- Do not use npm, pnpm, or Yarn to mutate dependencies or generate lockfiles.
+Bun, at the version pinned in `.mise.toml`, owns installation, workspaces, scripts and `bun.lock`. Do not use npm, pnpm or Yarn to change dependencies or generate lockfiles.
 
-## Validation
+- Before finishing: `mise run check` (build, type checking, package tests and CLI smoke tests).
+- One package: `bun --filter './packages/ghostty-mcp' test`, or `build` or `typecheck`.
+- One test file: `bun test packages/ghostty-vt-js/test/wheel.test.ts`
+- Rendering, frame scheduling or DOM wiring: also `bun scripts/check-scrollback.mjs`, as CI does. It needs Playwright's Chromium, or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` set to an installed Chrome.
+- `mise run demo` is for looking at a browser change. It is a server that does not exit, not a check.
 
-Run `mise run check` for TypeScript build, type checking, package tests, and CLI smoke tests. Run `mise run demo` for browser changes. Change the engine only through `mise run wasm:update`.
+## Gotchas
 
-## Upstream changes
+- `vendor/ghostty` may be empty. Before reading its headers or documentation, or changing the ABI, run `git submodule update --init --depth 1 vendor/ghostty`. Without it, the test that compares `src/wasm/abi.ts` with the headers is skipped, not failed.
+- Pushing a changed `version` in `packages/*/package.json` to `main` publishes that package to npm. Change a version only when asked to release; see [releasing](docs/releasing.md).
 
-The engine is a libghostty-vt release: `packages/ghostty-vt-js/wasm/ghostty-vt.wasm` is the release's signed `ghostty-vt-X.Y.Z-small.wasm`, `wasm/release.json` records which, and `vendor/ghostty` is pinned to its `vt-X.Y.Z` tag for the headers, examples and documentation. Use `mise run wasm:update` (the latest stable release, or `-- X.Y.Z`); it verifies the signatures, moves the pin and regenerates `src/wasm/abi.ts`. Read the header commits it lists and the release notes, update wrappers and tests, and commit the module, the record, the pin and the generated ABI together. Never edit `abi.ts` by hand, and never commit a module that is not a release's.
+## The engine
+
+The engine is Ghostty's own signed libghostty-vt release, so nothing here builds it. Change it only by following [the upgrade steps](docs/development.md#upgrade-libghostty-vt). Never edit the generated `src/wasm/abi.ts` by hand, and never commit a module that is not a release's.
 
 ## Licensing
 
-Preserve source-specific attribution headers. Update `THIRD_PARTY_NOTICES.md` when redistributing or deriving from another project. Do not imply endorsement by the Ghostty project.
+Preserve source-specific attribution headers, such as those on files derived from Coder's `ghostty-web` and from xterm.js. Update the root and package `THIRD_PARTY_NOTICES.md` when redistributing or deriving from another project, or when provenance changes. Do not imply endorsement by the Ghostty project.
