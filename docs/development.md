@@ -29,12 +29,25 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 | `mise run demo:record` | Record the renderer, four workloads and live performance counters. See [prerequisites](media/README.md) |
 | `mise run demo:record-session` | Record the session demo. See [prerequisites](media/README.md) |
 | `mise run pages:build` | Build the landing page, playground and renderer showcase into `dist/pages` |
-| `mise run wasm:update` | Move to the latest stable libghostty-vt release (or `-- X.Y.Z`): download and verify its signed module, move `vendor/ghostty` to its tag, regenerate `src/wasm/abi.ts` |
+| `mise run wasm:update` | Move to a libghostty-vt release: see [the upgrade steps](#upgrade-libghostty-vt) |
 | `bun scripts/update-wasm.ts --check` (in `packages/ghostty-vt-js`) | Compare `wasm/release.json` with the newest stable release. The weekly **libghostty-vt release watch** workflow runs it and opens an issue when a newer one is out |
 
-An upgrade commits the module, `wasm/release.json`, the submodule pin and the generated ABI together, with the wrappers and tests the header diff calls for. CI validates both packages; stable version changes on `main` use npm Trusted Publishing. See [releasing](releasing.md), [ADR-029](adr/029-track-libghostty-vt-stable-releases.md) and the [ADR index](adr/README.md).
+CI validates both packages; stable version changes on `main` use npm Trusted Publishing. See [releasing](releasing.md) and the [ADR index](adr/README.md).
 
-For native search and resize failures, see the [libghostty-vt 1.1.0 reports and standalone reproducer](upstream/libghostty-vt-1.1.0/README.md). Run the affected cases against the candidate module when upgrading.
+## Upgrade libghostty-vt
+
+The engine is the signed module of a libghostty-vt release ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md)). In `packages/ghostty-vt-js`, `wasm/ghostty-vt.wasm` is the release's `ghostty-vt-X.Y.Z-small.wasm` and `wasm/release.json` records which one. `vendor/ghostty` is pinned to the release's `vt-X.Y.Z` tag for the headers, examples and documentation.
+
+Within 1.x, a minor release only adds functions, types, enum values and sized-struct fields. A new major version is a migration with its own ADR.
+
+1. Run `mise run wasm:update` for the latest stable release, or `mise run wasm:update -- X.Y.Z`. It verifies both minisign signatures and the checksum, writes the module and its record, moves `vendor/ghostty` to the tag and regenerates `src/wasm/abi.ts`.
+2. Read the header commits it lists, the `abi.ts` diff and `vendor/ghostty/dist/doxygen/pages/release-notes.md`.
+3. Update wrappers and tests for anything that changed. Use what the release adds where it makes a wrapper simpler or faster. Update the [capability map](capabilities.md).
+4. Run the affected cases of the [libghostty-vt 1.1.0 search and resize reports](upstream/libghostty-vt-1.1.0/README.md) against the new module.
+5. Run `mise run check`, which includes `test/release.test.mts`, and look at the browser demo with `mise run demo`.
+6. Add a CHANGELOG entry that names the release. Commit the module, `wasm/release.json`, the submodule pin and the generated ABI together.
+
+Never edit `src/wasm/abi.ts` by hand, and never commit a module that is not a release's.
 
 ## CI runners
 

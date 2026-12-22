@@ -1,56 +1,26 @@
 # @gkoreli/ghostty-vt-js maintainer guidance
 
-## Responsibility
+[Architecture](../../docs/architecture.md) explains the design. These are the rules that break something when ignored. The browser terminal has [more of its own](src/browser-terminal/AGENTS.md).
 
-This package owns the reusable Ghostty VT runtime:
+## Where behavior is defined
 
-- direct declarations and wrappers for the canonical `libghostty-vt` C ABI;
-- the WebAssembly kernel (`src/wasm/`): loading and checking the release module, allocation, handles, results, and the generated ABI;
-- headless terminal state and formatting;
-- browser input, rendering, selection, links, scrolling, and effects;
-- geometry, session protocol, PTY host, React adapter, and themes.
+Ghostty defines it, at the release `wasm/release.json` names. Look in this order: its documentation (`vendor/ghostty/dist/doxygen/pages/`), the C header (`vendor/ghostty/include/ghostty/vt/`), the official example (`vendor/ghostty/example/`), then the protocol specification.
 
-It does not own process selection, authentication, authorization, retention policy, or product UI.
+The [capability map](../../docs/capabilities.md) gives each capability's header, example, specification and status. Read its row before wiring or changing a capability, and update the row in the same change.
 
-## Source of truth
+## Engine callbacks and WASM memory
 
-`vendor/ghostty/include/ghostty/vt`, Ghostty's official examples (`example/wasm-vt`) and its libghostty-vt documentation (`dist/doxygen/pages/`: `stability.md`, `conventions.md`, `sized-structs.md`, `memory.md`, `features.md`, `release-notes.md`) define behavior, at the `vt-X.Y.Z` tag `wasm/release.json` names. The C ABI is stable within 1.x: a minor release only adds functions, types, enum values and sized-struct fields.
+The full contracts are in the headers of `src/browser-terminal/vt/effects.ts` and `src/wasm/fn-table.ts`.
 
-The engine is that release's own signed module (docs/adr/029). For an upstream update:
+- Effects such as replies, the bell and title changes arrive through callbacks. Do not poll for state that has a callback, and do not scan the input bytes for it: a BEL also ends an OSC sequence. Mouse tracking mode has no callback, so read it through its getter.
+- Callbacks run inside `ghostty_terminal_vt_write`. Keep them cheap, send data outward, and never write to the same terminal from one.
+- Callback arguments are borrowed: copy them before dispatching. Build memory views again after any call that can grow WASM memory, since growth detaches the buffer.
+- A callback's WASM signature must match the C typedef exactly. A mismatch traps during a later write, not at install.
+- Dispose a terminal's effects before freeing it, and install them again on its replacement. Releasing a table slot that a live terminal still uses traps on the next matching sequence.
+- Install callbacks through `fn-table.ts`. It does not need `WebAssembly.Function`, which engines do not all ship.
 
-1. Run `mise run wasm:update` from the repository root (the latest stable release, or `-- X.Y.Z`). It verifies both minisign signatures and the checksum, writes `wasm/ghostty-vt.wasm` and `wasm/release.json`, moves `vendor/ghostty` to the tag and regenerates `src/wasm/abi.ts`.
-2. Read the header commits it lists, the `abi.ts` diff and `release-notes.md`.
-3. Use what the release adds where it makes a wrapper simpler or faster; update wrappers and tests for anything changed.
-4. Run `mise run check` (it includes `test/release.test.mts`) and the browser demo.
-5. Commit the module, the record, the pin and the generated ABI in one change.
+## Sessions
 
-`src/wasm/abi.ts` is generated: never edit it by hand. A new major version is a migration with its own ADR.
-
-## Invariants
-
-- Effect callbacks copy borrowed WASM bytes before dispatch and never re-enter the parser.
-- All inbound terminal output uses the write queue.
-- Query responses travel outward to the PTY.
-- Render readers share one `beginFrame()`/`endFrame()` snapshot.
-- Memory views are reacquired after calls that can grow WASM memory.
-- One object owns cell metrics, grid decisions, and canvas placement for each terminal.
-- The canvas cannot participate in the measured host's layout flow.
-- A session host is the only writer of PTY size; clients propose geometry.
-- Replay is a self-contained screen reconstruction, never an arbitrary byte suffix.
-
-Detailed browser invariants and the capability matrix live in `src/browser-terminal/AGENTS.md`. Rationale lives in `../../docs/architecture.md`.
-
-## Commands
-
-Use repository-root mise tasks. Package-specific commands are available through:
-
-```bash
-bun --filter './packages/ghostty-vt-js' build
-bun --filter './packages/ghostty-vt-js' typecheck
-bun --filter './packages/ghostty-vt-js' test
-bun --filter './packages/ghostty-vt-js' demo
-```
-
-## Attribution
-
-Files derived from Coder's `ghostty-web` retain their source headers. `write-buffer.ts` retains its xterm.js attribution. Update the package and repository notices when provenance changes.
+- The session host is the only writer of PTY size. Clients propose geometry.
+- Query replies go out to the PTY, never back into the parser.
+- Replay is a self-contained reconstruction of the screen, never an arbitrary suffix of past bytes.

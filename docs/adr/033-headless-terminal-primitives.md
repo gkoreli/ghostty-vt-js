@@ -51,7 +51,7 @@ As of `main` at `23f3581` (2026-12-04), after ADR-032's six decisions merged:
   a second time (`browser-terminal/ghostty.ts`, `vt/effects.ts`, `vt/mouse.ts`, the key encoder) over the same kernel
   (`src/wasm/`).
 - Who answers a program's queries in a session depends on who is attached. Each interactive browser terminal answers
-  through `onData` (`browser-terminal/AGENTS.md`, rule 3), the React adapter sends what `onData` emits as `input`
+  through `onData` (the package's `AGENTS.md`, Sessions), the React adapter sends what `onData` emits as `input`
   (`react/index.tsx`), and the host writes every interactive client's input to the pty (`server/index.ts`, `mayAct`).
   By that path two interactive clients answer each query twice, and a session with no client, such as one an agent
   runs, never answers: a program that waits for its answer waits.
@@ -83,7 +83,7 @@ All of these are in the release module and the generated ABI (`src/wasm/abi.ts`)
   rules for keeping them.
 - **Other effects**: progress (OSC 9;4), desktop notifications (OSC 9 and 777, and kitty's protocol), the title, the
   working directory, the bell, clipboard writes and reads, and size and color-scheme queries. The browser terminal
-  wires some of them (`browser-terminal/AGENTS.md`, capability map).
+  wires some of them (`docs/capabilities.md`).
 - **Snapshots**: `ghostty_snapshot_encode*` and the decoder, the whole terminal state, restorable by the same engine
   version (ADR-032, decision 4 and judgment call 8).
 - **Key, mouse, focus and paste encoders**, search, selection, the formatter, and row reads in one call
@@ -139,9 +139,9 @@ it in values.
    Input methods return bytes and never send them. The caller decides where they go; the terminal holds no pty.
 
 4. **Events come from the engine's callbacks**, installed once per terminal handle by the rules in
-   `browser-terminal/AGENTS.md` (rules 1, 4 and 5). Nothing is sniffed from the byte stream. A handler that writes to
+   the package's `AGENTS.md` (Engine callbacks and WASM memory). Nothing is sniffed from the byte stream. A handler that writes to
    the terminal during a callback has its write queued until the current write returns, in order, so the parser is
-   never re-entered (rule 2) and the headless terminal needs no asynchronous queue. Event times come from the `now`
+   never re-entered (the same rules) and the headless terminal needs no asynchronous queue. Event times come from the `now`
    option (tenet 6).
 
 5. **Waiting is a value too.** `until(term, condition, { timeout })` resolves when the condition holds, and rejects
@@ -235,4 +235,4 @@ it in values.
 - This repository: ADR-025.1 (the north star; its Levels 1 to 4 become compositions of these primitives), ADR-026
   (effects and modules), ADR-027 (session authority, amended by decision 6), ADR-029 (the release module), ADR-031
   (`ScreenRange`, the engine owns state, paste refusals), ADR-032 (the engine encodes; snapshots between equal
-  versions); `src/browser-terminal/AGENTS.md` (callback rules, capability map); `docs/architecture.md`.
+  versions); the package's `AGENTS.md` (callback rules); `docs/capabilities.md`; `docs/architecture.md`.
