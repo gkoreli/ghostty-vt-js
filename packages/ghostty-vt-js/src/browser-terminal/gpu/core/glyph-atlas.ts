@@ -148,6 +148,12 @@ export class GlyphAtlas {
   private readonly pages: AtlasPage[] = [];
   private readonly pendingUpdates: GlyphAtlasUpdate[] = [];
   private readonly pinnedPages = new Set<number>();
+  /**
+   * Placements of single codepoints by number, null for a permanent miss. Nearly every cell is one, and looking it up
+   * by {@link entries}' key would build a string for it.
+   */
+  private readonly byCodepoint = new Map<number, AtlasGlyph | null>();
+  private exhaustedInFrame = false;
   private clock = 0;
   private inFrame = false;
   private disposed = false;
@@ -184,7 +190,18 @@ export class GlyphAtlas {
       throw new Error('GlyphAtlas.beginFrame() called before endFrame()');
     }
     this.inFrame = true;
+    this.exhaustedInFrame = false;
     this.pinnedPages.clear();
+  }
+
+  /** Keep a page for this frame: instances made for an earlier one still point into it. */
+  pin(page: number): void {
+    this.touch(this.pages[page]);
+  }
+
+  /** Whether a glyph was left out since {@link beginFrame} because every page is in use by this frame. */
+  get exhausted(): boolean {
+    return this.exhaustedInFrame;
   }
 
   endFrame(): void {
@@ -229,7 +246,10 @@ export class GlyphAtlas {
     }
 
     const allocated = this.allocate(packedWidth, packedHeight);
-    if (!allocated) return null;
+    if (!allocated) {
+      this.exhaustedInFrame = true;
+      return null;
+    }
 
     const { page, placement } = allocated;
     const x = placement.x + this.padding;
@@ -266,6 +286,23 @@ export class GlyphAtlas {
     return glyph;
   }
 
+  /** {@link get} for a cell that holds one codepoint. */
+  getCodepoint(codepoint: number, bold: boolean, italic: boolean, cellSpan: number): AtlasGlyph | null {
+    // Codepoints take 21 bits, so the key stays an exact integer for any span.
+    const key = (cellSpan * 4 + (bold ? 1 : 0) + (italic ? 2 : 0)) * 0x200000 + codepoint;
+    const cached = this.byCodepoint.get(key);
+    if (cached === null) return null;
+    if (cached !== undefined) {
+      this.touch(this.pages[cached.page]);
+      return cached;
+    }
+    const request = { text: String.fromCodePoint(codepoint), bold, italic, cellSpan };
+    const glyph = this.get(request);
+    // A glyph that only found no room is not a miss.
+    if (glyph || this.misses.has(glyphKey(request))) this.byCodepoint.set(key, glyph);
+    return glyph;
+  }
+
   /** Return texture updates in insertion order and clear the queue. */
   drainUpdates(): GlyphAtlasUpdate[] {
     const updates = this.pendingUpdates.splice(0);
@@ -279,6 +316,7 @@ export class GlyphAtlas {
   clear(): void {
     if (this.disposed) return;
     this.entries.clear();
+    this.byCodepoint.clear();
     this.misses.clear();
     this.pendingUpdates.length = 0;
     this.pinnedPages.clear();
@@ -292,6 +330,7 @@ export class GlyphAtlas {
     if (this.disposed) return;
     this.disposed = true;
     this.entries.clear();
+    this.byCodepoint.clear();
     this.misses.clear();
     this.pages.length = 0;
     this.pendingUpdates.length = 0;
@@ -369,6 +408,7 @@ export class GlyphAtlas {
 
   private resetPage(page: AtlasPage): void {
     for (const key of page.keys) this.entries.delete(key);
+    for (const [key, glyph] of this.byCodepoint) if (glyph?.page === page.index) this.byCodepoint.delete(key);
     page.keys.clear();
     page.shelves.length = 0;
     page.nextY = 0;

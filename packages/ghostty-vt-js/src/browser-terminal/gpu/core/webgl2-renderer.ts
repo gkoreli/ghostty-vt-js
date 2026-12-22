@@ -12,12 +12,14 @@ import { CanvasGlyphRasterizer } from './canvas-glyph-rasterizer.ts';
 import { ContextLossWatchdog } from './context-loss-watchdog.ts';
 import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
 import { GlyphAtlas, type GlyphAtlasUpdate } from './glyph-atlas.ts';
+import { GLYPH_WORDS, InstanceList, RECT_WORDS, RowInstances } from './instances.ts';
 import { emitProceduralShape } from './procedural-shapes.ts';
 import { scrollbarShape } from '../../../domain/scrollbar.ts';
+import { rangeColumns } from '../../../domain/screen-range.ts';
 import { ligatureRanges, type LigatureCell, type LigatureRange, type LigatureSequences } from '../../../domain/ligatures.ts';
 
-const GLYPH_STRIDE = 40;
-const RECT_STRIDE = 20;
+const GLYPH_STRIDE = GLYPH_WORDS * 4;
+const RECT_STRIDE = RECT_WORDS * 4;
 const MINIMUM_CONTRAST_RATIO = 1.5;
 const LINK_COLOR = packRgba(74, 144, 226);
 export const WEBGL2_CONTEXT_LOSS_TIMEOUT_MS = 10_000;
@@ -54,12 +56,18 @@ export interface GpuRenderView {
   ligatures?: LigatureSequences;
 }
 
+/**
+ * What changed since the last frame, beyond the frame's own dirty rows: `view` when only what lies over the cells may
+ * have (the cursor, the selection, a hovered link, the scrollbar), `all` when any row may show other cells.
+ */
+export type GpuRedraw = 'damage' | 'view' | 'all';
+
 /** How a cell is painted: its colors after inverse, selection, the cursor and the contrast floor. */
 interface CellPaint {
   foreground: number;
   background: number;
-  selected: boolean;
-  blockCursor: boolean;
+  /** Selected, or under the block cursor: painted whatever its color. */
+  covered: boolean;
 }
 
 const NO_RANGES: readonly LigatureRange[] = [];
@@ -86,14 +94,6 @@ export const WEBGL2_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
   premultipliedAlpha: true,
   preserveDrawingBuffer: false,
 };
-
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  color: number;
-}
 
 export interface DeviceCellRect {
   x: number;
@@ -127,31 +127,19 @@ export function deviceCellRect(
   };
 }
 
-interface Glyph {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  u0: number;
-  v0: number;
-  u1: number;
-  v1: number;
-  color: number;
-  meta: number;
-}
-
 class DoubleStaging {
-  private buffers = [new ArrayBuffer(4096), new ArrayBuffer(4096)];
+  private buffers = [new Uint32Array(1024), new Uint32Array(1024)];
   private index = 0;
 
-  next(bytes: number): DataView {
+  /** At least `words` long. The caller uploads what it wrote. */
+  next(words: number): Uint32Array<ArrayBuffer> {
     this.index ^= 1;
-    if (this.buffers[this.index].byteLength < bytes) {
-      let capacity = this.buffers[this.index].byteLength;
-      while (capacity < bytes) capacity *= 2;
-      this.buffers[this.index] = new ArrayBuffer(capacity);
+    if (this.buffers[this.index].length < words) {
+      let capacity = this.buffers[this.index].length;
+      while (capacity < words) capacity *= 2;
+      this.buffers[this.index] = new Uint32Array(capacity);
     }
-    return new DataView(this.buffers[this.index], 0, bytes);
+    return this.buffers[this.index];
   }
 }
 
@@ -190,13 +178,14 @@ function createProgram(
   return program;
 }
 
+/** sRGB's transfer function for each of a channel's 256 values. */
+const LINEAR = Float64Array.from({ length: 256 }, (_, channel) => {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+});
+
 function relativeLuminance(color: number): number {
-  const [r, g, b] = unpackRgba(color);
-  const linear = (channel: number): number => {
-    const value = channel / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return 0.2126 * LINEAR[color & 0xff] + 0.7152 * LINEAR[(color >>> 8) & 0xff] + 0.0722 * LINEAR[(color >>> 16) & 0xff];
 }
 
 function contrastRatio(a: number, b: number): number {
@@ -240,8 +229,28 @@ export class WebGl2RendererCore {
   private glyphVao?: WebGLVertexArrayObject;
   private rectBuffer?: WebGLBuffer;
   private glyphBuffer?: WebGLBuffer;
+  private rectSurface: WebGLUniformLocation | null = null;
+  private glyphSurface: WebGLUniformLocation | null = null;
+  private glyphTexture: WebGLUniformLocation | null = null;
   private readonly rectStaging = new DoubleStaging();
   private readonly glyphStaging = new DoubleStaging();
+
+  /** Each row's instances, reused from frame to frame while the row shows the same. */
+  private readonly rows: RowInstances[] = [];
+  private readonly cursorShape = new InstanceList();
+  private readonly surface = new InstanceList();
+  private backgroundPass: readonly InstanceList[] = [];
+  private glyphPass: readonly InstanceList[] = [];
+  private foregroundPass: readonly InstanceList[] = [];
+  private readonly surfacePass: readonly InstanceList[] = [this.surface];
+  /** The rows to rebuild, reused by {@link buildRows}. */
+  private readonly stale: number[] = [];
+  /** Where columns and rows start in device pixels, and where the last one ends. */
+  private columnEdges: readonly number[] = [];
+  private rowEdges: readonly number[] = [];
+  private builtColumns = -1;
+  private builtAppearance: readonly number[] = [];
+  private builtLigatures: LigatureSequences | undefined;
 
   private contextLost = false;
   private restorationFailed = false;
@@ -356,182 +365,25 @@ export class WebGl2RendererCore {
     return this.contextAvailable && !this.restoreNeedsFrame && !frame.fullRedraw && !frame.dirtyRows.some(Boolean);
   }
 
-  render(frame: GpuFrame, view: GpuRenderView, force: boolean = false): boolean {
+  /** Draw the frame. False when the last image still stands, or there is no context to draw with. */
+  render(frame: GpuFrame, view: GpuRenderView, redraw: GpuRedraw = 'damage'): boolean {
     this.assertLive();
     if (this.contextLost) return false;
     if (this.restorationFailed && !this.restoreResources()) return false;
-    if (!force && this.canReuseFrame(frame)) {
+    if (redraw === 'damage' && this.canReuseFrame(frame)) {
       return false;
     }
 
-    const backgroundRects: Rect[] = [];
-    const foregroundRects: Rect[] = [];
-    const surfaceRects: Rect[] = [];
-    const glyphs: Glyph[] = [];
-    const g = this.geometry;
-    const dpr = g.devicePixelRatio;
-    const cellWidth = g.cellWidth * dpr;
-    const cellHeight = g.cellHeight * dpr;
-    const baseline = g.baseline * dpr;
-    const deviceOriginX = g.gridOriginX * dpr;
-    const deviceOriginY = g.gridOriginY * dpr;
-    const originX = Math.round(deviceOriginX);
-    const originY = Math.round(deviceOriginY);
-    const cursor =
-      view.viewportY === 0 && view.cursorVisible && frame.cursor.visible ? frame.cursor : null;
-
-    // A ligature never holds the cursor's cell (ADR-036), whether or not a blink hides the cursor this frame.
-    const joinCursor = view.viewportY === 0 && frame.cursor.visible ? frame.cursor : null;
-
-    this.atlas.beginFrame();
-    try {
-      for (let row = 0; row < frame.rows; row++) {
-        const ranges = this.rowLigatures(frame, view, cursor, row, joinCursor?.y === row ? joinCursor.x : null);
-        let nextRange = 0;
-        for (let col = 0; col < frame.cols; col++) {
-          const index = row * frame.cols + col;
-          const span = frame.widths[index];
-          if (span === 0) continue;
-
-          const style = frame.styles[index];
-          const { foreground, background, selected, blockCursor } = this.paintOf(frame, view, cursor, col, row, this.paint);
-
-          // The glyph: the cell's own, or a joined range's at its first cell and none at the others.
-          let glyphText: string | null = frame.cellText(index);
-          let glyphSpan: number = span;
-          const range = ranges[nextRange];
-          if (range !== undefined && col >= range[0]) {
-            if (col === range[0]) {
-              glyphText = '';
-              for (let joined = range[0]; joined < range[1]; joined++) glyphText += frame.cellText(row * frame.cols + joined);
-              glyphSpan = range[1] - range[0];
-            } else {
-              glyphText = null;
-            }
-            if (col === range[1] - 1) nextRange++;
-          }
-
-          const cell = deviceCellRect(
-            deviceOriginX,
-            deviceOriginY,
-            cellWidth,
-            cellHeight,
-            col,
-            row,
-            span,
-          );
-          const { x, y, width, height } = cell;
-          if (background !== frame.defaultBackground || selected || blockCursor) {
-            backgroundRects.push({ ...cell, color: background });
-          }
-
-          const invisible = (style & GpuCellFlags.INVISIBLE) !== 0;
-          if (!invisible && glyphText !== null && frame.codepoints[index] !== 0) {
-            const procedural = glyphSpan === span ? emitProceduralShape(frame.codepoints[index]) : null;
-            if (procedural !== null) {
-              for (const shape of procedural) {
-                foregroundRects.push({
-                  x: Math.round(x + shape.x * width),
-                  y: Math.round(y + shape.y * height),
-                  width: Math.max(1, Math.round(shape.width * width)),
-                  height: Math.max(1, Math.round(shape.height * height)),
-                  color: foreground,
-                });
-              }
-            } else {
-              const atlasGlyph = this.atlas.get({
-                text: glyphText,
-                bold: (style & GpuCellFlags.BOLD) !== 0,
-                italic: (style & GpuCellFlags.ITALIC) !== 0,
-                cellSpan: glyphSpan,
-              });
-              if (atlasGlyph) {
-                glyphs.push({
-                  x: x + atlasGlyph.offsetX,
-                  y: y + atlasGlyph.offsetY,
-                  width: atlasGlyph.width,
-                  height: atlasGlyph.height,
-                  u0: atlasGlyph.u0,
-                  v0: atlasGlyph.v0,
-                  u1: atlasGlyph.u1,
-                  v1: atlasGlyph.v1,
-                  color: foreground,
-                  meta: atlasGlyph.page | (atlasGlyph.colored ? 0x10000 : 0),
-                });
-              }
-            }
-          }
-
-          const lineThickness = Math.max(1, Math.round(dpr));
-          if (!invisible && (style & GpuCellFlags.UNDERLINE) !== 0) {
-            foregroundRects.push({
-              x,
-              y: Math.min(y + height - lineThickness, Math.round(y + baseline + 2 * dpr)),
-              width,
-              height: lineThickness,
-              color: foreground,
-            });
-          }
-          if (!invisible && (style & GpuCellFlags.STRIKETHROUGH) !== 0) {
-            foregroundRects.push({
-              x,
-              y: Math.round(y + height / 2),
-              width,
-              height: lineThickness,
-              color: foreground,
-            });
-          }
-          if (
-            !invisible &&
-            (
-              (frame.hyperlinks[index] !== 0 &&
-                view.hoveredHyperlinkId !== 0 &&
-                frame.hyperlinks[index] === view.hoveredHyperlinkId) ||
-              this.inLinkRange(col, row, view.hoveredLinkRange)
-            )
-          ) {
-            foregroundRects.push({
-              x,
-              y: Math.min(y + height - lineThickness, Math.round(y + baseline + 2 * dpr)),
-              width,
-              height: lineThickness,
-              color: LINK_COLOR,
-            });
-          }
-        }
-      }
-    } finally {
-      this.atlas.endFrame();
-    }
-
-    if (cursor && view.cursorStyle !== 'block') {
-      const cell = deviceCellRect(
-        deviceOriginX,
-        deviceOriginY,
-        cellWidth,
-        cellHeight,
-        cursor.x,
-        cursor.y,
-      );
-      const { x, y, width: cursorCellWidth, height: cursorCellHeight } = cell;
-      if (view.cursorStyle === 'underline') {
-        const height = Math.max(2 * dpr, Math.floor(cursorCellHeight * 0.15));
-        foregroundRects.push({
-          x,
-          y: y + cursorCellHeight - height,
-          width: cursorCellWidth,
-          height,
-          color: frame.cursorColor,
-        });
-      } else {
-        const width = Math.max(2 * dpr, Math.floor(cursorCellWidth * 0.15));
-        foregroundRects.push({ x, y, width, height: cursorCellHeight, color: frame.cursorColor });
-      }
-    }
-
-    this.buildScrollbar(surfaceRects, frame, view);
+    this.buildRows(frame, view, redraw === 'all' || this.restoreNeedsFrame || frame.fullRedraw);
+    this.buildCursor(frame, view);
+    this.surface.clear();
+    this.buildScrollbar(this.surface, frame, view);
     this.uploadAtlasUpdates(this.atlas.drainUpdates());
 
+    const g = this.geometry;
+    const dpr = g.devicePixelRatio;
+    const originX = Math.round(g.gridOriginX * dpr);
+    const originY = Math.round(g.gridOriginY * dpr);
     const gl = this.gl;
     const [r, green, b] = unpackRgba(frame.defaultBackground);
     gl.disable(gl.SCISSOR_TEST);
@@ -546,14 +398,216 @@ export class WebGl2RendererCore {
     const scissorHeight = gridBottom - originY;
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(scissorX, scissorY, scissorWidth, scissorHeight);
-    this.drawRects(backgroundRects);
-    this.drawGlyphs(glyphs);
-    this.drawRects(foregroundRects);
+    this.drawRects(this.backgroundPass);
+    this.drawGlyphs(this.glyphPass);
+    this.drawRects(this.foregroundPass);
     gl.disable(gl.SCISSOR_TEST);
-    this.drawRects(surfaceRects);
+    this.drawRects(this.surfacePass);
 
-    this.restoreNeedsFrame = false;
+    // A glyph that found no room gets another try with the next frame's pages.
+    this.restoreNeedsFrame = this.atlas.exhausted;
     return true;
+  }
+
+  /**
+   * Bring the rows' instances up to date. A row is rebuilt when its cells changed, or what lies over them did: a key
+   * press costs a row, not a screen.
+   */
+  private buildRows(frame: GpuFrame, view: GpuRenderView, all: boolean): void {
+    if (this.rows.length !== frame.rows || this.builtColumns !== frame.cols) {
+      this.resizeRows(frame.rows, frame.cols);
+      all = true;
+    }
+    if (this.appearanceChanged(frame, view)) all = true;
+
+    const cursor = this.shownCursor(frame, view);
+    const blockCursor = view.cursorStyle === 'block' ? cursor : null;
+    // A ligature never holds the cursor's cell (ADR-036), whether or not a blink hides the cursor this frame.
+    const joinCursor = view.viewportY === 0 && frame.cursor.visible ? frame.cursor : null;
+
+    if (!all) {
+      const { stale } = this;
+      stale.length = 0;
+      this.atlas.beginFrame();
+      try {
+        for (let row = 0; row < frame.rows; row++) {
+          const instances = this.rows[row];
+          const selected = rangeColumns(frame.selection, row, frame.cols);
+          if (frame.dirtyRows[row] || !instances.shows(
+            blockCursor?.y === row ? blockCursor.x : -1, joinCursor?.y === row ? joinCursor.x : -1, selected?.[0] ?? -1, selected?.[1] ?? -1,
+          )) stale.push(row);
+          else for (const page of instances.pages) this.atlas.pin(page);
+        }
+        for (const row of stale) this.buildRow(frame, view, row, blockCursor, joinCursor);
+      } finally {
+        this.atlas.endFrame();
+      }
+      // The pages are full of what other rows once showed. Starting over with only what the screen shows makes room.
+      if (!this.atlas.exhausted) return;
+    }
+
+    this.atlas.beginFrame();
+    try {
+      for (let row = 0; row < frame.rows; row++) this.buildRow(frame, view, row, blockCursor, joinCursor);
+    } finally {
+      this.atlas.endFrame();
+    }
+  }
+
+  private buildRow(
+    frame: GpuFrame,
+    view: GpuRenderView,
+    row: number,
+    blockCursor: GpuFrame['cursor'] | null,
+    joinCursor: GpuFrame['cursor'] | null,
+  ): void {
+    const instances = this.rows[row];
+    const selected = rangeColumns(frame.selection, row, frame.cols);
+    const selectedFrom = selected?.[0] ?? -1;
+    const selectedTo = selected?.[1] ?? -1;
+    const cursorColumn = blockCursor?.y === row ? blockCursor.x : -1;
+    const joinColumn = joinCursor?.y === row ? joinCursor.x : -1;
+    instances.restart(cursorColumn, joinColumn, selectedFrom, selectedTo);
+    const { backgrounds, glyphs, foregrounds, pages } = instances;
+    const { paint, columnEdges, geometry: g } = this;
+    const dpr = g.devicePixelRatio;
+    const baseline = g.baseline * dpr;
+    const lineThickness = Math.max(1, Math.round(dpr));
+    const y = this.rowEdges[row];
+    const height = Math.max(1, this.rowEdges[row + 1] - y);
+    const underlineY = Math.min(y + height - lineThickness, Math.round(y + baseline + 2 * dpr));
+
+    const ranges = this.rowLigatures(frame, view, row, cursorColumn, joinColumn, selectedFrom, selectedTo);
+    let nextRange = 0;
+    for (let col = 0; col < frame.cols; col++) {
+      const index = row * frame.cols + col;
+      const span = frame.widths[index];
+      if (span === 0) continue;
+
+      const style = frame.styles[index];
+      const { foreground, background, covered } = this.paintOf(
+        frame, index, col === cursorColumn, col >= selectedFrom && col <= selectedTo, paint,
+      );
+
+      // The glyph: the cell's own, or a joined range's at its first cell and none at the others.
+      let drawsGlyph = true;
+      let joined: string | null = null;
+      let glyphSpan: number = span;
+      const range = ranges[nextRange];
+      if (range !== undefined && col >= range[0]) {
+        if (col === range[0]) {
+          joined = '';
+          for (let at = range[0]; at < range[1]; at++) joined += frame.cellText(row * frame.cols + at);
+          glyphSpan = range[1] - range[0];
+        } else {
+          drawsGlyph = false;
+        }
+        if (col === range[1] - 1) nextRange++;
+      }
+
+      const x = columnEdges[col];
+      const width = Math.max(1, columnEdges[col + span] - x);
+      if (background !== frame.defaultBackground || covered) backgrounds.rect(x, y, width, height, background);
+
+      if ((style & GpuCellFlags.INVISIBLE) !== 0) continue;
+      const codepoint = frame.codepoints[index];
+      if (drawsGlyph && codepoint !== 0) {
+        const procedural = glyphSpan === span ? emitProceduralShape(codepoint) : null;
+        if (procedural !== null) {
+          for (const shape of procedural) {
+            foregrounds.rect(
+              Math.round(x + shape.x * width),
+              Math.round(y + shape.y * height),
+              Math.max(1, Math.round(shape.width * width)),
+              Math.max(1, Math.round(shape.height * height)),
+              foreground,
+            );
+          }
+        } else {
+          const bold = (style & GpuCellFlags.BOLD) !== 0;
+          const italic = (style & GpuCellFlags.ITALIC) !== 0;
+          const glyph = joined === null && frame.graphemeLengths[index] === 0
+            ? this.atlas.getCodepoint(codepoint, bold, italic, glyphSpan)
+            : this.atlas.get({ text: joined ?? frame.cellText(index), bold, italic, cellSpan: glyphSpan });
+          if (glyph) {
+            if (!pages.includes(glyph.page)) pages.push(glyph.page);
+            glyphs.glyph(
+              x + glyph.offsetX, y + glyph.offsetY, glyph.width, glyph.height,
+              glyph.u0, glyph.v0, glyph.u1, glyph.v1,
+              foreground, glyph.page | (glyph.colored ? 0x10000 : 0),
+            );
+          }
+        }
+      }
+
+      if ((style & GpuCellFlags.UNDERLINE) !== 0) foregrounds.rect(x, underlineY, width, lineThickness, foreground);
+      if ((style & GpuCellFlags.STRIKETHROUGH) !== 0) {
+        foregrounds.rect(x, Math.round(y + height / 2), width, lineThickness, foreground);
+      }
+      if (
+        (view.hoveredHyperlinkId !== 0 && frame.hyperlinks[index] === view.hoveredHyperlinkId) ||
+        this.inLinkRange(col, row, view.hoveredLinkRange)
+      ) {
+        foregrounds.rect(x, underlineY, width, lineThickness, LINK_COLOR);
+      }
+    }
+  }
+
+  /** The cursor to draw: none while a blink hides it, or while the view is scrolled back. */
+  private shownCursor(frame: GpuFrame, view: GpuRenderView): GpuFrame['cursor'] | null {
+    return view.viewportY === 0 && view.cursorVisible && frame.cursor.visible ? frame.cursor : null;
+  }
+
+  /** The bar and the underline lie over the cells, and belong to no row. The block is its cell's paint. */
+  private buildCursor(frame: GpuFrame, view: GpuRenderView): void {
+    this.cursorShape.clear();
+    const cursor = this.shownCursor(frame, view);
+    if (!cursor || view.cursorStyle === 'block') return;
+    const g = this.geometry;
+    const dpr = g.devicePixelRatio;
+    const cell = deviceCellRect(
+      g.gridOriginX * dpr, g.gridOriginY * dpr, g.cellWidth * dpr, g.cellHeight * dpr, cursor.x, cursor.y,
+    );
+    if (view.cursorStyle === 'underline') {
+      const height = Math.max(2 * dpr, Math.floor(cell.height * 0.15));
+      this.cursorShape.rect(cell.x, cell.y + cell.height - height, cell.width, height, frame.cursorColor);
+    } else {
+      const width = Math.max(2 * dpr, Math.floor(cell.width * 0.15));
+      this.cursorShape.rect(cell.x, cell.y, width, cell.height, frame.cursorColor);
+    }
+  }
+
+  private resizeRows(rows: number, columns: number): void {
+    while (this.rows.length < rows) this.rows.push(new RowInstances());
+    this.rows.length = rows;
+    this.builtColumns = columns;
+    this.backgroundPass = this.rows.map((row) => row.backgrounds);
+    this.glyphPass = this.rows.map((row) => row.glyphs);
+    this.foregroundPass = [...this.rows.map((row) => row.foregrounds), this.cursorShape];
+  }
+
+  /**
+   * Whether something every row is drawn with changed, and note it. The cells' edges follow the geometry, whose changes
+   * all come with `restoreNeedsFrame`.
+   */
+  private appearanceChanged(frame: GpuFrame, view: GpuRenderView): boolean {
+    if (this.restoreNeedsFrame || this.columnEdges.length !== frame.cols + 2 || this.rowEdges.length !== frame.rows + 1) {
+      const g = this.geometry;
+      const dpr = g.devicePixelRatio;
+      // The equation of `deviceCellRect`: neighbours share an edge. One column more, for a wide cell in the last one.
+      this.columnEdges = Array.from({ length: frame.cols + 2 }, (_, col) => Math.round(g.gridOriginX * dpr + col * (g.cellWidth * dpr)));
+      this.rowEdges = Array.from({ length: frame.rows + 1 }, (_, row) => Math.round(g.gridOriginY * dpr + row * (g.cellHeight * dpr)));
+    }
+    const link = view.hoveredLinkRange;
+    const next = [
+      frame.defaultForeground, frame.defaultBackground, frame.selectionForeground, frame.selectionBackground,
+      frame.cursorColor, frame.cursorAccent, view.hoveredHyperlinkId,
+      link?.startX ?? -1, link?.startY ?? -1, link?.endX ?? -1, link?.endY ?? -1,
+    ];
+    const changed = view.ligatures !== this.builtLigatures || next.some((value, i) => value !== this.builtAppearance[i]);
+    this.builtLigatures = view.ligatures;
+    this.builtAppearance = next;
+    return changed;
   }
 
   clear(color: number): void {
@@ -596,6 +650,9 @@ export class WebGl2RendererCore {
     this.deleteResources();
     this.rectProgram = createProgram(gl, RECT_VERTEX, RECT_FRAGMENT);
     this.glyphProgram = createProgram(gl, GLYPH_VERTEX, GLYPH_FRAGMENT);
+    this.rectSurface = gl.getUniformLocation(this.rectProgram, 'u_surface');
+    this.glyphSurface = gl.getUniformLocation(this.glyphProgram, 'u_surface');
+    this.glyphTexture = gl.getUniformLocation(this.glyphProgram, 'u_atlas');
     this.rectBuffer = gl.createBuffer() ?? undefined;
     this.glyphBuffer = gl.createBuffer() ?? undefined;
     this.rectVao = gl.createVertexArray() ?? undefined;
@@ -718,86 +775,64 @@ export class WebGl2RendererCore {
     }
   }
 
-  private drawRects(rectangles: readonly Rect[]): void {
-    if (rectangles.length === 0) return;
-    const gl = this.gl;
-    const bytes = rectangles.length * RECT_STRIDE;
-    const staging = this.rectStaging.next(bytes);
-    let offset = 0;
-    for (const rectangle of rectangles) {
-      staging.setFloat32(offset, rectangle.x, true);
-      staging.setFloat32(offset + 4, rectangle.y, true);
-      staging.setFloat32(offset + 8, rectangle.width, true);
-      staging.setFloat32(offset + 12, rectangle.height, true);
-      staging.setUint32(offset + 16, rectangle.color, true);
-      offset += RECT_STRIDE;
-    }
+  private drawRects(pass: readonly InstanceList[]): void {
+    const { gl } = this;
+    const count = this.upload(this.rectBuffer!, this.rectStaging, pass) / RECT_WORDS;
+    if (count === 0) return;
     gl.useProgram(this.rectProgram!);
-    gl.uniform2f(
-      gl.getUniformLocation(this.rectProgram!, 'u_surface'),
-      this.geometry.deviceWidth,
-      this.geometry.deviceHeight,
-    );
+    gl.uniform2f(this.rectSurface, this.geometry.deviceWidth, this.geometry.deviceHeight);
     gl.bindVertexArray(this.rectVao!);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.rectBuffer!);
-    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(staging.buffer, staging.byteOffset, bytes), gl.STREAM_DRAW);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, rectangles.length);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
   }
 
-  private drawGlyphs(glyphs: readonly Glyph[]): void {
-    if (glyphs.length === 0) return;
-    const gl = this.gl;
-    const bytes = glyphs.length * GLYPH_STRIDE;
-    const staging = this.glyphStaging.next(bytes);
-    let offset = 0;
-    for (const glyph of glyphs) {
-      staging.setFloat32(offset, glyph.x, true);
-      staging.setFloat32(offset + 4, glyph.y, true);
-      staging.setFloat32(offset + 8, glyph.width, true);
-      staging.setFloat32(offset + 12, glyph.height, true);
-      staging.setFloat32(offset + 16, glyph.u0, true);
-      staging.setFloat32(offset + 20, glyph.v0, true);
-      staging.setFloat32(offset + 24, glyph.u1, true);
-      staging.setFloat32(offset + 28, glyph.v1, true);
-      staging.setUint32(offset + 32, glyph.color, true);
-      staging.setUint32(offset + 36, glyph.meta, true);
-      offset += GLYPH_STRIDE;
-    }
+  private drawGlyphs(pass: readonly InstanceList[]): void {
+    const { gl } = this;
+    const count = this.upload(this.glyphBuffer!, this.glyphStaging, pass) / GLYPH_WORDS;
+    if (count === 0) return;
     gl.useProgram(this.glyphProgram!);
-    gl.uniform2f(
-      gl.getUniformLocation(this.glyphProgram!, 'u_surface'),
-      this.geometry.deviceWidth,
-      this.geometry.deviceHeight,
-    );
+    gl.uniform2f(this.glyphSurface, this.geometry.deviceWidth, this.geometry.deviceHeight);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlasTexture!);
-    gl.uniform1i(gl.getUniformLocation(this.glyphProgram!, 'u_atlas'), 0);
+    gl.uniform1i(this.glyphTexture, 0);
     gl.bindVertexArray(this.glyphVao!);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.glyphBuffer!);
-    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(staging.buffer, staging.byteOffset, bytes), gl.STREAM_DRAW);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, glyphs.length);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
   }
 
-  /**
-   * The overlay scrollbar (`src/domain/scrollbar.ts`), drawn only while it shows: translucent over the cells, which
-   * every frame paints whole, so nothing of it stays once it has faded and it never covers a cell then.
-   */
+  /** Put the lists one after the other into `buffer`, and return how many words they are. */
+  private upload(buffer: WebGLBuffer, staging: DoubleStaging, pass: readonly InstanceList[]): number {
+    let length = 0;
+    for (const list of pass) length += list.length;
+    if (length === 0) return 0;
+    const words = staging.next(length);
+    let at = 0;
+    for (const list of pass) {
+      if (list.length === 0) continue;
+      words.set(list.words.subarray(0, list.length), at);
+      at += list.length;
+    }
+    const { gl } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, words.subarray(0, length), gl.STREAM_DRAW);
+    return length;
+  }
+
   /** Reused by {@link paintOf}: one cell's paint at a time, for drawing and for joining. */
-  private readonly paint: CellPaint = { foreground: 0, background: 0, selected: false, blockCursor: false };
-  private readonly joinPaint: CellPaint = { foreground: 0, background: 0, selected: false, blockCursor: false };
+  private readonly paint: CellPaint = { foreground: 0, background: 0, covered: false };
+  private readonly joinPaint: CellPaint = { foreground: 0, background: 0, covered: false };
   /** A row's cells as the joiner sees them, reused from row to row. */
   private readonly ligatureCells: Array<{ text: string; style: number }> = [];
+  /** The last pair of colors and what the contrast floor made of it: neighbours mostly share one. */
+  private readonly contrast = { foreground: -1, background: -1, readable: 0 };
 
   /** A cell's paint, written into `out`: the one rule for its colors, for drawing and for joining alike. */
-  private paintOf(frame: GpuFrame, view: GpuRenderView, cursor: GpuFrame['cursor'] | null, col: number, row: number, out: CellPaint): CellPaint {
-    const index = row * frame.cols + col;
+  private paintOf(frame: GpuFrame, index: number, blockCursor: boolean, selected: boolean, out: CellPaint): CellPaint {
     const style = frame.styles[index];
-    const selected = frame.isSelected(col, row);
-    const blockCursor = cursor !== null && view.cursorStyle === 'block' && cursor.x === col && cursor.y === row;
     let foreground = frame.foregrounds[index];
     let background = frame.backgrounds[index];
     if ((style & GpuCellFlags.INVERSE) !== 0) {
-      [foreground, background] = [background, foreground];
+      const own = foreground;
+      foreground = background;
+      background = own;
     }
     if (selected) {
       foreground = frame.selectionForeground;
@@ -807,12 +842,17 @@ export class WebGl2RendererCore {
       foreground = frame.cursorAccent;
       background = frame.cursorColor;
     }
-    foreground = ensureMinimumContrast(foreground, background);
+    const { contrast } = this;
+    if (contrast.foreground !== foreground || contrast.background !== background) {
+      contrast.foreground = foreground;
+      contrast.background = background;
+      contrast.readable = ensureMinimumContrast(foreground, background);
+    }
+    foreground = contrast.readable;
     if ((style & GpuCellFlags.FAINT) !== 0) foreground = withAlpha(foreground, 128);
     out.foreground = foreground;
     out.background = background;
-    out.selected = selected;
-    out.blockCursor = blockCursor;
+    out.covered = selected || blockCursor;
     return out;
   }
 
@@ -824,9 +864,11 @@ export class WebGl2RendererCore {
   private rowLigatures(
     frame: GpuFrame,
     view: GpuRenderView,
-    cursor: GpuFrame['cursor'] | null,
     row: number,
-    cursorColumn: number | null,
+    cursorColumn: number,
+    joinColumn: number,
+    selectedFrom: number,
+    selectedTo: number,
   ): readonly LigatureRange[] {
     const sequences = view.ligatures;
     if (!sequences || sequences.byFirst.size === 0) return NO_RANGES;
@@ -852,14 +894,18 @@ export class WebGl2RendererCore {
         continue;
       }
       // The painted foreground (a packed RGBA below 2^32) and bold and italic, as one number.
-      const { foreground } = this.paintOf(frame, view, cursor, col, row, paint);
+      const { foreground } = this.paintOf(frame, index, col === cursorColumn, col >= selectedFrom && col <= selectedTo, paint);
       cell.text = text;
       cell.style = foreground * 4 + ((style & GpuCellFlags.BOLD) !== 0 ? 1 : 0) + ((style & GpuCellFlags.ITALIC) !== 0 ? 2 : 0);
     }
-    return ligatureRanges(cells, sequences, cursorColumn);
+    return ligatureRanges(cells, sequences, joinColumn < 0 ? null : joinColumn);
   }
 
-  private buildScrollbar(rectangles: Rect[], frame: GpuFrame, view: GpuRenderView): void {
+  /**
+   * The overlay scrollbar (`src/domain/scrollbar.ts`), drawn only while it shows: translucent over the cells, which
+   * every frame paints whole, so nothing of it stays once it has faded and it never covers a cell then.
+   */
+  private buildScrollbar(rectangles: InstanceList, frame: GpuFrame, view: GpuRenderView): void {
     if (view.scrollbarOpacity <= 0) return;
     const dpr = this.geometry.devicePixelRatio;
     const shape = scrollbarShape(
@@ -868,13 +914,10 @@ export class WebGl2RendererCore {
     );
     if (!shape) return;
     for (const [box, alpha] of [[shape.track, shape.trackAlpha], [shape.thumb, shape.thumbAlpha]] as const) {
-      rectangles.push({
-        x: box.x * dpr,
-        y: box.y * dpr,
-        width: box.width * dpr,
-        height: box.height * dpr,
-        color: packRgba(128, 128, 128, Math.round(255 * alpha * view.scrollbarOpacity)),
-      });
+      rectangles.rect(
+        box.x * dpr, box.y * dpr, box.width * dpr, box.height * dpr,
+        packRgba(128, 128, 128, Math.round(255 * alpha * view.scrollbarOpacity)),
+      );
     }
   }
 

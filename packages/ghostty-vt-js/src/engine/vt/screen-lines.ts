@@ -6,7 +6,8 @@
  *
  * A row's packed cells come in one call (`GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW`, as the renderers read them,
  * `row-cells.ts`), and what they cannot say is asked per cell: a style once per style in the row, a cluster's
- * codepoints, a link. The renderers' reader resolves colors to RGB for painting; this one keeps a palette color an
+ * codepoints, a link. Cells that differ in their character alone, which is most text, are taken together. The renderers'
+ * reader resolves colors to RGB for painting; this one keeps a palette color an
  * index, so a reader with its own theme can apply it.
  */
 import {
@@ -22,21 +23,28 @@ import {
 } from "../../wasm/abi.ts";
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import { createHandle, withMemory } from "../../wasm/conventions.ts";
-import { packedField, readBits } from "../../wasm/manifest.ts";
-import { offsetOf, readU32, readU64, readU8, sizeOf } from "../../wasm/memory.ts";
+import { packedField, readBits, type BitField } from "../../wasm/manifest.ts";
+import { offsetOf, readU16, readU32, readU64, readU8, sizeOf, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { hexColor } from "../../domain/color.ts";
-import { LineBuilder, type CellAttributes, type ScreenLine, type TextColor, type TextStyle, type Underline } from "../../domain/screen.ts";
+import { LineBuilder, PLAIN, type CellAttributes, type ScreenLine, type TextColor, type TextStyle, type Underline } from "../../domain/screen.ts";
 import { StyleColorTag, type Style, type StyleColor } from "../types.ts";
 import { cellFields, cellWidth } from "./row-cells.ts";
 import { readStyle } from "./style.ts";
 
-/** Scratch: the cells view, a row or cell value, the row-cells slot, a style. */
+const SPACE = 0x20;
+
+/** Scratch: the cells view, a row or cell value, a slot for a handle, a style, and what each row starts with. */
 const VIEW = 0;
 const VALUE = 8;
 const SLOT = 16;
 const STYLE = 24;
-const SCRATCH_SIZE = STYLE + sizeOf("GhosttyStyle");
+const BATCH = STYLE + sizeOf("GhosttyStyle");
+/** A row's value and its cells, in one call: the keys, where each value goes, and how many were written. */
+const ROW_KEYS = [[RowData.RAW, VALUE], [RowData.CELLS_RAW, VIEW]] as const;
+const BATCH_VALUES = BATCH + ROW_KEYS.length * 4;
+const BATCH_WRITTEN = BATCH_VALUES + ROW_KEYS.length * 4;
+const SCRATCH_SIZE = BATCH_WRITTEN + 4;
 
 const underlines = new Map<number, Underline>(
   Object.entries(GhosttySgrUnderline).filter(([name]) => name !== "NONE").map(([name, value]) => [value, name.toLowerCase() as Underline]),
@@ -67,12 +75,38 @@ function textStyle(style: Style): TextStyle {
   return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined && value !== false));
 }
 
+/** The bits of a packed value's low and high half that are not `field`'s. */
+function otherBits({ lsb, width }: BitField): readonly [low: number, high: number] {
+  const bits = ((1n << BigInt(width)) - 1n) << BigInt(lsb);
+  return [Number(~bits & 0xffff_ffffn) | 0, Number((~bits >> 32n) & 0xffff_ffffn) | 0];
+}
+
+/** Cells side by side that differ in their character alone. Their text is `start` to `end` of the row's. */
+interface Run {
+  readonly x: number;
+  readonly cellWidth: 1 | 2;
+  readonly attributes: CellAttributes;
+  readonly start: number;
+  end: number;
+  count: number;
+}
+
+/** Finds the URI of a linked cell by its column and its row's place among those the render state holds. */
+export type LinkFinder = (x: number, line: number) => string | null;
+
 export class ScreenLinesReader {
   private readonly exports: GhosttyExports;
   private readonly rows: number;
   private readonly cells: number;
   private readonly scratch: number;
   private readonly fields;
+  /** The bits two cells of one {@link Run} have in common. */
+  private readonly rest: readonly [low: number, high: number];
+  /** Styles read before, each at a hash of its bytes, where the next with that hash replaces it. */
+  private readonly styles: { readonly bytes: readonly number[]; readonly style: TextStyle }[] = [];
+  /** The text of the row being read, as UTF-16. */
+  private units = new Uint16Array(256);
+  private length = 0;
 
   constructor(exports: GhosttyExports) {
     this.exports = exports;
@@ -85,22 +119,37 @@ export class ScreenLinesReader {
       green: content("BG_COLOR_RGB", "g"),
       blue: content("BG_COLOR_RGB", "b"),
     };
+    this.rest = otherBits(this.fields.codepoint);
     this.rows = createHandle(exports, "ghostty_render_state_row_iterator_new", (slot) => exports.ghostty_render_state_row_iterator_new(0, slot));
     this.cells = createHandle(exports, "ghostty_render_state_row_cells_new", (slot) => exports.ghostty_render_state_row_cells_new(0, slot));
     this.scratch = allocZeroedBytes(exports, SCRATCH_SIZE);
+    ROW_KEYS.forEach(([key, at], i) => {
+      writeU32(exports.memory, this.scratch + BATCH + i * 4, key);
+      writeU32(exports.memory, this.scratch + BATCH_VALUES + i * 4, this.scratch + at);
+    });
+  }
+
+  /** Every row of `renderState`'s last update, overscan included, top to bottom. */
+  read(renderState: number, linkAt: LinkFinder): ScreenLine[] {
+    this.rewind(renderState);
+    const lines: ScreenLine[] = [];
+    while (this.exports.ghostty_render_state_row_iterator_next(this.rows)) lines.push(this.readLine(lines.length, linkAt));
+    return lines;
   }
 
   /**
-   * Every row of `renderState`'s last update, overscan included, top to bottom. `linkAt` finds the URI of a linked
-   * cell by its column and its place in the result.
+   * The same when only some rows changed: `lines` with those read again. `lines` are the rows as they were when the
+   * render state's damage was last cleared, without overscan then or now.
    */
-  read(renderState: number, linkAt: (x: number, line: number) => string | null): ScreenLine[] {
-    const ex = this.exports;
-    this.writeSlot(this.rows);
-    check("ghostty_render_state_get(ROW_ITERATOR)", ex.ghostty_render_state_get(renderState, GhosttyRenderStateData.ROW_ITERATOR, this.scratch + SLOT));
-    const lines: ScreenLine[] = [];
-    while (ex.ghostty_render_state_row_iterator_next(this.rows)) lines.push(this.readLine((x) => linkAt(x, lines.length)));
-    return lines;
+  readChanged(renderState: number, lines: readonly ScreenLine[], linkAt: LinkFinder): ScreenLine[] {
+    this.rewind(renderState);
+    const now = [...lines];
+    const at = this.scratch + VALUE;
+    while (this.exports.ghostty_render_state_row_iterator_next_dirty(this.rows, at)) {
+      const y = readU16(this.exports.memory, at);
+      now[y] = this.readLine(y, linkAt);
+    }
+    return now;
   }
 
   dispose(): void {
@@ -109,31 +158,50 @@ export class ScreenLinesReader {
     freeBytes(this.exports, this.scratch, SCRATCH_SIZE);
   }
 
-  private readLine(linkAt: (x: number) => string | null): ScreenLine {
+  /** `ROW_ITERATOR` fills the handle a slot names, and puts it before the first row. */
+  private rewind(renderState: number): void {
+    writeU32(this.exports.memory, this.scratch + SLOT, this.rows);
+    check("ghostty_render_state_get(ROW_ITERATOR)", this.exports.ghostty_render_state_get(renderState, GhosttyRenderStateData.ROW_ITERATOR, this.scratch + SLOT));
+  }
+
+  /** The row the iterator is on, which is row `y` of the render state. */
+  private readLine(y: number, linkAt: LinkFinder): ScreenLine {
     const { exports: ex, fields, scratch } = this;
-    check("ghostty_render_state_row_get(RAW)", ex.ghostty_render_state_row_get(this.rows, RowData.RAW, scratch + VALUE));
+    const [restLow, restHigh] = this.rest;
+    check("ghostty_render_state_row_get_multi", ex.ghostty_render_state_row_get_multi(
+      this.rows, ROW_KEYS.length, scratch + BATCH, scratch + BATCH_VALUES, scratch + BATCH_WRITTEN));
     check("ghostty_row_get(WRAP)", ex.ghostty_row_get(readU64(ex.memory, scratch + VALUE), GhosttyRowData.WRAP, scratch + VALUE));
     const wraps = readU8(ex.memory, scratch + VALUE) !== 0;
-    this.writeSlot(this.cells);
-    check("ghostty_render_state_row_get(CELLS)", ex.ghostty_render_state_row_get(this.rows, RowData.CELLS, scratch + SLOT));
-    check("ghostty_render_state_row_get(CELLS_RAW)", ex.ghostty_render_state_row_get(this.rows, RowData.CELLS_RAW, scratch + VIEW));
-    const cells = readU32(ex.memory, scratch + VIEW + offsetOf("GhosttyCellsView", "ptr"));
+    // Each cell is a 64-bit value, so it is aligned: two words, the low one first.
+    const cells = readU32(ex.memory, scratch + VIEW + offsetOf("GhosttyCellsView", "ptr")) / 4;
     const count = readU32(ex.memory, scratch + VIEW + offsetOf("GhosttyCellsView", "len"));
 
-    const line = new LineBuilder();
-    // A style id is a page's, and a row is on one page. Cells that share a style share its object.
-    const styles = new Map<number, CellAttributes>();
+    // A style id is a page's, and a row is on one page.
+    const styles = new Map<number, CellAttributes>([[0, PLAIN]]);
+    const runs: Run[] = [];
+    this.length = 0;
+    let bound = false;
+    const select = (x: number): void => {
+      if (!bound) {
+        // CELLS fills the handle a slot names with this row.
+        writeU32(ex.memory, scratch + SLOT, this.cells);
+        check("ghostty_render_state_row_get(CELLS)", ex.ghostty_render_state_row_get(this.rows, RowData.CELLS, scratch + SLOT));
+        bound = true;
+      }
+      check("ghostty_render_state_row_cells_select", ex.ghostty_render_state_row_cells_select(this.cells, x));
+    };
+
     let filled = 0;
-    let view = new DataView(ex.memory.buffer);
-    for (let x = 0; x < count; x++) {
-      // Reading a style, a cluster or a link can grow the memory, which detaches the view.
-      if (view.buffer !== ex.memory.buffer) view = new DataView(ex.memory.buffer);
-      const low = view.getUint32(cells + x * 8, true);
-      const high = view.getUint32(cells + x * 8 + 4, true);
+    let words = new Uint32Array(ex.memory.buffer);
+    for (let x = 0; x < count;) {
+      const low = words[cells + x * 2]!;
+      const high = words[cells + x * 2 + 1]!;
       const width = cellWidth(readBits(low, high, fields.wide));
       // The second half of a wide cell, or the last column where a wide cell did not fit and wrapped.
-      if (width === 0) continue;
-      filled = x + width;
+      if (width === 0) {
+        x++;
+        continue;
+      }
       const tag = readBits(low, high, fields.contentTag);
       const styleId = readBits(low, high, fields.styleId);
       const semantic = readBits(low, high, fields.semantic);
@@ -142,7 +210,10 @@ export class ScreenLinesReader {
       const codepoint = hasText ? readBits(low, high, fields.codepoint) : 0;
 
       let attributes = styles.get(styleId);
-      if (!attributes) styles.set(styleId, attributes = { style: styleId === 0 ? {} : this.readStyle(x) });
+      if (!attributes) {
+        select(x);
+        styles.set(styleId, attributes = { style: this.readStyle() });
+      }
       if (!hasText) {
         const background = tag === ContentTag.BG_COLOR_PALETTE
           ? readBits(low, high, fields.palette)
@@ -150,27 +221,88 @@ export class ScreenLinesReader {
         attributes = { style: { ...attributes.style, background } };
       }
       // A blank the shell never wrote on is no prompt or input, whatever its mark.
-      if (semantic !== SemanticContent.OUTPUT && codepoint !== 0) {
+      const marked = semantic !== SemanticContent.OUTPUT;
+      if (marked && codepoint !== 0) {
         attributes = { ...attributes, semantic: semantic === SemanticContent.PROMPT ? "prompt" : "input" };
       }
-      const link = linked ? linkAt(x) : null;
+      const link = linked ? linkAt(x, y) : null;
       if (link !== null) attributes = { ...attributes, link };
-      const text = tag === ContentTag.CODEPOINT_GRAPHEME ? this.readCluster(x) : codepoint === 0 ? "" : String.fromCodePoint(codepoint);
-      line.add(x, width as 1 | 2, text, attributes);
+
+      const run: Run = { x, cellWidth: width, attributes, start: this.length, end: 0, count: 1 };
+      if (tag === ContentTag.CODEPOINT_GRAPHEME) {
+        select(x);
+        for (const character of this.readCluster()) this.push(character.codePointAt(0)!);
+      } else {
+        this.push(codepoint || SPACE);
+      }
+      x += width;
+      // The calls above can have grown the memory, which detaches the view.
+      if (words.buffer !== ex.memory.buffer) words = new Uint32Array(ex.memory.buffer);
+      if (tag === ContentTag.CODEPOINT && !linked) {
+        for (; x < count; x += width, run.count++) {
+          const nextLow = words[cells + x * 2]!;
+          const nextHigh = words[cells + x * 2 + 1]!;
+          if (((nextLow ^ low) & restLow) !== 0 || ((nextHigh ^ high) & restHigh) !== 0) break;
+          const next = readBits(nextLow, nextHigh, fields.codepoint);
+          if (marked && (next === 0) !== (codepoint === 0)) break;
+          this.push(next || SPACE);
+        }
+      }
+      run.end = this.length;
+      runs.push(run);
+      filled = x;
     }
+
+    const text = this.text();
+    const line = new LineBuilder();
+    for (const run of runs) line.add(run.x, run.cellWidth, text.slice(run.start, run.end), run.attributes, run.count);
     return line.line(wraps, filled);
   }
 
-  private readStyle(x: number): TextStyle {
-    const ex = this.exports;
-    check("ghostty_render_state_row_cells_select", ex.ghostty_render_state_row_cells_select(this.cells, x));
-    check("ghostty_render_state_row_cells_get(STYLE)", ex.ghostty_render_state_row_cells_get(this.cells, CellsData.STYLE, this.scratch + STYLE));
-    return textStyle(readStyle(ex.memory, this.scratch + STYLE));
+  private push(codepoint: number): void {
+    if (this.length + 2 > this.units.length) {
+      const units = new Uint16Array(this.units.length * 2);
+      units.set(this.units);
+      this.units = units;
+    }
+    if (codepoint > 0xffff) {
+      this.units[this.length++] = 0xd7c0 + (codepoint >>> 10);
+      this.units[this.length++] = 0xdc00 + (codepoint & 0x3ff);
+    } else {
+      this.units[this.length++] = codepoint;
+    }
   }
 
-  private readCluster(x: number): string {
+  /** What was pushed. */
+  private text(): string {
+    let text = "";
+    // Each character is an argument, and a row can have more than a call takes.
+    for (let at = 0; at < this.length; at += 4096) {
+      text += String.fromCharCode.apply(null, this.units.subarray(at, Math.min(this.length, at + 4096)) as unknown as number[]);
+    }
+    return text;
+  }
+
+  /** The selected cell's style. */
+  private readStyle(): TextStyle {
+    const { memory, ghostty_render_state_row_cells_get } = this.exports;
+    const at = this.scratch + STYLE;
+    check("ghostty_render_state_row_cells_get(STYLE)", ghostty_render_state_row_cells_get(this.cells, CellsData.STYLE, at));
+    const view = new DataView(memory.buffer, at, sizeOf("GhosttyStyle"));
+    const bytes = [view.getUint32(0, true), view.getUint32(4, true), view.getUint32(8, true), view.getUint32(12, true)];
+    let hash = 0;
+    for (const word of bytes) hash = Math.imul(hash ^ word, 0x9e3779b1);
+    const place = hash >>> 24;
+    const kept = this.styles[place];
+    if (kept?.bytes.every((word, i) => word === bytes[i])) return kept.style;
+    const style = Object.freeze(textStyle(readStyle(memory, at)));
+    this.styles[place] = { bytes, style };
+    return style;
+  }
+
+  /** The selected cell's characters. */
+  private readCluster(): string {
     const ex = this.exports;
-    check("ghostty_render_state_row_cells_select", ex.ghostty_render_state_row_cells_select(this.cells, x));
     let capacity = 64;
     for (;;) {
       const text = withMemory(ex, sizeOf("GhosttyBuffer") + capacity, (buffer) => {
@@ -189,10 +321,5 @@ export class ScreenLinesReader {
       });
       if (text !== null) return text;
     }
-  }
-
-  /** `ROW_ITERATOR` and `CELLS` fill the handle a slot names. */
-  private writeSlot(handle: number): void {
-    new DataView(this.exports.memory.buffer).setUint32(this.scratch + SLOT, handle, true);
   }
 }

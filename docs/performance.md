@@ -25,6 +25,50 @@ Each cell gives the median time in milliseconds to parse **8 MiB** and the range
 
 [The session benchmark](#session-ingest-and-reattach) on the same machine took 4.97 ms to ingest, 0.16 ms to attach by snapshot and 0.15 ms by replay. [Raw results](benchmarks/session-1.12.0.json). Version 1.11.1 took 4.9–5.1, 0.15 and 0.11–0.12 ms there. A replay costs more now because it carries more: the cursor's shape, the title and lines that stay joined.
 
+### The path a person sees
+
+Three pairs of runs, 1.13.0 and [the change after it](adr/040-pay-for-what-changed.md) in turns. Each value is the median of the three. Chrome 159 on an Apple M5, WebGL2, 160×48. [Raw results](benchmarks/path.json)
+
+| | 1.13.0 | Now |
+|---|---:|---:|
+| Page thread busy, one streaming pane | 8.6% | 2.4% |
+| Page thread busy, six streaming panes | 40.4% | 5.0% |
+| Drawing one frame of a streaming pane, CPU | 1.2 ms | 0.1 ms |
+| A key press until its frame is drawn, median and p95 | 4.7 and 17.7 ms | 4.1 and 18.7 ms |
+| The same beside six streaming panes | 10.9 and 18.8 ms | 9.1 and 17.2 ms |
+
+A key press mostly waits for the next frame of a 60 Hz display, so less work does not make it faster. It leaves the thread free for the rest of your page.
+
+Run `bun scripts/bench-path.mjs` from the repository root. A real session host and a page talk over a WebSocket on one machine. The program answers at once, so the time is ours: encoding the key, the host, the socket, the write queue, the wait for a frame and the draw call. It leaves out the network, a real program, GPU completion and the display. Each streaming pane redraws a coding agent's last rows as a synchronized update. The machine was compiling something else during these runs, which is why the versions took turns.
+
+A hidden tab was measured apart, because automation keeps a page looking visible. A Chrome tab behind another was given 44.7 MiB. In 1.13.0 it had parsed 6 to 12 MiB when we stopped it after 10 seconds, in five runs. Now it finished in 0.9 to 4 seconds in six of seven runs. In the seventh, on an overloaded machine, it had parsed 16.5 MiB after 10 seconds.
+
+### Reading the screen from a program
+
+`HeadlessTerminal.screen()` on 160×48 styled text, median in milliseconds. [Raw results](benchmarks/screen.json)
+
+| Since the last call | 1.13.0 | Now |
+|---|---:|---:|
+| Nothing changed | 0.71 | 0.005 |
+| One character changed | 0.72 | 0.015 |
+| A six-row footer was redrawn | 0.65 | 0.025 |
+| The screen scrolled by a line | 0.73 | 0.24 |
+| Any change, read with 1,000 rows of history | 15.8 | 5.6 |
+
+Run `bun scripts/bench-screen.ts <another checkout's packages/ghostty-vt-js>` in `packages/ghostty-vt-js`. The packages take turns in one process. These times are from the same busy machine. On a quieter one both were about half as long.
+
+### Joining over a network
+
+The first frame of a viewer that joins a session, as it is and compressed by the WebSocket. The session shows this repository's history as git prints it, in color. [Raw results](benchmarks/join.json)
+
+| History | Snapshot | Compressed | At 10 Mbit/s |
+|---:|---:|---:|---:|
+| None | 9.9 kB | 3.5 kB | 0.01 s, 0.003 s |
+| 1,000 rows | 179 kB | 41 kB | 0.14 s, 0.03 s |
+| 10,000 rows | 2,325 kB | 345 kB | 1.86 s, 0.28 s |
+
+Compressing the largest took the server 37 ms on that busy machine, and 17 ms on a quieter one. The sizes are counted on the connection. The times are calculated from them and leave out latency. A replay is a third of a snapshot's size, and compresses as well. Run `bun scripts/bench-join.ts` in `packages/ghostty-vt-js`. [The guide](getting-started.md#react-and-pty-sessions) has the server's options.
+
 ### An earlier version on an AMD EPYC
 
 We measured [the source at `9de9d4e`](https://github.com/gkoreli/ghostty-vt-js/commit/9de9d4efd7e78a71bfd337c07a7bab0b82045455) on Linux x64 with an AMD EPYC 9V74 and nine logical CPUs available. It uses the signed libghostty-vt 1.1.0 module. The manifest still reads 1.8.1 in these records. The published 1.8.1 package used the older engine. Each recording includes the WASM hash.
@@ -102,7 +146,7 @@ Run `bun scripts/bench-render-state.ts --save` in `packages/ghostty-vt-js` to me
 
 This measures copying the engine's render state into the renderer's frame data. It excludes parsing, drawing and GPU completion.
 
-The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts) caches rasterized glyphs. The [WebGL2 renderer](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/webgl2-renderer.ts) draws rectangles and glyphs with instanced draw calls and skips GPU drawing when the frame has no dirty rows and no forced redraw. A change may still require rebuilding and drawing the visible frame; this is not a promise of per-cell incremental GPU uploads.
+The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts) caches rasterized glyphs. The [WebGL2 renderer](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/webgl2-renderer.ts) draws rectangles and glyphs with instanced draw calls and skips GPU drawing when the frame has no dirty rows and no forced redraw. It keeps the quads of each row and [rebuilds only the rows that changed](adr/040-pay-for-what-changed.md), then uploads and draws the whole view. Scrolling, a hovered link, a new font or theme, and an atlas without room rebuild all rows.
 
 When you stop scrolling, the WebGL2 adapter checks for changes **before** asking Ghostty to move its viewport into history. Visiting a historical row and returning to the live screen would itself mark the frame for redraw. For partial changes the adapter reads only the rows Ghostty reports through `ghostty_render_state_row_iterator_next_dirty`. A complete frame is acknowledged with `ghostty_render_state_clean`.
 
@@ -148,7 +192,7 @@ time by Ghostty's time. Each process runs two warmups and nine measured trials i
 
 ## Keep output ordered and give other work a turn
 
-The [write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts) preserves FIFO ordering and yields between time slices. Output triggered during an engine callback is queued instead of recursively entering the parser. A slice can still exceed its target when a single chunk takes longer to parse; this is cooperative scheduling, not a hard latency bound or background-worker parsing.
+The [write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts) preserves FIFO ordering and yields between time slices. Output triggered during an engine callback is queued instead of recursively entering the parser. A slice can still exceed its target when a single chunk takes longer to parse; this is cooperative scheduling, not a hard latency bound or background-worker parsing. In a hidden page the queue goes on by messages instead of timers, which browsers hold back there, so a session in a background tab keeps up.
 
 Ghostty's [render-state wrapper](../packages/ghostty-vt-js/src/engine/vt/render-state.ts) provides a shared snapshot for the renderer. The [frame scheduler](../packages/ghostty-vt-js/src/browser-terminal/terminal.ts) respects synchronized output (`DEC 2026`) so an application can finish a logical update before it appears. A [150 ms safety limit](../packages/ghostty-vt-js/src/browser-terminal/frame-hold.ts) releases a stuck hold.
 

@@ -41,12 +41,16 @@
  *
  * - No `writeSync()`: deprecated upstream, dangerous by design (it's the
  *   re-entrancy hole this file exists to close). We never expose it.
- * - No ACK-based flow control (`_pendingData` watermarks): our transport
- *   (WebSocket → the host application) applies backpressure upstream. Revisit if profiling
- *   shows unbounded queue growth.
+ * - No limit on what waits here (`_pendingData` watermarks). A browser's WebSocket has no
+ *   backpressure, so the queue cannot slow a session down, and dropping output would show
+ *   a wrong screen. Whoever writes can see how far it got by the callbacks.
  * - `setTimeout` instead of xterm's `TimeoutTimer` service — same scheduling,
  *   no service container. Works in browsers, Node, and Bun (no
  *   `requestAnimationFrame` dependency, so headless tests behave identically).
+ * - **Messages instead of timers in a hidden page.** A browser runs a hidden page's timers
+ *   once a second, and a chain of them once a minute after five minutes, which parses
+ *   12 ms of output each time. Output would pile up for as long as the page stays hidden,
+ *   and a bell or a finished command would be heard late. Messages are not held back.
  */
 
 /** Max ms to spend parsing per drain pass before yielding (xterm.js value). */
@@ -62,6 +66,10 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
   /** Index of the next unprocessed chunk (avoids `shift()` per chunk). */
   private offset = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Wakes the queue in a hidden page. Made on first use. */
+  private channel: MessageChannel | undefined;
+  /** A drain is on its way or running, which sees whatever is written meanwhile. */
+  private scheduled = false;
   private disposed = false;
 
   /**
@@ -96,9 +104,21 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
     if (this.disposed) return;
     this.queue.push(data);
     this.callbacks.push(callback);
-    if (this.timer === undefined) {
+    if (!this.scheduled) this.schedule();
+  }
+
+  /** Drain soon, on an empty stack. */
+  private schedule(): void {
+    this.scheduled = true;
+    if (!globalThis.document?.hidden || typeof MessageChannel === 'undefined') {
       this.timer = setTimeout(() => this.drain(), 0);
+      return;
     }
+    if (!this.channel) {
+      this.channel = new MessageChannel();
+      this.channel.port1.onmessage = () => { if (!this.disposed) this.drain(); };
+    }
+    this.channel.port2.postMessage(null);
   }
 
   /**
@@ -112,6 +132,9 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    this.scheduled = false;
+    this.channel?.port1.close();
+    this.channel = undefined;
     this.queue.length = 0;
     this.callbacks.length = 0;
     this.offset = 0;
@@ -124,8 +147,16 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
    */
   private drain(): void {
     this.timer = undefined;
-    const start = Date.now();
+    try {
+      this.parse();
+    } finally {
+      // Also when a listener threw. Its error is the page's to handle, and the output after it still counts.
+      if (!this.disposed) this.settle();
+    }
+  }
 
+  private parse(): void {
+    const start = Date.now();
     while (this.offset < this.queue.length) {
       const data = this.queue[this.offset]!;
       const callback = this.callbacks[this.offset];
@@ -137,11 +168,12 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
       this.action(data);
       callback?.();
 
-      if (this.disposed) return;
-
-      if (Date.now() - start >= WRITE_TIMEOUT_MS) break;
+      if (this.disposed || Date.now() - start >= WRITE_TIMEOUT_MS) return;
     }
+  }
 
+  /** Go on later with what is left, or reset the storage. */
+  private settle(): void {
     if (this.offset < this.queue.length) {
       // Splicing every 51 chunks repeatedly shifts the entire remaining burst.
       // Copy at most as many slots as we retired, so total copying stays linear.
@@ -150,9 +182,9 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
         this.callbacks = this.callbacks.slice(this.offset);
         this.offset = 0;
       }
-      this.timer = setTimeout(() => this.drain(), 0);
-    } else if (this.offset > 0) {
-      // Fully drained — reset storage.
+      this.schedule();
+    } else {
+      this.scheduled = false;
       this.queue.length = 0;
       this.callbacks.length = 0;
       this.offset = 0;

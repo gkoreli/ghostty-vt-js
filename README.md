@@ -88,7 +88,7 @@ Version 1.12.0 parsed the same 8 MiB of output **1.7 to 6.7 times as fast as `@x
 | CJK and combining marks | 26.2 ms | 51.5 ms |
 | Full-screen redraws | 28.9 ms | 52.9 ms |
 
-This is parsing alone. It says nothing about drawing or about the delay between a key press and the screen, which we have not measured.
+This is parsing alone. [In Chrome](docs/performance.md#the-path-a-person-sees), a key press through a session host on the same machine was drawn after 4 ms at the median and 19 ms at the 95th percentile, most of it the wait for the next frame. Six panes with streaming agents kept the page's thread 5% busy.
 
 A new viewer of a 200×50 screen without history was ready in 0.16 ms, not counting the network or drawing.
 

@@ -81,6 +81,8 @@ export class GpuRenderer implements ITerminalRenderer {
   private hoveredLinkRange: { startX: number; startY: number; endX: number; endY: number } | null =
     null;
   private visualDirty = true;
+  /** The last image showed history. The frame has held the live screen since, so no row of the image can stay. */
+  private showedHistory = false;
   private fontDirty = false;
   private lastViewportY = 0;
   private lastScrollbackLength = 0;
@@ -182,7 +184,7 @@ export class GpuRenderer implements ITerminalRenderer {
           cursorVisible: this.cursorVisible,
           ligatures: this.ligatures,
         },
-        forceAll || this.visualDirty || scrolledRows > 0,
+        forceAll || scrolledRows > 0 || this.showedHistory ? 'all' : this.visualDirty ? 'view' : 'damage',
       );
     } finally {
       // Painting consumed a copied SoA frame, so the shared render state can
@@ -192,6 +194,7 @@ export class GpuRenderer implements ITerminalRenderer {
       if (scrolledRows > 0) renderState.updateInto(terminal.handle, this.frame);
     }
     this.visualDirty = false;
+    this.showedHistory = scrolledRows > 0;
     // Context loss suspends drawing. Retain engine damage until restoration
     // instead of acknowledging a frame that never reached the surface.
     if (this.core.contextAvailable) renderState.clearDirty();

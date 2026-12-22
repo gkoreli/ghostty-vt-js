@@ -4,13 +4,13 @@ import { hexColor, type TerminalColors } from "../domain/color.ts";
 import { EventEmitter, type IEvent } from "../domain/event-emitter.ts";
 import type { TerminalEvent } from "../domain/events.ts";
 import type { MouseButtonName, MouseInput, TerminalInput } from "../domain/input.ts";
-import type { CursorShape, Screen } from "../domain/screen.ts";
+import { sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { NO_COMMAND, nextCommand, type CommandState } from "../domain/shell.ts";
 import { themeScheme, type ITheme } from "../domain/theme.ts";
 import type { Ghostty, KeyEncoder, Terminal as EngineTerminal } from "../engine/ghostty.ts";
 import { keyEvent, modBits } from "../engine/keys.ts";
-import { PointTag, VtModes } from "../engine/types.ts";
+import { PointTag, RenderStateDirty, VtModes } from "../engine/types.ts";
 import { applyTheme } from "../engine/vt/colors.ts";
 import { installEffects, type InstalledEffects } from "../engine/vt/effects.ts";
 import { MouseAction, MouseButton, type MouseEncoder } from "../engine/vt/mouse.ts";
@@ -154,6 +154,8 @@ export class HeadlessTerminal {
   private keyEncoder?: KeyEncoder;
   private mouseEncoder?: MouseEncoder;
   private linesReader?: ScreenLinesReader;
+  /** The lines of the last {@link screen} without history. */
+  private lastLines?: readonly ScreenLine[];
 
   private cell: CellPixels;
   private convertsEol: boolean;
@@ -211,7 +213,7 @@ export class HeadlessTerminal {
 
   // ─── What it shows ─────────────────────────────────────────────────────
 
-  /** What the terminal shows now. */
+  /** What the terminal shows now. While its text stays in place, this reads only the rows that changed since the last call. */
   screen({ scrollback = 0 }: ScreenOptions = {}): Screen {
     return this.call((vt) => {
       const { exports } = this.ghostty;
@@ -219,18 +221,32 @@ export class HeadlessTerminal {
       const above = Math.min(view, Math.max(0, Math.floor(scrollback)), 0xffff);
       const top = view - above;
       const reader = (this.linesReader ??= new ScreenLinesReader(exports));
-      // One render state, shared with whoever draws the terminal: the engine tracks damage for one reader.
+      const linkAt = (x: number, line: number) => this.linkAt(vt, x, top + line);
+      // The engine tracks damage for one reader. Here that is this method: a terminal that is drawn (the browser's)
+      // draws from the same render state, and nobody reads its screen here.
       const state = vt.renderState;
-      if (above > 0) state.setOverscan(above);
-      let lines;
-      try {
-        vt.updateRenderState();
-        lines = reader.read(state.handle, (x, line) => this.linkAt(vt, x, top + line));
-      } finally {
-        if (above > 0) {
+      let lines: ScreenLine[];
+      if (above > 0) {
+        state.setOverscan(above);
+        try {
+          vt.updateRenderState();
+          lines = reader.read(state.handle, linkAt);
+        } finally {
+          // The rows held change again, which damages them all: the next reading starts over.
           state.setOverscan(0);
           vt.updateRenderState();
         }
+      } else {
+        const changed = vt.updateRenderState();
+        const last = this.lastLines;
+        lines = last && changed !== RenderStateDirty.FULL
+          ? reader.readChanged(state.handle, last, linkAt)
+          : reader.read(state.handle, linkAt);
+        state.clearDirty();
+        // The engine calls a row changed when the cursor left it, or when it was written anew as it was.
+        if (last) lines = lines.map((line, y) => (last[y] && sameLine(line, last[y]) ? last[y] : line));
+        // A copy: the array returned is the caller's.
+        this.lastLines = [...lines];
       }
       const { cursor } = state;
       return {
@@ -485,7 +501,7 @@ export class HeadlessTerminal {
     this.keyEncoder?.dispose();
     this.mouseEncoder?.dispose();
     this.linesReader?.dispose();
-    this.effects = this.keyEncoder = this.mouseEncoder = this.linesReader = undefined;
+    this.effects = this.keyEncoder = this.mouseEncoder = this.linesReader = this.lastLines = undefined;
     this.engine = undefined;
     vt.dispose();
   }

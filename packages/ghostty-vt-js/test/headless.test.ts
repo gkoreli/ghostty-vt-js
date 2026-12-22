@@ -83,6 +83,15 @@ test("every way a style can be is in the screen", () => {
   });
 });
 
+test("a screen may have a style for every cell", () => {
+  const terminal = make({ columns: 50, rows: 40 });
+  const colors = Array.from({ length: 2000 }, (_, i) => [i & 0xff, i >> 8, 7 * i & 0xff]);
+  terminal.write(colors.map((color) => `\x1b[38;2;${color.join(";")}mx`).join(""));
+  expect(terminal.screen().lines.flatMap(cellsOf).map((cell) => cell.style)).toEqual(
+    colors.map((color) => ({ foreground: `#${color.map((part) => part.toString(16).padStart(2, "0")).join("")}` })),
+  );
+});
+
 test("cells a program only gave a background are in the screen", () => {
   const terminal = make({ columns: 6 });
   terminal.write("\x1b[42m\x1b[2K\x1b[2;1H\x1b[48;2;9;8;7m\x1b[K");

@@ -78,6 +78,11 @@ someone needs doesn't exist, or fails between two components.
 
 ## Candidate gap 1: we measure the parts, not the path
 
+**Update, 2026-12-23.** `scripts/bench-path.mjs` now measures a key press through a real session host and back to the
+screen, streaming panes, a flood and a terminal's first frame ([ADR-040](040-pay-for-what-changed.md)). It ends when the
+frame is submitted: GPU completion, the display and a real network are still not measured. The rest of this section
+describes 1.12.0.
+
 **Verified**
 
 - [performance.md](../performance.md) measures parsing, session ingest and reattach, engine start-up, frame reads and

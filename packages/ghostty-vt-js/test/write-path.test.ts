@@ -123,3 +123,64 @@ test("a write from the same WASM memory survives allocation growing that memory"
     t.dispose();
   }
 });
+
+test("a hidden page drains by messages, which its browser does not hold back as it does timers", async () => {
+  const timers = globalThis.setTimeout;
+  const page = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const document = { hidden: true };
+  Object.defineProperty(globalThis, "document", { configurable: true, value: document });
+  let started = 0;
+  globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => { started++; return timers(...args); }) as typeof setTimeout;
+  const parsed: number[] = [];
+  const queue = new WriteBuffer<number>((i) => {
+    parsed.push(i);
+    // Longer than a slice, so every chunk takes a turn of its own.
+    for (const until = Date.now() + 13; Date.now() < until;);
+  });
+  const drained = (i: number) => new Promise<void>((resolve) => queue.write(i, resolve));
+  try {
+    queue.write(0);
+    expect(parsed).toEqual([]);
+    queue.write(1);
+    await drained(2);
+    expect(parsed).toEqual([0, 1, 2]);
+    expect(started).toBe(0);
+    // Back in front, it leaves room for frames again.
+    document.hidden = false;
+    await drained(3);
+    expect(started).toBe(1);
+    // A queue that is given up keeps no port open and parses nothing more.
+    document.hidden = true;
+    queue.write(4);
+    queue.dispose();
+    await new Promise((resolve) => timers(resolve, 20));
+    expect(parsed).toEqual([0, 1, 2, 3]);
+  } finally {
+    queue.dispose();
+    globalThis.setTimeout = timers;
+    if (page) Object.defineProperty(globalThis, "document", page);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
+test("a listener that throws loses nobody else's output", () => {
+  jest.useFakeTimers();
+  const parsed: string[] = [];
+  const queue = new WriteBuffer<string>((data) => {
+    parsed.push(data);
+    if (data === "bad") throw new Error("a listener's");
+  });
+  try {
+    for (const data of ["a", "bad", "b"]) queue.write(data);
+    expect(() => jest.runOnlyPendingTimers()).toThrow("a listener's");
+    jest.runAllTimers();
+    expect(parsed).toEqual(["a", "bad", "b"]);
+    expect(queue.idle).toBe(true);
+    queue.write("c");
+    jest.runAllTimers();
+    expect(parsed.at(-1)).toBe("c");
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});

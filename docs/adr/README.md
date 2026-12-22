@@ -24,5 +24,6 @@
 | [037](037-terminal-documents-and-xterm-migration.md) | Proposed | Give commands stable identities, expose explicit history and test a narrow xterm.js migration path |
 | [038](038-from-a-fast-engine-to-a-terminal-in-use.md) | Proposed | No decision yet: who uses the package, what they had to build around it, whole-path latency, viewers that fall behind and a first complete application |
 | [039](039-nothing-goes-missing-unnoticed.md) | Accepted | Typing survives a reconnect whole or not at all, and a viewer notices lost output |
+| [040](040-pay-for-what-changed.md) | Accepted | Measure the path a person sees, and draw, read and send what changed |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.

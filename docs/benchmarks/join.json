@@ -1,0 +1,64 @@
+{
+  "measuredAt": "2026-12-22T20:43:14.319Z",
+  "bun": "1.4.5",
+  "grid": {
+    "cols": 160,
+    "rows": 48
+  },
+  "results": [
+    {
+      "history": 0,
+      "how": "snapshot",
+      "bytes": 9906,
+      "compressedBytes": 3535,
+      "compressMs": 0.2,
+      "secondsAt10Mbit": 0.008,
+      "compressedSecondsAt10Mbit": 0.003
+    },
+    {
+      "history": 0,
+      "how": "replay",
+      "bytes": 3573,
+      "compressedBytes": 1152,
+      "compressMs": 0.1,
+      "secondsAt10Mbit": 0.003,
+      "compressedSecondsAt10Mbit": 0.001
+    },
+    {
+      "history": 1000,
+      "how": "snapshot",
+      "bytes": 178692,
+      "compressedBytes": 41493,
+      "compressMs": 3.8,
+      "secondsAt10Mbit": 0.143,
+      "compressedSecondsAt10Mbit": 0.033
+    },
+    {
+      "history": 1000,
+      "how": "replay",
+      "bytes": 64531,
+      "compressedBytes": 11959,
+      "compressMs": 0.7,
+      "secondsAt10Mbit": 0.052,
+      "compressedSecondsAt10Mbit": 0.01
+    },
+    {
+      "history": 10000,
+      "how": "snapshot",
+      "bytes": 2325404,
+      "compressedBytes": 345122,
+      "compressMs": 37.2,
+      "secondsAt10Mbit": 1.86,
+      "compressedSecondsAt10Mbit": 0.276
+    },
+    {
+      "history": 10000,
+      "how": "replay",
+      "bytes": 773881,
+      "compressedBytes": 118138,
+      "compressMs": 7.5,
+      "secondsAt10Mbit": 0.619,
+      "compressedSecondsAt10Mbit": 0.095
+    }
+  ]
+}

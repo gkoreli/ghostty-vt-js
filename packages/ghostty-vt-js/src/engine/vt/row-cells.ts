@@ -103,7 +103,7 @@ export function cellFields(exports: GhosttyExports) {
 }
 export type CellFields = ReturnType<typeof cellFields>;
 
-export function cellWidth(wide: number): number {
+export function cellWidth(wide: number): 0 | 1 | 2 {
   return wide === CellWide.WIDE ? 2 : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD ? 0 : 1;
 }
 

@@ -1,0 +1,629 @@
+{
+  "note": "Three pairs in turns, on a machine that was also compiling something else (load average 17 to 19 on 10 cores).",
+  "runs": [
+    {
+      "pair": 1,
+      "package": "1.13.0",
+      "measuredAt": "2026-12-22T20:41:17.866Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "key, quiet page": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.3,
+            "p95": 2.2,
+            "max": 2.5
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 7.5,
+            "p95": 17.3,
+            "max": 18.6
+          },
+          "total": {
+            "median": 8.4,
+            "p95": 17.7,
+            "max": 19.1
+          },
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 1.5,
+            "max": 2.1
+          }
+        },
+        "key, 6 streaming panes": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.4,
+            "p95": 6.9,
+            "max": 10.2
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 10,
+            "p95": 17.3,
+            "max": 17.8
+          },
+          "total": {
+            "median": 10.9,
+            "p95": 18.2,
+            "max": 21
+          },
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 1.3,
+            "max": 1.4
+          }
+        },
+        "panes 1": {
+          "threadBusyPercent": 8.4,
+          "scriptPercent": 7.4,
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 1.3,
+            "max": 1.5
+          },
+          "fps": 60.7
+        },
+        "panes 6": {
+          "threadBusyPercent": 39.7,
+          "scriptPercent": 38,
+          "renderCpu": {
+            "median": 1.1,
+            "p95": 1.2,
+            "max": 2.7
+          },
+          "fps": 60.3
+        }
+      }
+    },
+    {
+      "pair": 1,
+      "package": "this change",
+      "measuredAt": "2026-12-22T20:41:37.555Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "key, quiet page": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.4,
+            "p95": 3.5,
+            "max": 3.9
+          },
+          "queue": {
+            "median": 0.1,
+            "p95": 0.1,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 2.6,
+            "p95": 18.1,
+            "max": 18.4
+          },
+          "total": {
+            "median": 4.1,
+            "p95": 18.7,
+            "max": 22
+          },
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          }
+        },
+        "key, 6 streaming panes": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.5,
+            "p95": 4.6,
+            "max": 10.7
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.3
+          },
+          "frame": {
+            "median": 7.2,
+            "p95": 15.8,
+            "max": 16.1
+          },
+          "total": {
+            "median": 8.8,
+            "p95": 17.6,
+            "max": 23.3
+          },
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          }
+        },
+        "panes 1": {
+          "threadBusyPercent": 2.5,
+          "scriptPercent": 1.5,
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          },
+          "fps": 61
+        },
+        "panes 6": {
+          "threadBusyPercent": 5,
+          "scriptPercent": 3.4,
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          },
+          "fps": 60.3
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "package": "1.13.0",
+      "measuredAt": "2026-12-22T20:41:57.450Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "key, quiet page": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.4,
+            "p95": 3.7,
+            "max": 4.7
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 1.7,
+            "p95": 17.1,
+            "max": 18.6
+          },
+          "total": {
+            "median": 4.7,
+            "p95": 17.5,
+            "max": 20.6
+          },
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 1.5,
+            "max": 2.1
+          }
+        },
+        "key, 6 streaming panes": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.5,
+            "p95": 1.7,
+            "max": 2.3
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.1,
+            "max": 8.6
+          },
+          "frame": {
+            "median": 9.2,
+            "p95": 17.9,
+            "max": 25
+          },
+          "total": {
+            "median": 10.1,
+            "p95": 18.8,
+            "max": 25.4
+          },
+          "renderCpu": {
+            "median": 1.5,
+            "p95": 1.6,
+            "max": 1.7
+          }
+        },
+        "panes 1": {
+          "threadBusyPercent": 8.6,
+          "scriptPercent": 7.6,
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 1.3,
+            "max": 1.6
+          },
+          "fps": 60.6
+        },
+        "panes 6": {
+          "threadBusyPercent": 40.6,
+          "scriptPercent": 38.9,
+          "renderCpu": {
+            "median": 1.1,
+            "p95": 1.2,
+            "max": 2.7
+          },
+          "fps": 60.3
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "package": "this change",
+      "measuredAt": "2026-12-22T20:42:16.620Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "key, quiet page": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.4,
+            "p95": 3.4,
+            "max": 5.8
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 0.3,
+            "p95": 16,
+            "max": 16.5
+          },
+          "total": {
+            "median": 1.4,
+            "p95": 16.5,
+            "max": 16.9
+          },
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          }
+        },
+        "key, 6 streaming panes": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.4,
+            "p95": 3.2,
+            "max": 7.5
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 8,
+            "p95": 16.1,
+            "max": 16.7
+          },
+          "total": {
+            "median": 9.6,
+            "p95": 17.2,
+            "max": 17.7
+          },
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          }
+        },
+        "panes 1": {
+          "threadBusyPercent": 2.4,
+          "scriptPercent": 1.5,
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          },
+          "fps": 60.6
+        },
+        "panes 6": {
+          "threadBusyPercent": 5.1,
+          "scriptPercent": 3.4,
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          },
+          "fps": 60.2
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "package": "1.13.0",
+      "measuredAt": "2026-12-22T20:42:36.871Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "key, quiet page": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.3,
+            "p95": 2.2,
+            "max": 7.2
+          },
+          "queue": {
+            "median": 0.1,
+            "p95": 0.1,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 1.4,
+            "p95": 17.2,
+            "max": 19.3
+          },
+          "total": {
+            "median": 3.1,
+            "p95": 18.5,
+            "max": 21.2
+          },
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 1.4,
+            "max": 2.8
+          }
+        },
+        "key, 6 streaming panes": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.7,
+            "p95": 7.2,
+            "max": 15.5
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.2,
+            "max": 0.4
+          },
+          "frame": {
+            "median": 11.1,
+            "p95": 22.1,
+            "max": 26.4
+          },
+          "total": {
+            "median": 12.6,
+            "p95": 22.7,
+            "max": 27.9
+          },
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 2.8,
+            "max": 3
+          }
+        },
+        "panes 1": {
+          "threadBusyPercent": 8.7,
+          "scriptPercent": 7.6,
+          "renderCpu": {
+            "median": 1.2,
+            "p95": 1.3,
+            "max": 2.8
+          },
+          "fps": 60.8
+        },
+        "panes 6": {
+          "threadBusyPercent": 40.4,
+          "scriptPercent": 38.7,
+          "renderCpu": {
+            "median": 1.1,
+            "p95": 1.3,
+            "max": 3
+          },
+          "fps": 60.3
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "package": "this change",
+      "measuredAt": "2026-12-22T20:42:55.924Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "key, quiet page": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 1.1,
+            "p95": 9.4,
+            "max": 16.1
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 2.7,
+            "p95": 16.7,
+            "max": 18.5
+          },
+          "total": {
+            "median": 6.9,
+            "p95": 19.4,
+            "max": 21.8
+          },
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          }
+        },
+        "key, 6 streaming panes": {
+          "encode": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          },
+          "session": {
+            "median": 0.8,
+            "p95": 3.5,
+            "max": 7.7
+          },
+          "queue": {
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.2
+          },
+          "frame": {
+            "median": 8.3,
+            "p95": 15.9,
+            "max": 16.2
+          },
+          "total": {
+            "median": 9.1,
+            "p95": 17.2,
+            "max": 21.6
+          },
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.2
+          }
+        },
+        "panes 1": {
+          "threadBusyPercent": 2.4,
+          "scriptPercent": 1.4,
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          },
+          "fps": 60.5
+        },
+        "panes 6": {
+          "threadBusyPercent": 4.9,
+          "scriptPercent": 3.3,
+          "renderCpu": {
+            "median": 0.1,
+            "p95": 0.2,
+            "max": 0.3
+          },
+          "fps": 60.3
+        }
+      }
+    }
+  ]
+}

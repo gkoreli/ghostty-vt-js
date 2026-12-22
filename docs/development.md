@@ -27,6 +27,7 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
 | `bun scripts/check-sessions.mjs` | Break the connection of a React viewer in Chromium and check that typing and output survive. Same requirements as the next one. |
 | `bun scripts/check-scrollback.mjs` | Check that idle Canvas and WebGL2 panes stop requesting frames and wake on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
+| `bun scripts/bench-path.mjs` | Measure what a person waits for in Chromium: a key press through a session host and back, streaming panes, a flood and its Ctrl+C, a first frame. `--package <dir>` measures another checkout. Take turns between two versions: load changes the numbers |
 | `mise run demo:record` | Record the renderer, four workloads and live performance counters. See [prerequisites](media/README.md) |
 | `mise run demo:record-session` | Record the session demo. See [prerequisites](media/README.md) |
 | `mise run pages:build` | Build the landing page, playground and renderer showcase into `dist/pages` |

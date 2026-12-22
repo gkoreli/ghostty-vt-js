@@ -122,8 +122,14 @@ const server = Bun.serve({
   },
 
   websocket: {
+    // A viewer that joins a session gets its history in one frame: megabytes of JSON, and a seventh of that compressed.
+    perMessageDeflate: true,
     open(ws) {
-      const send = (frame: TerminalServerFrame) => ws.send(JSON.stringify(frame));
+      const send = (frame: TerminalServerFrame) => {
+        const json = JSON.stringify(frame);
+        // A few keystrokes of output gain nothing.
+        ws.send(json, json.length > 1024);
+      };
       sessions.set(ws, createSession(send, crypto.randomUUID()));
     },
     async message(ws, raw) {

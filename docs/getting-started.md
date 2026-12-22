@@ -193,6 +193,18 @@ To prevent duplicate replies during an upgrade, pass `limitLegacyInteractiveClie
 `TerminalSessionHost.create()`. A second interactive client without `canDeferQueries: true` receives an `error` frame
 instead of attaching. It can retry after the first leaves. Watchers and clients that can defer replies do not count toward the limit.
 
+**Compress large frames.** A viewer that joins gets the session's history in one frame. With 10,000 rows of real output that was 2.3 MB, and 0.35 MB compressed: 0.3 seconds instead of 1.9 on a 10 Mbit/s connection, for 17 to 37 ms of work on the server ([measured](performance.md#joining-over-a-network)). Browsers accept compression on their own. The server has to turn it on, and small frames are better left alone:
+
+```ts
+// Bun
+Bun.serve({ websocket: { perMessageDeflate: true, message, open(ws) {
+  client.send = (frame) => { const json = JSON.stringify(frame); ws.send(json, json.length > 1024); };
+} } });
+
+// Node.js, with the ws package
+new WebSocketServer({ server, perMessageDeflate: { threshold: 1024 } });
+```
+
 Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. A snapshot restores everything. A replay, which a client on another engine version gets, [leaves a few things out](#show-it-somewhere-else). The [Bun demo server](../packages/ghostty-vt-js/demo/server.ts) deliberately creates a fresh process per WebSocket and terminates it on disconnect.
 
 ### Without React
@@ -289,6 +301,7 @@ Every method is synchronous. Listeners run before the call that caused them retu
 
 `screen()` returns plain, JSON-safe data. Each line has its `text`, whether it `wraps` into the next, and its `spans`: runs of text in one style, with the columns they cover. A color is a palette index or `#rrggbb`. For a grid, `cellsOf(line)` gives the cells.
 
+- **Read `screen()` as often as you like.** It reads the rows that changed since the last call. A line that says the same is the same object, so `line === before.lines[y]` finds what is new without comparing text.
 - `screen({ scrollback: 200 })` puts up to 200 rows of history before the view. `top` says where the first line is among all the rows.
 - `cursor` has the position, `shape`, `blinking`, `visible` and `atPrompt`. It is `null` when the view is scrolled away from it.
 - `modes` says whether the program wants the mouse, focus changes and bracketed pastes.

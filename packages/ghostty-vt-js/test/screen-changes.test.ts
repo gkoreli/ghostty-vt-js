@@ -1,0 +1,107 @@
+// `HeadlessTerminal.screen()` reads again only the rows that changed (src/headless/terminal.ts, engine/vt/screen-lines.ts).
+// What it says must not depend on whether, or when, somebody asked before.
+import { beforeAll, expect, test } from "bun:test";
+import { loadEngine, type Engine, type HeadlessTerminal } from "../src/headless/index.ts";
+
+let engine: Engine;
+beforeAll(async () => {
+  engine = await loadEngine();
+});
+
+/** `other` as the same terminal, which nobody has read yet: a restored terminal is a new one to the engine. */
+function unread(terminal: HeadlessTerminal, other: HeadlessTerminal): HeadlessTerminal {
+  if (other.columns !== terminal.columns || other.rows !== terminal.rows) other.resize(terminal.columns, terminal.rows);
+  other.restore(terminal.snapshot());
+  return other;
+}
+
+function randomOf(seed: number) {
+  let state = seed;
+  const below = (n: number) => {
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+    return (state >>> 8) % n;
+  };
+  return { below, pick: <T>(from: readonly T[]): T => from[below(from.length)]! };
+}
+
+test("a screen read many times says what one read for the first time says", () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const { below, pick } = randomOf(seed);
+    const terminal = engine.createTerminal({ columns: 14, rows: 6, scrollback: 200 });
+    const other = engine.createTerminal({ columns: 14, rows: 6, scrollback: 200 });
+    const move = () => `\x1b[${1 + below(terminal.rows)};${1 + below(terminal.columns)}H`;
+    const words = ["a", "word", "漢字", "👩‍🚀", "e\u0301", "𝒙", " ", "    ", "\u0301", "exactly fourteen, and on"];
+    const outputs: (() => string)[] = [
+      () => pick(words),
+      () => pick(words),
+      () => move() + pick(words),
+      () => `\x1b[${pick(["0", "1", "3", "7", "31", "44", "38;5;200", "48;2;1;2;3", "4:3", "0;32"])}m${pick(words)}`,
+      () => "\r\n",
+      () => `${pick(words)}\r\n`.repeat(below(9)),
+      () => `${move()}\x1b[${pick(["K", "1K", "2K", "J", "2J", "3J", "3X", "2P", "2@", "L", "M", "2S", "2T"])}`,
+      () => `\x1b[${1 + below(3)};${4 + below(3)}r${move()}${pick(["\x1bM", "\n\n\n", "\x1b[L"])}\x1b[r`,
+      () => pick(["\x1b[?1049h", "\x1b[?1049l", "\x1b[?5h", "\x1b[?5l", "\x1b#8", "\x1b[?25l", "\x1b[?25h", "\x1b[3 q", "\x1b[!p"]),
+      () => `\x1b]8;;https://${pick(["a", "b"])}.example\x07${pick(words)}\x1b]8;;\x07`,
+      () => `\x1b]133;${pick(["A", "B", "C", "D"])}\x07${pick(words)}`,
+      () => pick(["\x1b]4;1;#123456\x07", "\x1b]104\x07", "\x1b]11;#222222\x07", "\x1b]2;title\x07"]),
+    ];
+    for (let step = 0; step < 120; step++) {
+      for (let i = below(3); i >= 0; i--) terminal.write(pick(outputs)());
+      switch (below(30)) {
+        case 0: terminal.resize(10 + below(8), 4 + below(4)); break;
+        // There and back: a snapshot does not have the view.
+        case 1: terminal.scroll("top"); terminal.screen(); terminal.scroll("bottom"); break;
+        // Others who bring the engine's render state up to date.
+        case 2: terminal.colors(); break;
+        case 3: terminal.replay(); break;
+        case 4: terminal.restore(terminal.snapshot()); break;
+        case 5: terminal.reset(); break;
+      }
+      const scrollback = below(6) === 0 ? below(12) : 0;
+      const [seen, fresh] = [terminal, unread(terminal, other)].map((one) => one.screen({ scrollback }));
+      // Comparing text first is a tenth of the time, and this runs a few hundred times.
+      if (JSON.stringify(seen) !== JSON.stringify(fresh)) expect({ seed, step, ...seen }).toEqual({ seed, step, ...fresh! });
+    }
+    terminal.dispose();
+    other.dispose();
+  }
+});
+
+test("a line that says the same is the same object, so === finds the ones that changed", () => {
+  const terminal = engine.createTerminal({ columns: 20, rows: 4 });
+  terminal.write("one\r\ntwo\r\nthree\r\nfour");
+  const before = terminal.screen().lines;
+  const changed = () => terminal.screen().lines.flatMap((line, y) => (line === before[y] ? [] : [y]));
+  expect(changed()).toEqual([]);
+  // The cursor leaves the last row, and the first is written again as it was.
+  terminal.write("\x1b[1;1Hone\x1b[2;1Hzwei");
+  expect(changed()).toEqual([1]);
+  // Asking for colors is not reading the screen.
+  terminal.write("\x1b[3;1Hdrei");
+  terminal.colors();
+  expect(changed()).toEqual([1, 2]);
+  // The same text in another style, on another cell, or with a link is another line.
+  terminal.write("\x1b[1;1H\x1b[1mone\x1b[0m\x1b[4;1H\x1b]8;;https://ghostty.org\x07four\x1b]8;;\x07");
+  expect(changed()).toEqual([0, 1, 2, 3]);
+  // Text that moved is new where it is now.
+  const now = terminal.screen({ scrollback: 1 }).lines;
+  terminal.write("\r\n");
+  expect(terminal.screen().lines.slice(0, 3)).toEqual(now.slice(1));
+});
+
+test("the lines a caller has are the caller's: changing the array changes no later screen", () => {
+  const terminal = engine.createTerminal({ columns: 20, rows: 2 });
+  terminal.write("one\r\ntwo");
+  (terminal.screen().lines as unknown[]).length = 0;
+  (terminal.screen().lines as unknown[]).reverse();
+  expect(terminal.screen().lines.map((line) => line.text)).toEqual(["one", "two"]);
+});
+
+test("reading with history between two readings hides no change", () => {
+  const terminal = engine.createTerminal({ columns: 20, rows: 2 });
+  terminal.write("one\r\ntwo\r\nthree\r\nfour");
+  terminal.screen();
+  terminal.write("\x1b[1;1Hdrei ");
+  expect(terminal.screen({ scrollback: 1 }).lines.map((line) => line.text)).toEqual(["two", "drei", "four"]);
+  expect(terminal.screen().lines.map((line) => line.text)).toEqual(["drei", "four"]);
+});

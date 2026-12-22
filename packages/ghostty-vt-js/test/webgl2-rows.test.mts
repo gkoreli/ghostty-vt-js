@@ -1,0 +1,215 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { GpuCellFlags, GpuFrame, packRgba } from '../src/browser-terminal/gpu/core/frame.ts';
+import { WebGl2RendererCore, type GpuRedraw, type GpuRenderView } from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
+import { ligatureSequences, PROGRAMMING_LIGATURES } from '../src/domain/ligatures.ts';
+
+// The renderer keeps each row's quads and rebuilds only the rows that changed. Whatever happens, the GPU must get the
+// picture a renderer that rebuilds everything draws. This GPU remembers what was written where in its texture, so a quad
+// that points at a glyph which has since been replaced shows the wrong character here, as it would on a screen.
+
+const COLS = 24;
+const ROWS = 8;
+const geometry = {
+  cssWidth: 210, cssHeight: 130, deviceWidth: 420, deviceHeight: 260, devicePixelRatio: 2,
+  gridOriginX: 1.25, gridOriginY: 0.5, gridCssWidth: COLS * 8.43, gridCssHeight: ROWS * 16,
+  cellWidth: 8.43, cellHeight: 16, baseline: 12,
+};
+
+/** A glyph is one pixel that says what was rasterized: its number in this list. */
+const drawn: string[] = [];
+const numberOf = (glyph: string) => drawn.includes(glyph) ? drawn.indexOf(glyph) : drawn.push(glyph) - 1;
+const offscreen = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas');
+beforeAll(() => {
+  Object.defineProperty(globalThis, 'OffscreenCanvas', {
+    configurable: true,
+    value: class {
+      getContext() {
+        let glyph = 0;
+        let font = '';
+        return {
+          set font(value: string) { font = value; },
+          clearRect() {},
+          fillText(text: string) { glyph = numberOf(`${font.includes('bold') ? 'b' : ''}${font.includes('italic') ? 'i' : ''}${text}`); },
+          getImageData(_x: number, _y: number, width: number, height: number) {
+            const data = new Uint8ClampedArray(width * height * 4);
+            data.set([glyph & 0xff, (glyph >>> 8) & 0xff, 1, 255]);
+            return { data };
+          },
+        };
+      }
+    },
+  });
+});
+afterAll(() => {
+  if (offscreen) Object.defineProperty(globalThis, 'OffscreenCanvas', offscreen);
+  else Reflect.deleteProperty(globalThis, 'OffscreenCanvas');
+});
+
+function surface(atlasPageSize: number, atlasPages: number) {
+  const texture = new Map<string, string>();
+  let picture: string[] = [];
+  let uploaded = new Uint32Array(0);
+  const gl = new Proxy({
+    getParameter: () => 8192,
+    texSubImage3D(_t: number, _l: number, x: number, y: number, page: number, width: number, _h: number, _d: number, _f: number, _k: number, pixels: Uint8Array) {
+      if (width === atlasPageSize) {
+        for (const key of texture.keys()) if (key.startsWith(`${page}:`)) texture.delete(key);
+      } else texture.set(`${page}:${x}:${y}`, drawn[pixels[0] + pixels[1] * 256]);
+    },
+    clear() { picture = []; },
+    bufferData(_target: number, data: Uint32Array) { uploaded = data.slice(); },
+    drawArraysInstanced(_mode: number, _first: number, _count: number, instances: number) {
+      const floats = new Float32Array(uploaded.buffer);
+      const words = uploaded.length / instances;
+      for (let at = 0; at < uploaded.length; at += words) {
+        const box = Array.from(floats.subarray(at, at + 4)).join(',');
+        if (words === 5) picture.push(`${box} ${uploaded[at + 4]}`);
+        else {
+          const page = uploaded[at + 9] & 0xffff;
+          const key = `${page}:${Math.round(floats[at + 4] * atlasPageSize)}:${Math.round(floats[at + 5] * atlasPageSize)}`;
+          picture.push(`${box} ${uploaded[at + 8]} ${texture.get(key) ?? 'NOTHING THERE'}`);
+        }
+      }
+    },
+  }, { get: (target, key) => Reflect.get(target, key) ?? (() => ({})) });
+  const canvas = Object.assign(new EventTarget(), { style: {}, getContext: () => gl }) as unknown as HTMLCanvasElement;
+  const core = new WebGl2RendererCore(canvas, { geometry, fontFamily: 'monospace', fontSize: 12, atlasPageSize, atlasPages });
+  return { core, picture: () => picture };
+}
+
+/** Numbers that are the same on every run. */
+function dice(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+}
+
+const LIGATURES = ligatureSequences(PROGRAMMING_LIGATURES);
+const COLORS = [packRgba(0, 0, 0), packRgba(212, 212, 212), packRgba(200, 40, 40), packRgba(12, 12, 14), packRgba(40, 90, 200)];
+
+/** Change something the way the engine or the adapter would, and say how the adapter would ask for the frame. */
+function change(frame: GpuFrame, view: GpuRenderView, roll: (below: number) => number, alphabet: string): GpuRedraw {
+  const fillRow = (row: number) => {
+    for (let col = 0; col < COLS; col++) {
+      const at = row * COLS + col;
+      const wide = roll(12) === 0 && col < COLS - 1;
+      frame.codepoints[at] = roll(5) === 0 ? 0 : alphabet.codePointAt(roll(alphabet.length))!;
+      frame.widths[at] = wide ? 2 : 1;
+      frame.styles[at] = roll(3) === 0 ? 1 << roll(8) : 0;
+      frame.hyperlinks[at] = roll(10) === 0 ? 1 + roll(2) : 0;
+      frame.foregrounds[at] = COLORS[roll(COLORS.length)];
+      frame.backgrounds[at] = roll(3) === 0 ? COLORS[roll(COLORS.length)] : frame.defaultBackground;
+      frame.graphemeLengths[at] = 0;
+      if (roll(20) === 0) frame.setGrapheme(at, Uint32Array.of(0x65, 0x301 + roll(4)));
+      if (wide) { col++; frame.widths[at + 1] = 0; frame.codepoints[at + 1] = 0; frame.graphemeLengths[at + 1] = 0; }
+    }
+    frame.dirtyRows[row] = 1;
+  };
+  const kind = roll(14);
+  switch (kind) {
+    case 0: case 1: case 2: case 3: case 4: fillRow(roll(ROWS)); return 'damage';
+    case 5: fillRow(roll(ROWS)); fillRow(roll(ROWS)); return 'damage';
+    // The cursor moves with the row it leaves and the one it enters, or alone.
+    case 6: frame.cursor = { x: roll(COLS), y: roll(ROWS), visible: roll(5) !== 0 }; fillRow(frame.cursor.y); return 'damage';
+    case 7: frame.cursor = { x: roll(COLS), y: roll(ROWS), visible: true }; return 'view';
+    case 8: view.cursorVisible = !view.cursorVisible; return 'view';
+    case 9: view.cursorStyle = (['block', 'underline', 'bar'] as const)[roll(3)]; return 'view';
+    case 10: {
+      const from = roll(ROWS);
+      frame.selection = roll(3) === 0 ? null
+        : { start: { x: roll(COLS), y: from }, end: { x: roll(COLS), y: from + roll(ROWS - from) }, rectangle: roll(2) === 0 };
+      return 'view';
+    }
+    case 11: view.hoveredHyperlinkId = roll(3); return 'view';
+    case 12: {
+      const from = roll(ROWS);
+      view.hoveredLinkRange = roll(2) === 0 ? null : { startX: roll(COLS), startY: from, endX: roll(COLS), endY: from + roll(ROWS - from) };
+      return 'view';
+    }
+    default:
+      if (roll(4) === 0) view.ligatures = view.ligatures === LIGATURES ? undefined : LIGATURES;
+      if (roll(4) === 0) frame.defaultBackground = COLORS[roll(2) * 3];
+      for (let row = 0; row < ROWS; row++) fillRow(row);
+      frame.fullRedraw = true;
+      return 'damage';
+  }
+}
+
+function session() {
+  const frame = new GpuFrame();
+  frame.ensureSize(COLS, ROWS);
+  const view: GpuRenderView = {
+    viewportY: 0, scrollbackLength: 100, scrollbarOpacity: 0, hoveredHyperlinkId: 0, hoveredLinkRange: null,
+    cursorStyle: 'block', cursorVisible: true, ligatures: LIGATURES,
+  };
+  return { frame, view };
+}
+
+test.each([
+  ['a roomy atlas', 512, 4, '=>-<!:abcdefghijklmnopqrstuvwxyz ABC│─█⠿'],
+  // The screen nearly fills the pages, so new glyphs keep taking pages that hold others.
+  ['an atlas that keeps running out', 32, 4, Array.from({ length: 400 }, (_, i) => String.fromCharCode(0x4e00 + i)).join('')],
+] as const)('rows kept from earlier frames draw the picture of a full rebuild: %s', (_name, pageSize, pages, alphabet) => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const roll = dice(seed);
+    const { frame, view } = session();
+    const kept = surface(pageSize, pages);
+    for (let step = 0; step < 250; step++) {
+      const redraw = change(frame, view, roll, alphabet);
+      expect(kept.core.render(frame, view, redraw)).toBe(true);
+      const picture = kept.picture();
+      if (pageSize === 512) {
+        const fresh = surface(pageSize, pages);
+        fresh.core.render(frame, view, 'all');
+        if (picture.join('\n') !== fresh.picture().join('\n')) throw new Error(`seed ${seed}, step ${step}: not a full rebuild's picture`);
+        fresh.core.dispose();
+      } else {
+        // Which glyphs find room depends on the order they came in. As many must, and each quad must show its own.
+        const glyphs = (quads: readonly string[]) => new Map(quads.map((quad) => quad.split(' ')).filter((quad) => quad.length === 3).map(([box, , text]) => [box, text]));
+        kept.core.render(frame, view, 'all');
+        const [before, rebuilt] = [glyphs(picture), glyphs(kept.picture())];
+        expect(before.size).toBe(rebuilt.size);
+        for (const [box, text] of before) if (rebuilt.has(box) && rebuilt.get(box) !== text) throw new Error(`seed ${seed}, step ${step}: ${text} drawn for ${rebuilt.get(box)}`);
+      }
+      frame.beginWrite(false, false);
+    }
+    kept.core.dispose();
+  }
+});
+
+test('a character typed rebuilds its row, and an unchanged frame draws nothing', () => {
+  const { frame, view } = session();
+  const { core } = surface(512, 4);
+  frame.codepoints.fill(0x61);
+  core.render(frame, view);
+  const built: number[] = [];
+  const buildRow = core['buildRow'].bind(core);
+  core['buildRow'] = (...args) => { built.push(args[2]); buildRow(...args); };
+
+  frame.beginWrite(false, false);
+  expect(core.render(frame, view)).toBe(false);
+  frame.codepoints[3 * COLS] = 0x62;
+  frame.dirtyRows[3] = 1;
+  frame.cursor = { x: 1, y: 3, visible: true };
+  expect(core.render(frame, view)).toBe(true);
+  expect(built.splice(0)).toEqual([3]);
+
+  // The cursor leaves row 3 for row 5. A blink is its row alone.
+  frame.beginWrite(false, false);
+  frame.cursor = { x: 0, y: 5, visible: true };
+  core.render(frame, view, 'view');
+  expect(built.splice(0)).toEqual([3, 5]);
+  view.cursorVisible = false;
+  core.render(frame, view, 'view');
+  expect(built.splice(0)).toEqual([5]);
+
+  // The scrollbar lies over the rows and changes none.
+  view.scrollbarOpacity = 0.5;
+  core.render(frame, view, 'view');
+  expect(built.splice(0)).toEqual([]);
+  core.render(frame, view, 'all');
+  expect(built).toHaveLength(ROWS);
+  core.dispose();
+});

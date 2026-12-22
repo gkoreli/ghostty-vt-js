@@ -102,7 +102,10 @@ export interface Screen {
   readonly rows: number;
   /** `alternate` while a full-screen program has the screen; it keeps no history. */
   readonly buffer: "primary" | "alternate";
-  /** The rows shown, top to bottom, after any history that was asked for. */
+  /**
+   * The rows shown, top to bottom, after any history that was asked for. Without history, a line that says the same as
+   * in the last screen is the same object, so `===` finds the ones that changed.
+   */
   readonly lines: readonly ScreenLine[];
   /**
    * Where `lines[0]` is among all the rows the terminal holds, counted from the oldest. A `ScreenRange` counts rows
@@ -120,7 +123,10 @@ export interface Screen {
   readonly modes: ScreenModes;
 }
 
-const PLAIN: CellAttributes = Object.freeze({ style: Object.freeze({}) });
+/** Text in the default colors with nothing to it. */
+export const PLAIN: CellAttributes = Object.freeze({ style: Object.freeze({}) });
+
+const SPACE = 0x20;
 
 const hasOneCodepoint = (text: string): boolean => text.length === 1 || (text.length === 2 && text.codePointAt(0)! > 0xffff);
 
@@ -134,17 +140,40 @@ function sameAttributes(a: CellAttributes, b: CellAttributes): boolean {
   return a === b || (a.link === b.link && a.semantic === b.semantic && sameStyle(a.style, b.style));
 }
 
+/** Whether two lines say the same: text, styles, links and marks, in the same columns. */
+export function sameLine(a: ScreenLine, b: ScreenLine): boolean {
+  return a === b || (a.text === b.text && a.wraps === b.wraps && a.spans.length === b.spans.length && a.spans.every((span, i) => {
+    const other = b.spans[i]!;
+    return span.x === other.x && span.width === other.width && span.cellWidth === other.cellWidth && span.text === other.text && sameAttributes(span, other);
+  }));
+}
+
 /** Puts a row's cells into spans, left to right. A column nobody adds is a plain blank, so those need no call. */
 export class LineBuilder {
   private readonly spans: { x: number; width: number; cellWidth: 1 | 2; text: string; joins: boolean; attributes: CellAttributes }[] = [];
   /** The first column after the last cell added. */
   private end = 0;
 
-  /** Add the cell at column `x`, `width` columns wide. `text` is what it holds, "" for nothing. */
-  add(x: number, width: 1 | 2, text: string, attributes: CellAttributes): void {
-    if ((text === "" || text === " ") && sameAttributes(attributes, PLAIN)) return;
+  /**
+   * Add the cell at column `x`, `cellWidth` columns wide. `text` is what it holds, "" for nothing. With a `count`, add
+   * that many side by side, each with one codepoint of `text`.
+   */
+  add(x: number, cellWidth: 1 | 2, text: string, attributes: CellAttributes, count = 1): void {
+    text ||= " ";
+    // One cell with several codepoints may start with a space, which is part of it.
+    if ((count > 1 || text === " ") && sameAttributes(attributes, PLAIN)) {
+      // The blanks around plain text: those before it are the gap to it, and those after it may be the row's last.
+      let start = 0;
+      let end = text.length;
+      while (end > 0 && text.charCodeAt(end - 1) === SPACE) end--;
+      if (end === 0) return;
+      while (text.charCodeAt(start) === SPACE) start++;
+      count -= text.length - (end - start);
+      x += start * cellWidth;
+      text = text.slice(start, end);
+    }
     if (x > this.end) this.append(this.end, x - this.end, 1, " ".repeat(x - this.end), true, PLAIN);
-    this.append(x, width, width, text || " ", text === "" || hasOneCodepoint(text), attributes);
+    this.append(x, count * cellWidth, cellWidth, text, count > 1 || hasOneCodepoint(text), attributes);
   }
 
   /**
@@ -153,10 +182,18 @@ export class LineBuilder {
    */
   line(wraps: boolean, filled = 0): ScreenLine {
     if (wraps && filled > this.end) this.append(this.end, filled - this.end, 1, " ".repeat(filled - this.end), true, PLAIN);
-    const text = this.spans.map((span) => span.text).join("");
+    let text = "";
+    for (const span of this.spans) text += span.text;
+    let end = text.length;
+    if (!wraps) while (end > 0 && text.charCodeAt(end - 1) === SPACE) end--;
     return {
-      text: wraps ? text : text.replace(/ +$/, ""),
-      spans: this.spans.map(({ x, width, cellWidth, text, attributes }) => ({ x, width, cellWidth, text, ...attributes })),
+      text: text.slice(0, end),
+      spans: this.spans.map(({ x, width, cellWidth, text, attributes: { style, link, semantic } }) => {
+        const span: { -readonly [Key in keyof ScreenSpan]: ScreenSpan[Key] } = { x, width, cellWidth, text, style };
+        if (semantic !== undefined) span.semantic = semantic;
+        if (link !== undefined) span.link = link;
+        return span;
+      }),
       wraps,
     };
   }
