@@ -35,11 +35,7 @@ import { useEffect, useRef } from 'react';
 
 import { init, Terminal, type ITerminalOptions, type TerminalProgress } from '../browser-terminal/index.ts';
 import type { RendererFailure } from '../browser-terminal/interfaces.ts';
-import type {
-  TerminalGrid,
-  TerminalServerFrame,
-} from '../protocol/index.ts';
-import { SessionViewer } from '../protocol/viewer.ts';
+import { SessionViewer, type TerminalGrid, type TerminalServerFrame } from '../protocol/index.ts';
 import { applyServerFrame } from './server-frame.ts';
 import { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.ts';
 
@@ -150,16 +146,12 @@ export function GhosttyTerminal({
     let gaps = 0;
     let attachedAt = 0;
     let typingLost = false;
-    const viewer = new SessionViewer({
-      send: (frame) => socket?.send(JSON.stringify(frame)),
-      onTypingLost: () => { typingLost = true; },
-    });
+    const viewer = new SessionViewer({ sessionId, watch, onTypingLost: () => { typingLost = true; } });
 
-    /** Give up `connection`, which closed or lost a frame, and arrange the next one. */
-    const lose = (connection: WebSocket, close: TerminalSocketClose): void => {
-      if (disposed || connection !== socket) return;
+    /** Arrange the next connection after `ws`, which closed or missed a frame. */
+    const lose = (ws: WebSocket, close: TerminalSocketClose): void => {
+      if (disposed || ws !== socket) return;
       socket = null;
-      viewer.disconnected();
       callbacks.current.onClose?.(close);
       if (!reconnectsAfter(close, reconnectDelayMs, callbacks.current.shouldReconnect)) return;
       attempts += 1;
@@ -172,12 +164,13 @@ export function GhosttyTerminal({
       const absolute = /^wss?:/.test(url)
         ? url
         : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${url}`;
-      const connection = new WebSocket(absolute);
-      socket = connection;
+      const ws = new WebSocket(absolute);
+      socket = ws;
+      const connection = viewer.connect((frame) => ws.send(JSON.stringify(frame)));
       const frameCallbacks = {
         onAttach: () => {
           // The write queue can outlive this socket. Never announce a connection that has already closed.
-          if (disposed || connection !== socket || connection.readyState !== WebSocket.OPEN) return;
+          if (disposed || ws !== socket || ws.readyState !== WebSocket.OPEN) return;
           callbacks.current.onAttach?.();
           if (!typingLost) return;
           typingLost = false;
@@ -187,36 +180,38 @@ export function GhosttyTerminal({
         onError: (message: string) => callbacks.current.onError?.(message),
       };
 
-      connection.onopen = () => {
-        if (connection !== socket) return;
+      ws.onopen = () => {
         // The proposal rides the attach frame — the whole point. There is no
         // "send dimensions once connected" step left to drop.
         // The engine version asks for a snapshot, which a host of the same version sends (ADR-032 decision 4).
-        viewer.attach({
-          sessionId, viewport: terminal!.proposal, engine: terminal!.engineVersion,
-          canDeferQueries: true, cellPixels: terminal!.cellPixels(), ...(watch ? { watch: true } : {}),
+        connection.attach({
+          viewport: terminal!.proposal, engine: terminal!.engineVersion,
+          canDeferQueries: true, cellPixels: terminal!.cellPixels(),
         });
       };
-      connection.onmessage = (event) => {
-        if (disposed || !terminal || connection !== socket) return;
+      ws.onmessage = (event) => {
+        if (disposed || !terminal || ws !== socket) return;
         let frame: TerminalServerFrame;
         try {
           frame = JSON.parse(String(event.data)) as TerminalServerFrame;
         } catch {
           return;
         }
-        if (!viewer.receive(frame)) {
+        if (!connection.receive(frame)) {
           // Everything still on its way here is older than the screen a new connection gets.
           gaps = performance.now() - attachedAt < STEADY_MS ? gaps + 1 : 1;
-          lose(connection, { code: 1006, reason: 'Output was lost on the way.' });
-          connection.close();
+          lose(ws, { code: 1006, reason: 'Output was lost on the way.' });
+          ws.close();
           return;
         }
         if (!applyServerFrame(frame, terminal, frameCallbacks)) return;
         attempts = 0;
         attachedAt = performance.now();
       };
-      connection.onclose = (event) => lose(connection, { code: event.code, reason: event.reason });
+      ws.onclose = (event) => {
+        connection.detach();
+        lose(ws, { code: event.code, reason: event.reason });
+      };
     };
 
     // Back online, a waiting reconnect goes now rather than when its wait ends.

@@ -15,98 +15,149 @@
 import { TypedInput, type Typed } from './typed-input.ts';
 import type { CellPixels, TerminalClientFrame, TerminalGrid, TerminalServerFrame } from './index.ts';
 
-/** An attach frame as the caller makes it: the viewer adds who it is. */
-export type AttachRequest = Omit<Extract<TerminalClientFrame, { kind: 'attach' }>, 'kind' | 'viewer'>;
+/** What a connection tells the host of its terminal when it attaches: the `attach` frame without what the viewer adds. */
+export type AttachRequest = Omit<Extract<TerminalClientFrame, { kind: 'attach' }>, 'kind' | 'sessionId' | 'watch' | 'viewer'>;
+
+/** Where input comes from, as `Terminal.onPtyData` says it. What a program types for a person is `keyboard` or `paste`. */
+export type ViewerInputSource = 'keyboard' | 'paste' | 'mouse' | 'focus' | 'reply';
 
 export interface SessionViewerOptions {
-  /** Send a frame on the current connection. Called only between {@link SessionViewer.attach} and {@link SessionViewer.disconnected}. */
-  readonly send: (frame: TerminalClientFrame) => void;
-  /** Something typed did not reach the program and never will. Once per loss. */
+  /** The session to view. Typing is meant for one session, so another one needs another viewer. */
+  readonly sessionId: string;
+  /** See the session and never act (the protocol's rule 5): {@link SessionViewer.input} and `propose` do nothing. Default false. */
+  readonly watch?: boolean;
+  /**
+   * Something typed did not reach the program and never will, or an older host cannot say whether it did. Called once per
+   * loss, inside the {@link ViewerConnection.receive} of an `attached` frame, so before its screen is shown.
+   */
   readonly onTypingLost: () => void;
+  /** The time in ms, for tests. Default `Date.now`. */
   readonly now?: () => number;
 }
 
+/**
+ * One connection of a {@link SessionViewer}. It ends with `detach()`, when it misses a frame, and when the viewer makes
+ * another. From then on it does nothing, so the late events of an old socket are harmless.
+ */
+export interface ViewerConnection {
+  /** Attach to the session. Call it when the connection can carry frames, such as in a socket's `onopen`. */
+  attach(request: AttachRequest): void;
+  /**
+   * Take note of a frame from the host. Apply it to the terminal only if this returns true. False means that frames before
+   * it are missing, or that this connection has ended: close its socket, and connect again for the right screen.
+   */
+  receive(frame: TerminalServerFrame): boolean;
+  /** The connection is gone, or you give it up. It does not close your socket. */
+  detach(): void;
+}
+
+/** What the viewer knows of the connection it uses now. */
+interface Link {
+  readonly send: (frame: TerminalClientFrame) => void;
+  attached: boolean;
+  /** Whether this host confirms typing. An older one does not. */
+  confirms: boolean;
+  /** The number of the session's last frame. Undefined with an older host, which numbers none. */
+  position: number | undefined;
+  /** The newest size measured since the attach request, until the host can hear it. */
+  proposal: Extract<TerminalClientFrame, { kind: 'viewport' }> | null;
+}
+
+/**
+ * A client of one session, for as long as someone looks at it. Make one per terminal, and call {@link connect} for each
+ * socket. `<GhosttyTerminal>` is built on it. It needs no React, DOM or WebSocket itself.
+ */
 export class SessionViewer {
   /** The same on every connection, so the host knows a reconnect from another viewer. */
   private readonly id = newViewerId();
-  private readonly send: (frame: TerminalClientFrame) => void;
+  private readonly sessionId: string;
+  private readonly watch: boolean;
   private readonly onTypingLost: () => void;
   private readonly typed: TypedInput;
-  private state: 'away' | 'attaching' | 'attached' = 'away';
+  private link: Link | null = null;
   private attachedBefore = false;
-  /** Whether this host confirms typing. An older one does not. */
-  private confirms = false;
-  /** The number of the session's last frame. Undefined with an older host, which numbers none. */
-  private position: number | undefined;
-  private proposal: { readonly viewport: TerminalGrid; readonly cellPixels: CellPixels } | null = null;
 
-  constructor({ send, onTypingLost, now = Date.now }: SessionViewerOptions) {
-    this.send = send;
+  constructor({ sessionId, watch = false, onTypingLost, now = Date.now }: SessionViewerOptions) {
+    this.sessionId = sessionId;
+    this.watch = watch;
     this.onTypingLost = onTypingLost;
     this.typed = new TypedInput(now);
   }
 
-  /** A connection is open. */
-  attach(request: AttachRequest): void {
-    this.state = 'attaching';
-    this.position = undefined;
-    this.proposal = null;
-    this.send({ kind: 'attach', ...request, viewer: this.id });
-  }
-
-  /** The connection is gone, or given up. */
-  disconnected(): void {
-    this.state = 'away';
-  }
-
-  /** Something the terminal sends to the program, by where it came from (`PtyData.source`). */
-  input(data: string, source: string): void {
-    if (source === 'keyboard' || source === 'paste') {
-      const typed = this.typed.add(data);
-      if (typed && this.state === 'attached') this.sendTyped(typed);
-    } else if (this.state === 'attached') {
-      this.send({ kind: 'input', data });
-    }
-  }
-
-  /** The terminal's box can hold another grid. */
-  propose(viewport: TerminalGrid, cellPixels: CellPixels): void {
-    if (this.state === 'attached') this.send({ kind: 'viewport', viewport, cellPixels });
-    else this.proposal = { viewport, cellPixels };
+  /**
+   * Use a new connection, in place of the last one. `send` carries a frame to the host, from `attach` on. It must return
+   * before the host's answer goes to `receive`, which every socket does.
+   */
+  connect(send: (frame: TerminalClientFrame) => void): ViewerConnection {
+    const link: Link = { send, attached: false, confirms: false, position: undefined, proposal: null };
+    this.link = link;
+    return {
+      attach: (request) => { if (this.link === link) this.attach(link, request); },
+      receive: (frame) => this.link === link && this.receive(link, frame),
+      detach: () => { if (this.link === link) this.link = null; },
+    };
   }
 
   /**
-   * Take note of a frame before it is applied. False when frames before it are missing: do not apply it, and connect
-   * again.
+   * Something the terminal sends to the program. Call it for everything `Terminal.onPtyData` reports, connected or not:
+   * typing is kept until it can go, and the rest is dropped.
    */
-  receive(frame: TerminalServerFrame): boolean {
+  input(data: string, source: ViewerInputSource): void {
+    if (this.watch) return;
+    const { link } = this;
+    if (source === 'keyboard' || source === 'paste') {
+      const typed = this.typed.add(data);
+      if (typed && link?.attached) this.sendTyped(link, typed);
+    } else if (link?.attached) {
+      link.send({ kind: 'input', data });
+    }
+  }
+
+  /** The terminal's box can hold another grid (`Terminal.onProposal`). Before an attach the request carries the size. */
+  propose(viewport: TerminalGrid, cellPixels?: CellPixels): void {
+    const { link } = this;
+    if (!link || this.watch) return;
+    link.proposal = { kind: 'viewport', viewport, ...(cellPixels ? { cellPixels } : {}) };
+    if (link.attached) this.sendProposal(link);
+  }
+
+  private attach(link: Link, request: AttachRequest): void {
+    link.attached = false;
+    link.position = undefined;
+    link.proposal = null;
+    link.send({ kind: 'attach', sessionId: this.sessionId, ...request, ...(this.watch ? { watch: true } : {}), viewer: this.id });
+  }
+
+  private receive(link: Link, frame: TerminalServerFrame): boolean {
     if (frame.kind === 'error') return true;
     if (frame.kind === 'attached') {
-      this.position = frame.position;
-      this.welcome(frame.inputApplied);
+      link.position = frame.position;
+      this.welcome(link, frame.inputApplied);
       return true;
     }
-    if (this.position !== undefined && frame.position !== undefined) {
-      if (frame.position !== this.position + 1) return false;
-      this.position = frame.position;
+    if (link.position !== undefined && frame.position !== undefined) {
+      if (frame.position !== link.position + 1) {
+        this.link = null;
+        return false;
+      }
+      link.position = frame.position;
     }
     if (frame.inputApplied !== undefined) this.typed.confirm(frame.inputApplied);
     return true;
   }
 
   /** The host has attached this viewer. `applied` is null when it had not met it, and undefined from an older host. */
-  private welcome(applied: number | null | undefined): void {
-    this.state = 'attached';
-    this.confirms = applied !== undefined;
-    if (this.proposal) this.send({ kind: 'viewport', ...this.proposal });
-    this.proposal = null;
+  private welcome(link: Link, applied: number | null | undefined): void {
+    link.attached = true;
+    link.confirms = applied !== undefined;
+    this.sendProposal(link);
 
     // The first attach takes what was typed while connecting. Later, a host that does not know this viewer runs another
     // session than the one the typing was meant for, and an older host cannot tell.
     let lost: boolean;
     if (typeof applied === 'number' || !this.attachedBefore) {
       const waiting = this.typed.resume(applied ?? 0);
-      waiting?.forEach((typed) => this.sendTyped(typed));
+      waiting?.forEach((typed) => this.sendTyped(link, typed));
       lost = waiting === null;
     } else {
       lost = this.typed.restart(0);
@@ -115,12 +166,18 @@ export class SessionViewer {
     if (lost) this.onTypingLost();
   }
 
+  private sendProposal(link: Link): void {
+    const { proposal } = link;
+    link.proposal = null;
+    if (proposal) link.send(proposal);
+  }
+
   /** An older host confirms nothing, so what it was sent counts as arrived: sending it twice would be worse. */
-  private sendTyped({ seq, data }: Typed): void {
-    if (this.confirms) {
-      this.send({ kind: 'input', data, seq });
+  private sendTyped(link: Link, { seq, data }: Typed): void {
+    if (link.confirms) {
+      link.send({ kind: 'input', data, seq });
     } else {
-      this.send({ kind: 'input', data });
+      link.send({ kind: 'input', data });
       this.typed.confirm(seq);
     }
   }

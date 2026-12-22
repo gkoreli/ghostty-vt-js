@@ -73,7 +73,7 @@ An agent starts a debugger. You open it in a browser, inspect the stack, hit **c
 - **Size.** Every viewer proposes a size and the host decides, by rules like tmux's.
 - **Watching.** Read-only viewers can't type or change the size.
 
-[Try the handoff](https://gkoreli.github.io/ghostty-vt-js/#sessions) · [Set up a host and React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) · [Protocol](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/src/protocol/index.ts)
+[Try the handoff](https://gkoreli.github.io/ghostty-vt-js/#sessions) · [Set up a host and React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) · [Without React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#without-react) · [Protocol](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/src/protocol/index.ts)
 
 ## Find the last failed command
 
@@ -126,11 +126,11 @@ Checked on December 22, 2026.
 | Engine | Ghostty's signed libghostty-vt 1.1.0 | The same module since December 18, on `main` and in the `next` builds. Version 0.4.0, npm's `latest`, has a patched Ghostty build from December 2025 | Its own, in TypeScript |
 | Drawing | WebGL2, with Canvas 2D as a fallback | Canvas 2D | DOM, with WebGL2 as an addon |
 | Without a browser | `/headless`: data, events, replies, input, snapshots and replays | No documented entry point | `@xterm/headless`, and an addon that serializes the screen |
-| Shared sessions | A host, a protocol and a React component | A demo server | An addon that connects a socket. The rest is yours |
-| API | Its own. An `/xterm` adapter covers simple embeds | xterm.js's: change the import | The original, with many addons |
+| Shared sessions | A host, a React component, and `SessionViewer` for any other client | A demo server | An addon that connects a socket. The rest is yours |
+| API | Its own, plus `/xterm` with xterm.js's common calls | xterm.js's: change the import | The original, with many addons |
 | Screen readers | No | No documented mode | Yes |
 
-**Choose xterm.js** if you need screen readers or its addons. **Choose ghostty-web** if you want Ghostty's engine behind the xterm.js API you already use. **Choose this** if you need the terminal in code or on a server, shared sessions, or WebGL2 with Ghostty's engine.
+**Already on xterm.js or ghostty-web?** Import `Terminal` and `FitAddon` from [`/xterm`](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#migrating-a-standalone-xtermjs-embed) and keep the calls you know, now on Ghostty's engine with WebGL2 drawing. It covers [the common ones](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#supported-xtermjs-subset) for a terminal on a page, not xterm.js's own addons. Use the native API for everything else on this page.
 
 [Full comparison and sources](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md) · [xterm.js issues that don't occur here](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md#open-xtermjs-issues-that-dont-occur-here)
 

@@ -9,6 +9,22 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [1.13.0] - 2026-12-22
+
+### Added
+
+- `SessionViewer` from `/protocol`, for session clients without `<GhosttyTerminal>`. It is the part of the component that
+  keeps typing and output whole across reconnects, with no React, DOM or socket in it. Make one for a session, and call
+  `connect(send)` for each socket. The connection it returns has `attach`, `receive` and `detach`. An old socket's late events
+  can't disturb the new one, and `receive` returns false when output was lost. The guide has
+  [a complete client](../../docs/getting-started.md#without-react), which CI runs in Chromium. With it come the types
+  `SessionViewerOptions`, `ViewerConnection`, `AttachRequest` and `ViewerInputSource`
+  ([ADR-039's amendment](../../docs/adr/039-nothing-goes-missing-unnoticed.md#amendment-2026-12-22-the-viewer-is-public)).
+
+### Changed
+
+- The READMEs show how to move from xterm.js or ghostty-web with the `/xterm` adapter.
+
 ## [1.12.1] - 2026-12-22
 
 ### Fixed

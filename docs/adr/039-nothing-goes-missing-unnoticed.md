@@ -1,6 +1,6 @@
 # ADR-039: Nothing goes missing between a viewer and a session unnoticed
 
-**Status:** Accepted, 2026-12-22. Shipped in 1.12.1.
+**Status:** Accepted, 2026-12-22. Shipped in 1.12.1. `SessionViewer` is public since 1.13.0 ([amendment](#amendment-2026-12-22-the-viewer-is-public)).
 
 ## The problem
 
@@ -65,5 +65,21 @@ typed since.
 - **It doesn't slow a program for a slow viewer, or skip ahead.** That is ADR-038's second gap, and still open.
 - **It can't see that the last frame before a pause was lost** until another one comes.
 - **It doesn't notice a dead connection sooner.** The browser and the server's own pings decide when it closes.
-- **`SessionViewer` is not exported.** A custom client follows the protocol's rule 6 itself. Exporting it is a new feature, and
-  waits for someone who needs it.
+
+## Amendment, 2026-12-22: the viewer is public
+
+1.12.1 kept `SessionViewer` internal. A client without React then had to write the numbering, the resending and the gap check
+itself, and those are the parts that go wrong. `/protocol` now exports it. Its first shape had traps that the React component
+stepped around, so three things changed before others could fall into them:
+
+- **Each socket gets its own `ViewerConnection`.** Before, `attach` and `disconnected` were the viewer's. When a browser
+  reported an old socket's close after the new one had attached, the viewer took itself for disconnected and stopped sending
+  keys. A connection that has ended or was replaced now does nothing.
+- **A connection that misses a frame has ended.** `receive` returns false and the viewer already waits for the next connection.
+  Before, the caller had to say so as well.
+- **The session and `watch` belong to the viewer, not to an attach.** Typing is meant for one session, so it can't be sent to
+  another. A watcher sends nothing, even if the application passes its input on.
+
+Showing a frame stays with the client. It is a short switch over public methods, and a client may show frames on something
+other than our terminal. Reconnecting stays there too, since when to try again is the application's decision. The guide's
+[client without React](../getting-started.md#without-react) has both, and `scripts/check-sessions.mjs` runs that very code.

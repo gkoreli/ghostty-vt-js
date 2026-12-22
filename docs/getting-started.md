@@ -180,14 +180,9 @@ If the connection drops, the component reconnects. What was typed meanwhile, or 
 On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` accepts a `PtyHandle` supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
 
 The host answers program queries once, even with no browser connected. Pass the same `theme` to the host and browser
-for consistent color reports. The React adapter negotiates replies automatically. Custom clients should send
-`canDeferQueries: true` on `attach`, include `cellPixels: terminal.cellPixels()` on `attach` and `viewport`, and set
-`terminal.options.deferQueries = frame.deferQueries === true` before applying each `attached` frame. Keep forwarding
-`onData` for user input.
+for consistent color reports. The React component negotiates who answers.
 
 Pass each frame on as it is. A server that merges or leaves out frames must remove `position` and `inputApplied` from all of them, or the viewer takes the missing numbers for lost output.
-
-A custom client gets the same protection by [the protocol's rule 6](../packages/ghostty-vt-js/src/protocol/index.ts): send a random `viewer` name with every `attach`, number keys and pastes with `seq` from 1, and wait for `attached` before sending. After a reconnect, send again what comes after `inputApplied`. If it is `null` on a reconnect, the session is a new one: drop what was typed. Without `viewer`, the host behaves as before.
 
 An older host leaves replies to the browser. The 1.8.1 React client and custom clients that omit `canDeferQueries`
 answer queries in the browser. While one such interactive client is attached, the host lets that client
@@ -199,6 +194,69 @@ To prevent duplicate replies during an upgrade, pass `limitLegacyInteractiveClie
 instead of attaching. It can retry after the first leaves. Watchers and clients that can defer replies do not count toward the limit.
 
 Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. A snapshot restores everything. A replay, which a client on another engine version gets, [leaves a few things out](#show-it-somewhere-else). The [Bun demo server](../packages/ghostty-vt-js/demo/server.ts) deliberately creates a fresh process per WebSocket and terminates it on disconnect.
+
+### Without React
+
+`SessionViewer` is the part of the component that keeps typing and output whole. It has no React, DOM or socket in it, so it works with any framework and any transport that keeps frames in order. Make one for each terminal, and call `connect` for each socket:
+
+```ts
+import { init, Terminal } from "@gkoreli/ghostty-vt-js";
+import { SessionViewer, snapshotFromWire, type TerminalServerFrame } from "@gkoreli/ghostty-vt-js/protocol";
+
+await init();
+const terminal = new Terminal();
+terminal.open(document.getElementById("terminal")!);
+
+const viewer = new SessionViewer({
+  sessionId: "build",
+  onTypingLost: () => notify("Some of what you typed may not have reached the program."),
+});
+terminal.onPtyData(({ data, source }) => viewer.input(data, source));
+terminal.onProposal((viewport) => viewer.propose(viewport, terminal.cellPixels()));
+
+function connect() {
+  const socket = new WebSocket("/ws");
+  const connection = viewer.connect((frame) => socket.send(JSON.stringify(frame)));
+  socket.onopen = () => connection.attach({
+    viewport: terminal.proposal,
+    cellPixels: terminal.cellPixels(),
+    engine: terminal.engineVersion, // a host on the same version sends a snapshot
+    canDeferQueries: true,          // the host answers the program's questions
+  });
+  socket.onmessage = ({ data }) => {
+    const frame = JSON.parse(data) as TerminalServerFrame;
+    if (connection.receive(frame)) show(frame);
+    else socket.close(); // output was lost on the way: a new connection gets the right screen
+  };
+  socket.onclose = () => {
+    connection.detach();
+    setTimeout(connect, 1_000);
+  };
+}
+connect();
+
+function show(frame: TerminalServerFrame) {
+  switch (frame.kind) {
+    case "attached":
+      terminal.options.deferQueries = frame.deferQueries === true; // first: a resize can make the terminal reply
+      terminal.applyGeometry(frame.geometry);
+      if (frame.snapshot === undefined) terminal.write(frame.replay);
+      else terminal.restore(snapshotFromWire(frame.snapshot));
+      break;
+    case "geometry": terminal.applyGeometry(frame.geometry); break;
+    case "output": terminal.write(frame.data); break;
+    case "exit": notify(`The program ended with code ${frame.code}.`); break;
+    case "error": notify(frame.message); break;
+  }
+}
+```
+
+- **Pass on all input, connected or not.** The viewer keeps keys and pastes until they can go, and drops mouse and focus reports that would arrive late.
+- **Apply a frame only when `receive` returns true.** False means that frames are missing or that the connection has ended.
+- **An old socket can't disturb a new one.** A connection does nothing after `detach()`, after a missing frame, or once `connect` was called again.
+- **For a read-only view**, pass `watch: true` to the viewer and `disableStdin: true` to the terminal.
+
+The viewer follows [the protocol's rule 6](../packages/ghostty-vt-js/src/protocol/index.ts). A client in another language can do the same: send a random `viewer` name with every `attach`, number keys and pastes with `seq` from 1, and wait for `attached` before sending. After a reconnect, send again what comes after `inputApplied`. If it is `null` on a reconnect, the session is a new one: drop what was typed. Without `viewer`, the host behaves as it did before 1.12.1.
 
 ## Headless terminal
 
@@ -324,7 +382,7 @@ Both represent the screen rather than the original stream of process logs. This 
 | `/terminal-screen-emulator` | The headless terminal as text, HTML or ANSI output only | Node.js, Bun |
 | `/react` | React component with WebSocket session handling | Browser, React 18+ |
 | `/server` | PTY session host, geometry arbitration, mirror state, screen replay | Node.js, Bun |
-| `/protocol` | Session frame types and geometry arbitration | Any |
+| `/protocol` | Session frames, `SessionViewer` for [clients without React](#without-react), and geometry arbitration | Any |
 | `/geometry` | Cell measurement and geometry model | Browser or test host |
 | `/themes` | Optional terminal themes | Browser |
 | `/wasm` | `ghostty-vt.wasm`, libghostty-vt's signed release module (`wasm/release.json` records which) | WebAssembly host |

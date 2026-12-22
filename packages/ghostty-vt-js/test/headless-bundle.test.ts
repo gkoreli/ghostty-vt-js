@@ -27,6 +27,7 @@ test("each layer imports only itself and the layers under it", () => {
     engine: ["domain", "wasm"],
     headless: ["domain", "wasm", "engine"],
     "terminal-screen-emulator": ["domain", "wasm", "engine", "headless"],
+    protocol: [],
     server: ["domain", "wasm", "engine", "headless", "protocol"],
   };
   const upward = Object.entries(under).flatMap(([layer, allowed]) =>
@@ -54,4 +55,11 @@ test("a bundle of the headless terminal has nothing of the browser's and builds 
 test("a program that takes one value from it does not carry the terminal", async () => {
   const { inputs } = await bundle(`import { cellsOf } from "./headless/index.ts"; console.log(cellsOf);`);
   expect(inputs.filter((path) => /^(?:wasm|engine|headless)\b/.test(path))).toEqual([]);
+});
+
+test("a bundle of the session viewer has the protocol and nothing else", async () => {
+  const { inputs, code } = await bundle(`import { SessionViewer } from "./protocol/index.ts"; console.log(new SessionViewer({ sessionId: "s", onTypingLost() {} }));`);
+  expect(inputs).toContain("protocol/viewer.ts");
+  expect(inputs.filter((path) => !/^(?:protocol|bundle-entry)\b/.test(path))).toEqual([]);
+  expect(code).not.toMatch(/\bdocument\b|\bwindow\b|WebSocket/);
 });

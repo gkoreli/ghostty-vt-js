@@ -49,7 +49,17 @@
  *    whole. The host numbers the session's frames for it (`position`), so a
  *    missing one shows. Its new connection replaces the lost one, which would
  *    otherwise still count as a viewer. Without `viewer` nothing changes.
+ *    {@link SessionViewer} is the client's side of this rule, and the session
+ *    host in `/server` is the other.
  */
+
+export {
+  SessionViewer,
+  type AttachRequest,
+  type SessionViewerOptions,
+  type ViewerConnection,
+  type ViewerInputSource,
+} from './viewer.ts';
 
 /** A cell grid. Only rows and columns participate in geometry arbitration. */
 export interface TerminalGrid {

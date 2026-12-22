@@ -2,9 +2,10 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import { loadEngine, type Engine, type HeadlessTerminal } from "../src/headless/index.ts";
-import type { TerminalClientFrame, TerminalGrid, TerminalServerFrame } from "../src/protocol/index.ts";
+import {
+  SessionViewer, type TerminalClientFrame, type TerminalGrid, type TerminalServerFrame, type ViewerConnection,
+} from "../src/protocol/index.ts";
 import { TYPING_EXPIRES_MS, TYPING_KEPT_MOST, TYPING_RUN_MS } from "../src/protocol/typed-input.ts";
-import { SessionViewer } from "../src/protocol/viewer.ts";
 import { applyServerFrame } from "../src/react/server-frame.ts";
 import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
 
@@ -37,11 +38,12 @@ class Connection {
 /** A page: a viewer and the terminal it keeps up to date. */
 class Page {
   connection: Connection | null = null;
+  attachment: ViewerConnection | null = null;
   lost = 0;
   clock = 0;
   readonly screen: HeadlessTerminal = engine.createTerminal({ columns: GRID.cols, rows: GRID.rows, scrollback: 0 });
   readonly viewer = new SessionViewer({
-    send: (frame) => { if (!this.connection!.dead) this.connection!.up.push(JSON.stringify(frame)); },
+    sessionId: "s",
     onTypingLost: () => { this.lost += 1; },
     now: () => this.clock,
   });
@@ -50,12 +52,13 @@ class Page {
   constructor(host: TerminalSessionHost) { this.host = host; }
 
   connect(viewport = GRID): void {
-    this.connection = new Connection();
-    this.viewer.attach({ sessionId: "s", viewport, cellPixels: CELL, canDeferQueries: true });
+    const connection = this.connection = new Connection();
+    this.attachment = this.viewer.connect((frame) => { if (!connection.dead) connection.up.push(JSON.stringify(frame)); });
+    this.attachment.attach({ viewport, cellPixels: CELL, canDeferQueries: true });
   }
   cut(): void {
     this.connection = null;
-    this.viewer.disconnected();
+    this.attachment?.detach();
   }
   type(data: string): void { this.viewer.input(data, "keyboard"); }
   up(): void {
@@ -67,8 +70,8 @@ class Page {
     const text = this.connection?.down.shift();
     if (!text) return true;
     const frame = JSON.parse(text) as TerminalServerFrame;
-    if (!this.viewer.receive(frame)) {
-      this.cut();
+    if (!this.attachment!.receive(frame)) {
+      this.connection = null;
       return false;
     }
     applyServerFrame(frame, {
@@ -205,7 +208,7 @@ describe("typing", () => {
 test("the mouse, focus and answers belong to the moment: they are not sent late", async () => {
   const { page, text } = await attached();
   page.cut();
-  for (const source of ["mouse", "focus", "reply"]) page.viewer.input(source, source);
+  for (const source of ["mouse", "focus", "reply"] as const) page.viewer.input(source, source);
   page.connect();
   page.settle();
   expect(text()).toBe("");
@@ -258,7 +261,7 @@ test("output on a new connection before its attach is answered is not taken for 
   page.settle();
   page.cut();
   page.connect();
-  expect(page.viewer.receive({ kind: "output", data: "two", position: 9 })).toBe(true);
+  expect(page.attachment!.receive({ kind: "output", data: "two", position: 9 })).toBe(true);
 });
 
 test("a client that sends no name gets the frames it always got, and an older host gets the input it always got", async () => {
@@ -272,24 +275,79 @@ test("a client that sends no name gets the frames it always got, and an older ho
   const sent: TerminalClientFrame[] = [];
   let lost = 0;
   let clock = 0;
-  const viewer = new SessionViewer({ send: (frame) => { sent.push(frame); }, onTypingLost: () => { lost += 1; }, now: () => clock });
-  const welcome = () => viewer.receive({ kind: "attached", sessionId: "s", geometry: GRID, replay: "" });
+  const viewer = new SessionViewer({ sessionId: "s", onTypingLost: () => { lost += 1; }, now: () => clock });
+  const connect = () => {
+    const connection = viewer.connect((frame) => { sent.push(frame); });
+    connection.attach({ viewport: GRID });
+    return connection;
+  };
+  const welcome = (connection: ViewerConnection) => connection.receive({ kind: "attached", sessionId: "s", geometry: GRID, replay: "" });
   viewer.input("a", "keyboard");
-  viewer.attach({ sessionId: "s", viewport: GRID });
-  welcome();
+  const first = connect();
+  welcome(first);
   viewer.input("b", "keyboard");
   expect(sent.slice(1)).toEqual([{ kind: "input", data: "a" }, { kind: "input", data: "b" }]);
   // It cannot say what arrived, so nothing typed since is sent, and the rest of the run does not follow.
-  viewer.disconnected();
+  first.detach();
   expect(lost).toBe(0);
   viewer.input("c", "keyboard");
-  viewer.attach({ sessionId: "s", viewport: GRID });
-  welcome();
+  welcome(connect());
   viewer.input("d", "keyboard");
   expect(lost).toBe(1);
   clock += TYPING_RUN_MS;
   viewer.input("e", "keyboard");
   expect(sent.slice(4)).toEqual([{ kind: "input", data: "e" }]);
+});
+
+test("the late events of an old connection leave the new one alone", async () => {
+  const { page, host, text } = await attached();
+  const old = page.attachment!;
+  const wire = page.connection!;
+  page.connect();
+  page.settle();
+  old.detach();
+  old.attach({ viewport: { cols: 9, rows: 9 } });
+  expect(old.receive({ kind: "output", data: "late", position: 1 })).toBe(false);
+  expect(wire.up).toEqual([]);
+  page.type("ls\r");
+  page.settle();
+  expect(text()).toBe("ls\r");
+  expect(host.geometry).toEqual(GRID);
+});
+
+test("a connection that missed a frame has ended: what is typed next waits for the new one", async () => {
+  const { page, host, text } = await attached();
+  const wire = page.connection!;
+  host.ingest("one");
+  wire.down.shift();
+  host.ingest("two");
+  expect(page.down()).toBe(false);
+  page.type("ls\r");
+  page.viewer.input("click", "mouse");
+  expect(wire.up).toEqual([]);
+  page.connect();
+  page.settle();
+  expect(text()).toBe("ls\r");
+  expect(page.lost).toBe(0);
+});
+
+test("a watcher says so when it attaches, and then sends nothing, and loses nothing", async () => {
+  const sent: TerminalClientFrame[] = [];
+  let lost = 0;
+  const viewer = new SessionViewer({ sessionId: "s", watch: true, onTypingLost: () => { lost += 1; } });
+  for (const applied of [null, 0]) {
+    viewer.input("a", "keyboard");
+    const connection = viewer.connect((frame) => { sent.push(frame); });
+    connection.attach({ viewport: GRID });
+    connection.receive({ kind: "attached", sessionId: "s", geometry: GRID, replay: "", position: 0, inputApplied: applied });
+    viewer.input("b", "keyboard");
+    viewer.input("c", "mouse");
+    viewer.propose({ cols: 9, rows: 9 }, CELL);
+    connection.detach();
+  }
+  expect(sent.map((frame) => frame.kind)).toEqual(["attach", "attach"]);
+  expect(sent.every((frame) => frame.kind === "attach" && frame.watch === true)).toBe(true);
+  expect(lost).toBe(0);
 });
 
 /** Mulberry32: the same faults on every run. */
