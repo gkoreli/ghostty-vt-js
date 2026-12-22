@@ -1,6 +1,6 @@
 /** node scripts/bench-history.ts — cost of materializing 32 uncached history rows. No paint or PTY. */
 import { strict as assert } from "node:assert";
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 
 const engine = Ghostty.fromInstance(await instantiateEmulator());

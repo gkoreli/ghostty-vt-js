@@ -10,7 +10,7 @@
  * providers (e.g. OSC8) take precedence over later ones (e.g. regex).
  */
 
-import type { IBufferCellPosition, ILink, ILinkProvider } from './types.ts';
+import type { IBufferCellPosition, ILink, ILinkProvider } from './links.ts';
 
 /**
  * Manages link detection across multiple providers with intelligent caching

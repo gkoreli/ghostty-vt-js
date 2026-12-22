@@ -8,6 +8,7 @@
 import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
+import { createHeadlessTerminal } from "../src/headless/index.ts";
 import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
 import type { TerminalServerFrame } from "../src/protocol/index.ts";
 import { createTerminalScreen } from "../src/terminal-screen-emulator/index.ts";
@@ -24,6 +25,15 @@ const ROUND_TRIPS: Record<string, string> = {
   "a scrolling region and a styled cursor": "\x1b[2;3r\x1b[3;1Hline\x1b[1;32m",
   "a hyperlink left open": "\x1b]8;;https://example.com\x1b\\link",
 };
+
+/** Where a terminal of the same size has its cursor once it has read a replay. */
+async function cursorAfter(replay: string) {
+  const terminal = await createHeadlessTerminal({ columns: 40, rows: 6 });
+  terminal.write(replay);
+  const { x, y, visible } = terminal.screen().cursor!;
+  terminal.dispose();
+  return { x, y, visible };
+}
 
 /** The replay reconstructs the terminal: written into a terminal that showed something else, it leaves one whose own
  * replay is the same (a round trip). */
@@ -50,7 +60,7 @@ test("replay: an idle full-screen program's cursor stays hidden and at its caret
 
   assert.ok(replay.startsWith("\x1bc"), "it starts from a reset terminal");
   assert.ok(replay.includes("\x1b[?25l"), "the cursor the program hid stays hidden");
-  assert.ok(replay.endsWith("\x1b[1;3H"), "the cursor ends at the caret, not after the last cell");
+  assert.deepEqual(await cursorAfter(replay), { x: 2, y: 0, visible: false }, "the cursor ends at the caret, not after the last cell");
   assert.ok(replay.indexOf("\x1b[?1049h") < cells, "the alternate screen is entered before its cells are drawn");
   assert.ok(replay.includes("\x1b[?2004h") && replay.includes("\x1b[?1h"), "bracketed paste and application cursor keys stay on");
   assert.ok(!replay.includes("\x1b]4;"), "no palette: the viewer's theme owns the colors");
@@ -75,7 +85,7 @@ test("replay: attaching to an idle program does not show a second cursor", async
   host.attach(client, { cols: 40, rows: 6 });
   const attached = frames[0];
   assert.ok(attached?.kind === "attached" && attached.replay !== undefined, "a client that asks for no snapshot gets a replay");
-  assert.ok(attached.replay.includes("\x1b[?25l") && attached.replay.endsWith("\x1b[1;3H"), "the attach replay hides the cursor and parks it at the caret");
+  assert.deepEqual(await cursorAfter(attached.replay), { x: 2, y: 0, visible: false }, "the attach replay hides the cursor and parks it at the caret");
   host.dispose();
 });
 

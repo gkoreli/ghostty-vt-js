@@ -8,12 +8,13 @@
  *
  * # Why a queue on `write()` (the invariant this file owns)
  *
- * libghostty-vt effect callbacks (see `./vt/effects.ts`) fire synchronously
- * *inside* `ghostty_terminal_vt_write`, and the engine forbids re-entering
- * `vt_write` from them. Event handlers (`onData`, `onBell`, ...) therefore run
- * while the parser is on the stack. If any listener — a test's local echo, a
- * demo, an addon — calls `Terminal.write()` from such a handler, a direct
- * write would recurse into the parser and corrupt the parse.
+ * libghostty-vt effect callbacks (see `../engine/vt/effects.ts`) fire
+ * synchronously *inside* `ghostty_terminal_vt_write`, and the engine forbids
+ * re-entering `vt_write` from them. The headless core (`../headless/`) collects
+ * what they report and delivers it once a chunk is parsed, still inside the
+ * write. If a listener — a test's local echo, a demo, an addon — calls
+ * `Terminal.write()` then, a direct write would be parsed ahead of the chunks
+ * that already wait here.
  *
  * xterm.js solved this a decade ago, in exactly this shape: its parser also
  * fires `onData` synchronously mid-parse (query responses via

@@ -14,7 +14,7 @@
  * are left out; a write with none of them is `unsupported`.
  */
 
-import type { ClipboardContent, ClipboardWrite, ClipboardWriteResult } from "./vt/clipboard.ts";
+import type { ClipboardContent, ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.ts";
 
 /** A clipboard write, as the page is asked about it. */
 export interface ClipboardWriteRequest {

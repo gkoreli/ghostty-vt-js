@@ -8,7 +8,7 @@ const wrongABI = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 
 test("a cold burst shares a read and compile but each instance has its own memory and callback table", async () => {
   let reads = 0;
-  const read = async () => { reads++; return wasm; };
+  const read = async () => { reads++; return WebAssembly.compile(wasm); };
   resetWasmCache();
   try {
     const instances = await Promise.all(Array.from({ length: 10 }, () => instantiatePackaged(read)));

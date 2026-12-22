@@ -2,23 +2,19 @@
  * Progress a program reports with OSC 9;4, ConEmu's sequence, which Ghostty, Windows Terminal and many CLIs use
  * (https://conemu.github.io/en/AnsiEscapeCodes.html#ConEmu_specific_OSC).
  *
- * The engine parses it (`src/terminal/osc/parsers/osc9.zig`) and calls the PROGRESS_REPORT effect with a
- * `GhosttyTerminalProgressReport` (`terminal.h`): a state, and a value from 0 through 100 or -1 when the program gave
- * none. `ESC ] 9 ; 4 ; 1 ST` without a value is `set` at 0, and values above 100 are 100.
+ * A report is a state and, for some states, a percentage. `ESC ] 9 ; 4 ; 1 ST` without a value is `set` at 0, and
+ * values above 100 are 100.
  *
  * What to show is {@link ProgressIndicator}'s job. It follows the Ghostty app (`src/apprt/gtk/class/surface.zig`,
  * `setProgressReport`): every report shows until the next one, and a program that sends none for 15 seconds loses
  * its progress, so a program that stalled or exited without removing it leaves nothing behind.
  */
 
-import { GhosttyTerminalProgressState } from "../../wasm/abi.ts";
-import { offsetOf, readU8, readU32 } from "../../wasm/memory.ts";
-
 /**
  * `remove` hides the progress. `set` shows `value`. `error` shows that the work failed, at `value` if given.
  * `indeterminate` shows work with no measure. `pause` shows paused work, at `value` if given.
  */
-export type ProgressState = Lowercase<keyof typeof GhosttyTerminalProgressState>;
+export type ProgressState = "remove" | "set" | "error" | "indeterminate" | "pause";
 
 /** One progress report, as the program sent it. */
 export interface TerminalProgress {
@@ -29,18 +25,6 @@ export interface TerminalProgress {
 
 /** No progress shown. */
 export const NO_PROGRESS: TerminalProgress = Object.freeze({ state: "remove", value: null });
-
-const stateNames = new Map<number, ProgressState>(
-  Object.entries(GhosttyTerminalProgressState).map(([name, value]) => [value, name.toLowerCase() as ProgressState]),
-);
-
-/** Read the `GhosttyTerminalProgressReport` at `pointer`; null for a state this module doesn't know. */
-export function readProgressReport(memory: WebAssembly.Memory, pointer: number): TerminalProgress | null {
-  const state = stateNames.get(readU32(memory, pointer + offsetOf("GhosttyTerminalProgressReport", "state")));
-  if (!state) return null;
-  const progress = (readU8(memory, pointer + offsetOf("GhosttyTerminalProgressReport", "progress")) << 24) >> 24;
-  return { state, value: progress < 0 ? null : progress };
-}
 
 /** How long progress shows without a report: the Ghostty app's `progress_bar_timeout_seconds`. */
 export const PROGRESS_TIMEOUT_MS = 15_000;

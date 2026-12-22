@@ -25,7 +25,7 @@ On [four 8 MiB workloads](https://github.com/gkoreli/ghostty-vt-js/blob/main/doc
 Start browser apps with `import { init, Terminal } from "@gkoreli/ghostty-vt-js"`. The existing `/browser-terminal` path resolves to the same module. An [optional migration adapter](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#migrating-a-standalone-xtermjs-embed) lives at `/xterm` for simple standalone embeds.
 
 - [Browser terminal](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) for keyboard input, selection, search, WebGL2 and Canvas.
-- [Headless screen](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) for reading an interactive CLI as text, HTML or ANSI.
+- [Headless terminal](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal) at `/headless` for reading an interactive CLI as data, text or HTML, hearing its events and sending it keys. No DOM, no renderer.
 - [React and session host](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) for joining a shared PTY from several tabs.
 
 ## Read a screen from code
@@ -33,18 +33,19 @@ Start browser apps with `import { init, Terminal } from "@gkoreli/ghostty-vt-js"
 Try this in Bun or Node.js. The program saves its cursor on the first line, prints a second line, then jumps back to finish the first.
 
 ```js
-import { createTerminalScreen } from "@gkoreli/ghostty-vt-js/terminal-screen-emulator";
+import { createHeadlessTerminal } from "@gkoreli/ghostty-vt-js/headless";
 
-const screen = await createTerminalScreen({ columns: 24, rows: 2 });
-try {
-  screen.write("Build: \x1b7--\r\nTests: OK");
-  console.log(screen.render()); // "Build: --\nTests: OK"
+const terminal = await createHeadlessTerminal({ columns: 24, rows: 2 });
+const text = () => terminal.screen().lines.map((line) => line.text);
 
-  screen.write("\x1b8OK");
-  console.log(screen.render()); // "Build: OK\nTests: OK"
-} finally {
-  screen.dispose();
-}
+terminal.write("Build: \x1b7--\r\nTests: OK");
+console.log(text()); // [ "Build: --", "Tests: OK" ]
+
+terminal.write("\x1b8\x1b[32mOK");
+console.log(text()); // [ "Build: OK", "Tests: OK" ]
+console.log(terminal.screen().lines[0].spans[1]); // { x: 7, width: 2, cellWidth: 1, text: "OK", style: { foreground: 2 } }
+
+terminal.dispose();
 ```
 
 The first printout hides one important detail. `\x1b7` saved the cursor just before `--`. When `\x1b8` restores that position, `OK` replaces those two characters. A Ghostty snapshot taken between the writes preserves the saved cursor too.

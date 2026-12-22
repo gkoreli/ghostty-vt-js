@@ -192,11 +192,100 @@ To prevent duplicate replies during an upgrade, pass `limitLegacyInteractiveClie
 `TerminalSessionHost.create()`. A second interactive client without `canDeferQueries: true` receives an `error` frame
 instead of attaching. It can retry after the first leaves. Watchers and clients that can defer replies do not count toward the limit.
 
-Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. Replay does not yet restore every cursor/application-mode detail. The [Bun demo server](../packages/ghostty-vt-js/demo/server.ts) deliberately creates a fresh process per WebSocket and terminates it on disconnect.
+Your application owns process creation, session lookup and retention, authentication, authorization, and resource limits. Keeping a session alive across reconnects requires retaining its host and PTY. A snapshot restores everything. A replay, which a client on another engine version gets, [leaves a few things out](#show-it-somewhere-else). The [Bun demo server](../packages/ghostty-vt-js/demo/server.ts) deliberately creates a fresh process per WebSocket and terminates it on disconnect.
 
 ## Headless terminal
 
-Use this entry point without browser initialization or a static WASM route:
+A terminal without a screen to draw on. Write a program's output to it, and read what the program shows as data. It needs no browser and no static WASM route.
+
+```ts
+import { createHeadlessTerminal, parseKey } from "@gkoreli/ghostty-vt-js/headless";
+
+const terminal = await createHeadlessTerminal({ columns: 120, rows: 40, scrollback: 10_000 });
+
+terminal.onReply((bytes) => pty.write(bytes));   // answers to the program's questions, such as "where is the cursor?"
+terminal.onEvent((event) => {
+  if (event.type === "title") rename(event.title);
+  if (event.type === "command") console.log(event.command.exitCode);
+});
+pty.onData((data) => terminal.write(data));
+
+const { lines, cursor, title } = terminal.screen();
+console.log(lines.map((line) => line.text).join("\n"));
+
+pty.write(terminal.encode(parseKey("ctrl+c")));  // bytes, by the modes the program set
+terminal.dispose();
+```
+
+`pty` and `rename` are yours. The terminal holds no process and sends nothing itself: `encode` and `paste` return bytes.
+
+Every method is synchronous. Listeners run before the call that caused them returns, in order, and may use the terminal.
+
+### Read the screen
+
+`screen()` returns plain, JSON-safe data. Each line has its `text`, whether it `wraps` into the next, and its `spans`: runs of text in one style, with the columns they cover. A color is a palette index or `#rrggbb`. For a grid, `cellsOf(line)` gives the cells.
+
+- `screen({ scrollback: 200 })` puts up to 200 rows of history before the view. `top` says where the first line is among all the rows.
+- `cursor` has the position, `shape`, `blinking`, `visible` and `atPrompt`. It is `null` when the view is scrolled away from it.
+- `modes` says whether the program wants the mouse, focus changes and bracketed pastes.
+- `format({ format: "html" })` writes the same rows as HTML, `"text"` or `"ansi"`. `colors()` has the theme with the program's changes.
+
+### Send input
+
+`encode` takes a key, the mouse in cells, or a change of focus. The result is empty when the program did not ask to hear of it.
+
+```ts
+terminal.encode(parseKey("shift+tab"));
+terminal.encode({ type: "key", code: "KeyA", text: "a" });
+terminal.encode({ type: "mouse", action: "press", button: "left", x: 10, y: 3 });
+terminal.encode({ type: "focus", focused: true });
+```
+
+`paste(text)` returns `null` when the text could run commands by itself. Ask the person, then pass `{ allowUnsafe: true }`.
+
+### Create terminals without waiting
+
+Compiling the engine is the slow part, and happens once. After that a terminal takes under a millisecond.
+
+```ts
+import { loadEngine } from "@gkoreli/ghostty-vt-js/headless";
+
+const engine = await loadEngine();
+const terminal = engine.createTerminal({ columns: 80, rows: 24 });   // no await
+```
+
+A program that cannot wait at all compiles the bytes on the spot:
+
+```ts
+import { readFileSync } from "node:fs";
+import { Engine } from "@gkoreli/ghostty-vt-js/headless";
+
+const wasm = new URL(import.meta.resolve("@gkoreli/ghostty-vt-js/wasm"));
+const engine = new Engine(readFileSync(wasm));
+```
+
+A TypeScript project without the DOM library needs `skipLibCheck`, since `WebAssembly` is typed there.
+
+`loadEngine()` finds the module in Node, Bun, Deno and on pages that load modules unbundled. In a bundle, name it: `loadEngine(url)` with the URL your bundler gives for `@gkoreli/ghostty-vt-js/wasm`, or the compiled module itself on Cloudflare Workers.
+
+### Show it somewhere else
+
+| | `snapshot()` | `replay()` |
+|---|---|---|
+| Is | Ghostty's own bytes | Escape sequences |
+| Restores on | The same `engineVersion`, with `restore(bytes)` | Any terminal of the same size, with a plain write |
+| Carries | Everything, even an unfinished sequence | The screen, history, modes, tab stops, cursor with its shape, title and directory |
+
+A replay can be limited. History gives way, oldest first, and the screen is never cut:
+
+```ts
+terminal.replay({ maxBytes: 256 * 1024 });
+terminal.replay({ scrollback: 500 });
+```
+
+### Only text or HTML
+
+For output in, text out, there is a shorter way:
 
 ```ts
 import {
@@ -215,7 +304,7 @@ try {
 }
 ```
 
-The emulator tracks terminal screen state, including cursor-addressed updates. Its output represents the screen rather than the original stream of process logs.
+Both represent the screen rather than the original stream of process logs. This one's HTML names palette colors as CSS variables, `--vt-palette-0` to `--vt-palette-255`, which the page defines.
 
 ## Entry points
 
@@ -225,7 +314,8 @@ The emulator tracks terminal screen state, including cursor-addressed updates. I
 | `/browser-terminal` | Existing spelling for the same native module | Browser |
 | `/canvas` | Native terminal with a fixed Canvas 2D backend | Browser |
 | `/xterm` | Optional standalone compatibility subset for migration | Browser |
-| `/terminal-screen-emulator` | Headless screen; plain text, HTML, or ANSI output | Node.js, Bun |
+| `/headless` | Headless terminal: the screen as data, events, replies, input encoding, snapshots and replays | Any with WebAssembly |
+| `/terminal-screen-emulator` | The headless terminal as text, HTML or ANSI output only | Node.js, Bun |
 | `/react` | React component with WebSocket session handling | Browser, React 18+ |
 | `/server` | PTY session host, geometry arbitration, mirror state, screen replay | Node.js, Bun |
 | `/protocol` | Session frame types and geometry arbitration | Any |
@@ -233,7 +323,7 @@ The emulator tracks terminal screen state, including cursor-addressed updates. I
 | `/themes` | Optional terminal themes | Browser |
 | `/wasm` | `ghostty-vt.wasm`, libghostty-vt's signed release module (`wasm/release.json` records which) | WebAssembly host |
 
-Use the root for new browser applications. It shares the constructor, loader and types of `/browser-terminal`. React, server code and the compatibility adapter are separate imports.
+Use the root for new browser applications. It shares the constructor, loader and types of `/browser-terminal`. The headless terminal, React, server code and the compatibility adapter are separate imports. A bundle of `/headless` has no drawing or DOM code in it.
 
 ## Forward terminal replies separately from user input
 

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
-import { Key, KeyAction, Mods } from "../src/browser-terminal/types.ts";
-import { MouseAction, MouseButton } from "../src/browser-terminal/vt/mouse.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
+import { Key, KeyAction, Mods } from "../src/engine/types.ts";
+import { MouseAction, MouseButton } from "../src/engine/vt/mouse.ts";
 import { TerminalSearch } from "../src/wasm/search.ts";
 import { GhosttyRenderStateRowData, GhosttyResult, GhosttySearchOption } from "../src/wasm/abi.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";

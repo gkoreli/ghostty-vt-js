@@ -14,7 +14,7 @@
  * - The browser's copy event (Ctrl+C, Cmd+C, the context menu) gets text/plain and text/html synchronously.
  */
 
-import type { ClipboardContent } from './vt/clipboard.ts';
+import type { ClipboardContent } from '../domain/clipboard.ts';
 import type { GhosttyExports } from '../wasm/abi.ts';
 import { sameRange, type ScreenCell, type ScreenRange } from '../domain/screen-range.ts';
 import { rangeHtml, rangeText } from '../wasm/formatter.ts';

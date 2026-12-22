@@ -34,10 +34,25 @@ The mapping follows these rules:
 
 - `wasm/release.json` names the release: its version, tag and commit, the file's URL, size and SHA-256, and the signing key. `mise run wasm:update` moves the module, the record and the `vendor/ghostty` pin together, after checking the signatures.
 - `src/wasm/abi.ts` is generated (`scripts/generate-abi.ts`) from the release's own manifest, `ghostty_type_json()`, and the headers at its tag: every exported function typed for WebAssembly, every enum, the integer `#define`s, every struct and union layout and size, every callback signature. Nothing in it is written by hand.
-- `src/wasm/` is the one kernel that knows WebAssembly: loading (each export checked against its generated parameter count, the major version against the bindings'), allocation, handles, results as errors named by `GhosttyResult`, sized structs and the output-buffer convention. The headless emulator and the browser terminal share it.
-- `src/browser-terminal/vt` groups wrappers by the corresponding Ghostty headers; wrapper comments identify the C symbols they implement.
+- `src/wasm/` is the one kernel that knows WebAssembly: loading (each export checked against its generated parameter count, the major version against the bindings'), allocation, handles, results as errors named by `GhosttyResult`, sized structs and the output-buffer convention. Everything else reaches the module through it.
+- `src/engine/vt` groups wrappers by the corresponding Ghostty headers; wrapper comments identify the C symbols they implement.
 
 The ABI is stable within libghostty-vt 1.x, so a layout cannot move under a release. `test/release.test.mts` checks the committed module against its record and the generated ABI against the module's manifest.
+
+## One terminal under every surface
+
+```
+domain ← wasm ← engine ← headless ← terminal-screen-emulator, server, browser-terminal
+```
+
+A module imports only from its own layer and those before it, which `test/headless-bundle.test.ts` checks.
+
+- `src/domain/` has values and the pure rules over them: a screen, a command, a key, a color. It knows no engine.
+- `src/engine/` puts libghostty-vt's objects behind classes and translates between its structs and those values.
+- `src/headless/` has `HeadlessTerminal`, the one place that owns an engine terminal: its options, its callbacks, and what survives a reset or a restore. It needs no DOM and no Node ([ADR-033](adr/033-headless-terminal-primitives.md)).
+- `./terminal-screen-emulator` is a thin layer over it. The session host's mirror is one. The browser terminal holds one and adds what a page needs: drawing, DOM input, the write queue, selection and search.
+
+Behavior that would be right without a screen belongs in the headless terminal, so every surface gets it.
 
 ## Effects and re-entrancy
 
@@ -50,7 +65,9 @@ Ghostty reports PTY writes, bell, title, working-directory changes, and other ef
 
 Effects fire synchronously during parsing. Borrowed WASM memory is copied before dispatch, callbacks stay short, and callback slots are released before the terminal handle is freed.
 
-Browser output passes through a FIFO, time-sliced write queue. A standalone terminal sends query responses to the PTY through `onData`. In a session the mirror collects replies during parsing and writes them to the PTY after broadcasting the corresponding output or resize. A synchronous response can safely produce more output then. A browser that defers replies still forwards user input, including the paste bytes Ghostty emits through the same `WRITE_PTY` callback.
+The headless terminal keeps what callbacks report in an outbox and delivers it, in order, once the engine is done and before the call returns. A listener may therefore use the terminal, and its exceptions never cross the engine's frames. Only what the engine needs an answer to runs while it parses: the clipboard policy, and the size and color-scheme reports.
+
+Browser output passes through a FIFO, time-sliced write queue. A standalone terminal sends query responses to the PTY through `onData`. In a session the host writes the mirror's replies to the PTY after broadcasting the corresponding output or resize. A synchronous response can safely produce more output then. A browser that defers replies still forwards user input, including the paste bytes Ghostty emits through the same `WRITE_PTY` callback.
 
 ## Memory and render state
 
@@ -62,7 +79,7 @@ Rendering is snapshot-based:
 2. renderer reads use that one snapshot;
 3. `endFrame()` clears dirty state.
 
-A row is read from the snapshot in one call (`ROW_DATA_CELLS_RAW`) by one reader, `vt/row-cells.ts`, for both renderers. Its packed cells are decoded with the bit positions the loaded module's manifest gives, since the ABI does not freeze them; only a style's colors, a background-only cell and extra codepoints cost further calls ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md), Decision 5).
+A row is read from the snapshot in one call (`ROW_DATA_CELLS_RAW`) by one reader, `engine/vt/row-cells.ts`, for both renderers and for `HeadlessTerminal.screen()`. Its packed cells are decoded with the bit positions the loaded module's manifest gives, since the ABI does not freeze them; only a style's colors, a background-only cell and extra codepoints cost further calls ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md), Decision 5).
 
 Canvas 2D is the compatibility renderer. The GPU path accelerates cell backgrounds and glyph caching while retaining the same terminal state and geometry contracts.
 
@@ -82,7 +99,7 @@ The mirror answers size queries from the decided grid and one measured cell in d
 
 A host maintains a headless mirror terminal. A new client that runs the host's libghostty-vt version, and says so in its attach frame, receives the mirror's snapshot: the terminal's complete state, which `Terminal.restore()` shows exactly (ADR-032 decision 4). Any other client receives a self-contained rendered screen prefixed by a terminal reset rather than an arbitrary suffix of historical bytes. Both prevent a reattach from starting inside an escape sequence or relying on discarded mode and style state.
 
-Replay is `TerminalScreen.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, the scrolling region, keyboard modes, the working directory, the cursor's style, hyperlink, protection, Kitty keyboard state and character sets), the cells, and the cursor's position last. It leaves out the palette, which the viewer's theme owns, the primary screen while the alternate one is active, and scrollback. ADR-027's amendment of 2026-12-03 has the reasons and the upstream fixes they wait on.
+Replay is `HeadlessTerminal.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, tab stops, the cells with the history above them, the scrolling region, keyboard modes, the working directory, the cursor's position, style, hyperlink, protection, Kitty keyboard state and character sets), and last the cursor's shape and the title. Lines the terminal broke stay joined, so the viewer wraps them anew when it is resized. History can be limited by rows or by bytes. It leaves out the palette, which the viewer's theme owns, the saved cursor, the shell's marks, a sequence that has not ended, and the primary screen while the alternate one is active. ADR-027's amendment of 2026-12-03 and ADR-033's of 2026-12-22 have the reasons.
 
 ## Package boundaries
 

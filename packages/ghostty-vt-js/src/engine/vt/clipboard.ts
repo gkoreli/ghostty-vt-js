@@ -14,28 +14,7 @@
 import { GhosttyClipboardLocation, GhosttyClipboardWriteResult, type GhosttyExports } from "../../wasm/abi.ts";
 import { withMemory } from "../../wasm/conventions.ts";
 import { offsetOf, readU32, sizeOf, writeU32 } from "../../wasm/memory.ts";
-
-/** `standard` is the system clipboard; `selection` and `primary` are the X11 selections a program can name. */
-export type ClipboardLocation = Lowercase<keyof typeof GhosttyClipboardLocation>;
-
-/** The answer to a write: `success`, `denied`, `unsupported`, `busy`, `invalid_data` or `io_error`. */
-export type ClipboardWriteResult = Lowercase<keyof typeof GhosttyClipboardWriteResult>;
-
-/** One representation of the value: OSC 52 and OSC 1337 send `text/plain`; OSC 5522 may send several. */
-export interface ClipboardContent {
-  readonly mime: string;
-  /** Decoded bytes, copied out of the engine. */
-  readonly data: Uint8Array;
-}
-
-/** A program's clipboard write, copied out of the engine's borrowed request. */
-export interface ClipboardWrite {
-  readonly location: ClipboardLocation;
-  /** Every representation of one value, to be written together. Empty asks to clear the clipboard. */
-  readonly contents: readonly ClipboardContent[];
-  /** The writing program's name when the protocol carries one, else "". */
-  readonly program: string;
-}
+import type { ClipboardContent, ClipboardLocation, ClipboardWrite, ClipboardWriteResult } from "../../domain/clipboard.ts";
 
 const locationNames = new Map<number, ClipboardLocation>(
   Object.entries(GhosttyClipboardLocation).map(([name, value]) => [value, name.toLowerCase() as ClipboardLocation]),

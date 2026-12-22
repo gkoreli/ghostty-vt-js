@@ -1,6 +1,7 @@
 # ADR-033: Headless terminals as primitives, for agents, servers and the browser
 
-**Status:** Proposed, 2026-12-04
+**Status:** Accepted in part, 2026-12-22 (proposed 2026-12-04). The terminal is built; the
+[amendment](#amendment-2026-12-22-the-terminal-as-built) says how, and what is still open.
 
 ## Intent
 
@@ -118,7 +119,8 @@ it in values.
      version only; VT bytes that rebuild the screen on any terminal (today's replay); and timestamped output with
      snapshots along the way (decision 8).
 
-3. **`HeadlessTerminal`, the primitive.** A sketch; the signatures are settled in its pull request:
+3. **`HeadlessTerminal`, the primitive.** A sketch. The [amendment](#amendment-2026-12-22-the-terminal-as-built) has the
+   signatures it became:
 
    ```ts
    const term = await createHeadlessTerminal({ columns: 120, rows: 40, scrollback: 10_000, now: () => clock() });
@@ -219,6 +221,82 @@ it in values.
   so. Events, input and conditions don't fit it. Keeping it as a thin layer costs little.
 - **Put the agent features in ghostty-mcp.** That ties them to AppleScript and the macOS app. The primitives belong
   where every surface, ghostty-mcp included, can use them.
+
+## Amendment (2026-12-22): the terminal as built
+
+`./headless` is in the package, and the browser terminal, the session host and `./terminal-screen-emulator` run on it.
+Built are decisions 1, 3, 4 and 9, decision 2 but for the values listed under [Still open](#still-open), decision 6
+(which landed first) and decision 10 without ghostty-mcp, which is no longer planned.
+
+### Layers
+
+```
+domain ← wasm ← engine ← headless ← terminal-screen-emulator
+                                  ← server            (also protocol)
+                                  ← browser-terminal  (adds drawing, the DOM, the write queue, selection and search)
+```
+
+A module imports from its own layer and those before it. `test/headless-bundle.test.ts` fails on any other import.
+
+- `domain` has the values and the pure rules over them.
+- `wasm` is the kernel that knows WebAssembly.
+- `engine` puts libghostty-vt's C objects behind classes and translates between its structs and the values. It came out
+  of `browser-terminal/`, so nothing outside a browser depends on browser code for it.
+- `headless` has the aggregate, `HeadlessTerminal`. It alone installs callbacks, keeps the options across `reset` and
+  `restore`, and decides when listeners run. The browser terminal had a second copy of all that.
+
+### What differs from the sketch
+
+| Sketch | Built | Why |
+|---|---|---|
+| `term.on("command", …)` | `term.onEvent((event) => …)`, a union told apart by `type` | One order across all events, and the package's one event convention |
+| `encode({ kind: "press", at: { row, column } })` | `encode({ type: "mouse", action: "press", button: "left", x: 10, y: 3 })` | Keys, mouse and focus are one union, and cells are `x` and `y` as in `ScreenRange` |
+| `paste()` gives bytes or `{ refused: "unsafe" }` | Bytes, or `null` | There is one reason to refuse |
+| `text(range)` | `format({ format, range, scrollback, unwrap })` | The formatter writes text, HTML and escape sequences by the same rules |
+| `StyledTextLine`, `StyledTextSpan`, `TextAttributes` move and keep their names | New types: `ScreenLine`, `ScreenSpan`, `TextStyle` | The old ones had no columns, widths, links or palette indexes, and no function ever returned one. They are deprecated |
+| Every event carries its time | Only a `Command` does | Listeners run before the call returns, so a caller that needs the time has it |
+| A listener's write is queued until the current one returns | It is parsed at once | See below |
+
+**Listeners run after the engine, in order.** Callbacks fire while the engine parses, and it takes no other call then.
+So each one leaves its event in an outbox, and the terminal delivers the outbox when the engine is done and before the
+call returns. A listener may then write, resize, read the screen or dispose the terminal. What that causes is heard after
+what already waited. An error a listener throws reaches whoever made the call, after everyone heard everything. Two things
+still run while the engine parses, because it needs their answer: the clipboard policy, and the size and color-scheme
+reports.
+
+### What users needed that the sketch lacked
+
+From the programs [ADR-038](038-from-a-fast-engine-to-a-terminal-in-use.md) looked at:
+
+1. **A terminal without waiting.** `loadEngine()` compiles the module once, and `engine.createTerminal()` is synchronous,
+   0.7 ms with an instance of its own. `new Engine(bytes)` compiles on the spot for a program that cannot wait at all.
+2. **A replay of a limited size.** `replay({ scrollback, maxBytes })` drops history, oldest first, and never cuts the
+   screen or a sequence.
+3. **The cursor's shape**, in `screen().cursor` and in the replay.
+4. **A replay that shows the same.** The replay also lost a pending wrap, origin mode and the title. A screen that
+   was mostly blank under history came out shifted, and long lines came out broken for good. A test now compares whole
+   screens after a replay, on random output with wide characters, links, margins and erased text.
+
+A replay still leaves out the palette (the viewer's), the saved cursor, the shell's marks, a sequence that has not
+ended, and the primary screen behind a full-screen program. A snapshot has all of them.
+
+### Costs
+
+Measured on an Apple silicon laptop with Bun 1.4.5, against the version before.
+
+- Bulk output parses at the same speed. A small write costs the emulator about 9 ns more, and one that causes events
+  about 0.5 µs more, since it now delivers them.
+- A replay of 10,000 rows takes 4 ms, and 16 ms with a byte limit, which it searches for.
+- A page that imports only `./headless` gets 121 kB of JavaScript (35 kB gzipped), none of it for drawing or the DOM. The
+  native browser terminal grew from 245 to 260 kB (70 to 75 kB gzipped), since a class's methods can't be dropped.
+
+### Still open
+
+- Decision 5 (`until` and conditions), `Watch` and `diff` of decision 7, and decision 8 (recordings).
+- Program status (OSC 7501) and notifications; events for output, a screen switch and a reset.
+- Search and selection without a browser. The browser terminal has both on the same engine classes.
+- Many terminals in one engine instance (judgment call 1), and a theme that changes while the terminal runs.
+- Stripping invisible formatting characters from titles (judgment call 5).
 
 ## References
 

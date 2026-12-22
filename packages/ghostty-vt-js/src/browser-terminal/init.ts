@@ -1,5 +1,5 @@
 // Shared by every browser entry point. Keep renderer imports out of this module.
-import { Ghostty } from './ghostty.ts';
+import { Ghostty } from '../engine/ghostty.ts';
 import { loadGhosttyWasm, setGhosttyWasmUrl } from './wasm-loader.ts';
 
 export { setGhosttyWasmUrl };

@@ -80,9 +80,14 @@ export function compileFromBytes(bytes: BufferSource): Promise<WebAssembly.Modul
   return packaged.compile("package", () => WebAssembly.compile(bytes));
 }
 
-/** Read the package file (or preloaded bytes) only on a cache miss. */
-export function instantiatePackaged(read: () => Promise<BufferSource>): Promise<WasmEmulatorInstance> {
-  return packaged.instantiate("package", async () => WebAssembly.compile(await read()));
+/** The packaged module, loaded only on a cache miss. */
+export function compilePackaged(load: () => Promise<WebAssembly.Module>): Promise<WebAssembly.Module> {
+  return packaged.compile("package", load);
+}
+
+/** An instance of the packaged module, loaded only on a cache miss. */
+export function instantiatePackaged(load: () => Promise<WebAssembly.Module>): Promise<WasmEmulatorInstance> {
+  return packaged.instantiate("package", load);
 }
 
 /**
@@ -117,6 +122,11 @@ export function checkedExports(instance: WebAssembly.Instance): WasmEmulatorInst
  */
 export async function instantiateModule(module: WebAssembly.Module): Promise<WasmEmulatorInstance> {
   return checkedExports(await WebAssembly.instantiate(module, {}));
+}
+
+/** {@link instantiateModule} without waiting. */
+export function instantiateModuleSync(module: WebAssembly.Module): WasmEmulatorInstance {
+  return checkedExports(new WebAssembly.Instance(module, {}));
 }
 
 /** Forget the compiled module, so the next use compiles again (tests that swap the file use it). */

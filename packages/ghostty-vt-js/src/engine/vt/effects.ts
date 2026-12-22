@@ -24,15 +24,14 @@
  * 2. **Never re-enter the terminal.** A handler must not call `vt_write` (or
  *    anything that leads to it — `Terminal.write()` included) on the same
  *    terminal. `terminal.h`: "Callbacks must not call ghostty_terminal_vt_write
- *    on the same terminal (no reentrancy)." Route data *outward* (events,
- *    sockets) and let inbound data come back through the write queue
- *    (`../write-buffer.ts`), which makes accidental re-entry structurally
- *    impossible at the public-API layer.
+ *    on the same terminal (no reentrancy)." `HeadlessTerminal`
+ *    (`../../headless/terminal.ts`) installs these, keeps what they report and
+ *    calls its listeners once the engine has returned, so a listener may use
+ *    the terminal and a handler never does.
  * 3. **Be cheap.** Callbacks block further IO processing (`terminal.h`).
- *    Firing an event emitter or `WebSocket.send` (buffered, non-blocking) is
- *    fine — this matches xterm.js, whose parser fires `onData` for query
- *    responses synchronously mid-parse (`InputHandler` → `triggerDataEvent`).
- *    Doing layout, awaiting, or heavy allocation is not.
+ *    Copying what arrived is fine. Doing layout, awaiting, or heavy
+ *    allocation is not. An exception must not leave a handler: it would cross
+ *    the engine's frames.
  * 4. **Callback arguments are borrowed.** The `data` pointer passed to
  *    `write_pty` points into WASM scratch memory that is only valid for the
  *    duration of the call. This module copies the bytes out *before*
@@ -58,11 +57,14 @@ import { fnTableFor, type InstalledFn } from "../../wasm/fn-table.ts";
 import { GhosttyColorScheme, GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
 import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
-import { readClipboardWrite, replyClipboardWrite, type ClipboardWrite, type ClipboardWriteResult } from "./clipboard.ts";
-import { readProgressReport, type TerminalProgress } from "./progress.ts";
+import { readClipboardWrite, replyClipboardWrite } from "./clipboard.ts";
+import { readProgressReport } from "./progress.ts";
 import { readShellStep } from "./shell.ts";
 import type { ShellStep } from "../../domain/shell.ts";
-import { writeDeviceAttributes, writeSizeReportSize, type ColorScheme, type TerminalSizeReport } from "./reports.ts";
+import type { ClipboardWrite, ClipboardWriteResult } from "../../domain/clipboard.ts";
+import type { ColorScheme } from "../../domain/color.ts";
+import type { TerminalProgress } from "../../domain/progress.ts";
+import { writeDeviceAttributes, writeSizeReportSize, type TerminalSizeReport } from "./reports.ts";
 
 /**
  * Handlers for the supported effects. All optional — only the effects you
@@ -102,10 +104,10 @@ export interface EffectHandlers {
   reportSize?(): TerminalSizeReport | null;
   /** The terminal's color scheme, for `CSI ? 996 n`. The engine encodes the answer. `null` answers nothing. */
   reportColorScheme?(): ColorScheme | null;
-  /** OSC 9;4 progress, as the program sent it (`vt/progress.ts`). */
+  /** OSC 9;4 progress, as the program sent it (`domain/progress.ts`). */
   onProgressReport?(progress: TerminalProgress): void;
   /**
-   * A program's clipboard write (`vt/clipboard.ts`), answered by the result: decide now, since the engine waits for it.
+   * A program's clipboard write (`domain/clipboard.ts`), answered by the result: decide now, since the engine waits for it.
    * A location this module doesn't know is answered `unsupported` without asking.
    */
   onClipboardWrite?(write: ClipboardWrite): ClipboardWriteResult;

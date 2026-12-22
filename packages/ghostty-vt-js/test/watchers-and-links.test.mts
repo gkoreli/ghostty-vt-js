@@ -35,6 +35,21 @@ const spawned = { cols: 80, rows: 24 };
 const typist = { cols: 120, rows: 32 };
 const small = { cols: 60, rows: 20 };
 
+test("sizing: a proposal that is no terminal's size does not count, and stops nobody else", async () => {
+  for (const cols of [0, -3, 1.5, NaN, 70_000]) {
+    const { pty, resizes } = fakePty();
+    const host = await TerminalSessionHost.create({ sessionId: "s1", pty, initialGeometry: spawned });
+    const broken = fakeClient(), owner = fakeClient();
+    host.handle(broken.client, { kind: "attach", sessionId: "s1", viewport: { cols, rows: 24 } });
+    assert.equal(broken.frames[0]!.kind, "attached");
+    assert.deepEqual(host.geometry, spawned);
+    host.handle(owner.client, { kind: "attach", sessionId: "s1", viewport: typist });
+    assert.deepEqual(host.geometry, typist);
+    assert.deepEqual(resizes, [typist]);
+    host.dispose();
+  }
+});
+
 test("sizing: a watcher never decides, even alone; with no one else attached the grid stays", async () => {
   const { pty, resizes } = fakePty();
   const host = await TerminalSessionHost.create({ sessionId: "s1", pty, initialGeometry: spawned, policy: "smallest" });

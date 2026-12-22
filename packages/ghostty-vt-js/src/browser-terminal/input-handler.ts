@@ -14,9 +14,9 @@
  * - Mouse presses, releases, motion and wheel reports go through Ghostty's mouse encoder.
  */
 
-import type { Ghostty, KeyEncoder, Terminal as EngineTerminal } from './ghostty.ts';
+import type { Ghostty, KeyEncoder, Terminal as EngineTerminal } from '../engine/ghostty.ts';
 import { GHOSTTY_MODE_MOUSE_FORMAT_UTF8 } from '../wasm/abi.ts';
-import { ptyString } from './encoding.ts';
+import { ptyString } from '../engine/encoding.ts';
 import {
   boundAction,
   browserKeeps,
@@ -30,8 +30,8 @@ import {
 } from './keyboard.ts';
 import { mouseGoesToProgram, type MouseTracking } from './pointer.ts';
 import type { IKeyEvent } from './interfaces.ts';
-import { KeyAction, Mods, type KeyEvent } from './types.ts';
-import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from './vt/mouse.ts';
+import { KeyAction, Mods, type KeyEvent } from '../engine/types.ts';
+import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from '../engine/vt/mouse.ts';
 
 /**
  * Mouse tracking configuration

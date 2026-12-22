@@ -61,11 +61,11 @@ export const OutputFormat = {
   /**
    * HTML with inline CSS styles.
    *
-   * Each styled span becomes a `<span style="...">` element. Colors are
-   * rendered as CSS `color` and `background-color`. Bold, italic, underline,
-   * and other attributes become corresponding CSS properties.
-   *
-   * @example '<span style="font-weight: bold; color: #ff0000">ERROR</span>: connection refused'
+   * Each styled run becomes a `<div style="display: inline;...">` element.
+   * Bold, italic, underline and other attributes become CSS properties, and
+   * RGB colors CSS colors. Palette colors, the 16 ANSI ones included, are the
+   * CSS variables `--vt-palette-0` to `--vt-palette-255`: define them in the
+   * page, or use `format({ format: "html" })` of `/headless`, which does.
    */
   Html: 2,
 } as const;
@@ -235,9 +235,10 @@ export interface TerminalScreen {
   /**
    * Render the current terminal screen content as a formatted string.
    *
-   * This captures the visible screen area (not scrollback) and converts it
-   * to the requested output format. The terminal state is not modified —
-   * you can call `render()` multiple times and get the same result.
+   * This captures the screen with the scrollback above it, if there is any
+   * (`maxScrollbackLines`, none by default), and converts it to the requested
+   * output format. The terminal state is not modified — you can call
+   * `render()` multiple times and get the same result.
    *
    * @param options - Either an {@link OutputFormat} enum value for quick usage,
    *                 or a full {@link RenderOptions} object for fine-grained control.
@@ -268,12 +269,12 @@ export interface TerminalScreen {
    *
    * It is RIS (`ESC c`), then Ghostty's VT formatter with the extras a reconstruction needs (`formatter.h`): the modes
    * that differ from their defaults (cursor visibility, the alternate screen, mouse tracking, bracketed paste,
-   * application cursor keys), the active screen's cells, the scrolling region, the keyboard modes, the working
-   * directory, the cursor's style, open hyperlink, protection mode, Kitty keyboard state and character sets; and last
-   * the cursor's position.
+   * application cursor keys), the tab stops, the active screen's cells with the scrollback above them, the scrolling
+   * region, the keyboard modes, the working directory, the cursor's position, style, open hyperlink, protection mode,
+   * Kitty keyboard state and character sets; and last the cursor's shape and the title.
    *
-   * Not carried: the palette, which belongs to whoever draws the terminal; tab stops; the primary screen while the
-   * alternate one is active; and scrollback.
+   * Not carried: the palette, which belongs to whoever draws the terminal; the saved cursor; the shell's marks
+   * (OSC 133); a sequence that has not ended; and the primary screen while the alternate one is active.
    *
    * @throws {Error} If the screen has been disposed.
    */
@@ -352,6 +353,11 @@ export interface TerminalScreen {
   dispose(): void;
 }
 
+// ─── Types nothing here returns ──────────────────────────────────────────────
+//
+// They were published before a screen could be read as data, and no function has ever returned one. The screen as data
+// is `HeadlessTerminal.screen()` of `/headless`, in types of its own.
+
 // ─── Color Types ─────────────────────────────────────────────────────────────
 
 /**
@@ -360,6 +366,8 @@ export interface TerminalScreen {
  * Used to represent foreground, background, and underline colors
  * in terminal text attributes. Corresponds to 24-bit "true color"
  * as set by SGR sequences like `ESC[38;2;R;G;Bm`.
+ *
+ * @deprecated Nothing returns it. See `TextStyle` in `/headless`.
  */
 export interface RgbColor {
   /** Red channel (0–255). */
@@ -377,6 +385,8 @@ export interface RgbColor {
  *
  * Modern terminals support multiple underline styles via the SGR 4:x
  * sub-parameter syntax (e.g., `ESC[4:3m` for curly underline).
+ *
+ * @deprecated Nothing returns it. See `Underline` in `/headless`.
  */
 export const UnderlineStyle = {
   /** No underline. */
@@ -400,6 +410,8 @@ export type UnderlineStyle = (typeof UnderlineStyle)[keyof typeof UnderlineStyle
  * These correspond to SGR (Select Graphic Rendition) parameters in the
  * VT/ANSI escape sequence protocol. A real terminal applies these attributes
  * to each character cell; this interface represents the computed style.
+ *
+ * @deprecated Nothing returns it. See `TextStyle` in `/headless`.
  */
 export interface TextAttributes {
   /** Bold / increased intensity (SGR 1). */
@@ -434,6 +446,8 @@ export interface TextAttributes {
  * The terminal screen is composed of lines, each containing one or more
  * styled spans. Within a span, every character has the same attributes.
  * A new span begins whenever any attribute changes.
+ *
+ * @deprecated Nothing returns it. See `ScreenSpan` in `/headless`.
  */
 export interface StyledTextSpan {
   /** The text content of this span. */
@@ -448,6 +462,8 @@ export interface StyledTextSpan {
  * Each line represents one row of the terminal screen. The spans within
  * a line are ordered left-to-right and their text concatenation equals
  * the full line content.
+ *
+ * @deprecated Nothing returns it. See `ScreenLine` in `/headless`.
  */
 export interface StyledTextLine {
   /** Ordered spans composing this line, left to right. */

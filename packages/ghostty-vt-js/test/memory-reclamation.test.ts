@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 

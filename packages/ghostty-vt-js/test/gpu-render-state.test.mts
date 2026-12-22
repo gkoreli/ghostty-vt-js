@@ -10,10 +10,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { GpuFrame } from '../src/browser-terminal/gpu/core/frame.ts';
-import { Ghostty } from '../src/browser-terminal/ghostty.ts';
+import { Ghostty } from '../src/engine/ghostty.ts';
 import { defaultIndexedColor } from '../src/browser-terminal/terminal.ts';
-import { CellFlags, CursorVisualStyle, RenderStateDirty } from '../src/browser-terminal/types.ts';
-import { RenderState } from '../src/browser-terminal/vt/render-state.ts';
+import { CellFlags, CursorVisualStyle, RenderStateDirty } from '../src/engine/types.ts';
+import { RenderState } from '../src/engine/vt/render-state.ts';
 import { GhosttyRenderStateData as Data, GhosttyRenderStateRowData as Row } from '../src/wasm/abi.ts';
 import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 

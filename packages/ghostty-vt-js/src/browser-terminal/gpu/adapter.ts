@@ -6,7 +6,7 @@
  */
 
 import type { TerminalGeometry } from '../geometry.ts';
-import { Terminal as GhosttyTerminal } from '../ghostty.ts';
+import { Terminal as GhosttyTerminal } from '../../engine/ghostty.ts';
 import type { ITheme, RendererFailure } from '../interfaces.ts';
 import type { ITerminalRenderer, RenderedRows } from '../renderer-interface.ts';
 import {
@@ -18,7 +18,7 @@ import {
 import { rangeFrom, sameRange } from '../../domain/screen-range.ts';
 import { NO_LIGATURES, type LigatureSequences } from '../../domain/ligatures.ts';
 import type { SelectionSource } from '../renderer-interface.ts';
-import type { RenderState } from '../vt/render-state.ts';
+import type { RenderState } from '../../engine/vt/render-state.ts';
 import { GpuFrame, packRgba } from './core/frame.ts';
 import {
   WebGl2RendererCore,

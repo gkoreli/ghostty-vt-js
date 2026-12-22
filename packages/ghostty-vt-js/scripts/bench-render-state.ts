@@ -10,7 +10,7 @@ import { arch, cpus, platform } from "node:os";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
 import { GpuFrame } from "../src/browser-terminal/gpu/core/frame.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 

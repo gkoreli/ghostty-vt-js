@@ -9,7 +9,6 @@
 
 import { GHOSTTY_DA_CONFORMANCE_VT220, GHOSTTY_DA_DEVICE_TYPE_VT220 } from "../../wasm/abi.ts";
 import { offsetOf, writeU16, writeU32 } from "../../wasm/memory.ts";
-import type { RGB } from "../types.ts";
 
 /** A terminal's size as a report gives it (`GhosttySizeReportSize`, `size_report.h`): the grid, and one cell in pixels. */
 export interface TerminalSizeReport {
@@ -20,9 +19,6 @@ export interface TerminalSizeReport {
   /** One cell's height in device pixels. */
   cellHeight: number;
 }
-
-/** Whether a terminal is dark or light, as `CSI ? 996 n` reports it (`ESC [ ? 997 ; 1 n` dark, `2 n` light). */
-export type ColorScheme = "dark" | "light";
 
 /** Fill a `GhosttySizeReportSize` at `pointer`. */
 export function writeSizeReportSize(memory: WebAssembly.Memory, pointer: number, size: TerminalSizeReport): void {
@@ -44,14 +40,4 @@ export function writeDeviceAttributes(memory: WebAssembly.Memory, pointer: numbe
   writeU32(memory, primary + offsetOf("GhosttyDeviceAttributesPrimary", "num_features"), features.length);
   const secondary = pointer + offsetOf("GhosttyDeviceAttributes", "secondary");
   writeU16(memory, secondary + offsetOf("GhosttyDeviceAttributesSecondary", "device_type"), GHOSTTY_DA_DEVICE_TYPE_VT220);
-}
-
-/** A background's scheme: dark below half of WCAG relative luminance, light from there. */
-export function colorSchemeOf(background: RGB): ColorScheme {
-  const linear = (channel: number) => {
-    const c = channel / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const luminance = 0.2126 * linear(background.r) + 0.7152 * linear(background.g) + 0.0722 * linear(background.b);
-  return luminance < 0.5 ? "dark" : "light";
 }

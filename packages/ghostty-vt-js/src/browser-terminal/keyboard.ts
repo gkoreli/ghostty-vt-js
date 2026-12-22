@@ -7,7 +7,8 @@
  * (`src/apprt/gtk/class/surface.zig`, 1390-1466), and these are the browser's answers to the same questions.
  */
 
-import { Key, KeyAction, Mods, type KeyEvent } from './types.ts';
+import { keyOf, typedText } from '../engine/keys.ts';
+import { Mods, type KeyAction, type KeyEvent } from '../engine/types.ts';
 
 /** The part of a `KeyboardEvent` the rules read. */
 export interface KeyboardEventFields {
@@ -47,36 +48,6 @@ export interface KeyContext {
   readonly platform: KeyboardPlatform;
   readonly layout: KeyboardLayout;
   readonly sides: number;
-}
-
-/**
- * The W3C `code` of each key the engine knows. `GhosttyKey` is named after the W3C UI Events code values
- * (`key/event.h`): `KeyA` is `A`, `Digit1` is `DIGIT_1`, `NumpadEnter` is `NUMPAD_ENTER`, `F1` is `F1`. So the map is
- * the generated enum's names turned back into W3C names, and a key the engine adds is mapped with no table to keep.
- */
-const KEY_BY_CODE: ReadonlyMap<string, Key> = new Map(
-  Object.entries(Key).map(([name, key]) => [
-    /^[A-Z]$/.test(name) ? `Key${name}` : name.split('_').map((part) => part[0] + part.slice(1).toLowerCase()).join(''),
-    key,
-  ]),
-);
-
-/** The engine's key for a W3C `KeyboardEvent.code`; `UNIDENTIFIED` for one it doesn't know (a virtual keyboard sends `""`). */
-export function keyOf(code: string): Key {
-  return KEY_BY_CODE.get(code) ?? Key.UNIDENTIFIED;
-}
-
-/**
- * The text a key typed, as `key/event.h` wants it: the character for the current layout before any Ctrl or Meta
- * transformation, which is what a browser's `event.key` holds; empty for a named key (`Enter`, `F1`, `Dead`), a
- * control character, or a macOS function-key code in U+F700-U+F8FF.
- */
-export function typedText(key: string): string {
-  if (key === '' || /^[A-Z][A-Za-z0-9]+$/.test(key)) return '';
-  const first = key.codePointAt(0)!;
-  if (first < 0x20 || (first >= 0x7f && first < 0xa0)) return '';
-  if (first >= 0xf700 && first <= 0xf8ff) return '';
-  return key;
 }
 
 /** The modifiers held: Shift, Ctrl, Alt, Super (Cmd, Windows), Caps Lock, Num Lock, and the sides the caller tracked. */

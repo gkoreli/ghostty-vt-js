@@ -52,7 +52,7 @@
  *    {@link FnTable} keeps a free-list so long-lived hosts (a browser tab
  *    opening many terminals) don't leak table slots.
  * 5. **What the callback may do is governed by the *callee's* contract**, not
- *    by this file. For libghostty-vt effects see `../browser-terminal/vt/effects.ts`
+ *    by this file. For libghostty-vt effects see `../engine/vt/effects.ts`
  *    — most importantly: never re-enter `ghostty_terminal_vt_write` from
  *    inside a callback.
  *

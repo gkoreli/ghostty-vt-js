@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { focusReportOf, watchFocus, type FocusHost } from "../src/browser-terminal/focus.ts";
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 
 let ghostty: Ghostty;

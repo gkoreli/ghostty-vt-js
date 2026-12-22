@@ -8,9 +8,9 @@ import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty, type Terminal } from "../src/browser-terminal/ghostty.ts";
-import { installEffects, type EffectHandlers } from "../src/browser-terminal/vt/effects.ts";
-import { colorSchemeOf } from "../src/browser-terminal/vt/reports.ts";
+import { Ghostty, type Terminal } from "../src/engine/ghostty.ts";
+import { installEffects, type EffectHandlers } from "../src/engine/vt/effects.ts";
+import { colorSchemeOf } from "../src/domain/color.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 
 let ghostty: Ghostty;

@@ -37,9 +37,11 @@ import {
   type TerminalGrid,
   type TerminalServerFrame,
 } from "../protocol/index.ts";
-import type { ITheme } from "../browser-terminal/interfaces.ts";
-import { createScreen, type SessionScreen } from "../terminal-screen-emulator/emulator.ts";
-import { SessionQueries } from "./queries.ts";
+import { isTerminalSize } from "../domain/size.ts";
+import type { ITheme } from "../domain/theme.ts";
+import { loadEngine, type Engine } from "../headless/engine.ts";
+import type { HeadlessTerminal } from "../headless/terminal.ts";
+import { QueryReplies } from "./queries.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
 export interface PtyHandle {
@@ -77,6 +79,8 @@ export interface TerminalSessionHostOptions {
    * and the session stays unchanged. Watchers never count. Default false for older clients.
    */
   limitLegacyInteractiveClients?: boolean;
+  /** The engine to make the mirror from (`loadEngine`), for a server bundled without this package's files. */
+  engine?: Engine;
 }
 
 export class TerminalSessionHost {
@@ -84,36 +88,36 @@ export class TerminalSessionHost {
   private readonly pty: PtyHandle;
   private readonly policy: GeometryPolicy;
   private readonly limitLegacyInteractiveClients: boolean;
-  private readonly screen: SessionScreen;
-  private readonly queries: SessionQueries;
+  private readonly mirror: HeadlessTerminal;
+  private readonly replies = new QueryReplies();
   /** Attached clients, in attach order: each one's latest proposal, and whether its first attach made it a watcher. */
   private readonly clients = new Map<TerminalClient, QueryProposal & { readonly viewport: TerminalGrid; readonly watch: boolean }>();
   private disposed = false;
 
-  private constructor(opts: TerminalSessionHostOptions, screen: SessionScreen, queries: SessionQueries) {
+  private constructor(opts: TerminalSessionHostOptions, mirror: HeadlessTerminal) {
     this.sessionId = opts.sessionId;
     this.pty = opts.pty;
     this.policy = opts.policy ?? "latest";
     this.limitLegacyInteractiveClients = opts.limitLegacyInteractiveClients ?? false;
-    this.screen = screen;
-    this.queries = queries;
+    this.mirror = mirror;
+    mirror.onReply((bytes) => this.replies.add(bytes));
   }
 
   /** Create a host and its mirror engine. */
   static async create(opts: TerminalSessionHostOptions): Promise<TerminalSessionHost> {
-    const queries = new SessionQueries({ ...opts.initialGeometry });
-    const screen = await createScreen({
+    const engine = opts.engine ?? await loadEngine();
+    return new TerminalSessionHost(opts, engine.createTerminal({
       columns: opts.initialGeometry.cols,
       rows: opts.initialGeometry.rows,
-      maxScrollbackLines: opts.mirrorScrollback ?? 0,
+      scrollback: opts.mirrorScrollback ?? 0,
       graphemeWidthMethod: opts.graphemeWidthMethod,
-    }, (exports, terminal) => queries.install(exports, terminal, opts.theme));
-    return new TerminalSessionHost(opts, screen, queries);
+      theme: opts.theme ?? {},
+    }));
   }
 
   /** The decided grid — authoritative for the pty, the mirror, and all clients. */
   get geometry(): TerminalGrid {
-    return { ...this.queries.grid };
+    return { cols: this.mirror.columns, rows: this.mirror.rows };
   }
 
   /** Number of attached clients (arbitration degrades to `smallest` above 1). */
@@ -131,9 +135,9 @@ export class TerminalSessionHost {
    */
   ingest(data: string): void {
     if (this.disposed) return;
-    this.screen.write(data);
+    this.mirror.write(data);
     this.broadcast({ kind: "output", data });
-    this.queries.flush(this.pty);
+    this.replies.flush(this.pty);
   }
 
   /**
@@ -171,22 +175,22 @@ export class TerminalSessionHost {
     // frame below, and a `geometry` frame arriving *before* `attached` would be
     // the very out-of-order delivery this design exists to prevent.
     this.rearbitrate(client);
-    const snapshot = engine === this.screen.engineVersion ? this.snapshot() : null;
+    const snapshot = engine === this.mirror.engineVersion ? this.snapshot() : null;
     const frame = {
       kind: "attached" as const, sessionId: this.sessionId, geometry: this.geometry,
       ...(canDeferQueries ? { deferQueries: true } : {}),
     };
     client.send(snapshot === null ? { ...frame, replay: this.serialize() } : { ...frame, snapshot: snapshotToWire(snapshot) });
-    this.queries.flush(this.pty);
+    this.replies.flush(this.pty);
   }
 
   /**
-   * The mirror's snapshot (`TerminalScreen.snapshot`), or null while it cannot make one: a write left an escape
+   * The mirror's snapshot (`HeadlessTerminal.snapshot`), or null while it cannot make one: a write left an escape
    * sequence unfinished that is longer than the mirror keeps. The client then gets the replay.
    */
   private snapshot(): Uint8Array | null {
     try {
-      return this.screen.snapshot();
+      return this.mirror.snapshot();
     } catch {
       return null;
     }
@@ -230,14 +234,14 @@ export class TerminalSessionHost {
 
   /**
    * Serialize the current terminal as a self-contained sequence: the mirror's
-   * {@link TerminalScreen.replay}. It starts with `RIS` (`ESC c`), so the
+   * {@link HeadlessTerminal.replay}. It starts with `RIS` (`ESC c`), so the
    * client's engine starts from a known state whatever it had before (the
    * property a raw scrollback slice can never offer), and it carries the modes
    * and the cursor as well as the cells, so a client attaching to an idle
    * full-screen program sees the cursor where and as the program left it.
    */
   serialize(): string {
-    return this.screen.replay();
+    return this.mirror.replay();
   }
 
   /** Notify clients that the process exited. */
@@ -250,7 +254,7 @@ export class TerminalSessionHost {
     if (this.disposed) return;
     this.disposed = true;
     this.clients.clear();
-    this.screen.dispose();
+    this.mirror.dispose();
   }
 
   /** Whether `client`'s input and kill reach the pty: it is attached, and not a watcher. */
@@ -274,23 +278,25 @@ export class TerminalSessionHost {
   private rearbitrate(exclude?: TerminalClient): void {
     const active = [...this.clients.values()].filter((client) => !client.watch);
     // Old clients send answers and keystrokes in identical input frames. Let them answer until the last one leaves.
-    this.queries.enabled = active.every((client) => client.canDeferQueries);
-    const decided = arbitrateGeometry(active.map((client) => client.viewport), this.policy);
+    this.replies.enabled = active.every((client) => client.canDeferQueries);
+    // A proposal comes from another machine. One that is no terminal's size does not count, so it cannot stop the others.
+    const proposing = active.filter(({ viewport }) => isTerminalSize(viewport.cols, viewport.rows));
+    const decided = arbitrateGeometry(proposing.map((client) => client.viewport), this.policy);
     if (!decided) return;
 
     // Prefer a client whose proposal won. When independent minima/maxima combine grids, use the column winner.
-    const owner = active.find((client) => gridEquals(client.viewport, decided))
-      ?? active.find((client) => client.viewport.cols === decided.cols);
-    const cell = owner?.cellPixels ?? this.queries.cell;
-    const changed = !gridEquals(decided, this.queries.grid);
-    if (!changed && cell.width === this.queries.cell.width && cell.height === this.queries.cell.height) return;
-    this.queries.grid = decided;
-    this.queries.cell = cell;
+    const owner = proposing.find((client) => gridEquals(client.viewport, decided))
+      ?? proposing.find((client) => client.viewport.cols === decided.cols);
+    const before = this.mirror.cellPixels;
+    const cell = owner?.cellPixels ?? before;
+    const changed = !gridEquals(decided, this.geometry);
+    if (!changed && cell.width === before.width && cell.height === before.height) return;
+    // The mirror first: a pty that answers a resize at once writes for the new size.
+    this.mirror.resize(decided.cols, decided.rows, cell);
     if (changed) this.pty.resize(decided);
-    this.screen.resize(decided.cols, decided.rows, cell);
     if (changed) this.broadcast({ kind: "geometry", geometry: this.geometry }, exclude);
     // During attach even a synchronous response to a size report must follow the newcomer's attached frame.
-    if (!exclude) this.queries.flush(this.pty);
+    if (!exclude) this.replies.flush(this.pty);
   }
 
   private broadcast(frame: TerminalServerFrame, exclude?: TerminalClient): void {

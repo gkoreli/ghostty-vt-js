@@ -7,10 +7,10 @@ import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty, type Terminal } from "../src/browser-terminal/ghostty.ts";
-import { ptyString } from "../src/browser-terminal/encoding.ts";
+import { Ghostty, type Terminal } from "../src/engine/ghostty.ts";
+import { ptyString } from "../src/engine/encoding.ts";
 import { mouseGoesToProgram } from "../src/browser-terminal/pointer.ts";
-import { installEffects } from "../src/browser-terminal/vt/effects.ts";
+import { installEffects } from "../src/engine/vt/effects.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 import { rangeHtml, rangeText } from "../src/wasm/formatter.ts";
 import { pasteIsSafe, pasteText, type PasteRequest } from "../src/wasm/paste.ts";

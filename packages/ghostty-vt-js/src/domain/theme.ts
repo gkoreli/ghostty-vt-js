@@ -1,13 +1,37 @@
-// Portions originally derived from coder/ghostty-web (MIT — see ./LICENSE):
+// Portions originally derived from coder/ghostty-web (MIT — see ../browser-terminal/LICENSE):
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/terminal.ts
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Shared by the session mirror and browser so the program sees the same colors as the viewer.
 
-import { GhosttyTerminalOption as Option, type GhosttyExports } from '../wasm/abi.ts';
-import type { ITheme } from './interfaces.ts';
-import type { RGB } from './types.ts';
-import { setColors } from './vt/colors.ts';
-import { colorSchemeOf, type ColorScheme } from './vt/reports.ts';
+import { colorSchemeOf, type ColorScheme, type RGB } from './color.ts';
+
+/** A terminal's colors, each a CSS hex or `rgb()` string. */
+export interface ITheme {
+  foreground?: string;
+  background?: string;
+  cursor?: string;
+  cursorAccent?: string;
+  selectionBackground?: string;
+  selectionForeground?: string;
+
+  // ANSI colors (0-15)
+  black?: string;
+  red?: string;
+  green?: string;
+  yellow?: string;
+  blue?: string;
+  magenta?: string;
+  cyan?: string;
+  white?: string;
+  brightBlack?: string;
+  brightRed?: string;
+  brightGreen?: string;
+  brightYellow?: string;
+  brightBlue?: string;
+  brightMagenta?: string;
+  brightCyan?: string;
+  brightWhite?: string;
+}
 
 export const DEFAULT_THEME: Required<ITheme> = {
   foreground: '#d4d4d4',
@@ -45,20 +69,29 @@ export function themeScheme(theme?: ITheme): ColorScheme {
   return colorSchemeOf(parseColorToRgb(theme?.background) ?? parseColorToRgb(DEFAULT_THEME.background)!);
 }
 
-/** Set terminal defaults for OSC color queries and for drawing. The engine keeps program overrides. */
-export function applyTheme(exports: GhosttyExports, terminal: number, overrides?: ITheme): void {
+/** The colors a theme gives a terminal: its defaults and all 256 palette entries. */
+export interface ThemeColors {
+  readonly foreground: RGB | null;
+  readonly background: RGB | null;
+  readonly cursor: RGB | null;
+  readonly palette: RGB[];
+}
+
+/** A theme over the default one, as colors. A palette entry no theme names is xterm's. */
+export function themeColors(overrides?: ITheme): ThemeColors {
   const theme = { ...DEFAULT_THEME, ...overrides };
-  setColors(exports, terminal, Option.COLOR_FOREGROUND, parseColorToRgb(theme.foreground));
-  setColors(exports, terminal, Option.COLOR_BACKGROUND, parseColorToRgb(theme.background));
-  setColors(exports, terminal, Option.COLOR_CURSOR, parseColorToRgb(theme.cursor));
   const ansi = [
     theme.black, theme.red, theme.green, theme.yellow,
     theme.blue, theme.magenta, theme.cyan, theme.white,
     theme.brightBlack, theme.brightRed, theme.brightGreen, theme.brightYellow,
     theme.brightBlue, theme.brightMagenta, theme.brightCyan, theme.brightWhite,
   ];
-  const palette = Array.from({ length: 256 }, (_, index) => parseColorToRgb(ansi[index]) ?? defaultIndexedColor(index));
-  setColors(exports, terminal, Option.COLOR_PALETTE, palette);
+  return {
+    foreground: parseColorToRgb(theme.foreground),
+    background: parseColorToRgb(theme.background),
+    cursor: parseColorToRgb(theme.cursor),
+    palette: Array.from({ length: 256 }, (_, index) => parseColorToRgb(ansi[index]) ?? defaultIndexedColor(index)),
+  };
 }
 
 /**

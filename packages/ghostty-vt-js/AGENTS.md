@@ -8,12 +8,19 @@ Ghostty defines it, at the release `wasm/release.json` names. Look in this order
 
 The [capability map](../../docs/capabilities.md) gives each capability's header, example, specification and status. Read its row before wiring or changing a capability, and update the row in the same change.
 
+## Layers
+
+`domain` ← `wasm` ← `engine` ← `headless` ← everything else. A module imports only from its own layer and those before it, and `test/headless-bundle.test.ts` fails otherwise.
+
+- `HeadlessTerminal` is the one owner of an engine terminal. The browser terminal, the session host and the emulator hold one. Behavior that would be right without a screen goes there, not into one of them.
+- What leaves `./headless` is plain data. Handles, pointers and engine classes stay inside.
+
 ## Engine callbacks and WASM memory
 
-The full contracts are in the headers of `src/browser-terminal/vt/effects.ts` and `src/wasm/fn-table.ts`.
+The full contracts are in the headers of `src/engine/vt/effects.ts` and `src/wasm/fn-table.ts`.
 
 - Effects such as replies, the bell and title changes arrive through callbacks. Do not poll for state that has a callback, and do not scan the input bytes for it: a BEL also ends an OSC sequence. Mouse tracking mode has no callback, so read it through its getter.
-- Callbacks run inside `ghostty_terminal_vt_write`. Keep them cheap, send data outward, and never write to the same terminal from one.
+- Callbacks run inside `ghostty_terminal_vt_write`. Keep them cheap and never use the same terminal from one. `HeadlessTerminal` puts what they report in its outbox and calls listeners after the engine returns: a new event goes there too.
 - Callback arguments are borrowed: copy them before dispatching. Build memory views again after any call that can grow WASM memory, since growth detaches the buffer.
 - A callback's WASM signature must match the C typedef exactly. A mismatch traps during a later write, not at install.
 - Dispose a terminal's effects before freeing it, and install them again on its replacement. Releasing a table slot that a live terminal still uses traps on the next matching sequence.

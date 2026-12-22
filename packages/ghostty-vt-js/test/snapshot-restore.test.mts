@@ -12,8 +12,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Ghostty, type Terminal } from '../src/browser-terminal/ghostty.ts';
-import { VtModes } from '../src/browser-terminal/types.ts';
+import { Ghostty, type Terminal } from '../src/engine/ghostty.ts';
+import { VtModes } from '../src/engine/types.ts';
 import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

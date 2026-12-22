@@ -8,9 +8,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { decideClipboardWrite, type ClipboardWriteRequest, type SystemClipboard } from "../src/browser-terminal/clipboard.ts";
-import { Ghostty, type Terminal } from "../src/browser-terminal/ghostty.ts";
-import type { ClipboardWrite, ClipboardWriteResult } from "../src/browser-terminal/vt/clipboard.ts";
-import { installEffects, type EffectHandlers } from "../src/browser-terminal/vt/effects.ts";
+import { Ghostty, type Terminal } from "../src/engine/ghostty.ts";
+import type { ClipboardWrite, ClipboardWriteResult } from "../src/domain/clipboard.ts";
+import { installEffects, type EffectHandlers } from "../src/engine/vt/effects.ts";
 import { GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD } from "../src/wasm/abi.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 

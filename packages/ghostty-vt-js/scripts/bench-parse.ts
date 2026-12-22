@@ -74,7 +74,7 @@ interface EngineTerminal {
 async function engineTerminals(engine: string): Promise<{ version: string; create: () => EngineTerminal }> {
   if (engine === "ghostty") {
     const { compileFromBytes, instantiateModule } = await import("../src/wasm/compile.ts");
-    const { Ghostty } = await import("../src/browser-terminal/ghostty.ts");
+    const { Ghostty } = await import("../src/engine/ghostty.ts");
     const instance = await instantiateModule(await compileFromBytes(readFileSync(join(PACKAGE, "wasm/ghostty-vt.wasm"))));
     const ghostty = Ghostty.fromInstance({ exports: instance.exports });
     const own = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")).version;

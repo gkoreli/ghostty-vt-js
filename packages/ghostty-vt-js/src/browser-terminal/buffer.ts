@@ -20,9 +20,9 @@
  */
 
 import { viewportTop } from '../domain/scrollback.ts';
-import { EventEmitter } from './event-emitter.ts';
-import type { GhosttyTerminal } from './ghostty.ts';
-import { CellFlags } from './ghostty.ts';
+import { EventEmitter } from '../domain/event-emitter.ts';
+import type { GhosttyTerminal } from '../engine/ghostty.ts';
+import { CellFlags } from '../engine/ghostty.ts';
 import type {
   IBuffer,
   IBufferCell,
@@ -32,7 +32,7 @@ import type {
   IEvent,
 } from './interfaces.ts';
 import type { BrowserTerminal as Terminal } from './terminal.ts';
-import type { GhosttyCell } from './types.ts';
+import type { GhosttyCell } from '../engine/types.ts';
 
 // ============================================================================
 // BufferNamespace - Top-level buffer API

@@ -72,7 +72,7 @@ export function terminalMemory(ex: GhosttyExports, handle: number) {
 }
 
 async function memory(count: number) {
-  const { Ghostty } = await import("../src/browser-terminal/ghostty.ts");
+  const { Ghostty } = await import("../src/engine/ghostty.ts");
   const { WriteBuffer } = await import("../src/browser-terminal/write-buffer.ts");
   const { instantiateEmulator } = await import("../src/terminal-screen-emulator/wasm-loader.ts");
   const engine = Ghostty.fromInstance(await instantiateEmulator());
@@ -127,7 +127,7 @@ async function memory(count: number) {
 
 /** A retained wrapper makes cache ownership visible even after disposal. Counts exclude caller-held rows. */
 async function retainedRows() {
-  const { Ghostty } = await import("../src/browser-terminal/ghostty.ts");
+  const { Ghostty } = await import("../src/engine/ghostty.ts");
   const { instantiateEmulator } = await import("../src/terminal-screen-emulator/wasm-loader.ts");
   const { heapStats } = await import("bun:jsc");
   const engine = Ghostty.fromInstance(await instantiateEmulator());

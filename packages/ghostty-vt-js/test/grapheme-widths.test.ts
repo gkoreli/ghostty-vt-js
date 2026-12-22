@@ -7,8 +7,8 @@ import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty, type Terminal } from "../src/browser-terminal/ghostty.ts";
-import { installEffects } from "../src/browser-terminal/vt/effects.ts";
+import { Ghostty, type Terminal } from "../src/engine/ghostty.ts";
+import { installEffects } from "../src/engine/vt/effects.ts";
 import { createTerminalScreen } from "../src/terminal-screen-emulator/index.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 import { formatTerminal } from "../src/wasm/formatter.ts";

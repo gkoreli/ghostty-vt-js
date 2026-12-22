@@ -19,12 +19,12 @@ import { fileURLToPath } from "node:url";
 
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 import { FnTable, WasmValType } from "../src/wasm/fn-table.ts";
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
 import { decideSynchronizedOutputFrameHold } from "../src/browser-terminal/frame-hold.ts";
-import { VtModes } from "../src/browser-terminal/types.ts";
-import { ptyString } from "../src/browser-terminal/encoding.ts";
-import { installEffects } from "../src/browser-terminal/vt/effects.ts";
-import { MouseAction, MouseButton } from "../src/browser-terminal/vt/mouse.ts";
+import { VtModes } from "../src/engine/types.ts";
+import { ptyString } from "../src/engine/encoding.ts";
+import { installEffects } from "../src/engine/vt/effects.ts";
+import { MouseAction, MouseButton } from "../src/engine/vt/mouse.ts";
 import { WriteBuffer } from "../src/browser-terminal/write-buffer.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

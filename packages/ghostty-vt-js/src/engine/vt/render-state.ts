@@ -1,5 +1,5 @@
 /**
- * @module browser-terminal/vt/render-state
+ * @module engine/vt/render-state
  *
  * TypeScript wrapper for `GhosttyRenderState` — the snapshot-based rendering
  * API documented in `vendor/ghostty/include/ghostty/vt/render.h`.
@@ -20,12 +20,13 @@
 import { FrameArena, ScratchPool, allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
   GhosttyRenderStateData as RenderStateData,
+  GhosttyRenderStateOption,
   GhosttyRenderStateRowData,
   GhosttyRowData,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
-import { createHandle } from "../../wasm/conventions.ts";
-import { offsetOf, readRgb, readU8, readU16, readU32, readU64, sizeOf, writeU32 } from "../../wasm/memory.ts";
+import { createHandle, withMemory } from "../../wasm/conventions.ts";
+import { offsetOf, readRgb, readU8, readU16, readU32, readU64, sizeOf, writeU16, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import {
   CursorVisualStyle,
@@ -350,6 +351,20 @@ export class RenderState {
   /** Rows from the last `update()` snapshot. (`GHOSTTY_RENDER_STATE_DATA_ROWS`) */
   get rows(): number {
     return this._rows;
+  }
+
+  /**
+   * Capture up to `above` rows of history over the viewport from the next update on (`GHOSTTY_RENDER_STATE_OPT_OVERSCAN`).
+   * The row iterator then starts with them. This class's own row reads count from the viewport and expect none, so a
+   * caller sets it back to 0 and updates again before anyone reads rows here.
+   */
+  setOverscan(above: number): void {
+    this.assertAlive();
+    const ex = this.deps.exports;
+    withMemory(ex, sizeOf("GhosttyRenderStateOverscan"), (overscan) => {
+      writeU16(ex.memory, overscan + offsetOf("GhosttyRenderStateOverscan", "above"), Math.min(above, 0xffff));
+      checkResult("ghostty_render_state_set(OVERSCAN)", ex.ghostty_render_state_set(this.handle, GhosttyRenderStateOption.OVERSCAN, overscan));
+    });
   }
 
   /** Acknowledge a fully consumed frame, including its per-row flags. */

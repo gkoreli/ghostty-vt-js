@@ -21,18 +21,17 @@
  */
 
 import { BufferNamespace } from './buffer.ts';
-import { EventEmitter } from './event-emitter.ts';
+import { EventEmitter } from '../domain/event-emitter.ts';
 import {
   decideSynchronizedOutputFrameHold,
 } from './frame-hold.ts';
-import type { Ghostty, GhosttyCell, GhosttyTerminal } from './ghostty.ts';
-import { GHOSTTY_MODE_LINEFEED } from '../wasm/abi.ts';
-import { VtModes } from './types.ts';
+import type { Ghostty, GhosttyCell, GhosttyTerminal } from '../engine/ghostty.ts';
+import { VtModes } from '../engine/types.ts';
 import { getGhostty } from './init.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
 import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute, type WheelRoute } from '../domain/wheel.ts';
-import { CommandIndex, type CommandHistory, type CommandIndexOptions } from '../domain/command-index.ts';
+import type { CommandHistory, CommandIndexOptions } from '../domain/command-index.ts';
 import { pinchFontSize } from '../domain/touch.ts';
 import { ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureSequences } from '../domain/ligatures.ts';
 
@@ -44,7 +43,7 @@ function ligaturesOf(option: boolean | readonly string[] | undefined): LigatureS
   if (option === undefined || option === true) return DEFAULT_LIGATURES;
   return ligatureSequences(option);
 }
-import { nextCommand, NO_COMMAND, type Command, type CommandState, type ShellStep } from '../domain/shell.ts';
+import type { Command, ShellStep } from '../domain/shell.ts';
 import { distanceFromLive, viewportTop } from '../domain/scrollback.ts';
 import { trackRow } from '../wasm/tracked-row.ts';
 import { cursorAtPrompt, promptJump } from '../wasm/prompts.ts';
@@ -70,18 +69,16 @@ import { linkOpens } from './link-policy.ts';
 import { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
 import { UrlRegexProvider } from './providers/url-regex-provider.ts';
 import { DEFAULT_FONT_FAMILY, type RendererOptions } from './renderer.ts';
-import { applyTheme, themeScheme } from './theme.ts';
-export { defaultIndexedColor } from './theme.ts';
+export { defaultIndexedColor } from '../domain/theme.ts';
 import type { ITerminalRenderer } from './renderer-interface.ts';
 import { TerminalSelection } from './selection.ts';
 import { TerminalTouch } from './touch.ts';
 import { CompositionView } from './composition.ts';
 import { codepointWidth } from '../wasm/unicode.ts';
-import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText, setModeDefault } from '../wasm/terminal.ts';
-import { pasteIsSafe, pasteText, type PasteRequest } from '../wasm/paste.ts';
+import { pasteIsSafe } from '../wasm/paste.ts';
 import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
-import type { ILink, ILinkProvider } from './types.ts';
-import { ptyString } from './encoding.ts';
+import type { ILink, ILinkProvider } from './links.ts';
+import { ptyString } from '../engine/encoding.ts';
 import {
   measureCellWithCanvas,
   readHostContentBox,
@@ -89,12 +86,11 @@ import {
   type CellRect,
   type GridSize,
 } from './geometry.ts';
-import { installEffects, type InstalledEffects } from './vt/effects.ts';
-import type { TerminalSizeReport } from './vt/reports.ts';
+import type { ClipboardWrite } from '../domain/clipboard.ts';
+import { HeadlessTerminal } from '../headless/terminal.ts';
 import { focusReportOf, watchFocus } from './focus.ts';
-import { ProgressIndicator, type TerminalProgress } from './vt/progress.ts';
+import { ProgressIndicator, type TerminalProgress } from '../domain/progress.ts';
 import { decideClipboardWrite, systemClipboard } from './clipboard.ts';
-import { GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD } from '../wasm/abi.ts';
 import { hasArea, watchHostSurface } from './host-surface.ts';
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
@@ -170,7 +166,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
   // Components (created on open())
   private ghostty?: Ghostty;
-  public wasmTerm?: GhosttyTerminal; // Made public for link providers
+  /** The terminal itself, without a screen (ADR-033). This class draws it, and is its keyboard and pointer. */
+  private core?: HeadlessTerminal;
+  /** The engine terminal the core has now: what the renderers, the buffer and the link providers read frames from. */
+  public get wasmTerm(): GhosttyTerminal | undefined {
+    return this.core?.vt;
+  }
   /**
    * The paint backend, behind the {@link ITerminalRenderer} seam. Constructed
    * from the requested preference. Undefined while the host has no area or the page is hidden.
@@ -222,10 +223,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private progressEmitter = new EventEmitter<TerminalProgress>();
   private shellStepEmitter = new EventEmitter<ShellStep>();
   private commandEndEmitter = new EventEmitter<Command>();
-  /** The command the shell reported running, from its OSC 133 steps (`domain/shell.ts`). */
-  private commandState: CommandState = NO_COMMAND;
-  private commandIndex?: CommandIndex;
-  /** OSC 9;4 progress from the program, and Ghostty's 15 s timeout (vt/progress.ts). */
+  /** OSC 9;4 progress from the program, and Ghostty's 15 s timeout (domain/progress.ts). */
   private readonly progressIndicator = new ProgressIndicator((progress) => this.progressEmitter.fire(progress));
   // Public event accessors (xterm.js compatibility)
   /** Outbound writes with their origin. Forward either this stream or onData, never both. */
@@ -282,7 +280,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
   /** Local command metadata for the current observation epoch, if tracking is enabled. */
   get commands(): CommandHistory | undefined {
-    return this.commandIndex?.active ? this.commandIndex : undefined;
+    return this.core?.commands;
   }
 
   /**
@@ -292,9 +290,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
    */
   trackCommands(options: CommandIndexOptions): CommandHistory {
     this.assertOpen();
-    if (this.commands) throw new Error('Command tracking is already active');
-    this.commandIndex = new CommandIndex(options);
-    return this.commandIndex;
+    return this.core!.trackCommands(options);
   }
 
   // Lifecycle state
@@ -312,22 +308,11 @@ export abstract class BrowserTerminal implements ITerminalCore {
   /** The delayed half of focus(), cancelled by blur() and dispose(). */
   private focusTimer?: ReturnType<typeof setTimeout>;
 
-  // Title and pwd arrive via TITLE_CHANGED / PWD_CHANGED effect callbacks
-  // (vt/effects.ts); these fields cache the last seen value so we emit only
-  // on actual change.
-  private currentTitle: string = '';
-  private currentPwd: string = '';
-
-  // Inbound write queue — ALL data entering the parser goes through this.
-  // Owns the re-entrancy invariant: effect callbacks fire synchronously
-  // inside `vt_write`, so a `write()` from any event handler must append,
-  // never recurse into the parser. See write-buffer.ts for the full contract.
+  // Inbound write queue — ALL data entering the parser goes through this, so a `write()` from an event handler
+  // appends and lands after everything written before it. See write-buffer.ts for the full contract.
   // Resets, restores and geometry decisions take their place between the writes they affect (ADR-027).
   private readonly writeBuffer = new WriteBuffer<string | Uint8Array | (() => void)>((data) =>
     typeof data === 'function' ? data() : this.writeInternal(data));
-
-  // The public option may already reflect a change queued after a reset or restore.
-  private linefeedDefault?: boolean;
 
   /**
    * The geometry owner (the geometry-authority design) — sole source of cell metrics, the grid, and
@@ -336,13 +321,6 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private geometry?: TerminalGeometry;
   /** Observes the host box and emits geometry PROPOSALS (never decisions). */
   private stopSurfaceWatch?: () => void;
-
-  // Installed VT effect callbacks (WRITE_PTY/BELL/TITLE_CHANGED).
-  // Set in open(), disposed in cleanupComponents() BEFORE wasmTerm.free()
-  // — clearing registrations before the handle dies (vt/effects.ts contract).
-  private effects?: InstalledEffects;
-  // Pasting and answering queries both use WRITE_PTY. Only the latter belongs to the session host.
-  private pasting = false;
 
   // Phase 2: Viewport scrolling + scrollbar overlay (extracted modules —
   // see viewport-scroller.ts and scrollbar-overlay.ts for the semantics)
@@ -432,10 +410,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
     switch (key) {
       case 'convertEol': {
-        const apply = () => {
-          this.linefeedDefault = !!newValue;
-          setModeDefault(this.ghostty!.exports, this.wasmTerm!.handle, GHOSTTY_MODE_LINEFEED, this.linefeedDefault);
-        };
+        const apply = () => this.core!.setConvertEol(!!newValue);
         if (this.writeBuffer.idle) apply();
         else this.writeBuffer.write(apply);
         break;
@@ -505,10 +480,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
       if (this.renderer) this.proposalEmitter.fire(this.geometry.proposal);
       else this.pendingMetrics = true;
     }
-    if (!this.wasmTerm) return;
+    if (!this.core) return;
 
     // The cell changed size in pixels: the engine's size reports follow (mode 2048 hears it).
-    this.wasmTerm.resize(this.cols, this.rows, cell);
+    this.core.resize(this.cols, this.rows, cell);
 
     // Resize the surface via the geometry owner. NOTHING else may touch
     // canvas.width/height: the grid×cell sizing that used to follow here was a
@@ -518,11 +493,6 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
     // Force full re-render with new font
     this.paint(true);
-  }
-
-  /** Set the same resolved colors the renderer paints, including after reset and restore. */
-  private applyThemeToWasm(): void {
-    if (this.wasmTerm) applyTheme(this.ghostty!.exports, this.wasmTerm.handle, this.options.theme);
   }
 
   // ==========================================================================
@@ -594,16 +564,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       }
       parent.setAttribute('aria-multiline', 'true');
 
-      // Create WASM terminal with current dimensions, then apply theme via setters.
-      this.wasmTerm = this.ghostty!.createTerminal({
-        cols: this.cols,
-        rows: this.rows,
-        maxScrollback: this.options.scrollback,
-        graphemeWidthMethod: this.options.graphemeWidthMethod,
-      });
-      this.applyThemeToWasm();
-      this.wasmTerm!.setTitleReport(this.options.titleReport);
-      this.installTerminalEffects();
+      this.core = this.createCore();
 
       // Build OUR subtree instead of styling the consumer's element (the
       // xterm.js pattern: the host is a read-only boundary; everything the
@@ -691,7 +652,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // the server's decision arrives — `applyGeometry`.
       this.geometry.applyDecision({ cols: this.cols, rows: this.rows });
       // The engine keeps one cell's pixels for size reports (XTWINOPS, mode 2048).
-      this.wasmTerm!.resize(this.cols, this.rows, this.cellPixels());
+      this.core.resize(this.cols, this.rows, this.cellPixels());
 
       if (hasArea(hostBox) && !root.ownerDocument.hidden) this.mountRenderer();
       this.stopSurfaceWatch = watchHostSurface(root, hostBox, () => this.suspendRenderer(), box => {
@@ -745,7 +706,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
         // Keep one line in view so the reader can follow the page boundary.
         onPage: direction => this.scrollLines(direction * Math.max(1, this.rows - 1)),
         // Every paste the browser delivers goes through the engine (wasm/paste.ts).
-        onPaste: (text: string) => this.pasteFrom(text, 'clipboard'),
+        onPaste: (text: string) => this.pasteFrom(text),
         inputElement: this.textarea,
         mouse: mouseConfig,
         // Ghostty clears the selection when a preedit starts, changes or ends (`preeditCallback`, `src/Surface.zig`).
@@ -874,11 +835,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
    *
    * Asynchronous by contract (xterm.js-compatible): the data is enqueued and
    * parsed from a scheduled task, and `callback` fires once *this chunk* has
-   * been parsed. This queue is what makes calling `write()` from inside an
-   * event handler (`onData`, `onBell`, ...) safe — handlers can fire while
-   * the parser is mid-write (see vt/effects.ts), and a direct write would
-   * re-enter it. Never bypass the buffer with `wasmTerm.write()` outside
-   * `writeInternal`.
+   * been parsed. Never bypass the buffer with `core.write()` outside
+   * `writeInternal`: the output would overtake what waits here.
    */
   write(data: string | Uint8Array, callback?: () => void): void {
     this.assertOpen();
@@ -912,7 +870,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     };
     if (typeof data === 'string') {
       // A replay replaces the stream without replacing its WASM handle. End observation in queue order.
-      this.writeBuffer.write(() => this.endCommandTracking());
+      this.writeBuffer.write(() => this.core!.endCommands());
       this.write(data, ready);
     } else this.writeBuffer.write(() => {
       if (this.restoreFrom(data)) ready();
@@ -1011,41 +969,22 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
   /** Replace the engine terminal from the write queue. A bad snapshot leaves the current screen in place. */
   private restoreFrom(snapshot: Uint8Array): boolean {
-    let restored: GhosttyTerminal;
+    const core = this.core!;
+    const before = core.vt;
     try {
-      // Decode first: a snapshot that does not decode leaves this terminal as it was.
-      restored = this.ghostty!.restoreTerminal(snapshot).terminal;
+      core.restore(snapshot);
     } catch (error) {
+      // A listener's error comes after the terminal is replaced, and is not the snapshot's.
+      if (core.vt !== before) throw error;
       console.error('browser-terminal: the snapshot did not restore', error);
       return false;
     }
-    this.effects?.dispose();
-    this.effects = undefined;
-    this.selection?.detachTerminal();
-    this.clearSearch();
-    this.wasmTerm?.free();
-    this.wasmTerm = restored;
-    // The snapshot brings the limits, theme and options of the terminal that made it; this one keeps its own.
-    keepScrollback(this.ghostty!.exports, restored.handle, this.options.scrollback ?? 10000);
-    // This terminal's width method becomes the reset default; the mode itself stays as the program left it.
-    const graphemes = restored.getMode(VtModes.GRAPHEME_CLUSTER);
-    measureText(this.ghostty!.exports, restored.handle, this.options.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD);
-    restored.setMode(VtModes.GRAPHEME_CLUSTER, graphemes);
-    this.applyThemeToWasm();
-    restored.setTitleReport(this.options.titleReport);
-    restored.resize(this.cols, this.rows, this.cellPixels());
-    this.installTerminalEffects(true);
     this.scroller.cancelAnimation();
     this.scroller.scrollToBottom();
     this.renderer?.clear();
     this.requestRender();
     this.progressIndicator.clear();
     this.linkDetector?.invalidateCache();
-    const title = restored.getTitle();
-    if (title !== this.currentTitle) {
-      this.currentTitle = title;
-      this.titleChangeEmitter.fire(title);
-    }
     return true;
   }
 
@@ -1061,89 +1000,51 @@ export abstract class BrowserTerminal implements ITerminalCore {
     return this.geometry;
   }
 
-  private endCommandTracking(): void {
-    this.commandState = NO_COMMAND;
-    this.commandIndex?.dispose();
-    this.commandIndex = undefined;
-  }
-
   /**
-   * Install VT effect callbacks on the current `wasmTerm` handle.
-   *
-   * Called from `open()` and re-called from `reset()` (which recreates the
-   * WASM terminal — effects are bound to the handle, not the JS object).
-   * Full callback contract: vt/effects.ts. The handlers below respect it:
-   * each only fires an emitter or does a cheap getter read, and none can
-   * re-enter the parser — writes issued by listeners land in the
-   * WriteBuffer, not on this stack.
+   * The terminal this one draws, listened to by the page's events. Its options are read when the engine terminal
+   * starts, at a reset or restore too, so they are the page's options as they are then.
    */
-  private installTerminalEffects(restoring = false): void {
-    // ANSI mode 20 handles LF for both bytes and strings, including split writes. A snapshot
-    // restores the program's live mode while this pane supplies its own reset default.
-    const term = this.wasmTerm!;
-    this.linefeedDefault ??= !!this.options.convertEol;
-    if (this.linefeedDefault || restoring) {
-      const live = restoring && term.getMode(GHOSTTY_MODE_LINEFEED);
-      setModeDefault(this.ghostty!.exports, term.handle, GHOSTTY_MODE_LINEFEED, this.linefeedDefault);
-      if (restoring) term.setMode(GHOSTTY_MODE_LINEFEED, live);
-    }
-    this.endCommandTracking();
-    this.synchronizedOutputHoldStartMs = undefined;
-    this.effects = installEffects(this.ghostty!.exports, this.wasmTerm!.handle, {
+  private createCore(): HeadlessTerminal {
+    const { options } = this;
+    const core = new HeadlessTerminal(this.ghostty!, {
+      columns: this.cols,
+      rows: this.rows,
+      convertEol: options.convertEol,
+      get scrollback() { return options.scrollback; },
+      get graphemeWidthMethod() { return options.graphemeWidthMethod; },
+      get theme() { return options.theme; },
+      get titleReport() { return options.titleReport; },
+      // The page decides (ITerminalOptions.allowClipboardWrite, clipboard.ts). Without it or a clipboard there is none.
+      get clipboardWrite() {
+        const allow = options.allowClipboardWrite;
+        const clipboard = systemClipboard();
+        return allow !== undefined && clipboard ? (write: ClipboardWrite) => decideClipboardWrite(write, allow, clipboard) : undefined;
+      },
+    }, {
+      // The selection's gesture and the search hold state in the engine terminal.
+      release: () => {
+        this.selection?.detachTerminal();
+        this.clearSearch();
+        this.synchronizedOutputHoldStartMs = undefined;
+      },
       // A release and a new hold can occur within one write. Give the new hold its own deadline.
-      onRenderHold: () => { this.synchronizedOutputHoldStartMs = undefined; },
-      onWritePty: (bytes) => {
-        if (this.pasting) this.emitPty(ptyString(bytes), 'paste');
-        else if (!this.options.deferQueries) this.emitPty(ptyString(bytes), 'reply');
-      },
-      // Real BEL from the parser — replaces the old input byte-sniff, which
-      // false-positived on 0x07 inside OSC payloads (BEL doubles as an OSC
-      // terminator) and missed nothing else of value.
-      onBell: () => {
-        this.bellEmitter.fire();
-      },
-      // The engine doesn't pass the new title — read it via the official
-      // getter (a read, not a parse: safe inside the callback; Ghostty's own
-      // example does the same). The string is borrowed; getTitle() copies.
-      onTitleChanged: () => {
-        const title = this.wasmTerm!.getTitle();
-        if (title !== this.currentTitle) {
-          this.currentTitle = title;
-          this.titleChangeEmitter.fire(title);
-        }
-      },
-      // OSC 7 / 9;9 / 1337 pwd reports — same read-on-signal shape as title.
-      // Fires with "" when the shell clears the pwd. Raw file:// URI.
-      onPwdChanged: () => {
-        const pwd = this.wasmTerm!.getPwd();
-        if (pwd !== this.currentPwd) {
-          this.currentPwd = pwd;
-          this.pwdChangeEmitter.fire(pwd);
-        }
-      },
-      // XTWINOPS size queries (CSI 14/16/18/19 t) and mode 2048's first report: the grid, and one cell in pixels.
-      reportSize: (): TerminalSizeReport => {
-        const cell = this.cellPixels();
-        return { rows: this.rows, columns: this.cols, cellWidth: cell.width, cellHeight: cell.height };
-      },
-      // CSI ? 996 n: dark or light, from the background the theme resolves to.
-      reportColorScheme: () => themeScheme(this.options.theme),
-      // OSC 9;4. The indicator decides what shows and tells onProgress when that changes.
-      onProgressReport: (progress) => this.progressIndicator.report(progress),
-      // OSC 52 / OSC 1337 Copy / OSC 5522: the page decides (ITerminalOptions.allowClipboardWrite, clipboard.ts).
-      onClipboardWrite: (write) => decideClipboardWrite(write, this.options.allowClipboardWrite, systemClipboard()),
-      // DA1 says the terminal has a clipboard (52) only while a write can be allowed; otherwise the engine's answer.
-      reportDeviceFeatures: () =>
-        this.options.allowClipboardWrite !== undefined && systemClipboard() ? [GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD] : null,
-      // OSC 133: the step, then the command it ended (domain/shell.ts).
-      onShellStep: (step) => {
-        this.shellStepEmitter.fire(step);
-        const { state, ended } = nextCommand(this.commandState, step, Date.now());
-        this.commandState = state;
-        this.commandIndex?.observe(step.kind, state, ended);
-        if (ended) this.commandEndEmitter.fire(ended);
-      },
+      renderHold: () => { this.synchronizedOutputHoldStartMs = undefined; },
     });
+    core.onReply((bytes) => {
+      if (!options.deferQueries) this.emitPty(ptyString(bytes), 'reply');
+    });
+    core.onEvent((event) => {
+      switch (event.type) {
+        case 'bell': return this.bellEmitter.fire();
+        case 'title': return this.titleChangeEmitter.fire(event.title);
+        case 'working-directory': return this.pwdChangeEmitter.fire(event.workingDirectory);
+        // The indicator decides what shows and tells onProgress when that changes.
+        case 'progress': return this.progressIndicator.report(event.progress);
+        case 'shell-step': return this.shellStepEmitter.fire(event.step);
+        case 'command': return this.commandEndEmitter.fire(event.command);
+      }
+    });
+    return core;
   }
 
   /** One cell in device pixels, as the engine's size reports give it (0 before the cell is measured). */
@@ -1156,17 +1057,17 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
   /**
    * Parse one chunk. Runs only from the WriteBuffer drain loop — never on a
-   * caller's stack. Effect callbacks (onData for query responses, onBell,
-   * onTitleChange) fire synchronously from inside `wasmTerm.write()` below.
+   * caller's stack. What it causes (onData for query responses, onBell,
+   * onTitleChange) fires from inside `core.write()` below, once the chunk is parsed.
    */
   private writeInternal(data: string | Uint8Array): void {
     // Note: We intentionally do NOT clear selection on write - most modern terminals
     // preserve selection when new data arrives. Selection is cleared by user actions
     // like clicking or typing, not by incoming data.
 
-    const term = this.wasmTerm!;
-    if (this.scroller.scrolledUp) this.preserveReadingPosition(() => term.write(data));
-    else term.write(data);
+    const core = this.core!;
+    if (this.scroller.scrolledUp) this.preserveReadingPosition(() => core.write(data));
+    else core.write(data);
     this.linkDetector?.invalidateCache();
     this.parsedSinceFrame = true;
     this.requestRender();
@@ -1213,7 +1114,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
    */
   paste(data: string): void {
     this.assertOpen();
-    this.pasteFrom(data, 'clipboard');
+    this.pasteFrom(data);
   }
 
   /**
@@ -1236,21 +1137,16 @@ export abstract class BrowserTerminal implements ITerminalCore {
   }
 
   /** Every paste, from the API or the browser: through the engine, and to the page's consent when it is refused. */
-  private pasteFrom(text: string, source: PasteRequest['source']): void {
-    const term = this.wasmTerm;
-    if (this.options.disableStdin || !this.ghostty || !term) return;
-    const exports = this.ghostty.exports;
-    // The engine emits the paste synchronously, including the brackets if mode 2004 is on.
-    const paste = (allowUnsafe: boolean) => {
-      const previous = this.pasting;
-      this.pasting = true;
-      try {
-        return pasteText(exports, term.handle, { text, source, allowUnsafe });
-      } finally {
-        this.pasting = previous;
-      }
+  private pasteFrom(text: string): void {
+    const { core } = this;
+    if (this.options.disableStdin || !core) return;
+    const { vt } = core;
+    const paste = (allowUnsafe: boolean): boolean => {
+      const bytes = core.paste(text, { allowUnsafe });
+      if (bytes && bytes.length > 0) this.emitPty(ptyString(bytes), 'paste');
+      return bytes !== null;
     };
-    if (paste(false) !== 'refused') return;
+    if (paste(false)) return;
     const allow = this.options.allowUnsafePaste;
     if (allow === undefined) {
       console.warn('browser-terminal: paste refused, it could run commands; set allowUnsafePaste to ask the person');
@@ -1258,7 +1154,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     }
     const confirmed = (allowed: boolean): void => {
       // The person may answer after a reset or dispose: paste only into the terminal they were asked about.
-      if (allowed && this.wasmTerm === term && !this.options.disableStdin) paste(true);
+      if (allowed && this.wasmTerm === vt && !this.options.disableStdin) paste(true);
     };
     const answer = allow(text);
     if (typeof answer === 'boolean') confirmed(answer);
@@ -1330,7 +1226,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // Resize WASM terminal (may reallocate buffers, invalidating TypedArray views)
       // With one cell's pixels: the engine answers size queries from them, and sends a program that set mode 2048
       // the new size itself.
-      const resize = () => this.wasmTerm!.resize(cols, rows, this.cellPixels());
+      const resize = () => this.core!.resize(cols, rows, this.cellPixels());
       if (this.scroller.scrolledUp) this.preserveReadingPosition(resize);
       else resize();
 
@@ -1346,6 +1242,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // Force full render
       this.paint(true);
     } catch (e) {
+      // A size no terminal can have changes nothing, so do not say it did.
+      this.cols = this.core!.columns;
+      this.rows = this.core!.rows;
       console.error('Terminal resize failed:', e);
     }
   }
@@ -1367,27 +1266,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   }
 
   private resetInternal(): void {
-    // Free old WASM terminal and create new one. Effects are bound to the
-    // handle: dispose FIRST (clears registrations + recycles table slots —
-    // vt/effects.ts contract), then re-install on the new handle below.
-    this.effects?.dispose();
-    this.effects = undefined;
-    // The selection's gesture and the search hold state in the old terminal.
-    this.selection?.detachTerminal();
-    this.clearSearch();
-    if (this.wasmTerm) {
-      this.wasmTerm.free();
-    }
-    this.wasmTerm = this.ghostty!.createTerminal({
-      cols: this.cols,
-      rows: this.rows,
-      maxScrollback: this.options.scrollback,
-      graphemeWidthMethod: this.options.graphemeWidthMethod,
-    });
-    this.applyThemeToWasm();
-    this.wasmTerm!.setTitleReport(this.options.titleReport);
-    this.wasmTerm!.resize(this.cols, this.rows, this.cellPixels());
-    this.installTerminalEffects();
+    this.core!.reset();
 
     this.scroller.cancelAnimation();
     this.scroller.scrollToBottom();
@@ -1395,10 +1274,6 @@ export abstract class BrowserTerminal implements ITerminalCore {
     // Clear renderer
     this.renderer?.clear();
     this.requestRender();
-
-    // The next stream may report the same title and directory as the last one.
-    this.currentTitle = '';
-    this.currentPwd = '';
 
     // A new terminal shows no progress until its program reports some.
     this.progressIndicator.clear();
@@ -1740,7 +1615,6 @@ export abstract class BrowserTerminal implements ITerminalCore {
     // Stop pending paints and drop unparsed writes
     this.cancelRender();
     this.writeBuffer.dispose();
-    this.endCommandTracking();
 
     // Stop smooth scroll animation + scrollbar timers/fades
     this.scroller.cancelAnimation();
@@ -1956,16 +1830,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.linkDetector = undefined;
     }
 
-    // Free WASM terminal — effects first: registrations must be cleared and
-    // table slots recycled while the handle is still alive (vt/effects.ts).
-    if (this.effects) {
-      this.effects.dispose();
-      this.effects = undefined;
-    }
-    if (this.wasmTerm) {
-      this.wasmTerm.free();
-      this.wasmTerm = undefined;
-    }
+    this.core?.dispose();
+    this.core = undefined;
 
     // Clear references
     this.ghostty = undefined;
