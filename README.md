@@ -20,6 +20,8 @@ It works with npm too, and includes the WebAssembly module and TypeScript types.
 
 [Live demo](https://gkoreli.github.io/ghostty-vt-js/) · [Playground](https://gkoreli.github.io/ghostty-vt-js/playground.html) · [Getting started](docs/getting-started.md) · [What is missing](#know-the-limits)
 
+Why does Pika keep a terminal beside the shell? [See how projects use ghostty-vt-js](https://gkoreli.com/ghostty-vt-js), including how xiaok-cli tests its prompt across resizes and how terminus handles a slow renderer. Two interactive examples show what plain text leaves out.
+
 ## Read a screen from code
 
 Run this in Bun or Node.js. The program saves its cursor on the first line, prints a second line, then jumps back to finish the first. A log of its output would show both versions. The terminal shows what a person would see.
