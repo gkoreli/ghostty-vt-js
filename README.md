@@ -42,10 +42,10 @@ For a command like `bun test`, an agent can usually read the exit code and outpu
 | Build | Start with | What you get |
 |---|---|---|
 | A terminal in an IDE | [`/browser-terminal`](docs/getting-started.md#browser-quickstart) | WebGL2 with Canvas fallback, Ghostty key encoding, search, selection and shell events |
-| An agent that reads an interactive CLI | [`/terminal-screen-emulator`](docs/getting-started.md#headless-terminal) | Feed output into a headless terminal and read the current screen as text, HTML or ANSI |
+| An agent that reads an interactive CLI | [`/headless`](docs/getting-started.md#headless-terminal) | Feed output into a headless terminal. Read the screen as data, text or HTML, hear when commands end, and send keys by name |
 | A live session people can join | [`/server` and `/react`](docs/getting-started.md#react-and-pty-sessions) | One process, multiple interactive clients and read-only watchers, with a shared grid and reconnect support |
 
-**What survives a reconnect?** With matching engine versions, a Ghostty snapshot lets the client pick up in the middle of an escape sequence. When a snapshot is unavailable, the host sends a VT replay of the visible screen. Your app owns the pseudoterminal (PTY), the process, access control and session lifetime.
+**What survives a reconnect?** With matching engine versions, a Ghostty snapshot lets the client pick up in the middle of an escape sequence. When a snapshot is unavailable, the host sends a VT replay of the screen and its history. Your app owns the pseudoterminal (PTY), the process, access control and session lifetime.
 
 [See the session protocol](packages/ghostty-vt-js/src/protocol/index.ts) · [Read the host implementation](packages/ghostty-vt-js/src/server/index.ts) · [Run the reconnect experiment](docs/performance.md#session-ingest-and-reattach)
 
@@ -62,18 +62,19 @@ The [demo reporter](scripts/capture-handoff.ts) runs real Bun tests and asks for
 Try this in Bun or Node.js. The program saves its cursor on the first line, prints a second line, then jumps back to finish the first.
 
 ```js
-import { createTerminalScreen } from "@gkoreli/ghostty-vt-js/terminal-screen-emulator";
+import { createHeadlessTerminal } from "@gkoreli/ghostty-vt-js/headless";
 
-const screen = await createTerminalScreen({ columns: 24, rows: 2 });
-try {
-  screen.write("Build: \x1b7--\r\nTests: OK");
-  console.log(screen.render()); // "Build: --\nTests: OK"
+const terminal = await createHeadlessTerminal({ columns: 24, rows: 2 });
+const text = () => terminal.screen().lines.map((line) => line.text);
 
-  screen.write("\x1b8OK");
-  console.log(screen.render()); // "Build: OK\nTests: OK"
-} finally {
-  screen.dispose();
-}
+terminal.write("Build: \x1b7--\r\nTests: OK");
+console.log(text()); // [ "Build: --", "Tests: OK" ]
+
+terminal.write("\x1b8\x1b[32mOK");
+console.log(text()); // [ "Build: OK", "Tests: OK" ]
+console.log(terminal.screen().lines[0].spans[1]); // { x: 7, width: 2, cellWidth: 1, text: "OK", style: { foreground: 2 } }
+
+terminal.dispose();
 ```
 
 The first printout hides one important detail. `\x1b7` saved the cursor just before `--`. When `\x1b8` restores that position, `OK` replaces those two characters. A Ghostty snapshot taken between the writes preserves the saved cursor too.
@@ -120,7 +121,7 @@ Each is verified by a unit test or a Chromium probe; the [ADRs](docs/adr/README.
 | Where the engine comes from | Ghostty's signed WebAssembly release, unpatched, checked against its signature and checksum | Built from Ghostty's source with Zig and a custom API patch | — |
 | A new engine release | `mise run wasm:update`: verify it, regenerate the bindings from it, run the tests | Rebuild from source and carry the patch forward | — |
 | Rendering | WebGL2 with a glyph atlas and instanced drawing; Canvas 2D fallback; ligatures in both | Canvas 2D | DOM; WebGL2 addon |
-| The same engine on a server | Headless screens as text, HTML or ANSI; Ghostty's snapshot to restore a terminal elsewhere | Browser only | `@xterm/headless` and the serialize addon |
+| The same engine on a server | Headless screens as data, text, HTML or ANSI; Ghostty's snapshot to restore a terminal elsewhere | Browser only | `@xterm/headless` and the serialize addon |
 | Sessions | PTY host that sizes the grid by tmux's rules, several clients and read-only watchers, reconnect by snapshot; React component | Demo server | Attach addon; the rest is yours |
 | API | xterm.js-shaped (`Terminal`, `write`, `onData`) with explicit geometry | An xterm.js drop-in: change the import | The reference API, a large addon ecosystem, a screen-reader mode |
 

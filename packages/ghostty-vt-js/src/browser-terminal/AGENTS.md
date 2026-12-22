@@ -3,7 +3,7 @@
 These add to the [package rules](../../AGENTS.md). Breaking them causes hangs, WASM traps or corrupted parses rather than ordinary errors.
 
 Data moves around one loop, which is safe because it never closes synchronously:
-`PTY → write() → WriteBuffer → vt_write → effect callbacks → onPtyData / onData → PTY`.
+`PTY → write() → WriteBuffer → HeadlessTerminal.write → its events and replies → onPtyData / onData → PTY`.
 
 ## Geometry has one owner
 
@@ -13,8 +13,9 @@ Data moves around one loop, which is safe because it never closes synchronously:
 
 ## Input, output and rendering
 
-- All inbound data goes through `WriteBuffer` (`write-buffer.ts`), so a `write()` from an event handler is queued instead of re-entering the parser. Never call `wasmTerm.write()` outside `Terminal.writeInternal`.
-- Query replies and pastes both arrive through `WRITE_PTY`. `onPtyData` reports each write's source and `onData` only its data. Set the source where the write is produced, never from its bytes. `encoding.ts` turns the bytes into the string.
+- All inbound data goes through `WriteBuffer` (`write-buffer.ts`), so a `write()` from an event handler is queued instead of re-entering the parser. Never call `core.write()` outside `Terminal.writeInternal`.
+- The engine terminal, its options and its callbacks belong to the core, a `HeadlessTerminal`. `wasmTerm` is for reading and drawing it. `reset` and `restore` replace it, so never keep a reference.
+- `onPtyData` reports each write's source and `onData` only its data. Set the source where the write is produced, never from its bytes. `src/engine/encoding.ts` turns the bytes into the string.
 - Everything a renderer reads for a frame comes from one `beginFrame()`/`endFrame()` snapshot.
 
 ## xterm.js

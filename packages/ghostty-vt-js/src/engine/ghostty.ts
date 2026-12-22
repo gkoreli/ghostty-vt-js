@@ -1,4 +1,4 @@
-// Portions originally derived from coder/ghostty-web (MIT — see ./LICENSE):
+// Portions originally derived from coder/ghostty-web (MIT — see ../browser-terminal/LICENSE):
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/ghostty.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 // Modified: rewrote against the Ghostty C ABI in vendor/ghostty/include/ghostty/vt/*.h.
@@ -7,7 +7,7 @@
 // with a thin TS layer over the actual headers.
 
 /**
- * @module browser-terminal/ghostty
+ * @module engine/ghostty
  *
  * TypeScript wrapper for the local `ghostty-vt.wasm` (built from Ghostty's
  * first-party `-Demit-lib-vt` flag).
@@ -28,6 +28,7 @@
  * top of one or more C calls — those are explicitly marked `VT_NOTE`.
  */
 
+import { isTerminalSize } from "../domain/size.ts";
 import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
 import {
   GhosttyFocusEvent,
@@ -71,6 +72,11 @@ import { readStyle } from "./vt/style.ts";
  * For per-frame churn use the `FrameArena` from `wasm/alloc.ts` instead.
  */
 const allocZeroed = allocZeroedBytes;
+
+/** The engine takes both counts as `uint16_t`, and a call from JavaScript would wrap around a larger one. */
+function assertGrid(cols: number, rows: number): void {
+  if (!isTerminalSize(cols, rows)) throw new RangeError(`A terminal cannot be ${cols}×${rows}: both are 1 to 65,535.`);
+}
 
 /** Throw a `GhosttyError` naming the call and its `GhosttyResult` unless it succeeded (wasm/result.ts). */
 const checkResult = check;
@@ -226,6 +232,7 @@ export class Terminal {
       return;
     }
 
+    assertGrid(opts.cols, opts.rows);
     // ghostty_terminal_new with the scrollback in lines, the same rule as the headless emulator's (wasm/terminal.ts).
     this.handle = newTerminal(ghostty.exports, opts.cols, opts.rows, opts.maxScrollback, opts.graphemeWidthMethod);
   }
@@ -238,6 +245,8 @@ export class Terminal {
     const probe = new Terminal(ghostty, { cols: 0, rows: 0, maxScrollback: 0 }, handle);
     probe._cols = probe.getU16(TerminalData.COLS);
     probe._rows = probe.getU16(TerminalData.ROWS);
+    // The size of its cells is not known here, so the first resize always reaches the engine.
+    probe._cellWidthPx = probe._cellHeightPx = NaN;
     return probe;
   }
 
@@ -272,10 +281,13 @@ export class Terminal {
    *
    * `cellPixels` is one cell in device pixels. The engine keeps it for size reports: it answers XTWINOPS and sends
    * the in-band size report itself when mode 2048 is set, on every call, also when only the pixels changed.
+   *
+   * @throws {RangeError} When either count is not one of 1 to 65,535. The terminal keeps its size.
    */
   resize(cols: number, rows: number, cellPixels: { width: number; height: number } = { width: 0, height: 0 }): void {
     this.assertAlive();
     if (cols === this._cols && rows === this._rows && cellPixels.width === this._cellWidthPx && cellPixels.height === this._cellHeightPx) return;
+    assertGrid(cols, rows);
     if (cols !== this._cols || rows !== this._rows) {
       // Resize reflows history (rewrap changes what each row contains) and the
       // cached rows carry the old width — drop the memo.
@@ -285,7 +297,7 @@ export class Terminal {
     this._rows = rows;
     this._cellWidthPx = cellPixels.width;
     this._cellHeightPx = cellPixels.height;
-    this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height);
+    checkResult("ghostty_terminal_resize", this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height));
   }
 
   /**

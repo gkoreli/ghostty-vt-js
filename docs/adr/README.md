@@ -16,11 +16,12 @@
 | [031](031-selection-search-paste-from-the-engine.md) | Accepted | Selection, search and paste from the engine |
 | [028.2](028.2-synchronized-output-frame-hold.md) | Accepted | Honor synchronized-output mode in the frame scheduler |
 | [032](032-input-widths-reattach-by-ghosttys-rules.md) | Accepted | Keyboard, wheel, IME, widths, reattach and many terminals by Ghostty's rules |
-| [033](033-headless-terminal-primitives.md) | Proposed | Headless terminals as primitives, with a domain model, for agents, servers and the browser |
+| [033](033-headless-terminal-primitives.md) | Accepted in part | Headless terminals as primitives, with a domain model, for agents, servers and the browser |
 | [033.1](033.1-terminal-as-a-value-north-star.md) | Proposed | North star: the terminal session as a value that lives anywhere |
 | [034](034-touch-by-the-platforms-gestures.md) | Accepted | Touch by the platforms' gestures, on the terminal's rules |
 | [035](035-shell-integration-from-the-engines-prompt-marks.md) | Accepted | Shell integration from the engine's prompt marks |
 | [036](036-ligatures-by-joined-runs.md) | Accepted | Ligatures by joined runs, shaped by the browser |
 | [037](037-terminal-documents-and-xterm-migration.md) | Proposed | Give commands stable identities, expose explicit history and test a narrow xterm.js migration path |
+| [038](038-from-a-fast-engine-to-a-terminal-in-use.md) | Proposed | No decision yet: who uses the package, what they had to build around it, whole-path latency, viewers that fall behind and a first complete application |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.

@@ -17,7 +17,7 @@ const packed = process.argv[3];
 const load = (path: string) => import(packed
   ? pathToFileURL(resolve(packed, "dist", path + ".js")).href
   : new URL("../src/" + path + ".ts", import.meta.url).href);
-const { Ghostty }: typeof import("../src/browser-terminal/ghostty.ts") = await load("browser-terminal/ghostty");
+const { Ghostty }: typeof import("../src/engine/ghostty.ts") = await load("engine/ghostty");
 const { WriteBuffer }: typeof import("../src/browser-terminal/write-buffer.ts") = await load("browser-terminal/write-buffer");
 const { instantiateEmulator }: typeof import("../src/terminal-screen-emulator/wasm-loader.ts") =
   await load("terminal-screen-emulator/wasm-loader");

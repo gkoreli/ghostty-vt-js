@@ -18,7 +18,7 @@ Ghostty's vendored dependencies retain their own license files inside the submod
 
 ## coder/ghostty-web
 
-Portions of `packages/ghostty-vt-js/src/browser-terminal` were originally derived from [coder/ghostty-web at commit 6a1a50d](https://github.com/coder/ghostty-web/tree/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0), licensed under the MIT License:
+Portions of `packages/ghostty-vt-js/src/browser-terminal`, `src/engine` and `src/domain` in the same package were originally derived from [coder/ghostty-web at commit 6a1a50d](https://github.com/coder/ghostty-web/tree/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0), licensed under the MIT License:
 
 > Copyright (c) 2025 Coder
 >

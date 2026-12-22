@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { init, Terminal, setGhosttyWasmUrl } from '../src/browser-terminal/index.ts';
 import * as canvas from '../src/canvas/index.ts';
-import { Ghostty } from '../src/browser-terminal/ghostty.ts';
+import { Ghostty } from '../src/engine/ghostty.ts';
 import { instantiateEmulator } from '../src/terminal-screen-emulator/wasm-loader.ts';
 
 test('the Canvas entry shares native initialization and fixes its backend without changing the root', async () => {

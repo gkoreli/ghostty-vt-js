@@ -15,7 +15,7 @@
  * so we just need to scan for contiguous regions with the same ID.
  */
 
-import type { IBufferRange, ILink, ILinkProvider } from '../types.ts';
+import type { IBufferRange, ILink, ILinkProvider } from '../links.ts';
 
 /**
  * OSC 8 Hyperlink Provider

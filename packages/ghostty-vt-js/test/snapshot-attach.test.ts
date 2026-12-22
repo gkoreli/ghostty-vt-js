@@ -7,7 +7,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty, type Terminal } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty, type Terminal } from "../src/engine/ghostty.ts";
 import { snapshotFromWire, snapshotToWire, type TerminalServerFrame } from "../src/protocol/index.ts";
 import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
 import { createTerminalScreen } from "../src/terminal-screen-emulator/index.ts";
@@ -68,10 +68,10 @@ test("a client that asks for no snapshot, or runs another engine, gets the repla
     expect(attached.snapshot).toBeUndefined();
     expect(attached.replay?.startsWith("\x1bc")).toBe(true);
   }
-  // What the replay cannot carry: written into a terminal, the same input lands elsewhere.
+  // The pending wrap, G0 and origin mode hold. The saved cursor is what a replay cannot carry: X lands at the top left.
   const replayed = ghostty.createTerminal({ cols: 10, rows: 4 });
   replayed.write((await attachTo(STATE, undefined)).replay! + AFTER);
-  expect(text(replayed)).toBe("X\n\n\n012345678─");
+  expect(text(replayed)).toBe("X\n\n0123456789\n─");
   replayed.free();
 });
 

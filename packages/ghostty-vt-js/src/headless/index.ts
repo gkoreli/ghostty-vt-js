@@ -1,0 +1,48 @@
+/**
+ * @module headless
+ *
+ * Terminals without a screen to draw on (ADR-033): the engine, terminals made from it, and the values that go in and
+ * come out of them. It needs no DOM, no Node and no renderer, and imports none.
+ */
+
+export { createHeadlessTerminal, Engine, loadEngine, type EngineSource } from "./engine.ts";
+export type {
+  CellPixels,
+  FormatOptions,
+  HeadlessTerminal,
+  HeadlessTerminalOptions,
+  ScreenOptions,
+} from "./terminal.ts";
+export type { ReplayOptions } from "../engine/vt/replay.ts";
+export type { GraphemeWidthMethod } from "../wasm/terminal.ts";
+
+// ─── What a terminal shows ───────────────────────────────────────────────────
+export { cellsOf } from "../domain/screen.ts";
+export type {
+  CellAttributes,
+  CursorShape,
+  Screen,
+  ScreenCursor,
+  ScreenLine,
+  ScreenModes,
+  ScreenSpan,
+  TextCell,
+  TextColor,
+  TextStyle,
+  Underline,
+} from "../domain/screen.ts";
+export type { ScreenCell, ScreenRange } from "../domain/screen-range.ts";
+export type { HexColor, TerminalColors } from "../domain/color.ts";
+export type { ITheme } from "../domain/theme.ts";
+
+// ─── What a program reports ──────────────────────────────────────────────────
+export type { TerminalEvent } from "../domain/events.ts";
+export type { IDisposable, IEvent } from "../domain/event-emitter.ts";
+export type { Command, PromptKind, ShellStep } from "../domain/shell.ts";
+export type { CommandHistory, CommandId, CommandIndexOptions, IndexedCommand, RunningCommand } from "../domain/command-index.ts";
+export { ProgressIndicator, type ProgressState, type TerminalProgress } from "../domain/progress.ts";
+export type { ClipboardContent, ClipboardLocation, ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.ts";
+
+// ─── What is sent to a program ───────────────────────────────────────────────
+export { parseKey } from "../engine/keys.ts";
+export type { FocusInput, KeyInput, Modifier, MouseButtonName, MouseInput, TerminalInput } from "../domain/input.ts";

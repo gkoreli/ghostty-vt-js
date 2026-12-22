@@ -1,5 +1,5 @@
 /**
- * @module browser-terminal/vt/row-cells
+ * @module engine/vt/row-cells
  *
  * One row of a render-state snapshot, read in bulk: the one reader both renderers use, the GPU frame
  * (`RenderState.updateInto`) and the Canvas rows (`RenderState.getRow`).

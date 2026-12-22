@@ -59,7 +59,7 @@ export {
   RenderState,
   GridRef,
   KeyEncoder,
-} from './ghostty.ts';
+} from '../engine/ghostty.ts';
 
 export {
   CellFlags,
@@ -76,7 +76,7 @@ export {
   StyleColorTag,
   VtModes,
   vtMode,
-} from './types.ts';
+} from '../engine/types.ts';
 
 export type {
   GhosttyCell,
@@ -89,18 +89,16 @@ export type {
   Style,
   StyleColor,
   VtMode,
-  ILink,
-  ILinkProvider,
-  IBufferCellPosition,
-} from './types.ts';
+} from '../engine/types.ts';
+export type { ILink, ILinkProvider, IBufferCellPosition } from './links.ts';
 
-export type { ProgressState, TerminalProgress } from './vt/progress.ts';
+export type { ProgressState, TerminalProgress } from '../domain/progress.ts';
 export type { AllowClipboardWrite, ClipboardWriteRequest } from './clipboard.ts';
 export type { ScreenCell, ScreenRange } from '../domain/screen-range.ts';
 export type { Command, PromptKind, ShellStep } from '../domain/shell.ts';
 export type { CommandHistory, CommandId, CommandIndexOptions, IndexedCommand, RunningCommand } from '../domain/command-index.ts';
 export { PROGRAMMING_LIGATURES } from '../domain/ligatures.ts';
-export type { ClipboardContent } from './vt/clipboard.ts';
+export type { ClipboardContent } from '../domain/clipboard.ts';
 
 // ─── Opt-in themes (library defaults remain engine-neutral) ──────────────────
 export { ggTheme, ggThemeLight } from '../themes/index.ts';
@@ -110,7 +108,7 @@ export { CanvasRenderer, DEFAULT_FONT_FAMILY } from './renderer.ts';
 export type { RendererOptions, FontMetrics, IRenderable } from './renderer.ts';
 export { InputHandler } from './input-handler.ts';
 export type { InputSource } from './input-handler.ts';
-export { EventEmitter } from './event-emitter.ts';
+export { EventEmitter } from '../domain/event-emitter.ts';
 
 // ─── Addons ──────────────────────────────────────────────────────────────────
 // The old FitAddon is gone (the geometry-authority design): it was a second geometry authority that

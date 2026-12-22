@@ -57,7 +57,7 @@ test("screens share one module but not their state, and a disposed screen refuse
 
   one.dispose();
   one.dispose();
-  expect(() => one.write("x")).toThrow("This TerminalScreen has been disposed");
+  expect(() => one.write("x")).toThrow("This terminal has been disposed");
   expect(two.render()).toBe("two");
   two.dispose();
 });

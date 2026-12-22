@@ -2,23 +2,22 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Ghostty, type KeyEncoder, type Terminal } from '../src/browser-terminal/ghostty.ts';
+import { Ghostty, type KeyEncoder, type Terminal } from '../src/engine/ghostty.ts';
 import {
   boundAction,
   browserKeeps,
   composing,
   keyEventOf,
-  keyOf,
   sideOf,
-  typedText,
   UNKNOWN_LAYOUT,
   type KeyboardEventFields,
   type KeyboardLayout,
   type KeyboardPlatform,
   type KeyContext,
 } from '../src/browser-terminal/keyboard.ts';
-import { ptyString } from '../src/browser-terminal/encoding.ts';
-import { Key, KeyAction, KeyEncoderOption, Mods, VtModes } from '../src/browser-terminal/types.ts';
+import { ptyString } from '../src/engine/encoding.ts';
+import { keyOf, typedText } from '../src/engine/keys.ts';
+import { Key, KeyAction, KeyEncoderOption, Mods, VtModes } from '../src/engine/types.ts';
 import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 
 type Held = 'Shift' | 'Control' | 'Alt' | 'Meta' | 'AltGraph' | 'CapsLock';

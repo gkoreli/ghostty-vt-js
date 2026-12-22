@@ -1,0 +1,626 @@
+import { CommandIndex, type CommandHistory, type CommandIndexOptions } from "../domain/command-index.ts";
+import type { ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.ts";
+import { hexColor, type TerminalColors } from "../domain/color.ts";
+import { EventEmitter, type IEvent } from "../domain/event-emitter.ts";
+import type { TerminalEvent } from "../domain/events.ts";
+import type { MouseButtonName, MouseInput, TerminalInput } from "../domain/input.ts";
+import type { CursorShape, Screen } from "../domain/screen.ts";
+import type { ScreenRange } from "../domain/screen-range.ts";
+import { NO_COMMAND, nextCommand, type CommandState } from "../domain/shell.ts";
+import { themeScheme, type ITheme } from "../domain/theme.ts";
+import type { Ghostty, KeyEncoder, Terminal as EngineTerminal } from "../engine/ghostty.ts";
+import { keyEvent, modBits } from "../engine/keys.ts";
+import { PointTag, VtModes } from "../engine/types.ts";
+import { applyTheme } from "../engine/vt/colors.ts";
+import { installEffects, type InstalledEffects } from "../engine/vt/effects.ts";
+import { MouseAction, MouseButton, type MouseEncoder } from "../engine/vt/mouse.ts";
+import { replayOf, type ReplayOptions } from "../engine/vt/replay.ts";
+import { ScreenLinesReader } from "../engine/vt/screen-lines.ts";
+import {
+  GHOSTTY_DA_FEATURE_ANSI_COLOR,
+  GHOSTTY_DA_FEATURE_CLIPBOARD,
+  GHOSTTY_FORMATTER_EXTRA_PALETTE,
+  GHOSTTY_MODE_LINEFEED,
+  GhosttyCursorStyle,
+  GhosttyFormatterFormat,
+} from "../wasm/abi.ts";
+import { formatTerminal } from "../wasm/formatter.ts";
+import { pasteText } from "../wasm/paste.ts";
+import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
+import { encodeSnapshot, trackContinuation } from "../wasm/snapshot.ts";
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText, setModeDefault, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+
+/** One cell in device pixels. */
+export interface CellPixels {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface HeadlessTerminalOptions {
+  /** Default 80. */
+  readonly columns?: number;
+  /** Default 24. */
+  readonly rows?: number;
+  /** Rows of history to keep, about: the engine drops whole pages. Default 10,000; 0 keeps none. */
+  readonly scrollback?: number;
+  /** How text is measured, as Ghostty's `grapheme-width-method`. Default `unicode`. */
+  readonly graphemeWidthMethod?: GraphemeWidthMethod;
+  /** A line feed also returns to the first column, for output that never went through a tty. Default false. */
+  readonly convertEol?: boolean;
+  /**
+   * The colors programs hear when they ask (OSC 4, 10, 11 and 12, and `CSI ? 996 n` for dark or light). Give the ones
+   * the terminal is drawn with. Without it those queries get no answer.
+   */
+  readonly theme?: ITheme;
+  /** One cell in device pixels, for programs that ask for sizes in pixels. Default 0 by 0: not known. */
+  readonly cellPixels?: CellPixels;
+  /** Let programs read the title back (`CSI 21 t`). It puts text the program chose into its input. Default false. */
+  readonly titleReport?: boolean;
+  /**
+   * Decide a program's clipboard write (OSC 52, OSC 1337, OSC 5522). It runs while the terminal parses, so answer at
+   * once and leave the terminal alone until it returns. Without it, programs learn that there is no clipboard.
+   */
+  readonly clipboardWrite?: (write: ClipboardWrite) => ClipboardWriteResult;
+  /** The clock commands are timed with, in milliseconds. Default `Date.now`. */
+  readonly now?: () => number;
+}
+
+export interface ScreenOptions {
+  /** Also read up to this many rows of history above the view, at most 65,535. Default 0. */
+  readonly scrollback?: number;
+}
+
+export interface FormatOptions extends ScreenOptions {
+  /**
+   * `text`, `html` with its styles and colors, or `ansi`: the text with its escape sequences for styles. Default `text`.
+   */
+  readonly format?: "text" | "html" | "ansi";
+  /** Only this range, in the rows {@link Screen.top} counts. It replaces `scrollback`. */
+  readonly range?: ScreenRange;
+  /** Join the lines the terminal broke at its last column. Default false: one line for each row. */
+  readonly unwrap?: boolean;
+  /** Drop the blanks at the end of each line. Default true. */
+  readonly trim?: boolean;
+  /**
+   * HTML names palette colors as CSS variables, `--vt-palette-0` to `--vt-palette-255`. This puts a `<style>` before it
+   * that defines them, as {@link HeadlessTerminal.colors} has them. False leaves that to the page. Default true.
+   */
+  readonly palette?: boolean;
+}
+
+/** @internal What the browser terminal does at moments its core alone sees. */
+export interface HeadlessTerminalHooks {
+  /** The engine terminal is about to be freed: let go of what points into it. */
+  release?(): void;
+  /** Synchronized output (mode 2026) began or ended. Runs while the terminal parses. */
+  renderHold?(): void;
+}
+
+const FORMATS = {
+  text: GhosttyFormatterFormat.PLAIN,
+  html: GhosttyFormatterFormat.HTML,
+  ansi: GhosttyFormatterFormat.VT,
+} as const;
+
+const SHAPES: Readonly<Record<GhosttyCursorStyle, CursorShape>> = {
+  [GhosttyCursorStyle.BLOCK]: "block",
+  [GhosttyCursorStyle.BAR]: "bar",
+  [GhosttyCursorStyle.UNDERLINE]: "underline",
+  [GhosttyCursorStyle.BLOCK_HOLLOW]: "hollow",
+};
+
+const MOUSE_ACTIONS = { press: MouseAction.PRESS, release: MouseAction.RELEASE, move: MouseAction.MOTION } as const;
+
+const MOUSE_BUTTONS: Readonly<Record<MouseButtonName, MouseButton>> = {
+  left: MouseButton.LEFT, middle: MouseButton.MIDDLE, right: MouseButton.RIGHT,
+  // X11's numbers for the wheel, which the encoder takes.
+  "wheel-up": MouseButton.FOUR, "wheel-down": MouseButton.FIVE, "wheel-left": MouseButton.SIX, "wheel-right": MouseButton.SEVEN,
+};
+
+/**
+ * A terminal with no screen to draw on (ADR-033): output of a program goes in; what it shows, what it reports and what
+ * to send it come out, as values. It holds no process and does no I/O.
+ *
+ * ```ts
+ * const terminal = await createHeadlessTerminal({ columns: 120, rows: 40 });
+ * terminal.onReply((bytes) => pty.write(bytes));   // the program asks its terminal questions; these are the answers
+ * pty.onData((data) => terminal.write(data));
+ * terminal.screen().lines.map((line) => line.text);
+ * pty.write(terminal.encode(parseKey("ctrl+c")));
+ * ```
+ *
+ * Every method is synchronous. Events and replies reach their listeners in order, after the engine is done with the
+ * call that caused them and before that call returns. So a listener may call anything here. What such a call causes in
+ * turn is heard after what was already waiting.
+ */
+export class HeadlessTerminal {
+  /** What the program told its terminal. */
+  readonly onEvent: IEvent<TerminalEvent>;
+  /**
+   * What the terminal answers its program: cursor position, sizes, colors, capabilities. Write it to the program's
+   * input. Nothing answers when nobody listens, and some programs then wait.
+   */
+  readonly onReply: IEvent<Uint8Array>;
+
+  private readonly ghostty: Ghostty;
+  // Read again whenever an engine terminal starts, so an owner whose options change can give getters.
+  private readonly options: HeadlessTerminalOptions;
+  private readonly hooks: HeadlessTerminalHooks;
+  private readonly events = new EventEmitter<TerminalEvent>();
+  private readonly replies = new EventEmitter<Uint8Array>();
+
+  private engine?: EngineTerminal;
+  private effects?: InstalledEffects;
+  private keyEncoder?: KeyEncoder;
+  private mouseEncoder?: MouseEncoder;
+  private linesReader?: ScreenLinesReader;
+
+  private cell: CellPixels;
+  private convertsEol: boolean;
+  private title = "";
+  private workingDirectory = "";
+  private command: CommandState = NO_COMMAND;
+  private commandIndex?: CommandIndex;
+
+  /** The engine is in a call. Its callbacks run then, and it takes no other call (`terminal.h`). */
+  private busy = false;
+  /** What the call caused, for after it. */
+  private readonly outbox: (() => void)[] = [];
+  private delivering = false;
+  /** The bytes of the paste in progress. The engine writes them where it writes replies. */
+  private pasted?: Uint8Array[];
+
+  /** @internal Programs call `createHeadlessTerminal` or `Engine.createTerminal`. */
+  constructor(ghostty: Ghostty, options: HeadlessTerminalOptions = {}, hooks: HeadlessTerminalHooks = {}) {
+    this.onEvent = this.events.event;
+    this.onReply = this.replies.event;
+    this.ghostty = ghostty;
+    this.options = options;
+    this.hooks = hooks;
+    this.cell = options.cellPixels ?? { width: 0, height: 0 };
+    this.convertsEol = options.convertEol ?? false;
+    this.start(options.columns ?? 80, options.rows ?? 24);
+  }
+
+  // ─── What it is ────────────────────────────────────────────────────────
+
+  get columns(): number {
+    return this.vt.cols;
+  }
+
+  get rows(): number {
+    return this.vt.rows;
+  }
+
+  /** One cell in device pixels, 0 by 0 while it is not known. */
+  get cellPixels(): CellPixels {
+    return this.cell;
+  }
+
+  /** The libghostty-vt version, such as `1.1.0`. A {@link snapshot} restores only on the version that made it. */
+  get engineVersion(): string {
+    return this.ghostty.version;
+  }
+
+  // ─── Output of the program ─────────────────────────────────────────────
+
+  /** Output of the program: text (as UTF-8) or bytes. A sequence or a character may be split between two writes. */
+  write(data: string | Uint8Array): void {
+    this.call((vt) => vt.write(data));
+  }
+
+  // ─── What it shows ─────────────────────────────────────────────────────
+
+  /** What the terminal shows now. */
+  screen({ scrollback = 0 }: ScreenOptions = {}): Screen {
+    return this.call((vt) => {
+      const { exports } = this.ghostty;
+      const view = viewportTop(exports, vt.handle);
+      const above = Math.min(view, Math.max(0, Math.floor(scrollback)), 0xffff);
+      const top = view - above;
+      const reader = (this.linesReader ??= new ScreenLinesReader(exports));
+      // One render state, shared with whoever draws the terminal: the engine tracks damage for one reader.
+      const state = vt.renderState;
+      if (above > 0) state.setOverscan(above);
+      let lines;
+      try {
+        vt.updateRenderState();
+        lines = reader.read(state.handle, (x, line) => this.linkAt(vt, x, top + line));
+      } finally {
+        if (above > 0) {
+          state.setOverscan(0);
+          vt.updateRenderState();
+        }
+      }
+      const { cursor } = state;
+      return {
+        columns: vt.cols,
+        rows: vt.rows,
+        buffer: vt.isAlternateScreen() ? "alternate" : "primary",
+        lines,
+        top,
+        history: vt.scrollbackRows(),
+        cursor: cursor.hasValue ? {
+          x: cursor.x,
+          y: cursor.y + above,
+          visible: cursor.visible,
+          shape: SHAPES[cursor.visualStyle],
+          blinking: cursor.blinking,
+          atPrompt: cursorAtPrompt(exports, vt.handle),
+        } : null,
+        title: vt.getTitle(),
+        workingDirectory: vt.getPwd(),
+        modes: { mouseTracking: vt.hasMouseTracking(), focusEvents: vt.hasFocusEvents(), bracketedPaste: vt.hasBracketedPaste() },
+      };
+    });
+  }
+
+  /** What the terminal shows, or one range of it, written out by Ghostty's formatter. */
+  format({ format = "text", scrollback = 0, range, unwrap = false, trim = true, palette = true }: FormatOptions = {}): string {
+    return this.call((vt) => {
+      const { exports } = this.ghostty;
+      const view = viewportTop(exports, vt.handle);
+      return formatTerminal(exports, vt.handle, {
+        format: FORMATS[format],
+        unwrap,
+        trim,
+        // As escape sequences the palette would replace the reader's.
+        extras: format === "html" && palette ? GHOSTTY_FORMATTER_EXTRA_PALETTE : 0,
+        range: range ?? {
+          start: { x: 0, y: Math.max(0, view - Math.max(0, Math.floor(scrollback))) },
+          end: { x: vt.cols - 1, y: view + vt.rows - 1 },
+          rectangle: false,
+        },
+      });
+    });
+  }
+
+  /** The colors it draws with now. */
+  colors(): TerminalColors {
+    return this.call((vt) => {
+      vt.updateRenderState();
+      const { foreground, background, cursor, cursorHasValue, palette } = vt.renderState.colors;
+      return {
+        foreground: hexColor(foreground),
+        background: hexColor(background),
+        cursor: cursorHasValue ? hexColor(cursor) : null,
+        palette: palette.map(hexColor),
+      };
+    });
+  }
+
+  /**
+   * Move the view through history by `rows`, back when negative, or to an end of it. A view that is scrolled back
+   * stays on its text while output arrives; at the bottom it follows.
+   */
+  scroll(to: number | "top" | "bottom"): void {
+    this.call((vt) => {
+      if (to === "bottom") vt.scrollViewportBottom();
+      else if (to === "top") vt.scrollViewportRow(0);
+      else vt.scrollViewportDelta(Math.trunc(to));
+    });
+  }
+
+  // ─── Input for the program ─────────────────────────────────────────────
+
+  /**
+   * The bytes that tell the program about a key, the mouse or the focus, by the modes it set. Empty when it does not
+   * want to hear. They are for the program's input: this terminal does not send them.
+   */
+  encode(input: TerminalInput): Uint8Array {
+    return this.call((vt) => {
+      switch (input.type) {
+        case "key":
+          return (this.keyEncoder ??= this.ghostty.createKeyEncoder()).encodeFor(vt, keyEvent(input));
+        case "mouse":
+          return this.encodeMouse(vt, input);
+        case "focus":
+          return new TextEncoder().encode(vt.focusReport(input.focused));
+      }
+    });
+  }
+
+  /**
+   * The bytes that paste `text`, bracketed if the program asked for that, with its unsafe control characters replaced.
+   *
+   * Null when the text could run commands: a newline in it while pastes are not bracketed, or the end of a bracketed
+   * paste. Ask the person, and paste with `allowUnsafe` if they agree.
+   */
+  paste(text: string, { allowUnsafe = false }: { readonly allowUnsafe?: boolean } = {}): Uint8Array | null {
+    return this.call((vt) => {
+      const written: Uint8Array[] = (this.pasted = []);
+      try {
+        const outcome = pasteText(this.ghostty.exports, vt.handle, { text, source: "clipboard", allowUnsafe });
+        return outcome === "refused" ? null : concat(written);
+      } finally {
+        this.pasted = undefined;
+      }
+    });
+  }
+
+  // ─── Commands ──────────────────────────────────────────────────────────
+
+  /**
+   * Keep a bounded history of the commands the shell reports from now on (OSC 133). {@link reset}, {@link restore} and
+   * {@link dispose} end it, since what follows is another stream: start again with a fresh epoch.
+   */
+  trackCommands(options: CommandIndexOptions): CommandHistory {
+    if (this.commands) throw new Error("Command tracking is already active");
+    return (this.commandIndex = new CommandIndex(options));
+  }
+
+  /** The history {@link trackCommands} keeps, while it does. */
+  get commands(): CommandHistory | undefined {
+    return this.commandIndex?.active ? this.commandIndex : undefined;
+  }
+
+  // ─── The terminal as a value ───────────────────────────────────────────
+
+  /**
+   * The whole terminal as bytes, exactly: both screens, history, modes, even a sequence that has not ended. For a
+   * terminal of the same {@link engineVersion}; {@link replay} is for any other.
+   *
+   * @throws {Error} When the last write ended inside a sequence longer than 64 KiB.
+   */
+  snapshot(): Uint8Array {
+    return this.call((vt) => encodeSnapshot(this.ghostty.exports, vt.handle));
+  }
+
+  /**
+   * Become the terminal a {@link snapshot} holds. Size, history limit, theme and the other options stay this one's.
+   *
+   * @throws {Error} When the bytes are not a snapshot of this engine version. The terminal is then as it was.
+   */
+  restore(snapshot: Uint8Array): void {
+    const { cols, rows } = this.vt;
+    // Decode first: a snapshot that does not decode changes nothing.
+    const restored = this.call(() => this.ghostty.restoreTerminal(snapshot).terminal);
+    this.release();
+    this.adopt(restored, true);
+    this.call((vt) => {
+      vt.resize(cols, rows, this.cell);
+      this.reportTitle(vt.getTitle());
+      this.reportWorkingDirectory(vt.getPwd());
+    });
+  }
+
+  /**
+   * A sequence that makes any other terminal of the same size show what this one shows, with its modes, cursor, title
+   * and history. It starts with a reset, so it does not matter what the other one showed.
+   *
+   * It does not carry the palette, which is the viewer's, the saved cursor, the shell's marks (OSC 133), a sequence that
+   * has not ended, or, while a full-screen program runs, the screen behind it. A {@link snapshot} does.
+   */
+  replay(options?: ReplayOptions): string {
+    return this.call((vt) => replayOf(this.ghostty.exports, vt, options));
+  }
+
+  // ─── Lifecycle ─────────────────────────────────────────────────────────
+
+  /** Change the size. The text is wrapped anew, and a program that asked to hear of sizes (mode 2048) gets a reply. */
+  resize(columns: number, rows: number, cellPixels: CellPixels = this.cell): void {
+    this.call((vt) => {
+      vt.resize(columns, rows, cellPixels);
+      this.cell = cellPixels;
+    });
+  }
+
+  /** Start over for another stream: nothing of the last one stays, not even a sequence it left unfinished. */
+  reset(): void {
+    const { cols, rows } = this.vt;
+    this.assertIdle();
+    this.release();
+    this.start(cols, rows);
+  }
+
+  /** Free the terminal. Nothing can be called afterwards but this. */
+  dispose(): void {
+    if (!this.engine) return;
+    this.assertIdle();
+    this.release();
+    this.events.dispose();
+    this.replies.dispose();
+  }
+
+  // ─── For the browser terminal and the session host ─────────────────────
+
+  /** @internal The engine terminal, which `reset` and `restore` replace. */
+  get vt(): EngineTerminal {
+    if (!this.engine) throw new Error("This terminal has been disposed.");
+    return this.engine;
+  }
+
+  /** @internal Convert line feeds, or stop, from now on and after every reset. */
+  setConvertEol(enabled: boolean): void {
+    this.convertsEol = enabled;
+    this.call((vt) => setModeDefault(this.ghostty.exports, vt.handle, GHOSTTY_MODE_LINEFEED, enabled));
+  }
+
+  /** @internal Forget the command that runs and stop tracking: a replay of another stream follows. */
+  endCommands(): void {
+    this.command = NO_COMMAND;
+    this.commandIndex?.dispose();
+    this.commandIndex = undefined;
+  }
+
+  // ─── The engine ────────────────────────────────────────────────────────
+
+  private start(columns: number, rows: number): void {
+    const { scrollback = 10_000, graphemeWidthMethod } = this.options;
+    this.title = this.workingDirectory = "";
+    this.adopt(this.ghostty.createTerminal({ cols: columns, rows, maxScrollback: scrollback, graphemeWidthMethod }), false);
+    // The size in pixels is not part of making a terminal.
+    if (this.cell.width > 0 || this.cell.height > 0) this.call((vt) => vt.resize(columns, rows, this.cell));
+  }
+
+  /** Make `vt` this terminal: give it the options, and listen to it. */
+  private adopt(vt: EngineTerminal, restored: boolean): void {
+    this.engine = vt;
+    const { exports } = this.ghostty;
+    const { theme, titleReport = false } = this.options;
+    if (restored) {
+      // A snapshot brings the limits and defaults of the terminal that made it. This one's replace them, but a mode
+      // the program set stays as it is until the next reset.
+      keepScrollback(exports, vt.handle, this.options.scrollback ?? 10_000);
+      keepingMode(vt, VtModes.GRAPHEME_CLUSTER, () =>
+        measureText(exports, vt.handle, this.options.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD));
+      keepingMode(vt, GHOSTTY_MODE_LINEFEED, () => setModeDefault(exports, vt.handle, GHOSTTY_MODE_LINEFEED, this.convertsEol));
+    } else if (this.convertsEol) {
+      setModeDefault(exports, vt.handle, GHOSTTY_MODE_LINEFEED, true);
+    }
+    // Before the first write, so a snapshot taken between two writes has what the first left unfinished.
+    trackContinuation(exports, vt.handle);
+    if (theme || restored) applyTheme(exports, vt.handle, theme ?? null);
+    vt.setTitleReport(titleReport);
+    this.effects = this.listen(vt);
+  }
+
+  /** Let go of the engine terminal and of everything that points into it. */
+  private release(): void {
+    const vt = this.vt;
+    this.hooks.release?.();
+    this.endCommands();
+    // Callbacks are unregistered while the handle is alive (`fn-table.ts`).
+    this.effects?.dispose();
+    this.keyEncoder?.dispose();
+    this.mouseEncoder?.dispose();
+    this.linesReader?.dispose();
+    this.effects = this.keyEncoder = this.mouseEncoder = this.linesReader = undefined;
+    this.engine = undefined;
+    vt.dispose();
+  }
+
+  /** The engine's callbacks. Each copies what it is given into the outbox: the engine is parsing (`vt/effects.ts`). */
+  private listen(vt: EngineTerminal): InstalledEffects {
+    return installEffects(this.ghostty.exports, vt.handle, {
+      onWritePty: (bytes) => {
+        if (this.pasted) this.pasted.push(bytes);
+        else this.outbox.push(() => this.replies.fire(bytes));
+      },
+      onBell: () => this.report({ type: "bell" }),
+      onTitleChanged: () => this.reportTitle(vt.getTitle()),
+      onPwdChanged: () => this.reportWorkingDirectory(vt.getPwd()),
+      onProgressReport: (progress) => this.report({ type: "progress", progress }),
+      onShellStep: (step) => {
+        const { state, ended } = nextCommand(this.command, step, (this.options.now ?? Date.now)());
+        this.command = state;
+        // The history moves on with the events, so whoever hears of a command finds it there as the last one.
+        const history = this.commandIndex;
+        if (history) this.outbox.push(() => history.observe(step.kind, state, ended));
+        this.report({ type: "shell-step", step });
+        if (ended) this.report({ type: "command", command: ended });
+      },
+      onRenderHold: () => this.hooks.renderHold?.(),
+      reportSize: () => ({ columns: vt.cols, rows: vt.rows, cellWidth: this.cell.width, cellHeight: this.cell.height }),
+      reportColorScheme: () => (this.options.theme ? themeScheme(this.options.theme) : null),
+      // DA1 says there is a clipboard (52) while a write can be granted, and is the engine's own otherwise.
+      reportDeviceFeatures: () => (this.options.clipboardWrite ? [GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD] : null),
+      onClipboardWrite: (write) => {
+        try {
+          return this.options.clipboardWrite?.(write) ?? "unsupported";
+        } catch (error) {
+          // An exception must not cross the engine's frames. Whoever made the call gets it.
+          this.outbox.push(() => { throw error; });
+          return "io_error";
+        }
+      },
+    });
+  }
+
+  private report(event: TerminalEvent): void {
+    this.outbox.push(() => this.events.fire(event));
+  }
+
+  /** The engine signals a title each time a program sets one, also when it is the same. */
+  private reportTitle(title: string): void {
+    if (title === this.title) return;
+    this.title = title;
+    this.report({ type: "title", title });
+  }
+
+  private reportWorkingDirectory(workingDirectory: string): void {
+    if (workingDirectory === this.workingDirectory) return;
+    this.workingDirectory = workingDirectory;
+    this.report({ type: "working-directory", workingDirectory });
+  }
+
+  /** Every use of the engine: one at a time, and then its listeners hear what it caused. */
+  private call<T>(use: (vt: EngineTerminal) => T): T {
+    const vt = this.vt;
+    this.assertIdle();
+    this.busy = true;
+    try {
+      return use(vt);
+    } finally {
+      this.busy = false;
+      if (this.outbox.length > 0) this.deliver();
+    }
+  }
+
+  private assertIdle(): void {
+    if (this.busy) throw new Error("The terminal is parsing output: clipboardWrite must return before the terminal is used again.");
+  }
+
+  /**
+   * Run the outbox. A listener's own calls add to its end, and this loop gets to them. One that throws keeps nobody
+   * else from hearing the rest; the first error goes to whoever made the call.
+   */
+  private deliver(): void {
+    if (this.delivering) return;
+    this.delivering = true;
+    const errors: unknown[] = [];
+    for (const next of this.outbox) {
+      try {
+        next();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    this.outbox.length = 0;
+    this.delivering = false;
+    if (errors.length > 0) throw errors[0];
+  }
+
+  private linkAt(vt: EngineTerminal, x: number, y: number): string | null {
+    const ref = vt.gridRef({ tag: PointTag.SCREEN, x, y });
+    try {
+      return ref?.hyperlinkUri() ?? null;
+    } finally {
+      ref?.dispose();
+    }
+  }
+
+  /** The encoder works in pixels: the middle of the cell, with the cell's size or, when it is not known, one by one. */
+  private encodeMouse(vt: EngineTerminal, { action, button, x, y, modifiers }: MouseInput): Uint8Array {
+    const encoder = (this.mouseEncoder ??= this.ghostty.createMouseEncoder());
+    const width = this.cell.width || 1;
+    const height = this.cell.height || 1;
+    encoder.syncFromTerminal(vt.handle);
+    encoder.setSize({ screenWidth: vt.cols * width, screenHeight: vt.rows * height, cellWidth: width, cellHeight: height });
+    encoder.setAnyButtonPressed(action === "press" || (action === "move" && button !== undefined));
+    return encoder.encode({
+      action: MOUSE_ACTIONS[action],
+      button: button === undefined ? null : MOUSE_BUTTONS[button],
+      mods: modBits(modifiers),
+      x: (x + 0.5) * width,
+      y: (y + 0.5) * height,
+    }) ?? new Uint8Array();
+  }
+}
+
+/** Run `change`, which also sets `mode`, and put the mode back. */
+function keepingMode(vt: EngineTerminal, mode: Parameters<EngineTerminal["setMode"]>[0], change: () => void): void {
+  const set = vt.getMode(mode);
+  change();
+  vt.setMode(mode, set);
+}
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+  const whole = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    whole.set(part, at);
+    at += part.length;
+  }
+  return whole;
+}

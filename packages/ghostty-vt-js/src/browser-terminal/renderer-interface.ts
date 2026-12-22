@@ -19,7 +19,7 @@
  *   restored context) calls requestRender. Dirty tracking remains per backend.
  */
 import type { TerminalRendererBackend } from './interfaces.ts';
-import type { GhosttyCell } from './types.ts';
+import type { GhosttyCell } from '../engine/types.ts';
 import type { FontMetrics, IRenderable, IScrollbackProvider } from './renderer.ts';
 import type { ScreenRange } from '../domain/screen-range.ts';
 import type { LigatureSequences } from '../domain/ligatures.ts';

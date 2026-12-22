@@ -13,7 +13,7 @@
  * take precedence over regex-detected URLs.
  */
 
-import type { IBufferRange, ILink, ILinkProvider } from '../types.ts';
+import type { IBufferRange, ILink, ILinkProvider } from '../links.ts';
 
 /**
  * URL Regex Provider

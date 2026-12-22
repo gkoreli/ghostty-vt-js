@@ -6,8 +6,13 @@
  * xterm.js-compatible interfaces
  */
 
+import type { IDisposable, IEvent } from '../domain/event-emitter.ts';
+import type { ITheme } from '../domain/theme.ts';
 import type { AllowClipboardWrite } from './clipboard.ts';
-import type { Ghostty } from './ghostty.ts';
+import type { Ghostty } from '../engine/ghostty.ts';
+
+export type { IDisposable, IEvent } from '../domain/event-emitter.ts';
+export type { ITheme } from '../domain/theme.ts';
 
 export type TerminalRendererPreference = 'canvas' | 'gpu' | 'auto';
 export type TerminalRendererBackend = 'canvas' | 'webgl2' | 'webgpu';
@@ -160,39 +165,6 @@ export interface ITerminalOptions {
   // If not provided, uses the module-level instance from init()
   ghostty?: Ghostty;
 }
-
-export interface ITheme {
-  foreground?: string;
-  background?: string;
-  cursor?: string;
-  cursorAccent?: string;
-  selectionBackground?: string;
-  selectionForeground?: string;
-
-  // ANSI colors (0-15)
-  black?: string;
-  red?: string;
-  green?: string;
-  yellow?: string;
-  blue?: string;
-  magenta?: string;
-  cyan?: string;
-  white?: string;
-  brightBlack?: string;
-  brightRed?: string;
-  brightGreen?: string;
-  brightYellow?: string;
-  brightBlue?: string;
-  brightMagenta?: string;
-  brightCyan?: string;
-  brightWhite?: string;
-}
-
-export interface IDisposable {
-  dispose(): void;
-}
-
-export type IEvent<T> = (listener: (arg: T) => void) => IDisposable;
 
 export interface ITerminalAddon {
   activate(terminal: ITerminalCore): void;

@@ -2,8 +2,8 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 
-import { DEFAULT_THEME } from './theme.ts';
-export { DEFAULT_THEME } from './theme.ts';
+import { DEFAULT_THEME } from '../domain/theme.ts';
+export { DEFAULT_THEME } from '../domain/theme.ts';
 import { deviceSpan, type CellMetrics, type TerminalGeometry } from './geometry.ts';
 /**
  * Canvas Renderer for Terminal Display
@@ -23,8 +23,8 @@ import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-rang
 import { scrollbarShape, type ScrollbarShape, type SurfaceSize } from '../domain/scrollbar.ts';
 import { ligatureRanges, NO_LIGATURES, type LigatureCell, type LigatureRange, type LigatureSequences } from '../domain/ligatures.ts';
 import type { SelectionSource } from './renderer-interface.ts';
-import type { GhosttyCell, ILink } from './types.ts';
-import { CellFlags } from './types.ts';
+import { CellFlags, type GhosttyCell } from '../engine/types.ts';
+import type { ILink } from './links.ts';
 
 // Interface for objects that can be rendered
 export interface IRenderable {

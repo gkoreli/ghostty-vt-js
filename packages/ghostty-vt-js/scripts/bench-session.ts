@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform } from "node:os";
 import { join } from "node:path";
 
-import { Ghostty, type Terminal } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty, type Terminal } from "../src/engine/ghostty.ts";
 import { snapshotFromWire, type TerminalServerFrame } from "../src/protocol/index.ts";
 import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";

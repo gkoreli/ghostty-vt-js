@@ -7,9 +7,9 @@ import { afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
-import { installEffects } from "../src/browser-terminal/vt/effects.ts";
-import { PROGRESS_TIMEOUT_MS, ProgressIndicator, type TerminalProgress } from "../src/browser-terminal/vt/progress.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
+import { installEffects } from "../src/engine/vt/effects.ts";
+import { PROGRESS_TIMEOUT_MS, ProgressIndicator, type TerminalProgress } from "../src/domain/progress.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 
 let ghostty: Ghostty;

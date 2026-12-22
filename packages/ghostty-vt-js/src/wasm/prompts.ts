@@ -30,7 +30,7 @@ function scrollViewport(exports: GhosttyExports, terminal: number, tag: number, 
 }
 
 /** The viewport's top row in the scrollable area (`GhosttyTerminalScrollbar.offset`), the row space of a ROW scroll. */
-function viewportTop(exports: GhosttyExports, terminal: number): number {
+export function viewportTop(exports: GhosttyExports, terminal: number): number {
   return withMemory(exports, sizeOf("GhosttyTerminalScrollbar"), (out) => {
     check("ghostty_terminal_get", exports.ghostty_terminal_get(terminal, GhosttyTerminalData.SCROLLBAR, out));
     return Number(new DataView(exports.memory.buffer).getBigUint64(out + offsetOf("GhosttyTerminalScrollbar", "offset"), true));

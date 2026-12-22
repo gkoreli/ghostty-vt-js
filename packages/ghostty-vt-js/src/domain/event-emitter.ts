@@ -1,9 +1,15 @@
-// Portions originally derived from coder/ghostty-web (MIT — see ./LICENSE):
+// Portions originally derived from coder/ghostty-web (MIT — see ../browser-terminal/LICENSE):
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/event-emitter.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 // Modified: typed listeners and stable delivery across subscription changes.
 
-import type { IDisposable, IEvent } from './interfaces.ts';
+/** What a subscription returns: `dispose()` ends it. */
+export interface IDisposable {
+  dispose(): void;
+}
+
+/** Subscribe a listener to one kind of event. */
+export type IEvent<T> = (listener: (arg: T) => void) => IDisposable;
 
 export class EventEmitter<T> {
   // Replace the list only on subscription changes. Each fire visits exactly the

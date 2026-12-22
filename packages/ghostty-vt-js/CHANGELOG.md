@@ -9,7 +9,48 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
-## [Unreleased]
+## [1.12.0] - 2026-12-22
+
+### Added
+
+- `/headless`: a terminal without a screen to draw on (ADR-033). `screen()` returns what the program shows as plain
+  data: lines, styled spans, links, the cursor with its shape, the title and the modes that matter to input.
+  `onEvent` reports titles, directories, bells, progress and commands, and `onReply` the answers to the program's
+  questions. `encode` and `paste` turn keys, the mouse, focus and text into bytes for the program. A bundle of it has no
+  DOM or drawing code. [Guide](../../docs/getting-started.md#headless-terminal)
+- `loadEngine()` compiles the engine once, and `engine.createTerminal()` then needs no `await`. `new Engine(bytes)`
+  compiles at once for programs that cannot wait.
+- `replay({ scrollback, maxBytes })` limits the history a replay carries. The screen is never cut.
+- `TerminalSessionHost.create({ engine })` takes a loaded engine, for a server bundled without this package's files.
+
+### Changed
+
+- The browser terminal, the session host and `/terminal-screen-emulator` now run on the headless terminal. Their APIs
+  are the same. The native browser bundle grows by 15 kB (6 kB gzipped).
+- Events and replies reach listeners once the engine has parsed a chunk, in order and before the next one, instead of
+  during parsing. An exception from a listener no longer passes through the engine.
+- One paste is one `onPtyData` and `onData` call.
+- `onPwdChange` also fires when a restored snapshot has another working directory.
+- The session host resizes its mirror before the PTY, so output a program writes at once is parsed at the new size.
+- `resize` of a headless screen throws a `RangeError` for every size no terminal can have. It used to accept fractions,
+  and counts over 65,535, which the engine wrapped around. The browser terminal logs the error, as before, and now keeps
+  the size it had instead of reporting the impossible one.
+
+### Deprecated
+
+- `RgbColor`, `UnderlineStyle`, `TextAttributes`, `StyledTextSpan` and `StyledTextLine` of `/terminal-screen-emulator`.
+  No function has ever returned one. Use the types of `/headless`.
+
+### Fixed
+
+- A replay lost the cursor's shape, origin mode, the title, and a cursor waiting to wrap at the last column. Lines the
+  terminal had broken stayed broken for good, and a mostly blank screen under history came out shifted. A test now compares
+  whole screens after replaying random output.
+- One session client that proposed an impossible grid, such as 0 columns, could break the session for the others. Such a
+  proposal no longer counts.
+- `reset()` of a headless screen kept a sequence the last write had left unfinished, which swallowed the first output
+  after it.
+- The documentation of `render()` and `replay()` said they leave out scrollback. They include it.
 
 ## [1.11.1] - 2026-12-12
 

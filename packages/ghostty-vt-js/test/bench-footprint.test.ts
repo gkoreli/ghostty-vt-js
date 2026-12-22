@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { terminalMemory } from "../scripts/bench-footprint.ts";
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 import { GhosttyTerminalCompressionMode, GhosttyTerminalCompressionResult } from "../src/wasm/abi.ts";
 import { getScalar } from "../src/wasm/conventions.ts";

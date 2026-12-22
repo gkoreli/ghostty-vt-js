@@ -1,5 +1,5 @@
 /**
- * @module browser-terminal/vt/style
+ * @module engine/vt/style
  *
  * Reading `GhosttyStyle` and `GhosttyStyleColor` out of WebAssembly memory (`style.h`).
  *

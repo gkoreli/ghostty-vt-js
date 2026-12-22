@@ -71,7 +71,7 @@ delivers. Check that deployment's response headers and transfer sizes separately
 
 The [GPU frame](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/frame.ts) uses packed typed arrays and a codepoint sidecar rather than constructing one JavaScript object per cell. The [adapter](../packages/ghostty-vt-js/src/browser-terminal/gpu/adapter.ts) reads a shared Ghostty render-state snapshot. This is a data layout intended to reduce object churn in a frequently executed path.
 
-Each row comes out of the engine in one call. libghostty-vt 1.0's `GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW` hands over a row's packed cells, and the [row reader](../packages/ghostty-vt-js/src/browser-terminal/vt/row-cells.ts) decodes them with the bit positions the loaded module's own manifest gives. Only what a packed cell cannot answer costs another call: a style's resolved colors and flags (once per style in a row), a background-only cell's color, and extra codepoints. The GPU frame and the Canvas rows share this reader.
+Each row comes out of the engine in one call. libghostty-vt 1.0's `GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW` hands over a row's packed cells, and the [row reader](../packages/ghostty-vt-js/src/engine/vt/row-cells.ts) decodes them with the bit positions the loaded module's own manifest gives. Only what a packed cell cannot answer costs another call: a style's resolved colors and flags (once per style in a row), a background-only cell's color, and extra codepoints. The GPU frame and the Canvas rows share this reader.
 
 Run `bun scripts/bench-render-state.ts --save` in `packages/ghostty-vt-js` to measure a full 200×50 frame. Bun 1.4.5 reads all rows on every iteration. The [raw measurements](benchmarks/render-state.json) include seven runs of 400 frames per screen after 50 warm-up frames.
 
@@ -131,7 +131,7 @@ time by Ghostty's time. Each process runs two warmups and nine measured trials i
 
 The [write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts) preserves FIFO ordering and yields between time slices. Output triggered during an engine callback is queued instead of recursively entering the parser. A slice can still exceed its target when a single chunk takes longer to parse; this is cooperative scheduling, not a hard latency bound or background-worker parsing.
 
-Ghostty's [render-state wrapper](../packages/ghostty-vt-js/src/browser-terminal/vt/render-state.ts) provides a shared snapshot for the renderer. The [frame scheduler](../packages/ghostty-vt-js/src/browser-terminal/terminal.ts) respects synchronized output (`DEC 2026`) so an application can finish a logical update before it appears. A [150 ms safety limit](../packages/ghostty-vt-js/src/browser-terminal/frame-hold.ts) releases a stuck hold.
+Ghostty's [render-state wrapper](../packages/ghostty-vt-js/src/engine/vt/render-state.ts) provides a shared snapshot for the renderer. The [frame scheduler](../packages/ghostty-vt-js/src/browser-terminal/terminal.ts) respects synchronized output (`DEC 2026`) so an application can finish a logical update before it appears. A [150 ms safety limit](../packages/ghostty-vt-js/src/browser-terminal/frame-hold.ts) releases a stuck hold.
 
 ## Make scrolling continuous
 

@@ -1,4 +1,4 @@
-// Portions originally derived from coder/ghostty-web (MIT — see ./LICENSE):
+// Portions originally derived from coder/ghostty-web (MIT — see ../browser-terminal/LICENSE):
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/types.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 // Modified: rewrote against vendored Ghostty C API (vendor/ghostty/include/ghostty/vt/*.h).
@@ -7,7 +7,7 @@
 // were dropped because they invented an ABI that doesn't exist in our local WASM.
 
 /**
- * @module browser-terminal/types
+ * @module engine/types
  *
  * TypeScript type mirrors of Ghostty's VT C API.
  *
@@ -59,6 +59,7 @@ import {
   GhosttyRenderStateDirty,
   GhosttyStyleColorTag,
 } from "../wasm/abi.ts";
+import type { RGB } from "../domain/color.ts";
 
 // =============================================================================
 // Result codes — types.h
@@ -75,15 +76,8 @@ export { GhosttyResult } from "../wasm/abi.ts";
 // Color — color.h
 // =============================================================================
 
-/**
- * RGB triple matching `GhosttyColorRgb` from `color.h`.
- * Each component is 0–255.
- */
-export interface RGB {
-  r: number;
-  g: number;
-  b: number;
-}
+/** `GhosttyColorRgb` (`color.h`). */
+export type { RGB } from "../domain/color.ts";
 
 /** Palette index (0–255). Mirrors `GhosttyColorPaletteIndex`. */
 export type ColorPaletteIndex = number;
@@ -428,50 +422,6 @@ export interface KeyEvent {
   utf8?: string;
   unshiftedCodepoint?: number;
 }
-
-// =============================================================================
-// Link detection — JS-side abstractions used by providers (NOT mirrors)
-// =============================================================================
-
-/** Coordinate in the absolute terminal buffer (scrollback + viewport). */
-export interface IBufferCellPosition {
-  /** Column. */
-  x: number;
-  /** Absolute row (0 = oldest scrollback). */
-  y: number;
-}
-
-/** Range across the absolute buffer. May span multiple lines. */
-export interface IBufferRange {
-  start: IBufferCellPosition;
-  end: IBufferCellPosition;
-}
-
-/** A detected link surfaced to the consumer for click handling. */
-export interface ILink {
-  text: string;
-  range: IBufferRange;
-  activate(event: MouseEvent): void;
-  hover?(isHovered: boolean): void;
-  dispose?(): void;
-}
-
-/** Provider that emits links for a given row. */
-export interface ILinkProvider {
-  provideLinks(y: number, callback: (links: ILink[] | undefined) => void): void;
-  dispose?(): void;
-}
-
-// =============================================================================
-// Disposable / Event — JS conventions, not C ABI
-// =============================================================================
-
-export type IEvent<T> = (listener: (data: T) => void) => IDisposable;
-
-export interface IDisposable {
-  dispose(): void;
-}
-
 
 // =============================================================================
 // Legacy packed cell shape — for the canvas renderer's hot path

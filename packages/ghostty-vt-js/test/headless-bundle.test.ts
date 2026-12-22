@@ -1,0 +1,57 @@
+// What importing the headless terminal brings along (ADR-033, tenets 4 and 5): the engine's bindings and the domain,
+// and no page, renderer, server or Node.
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+
+const src = join(import.meta.dir, "../src");
+
+/** Every module a layer imports, by the first folder of its path in src, or the package it names. */
+function importsOf(layer: string): { file: string; specifier: string; target: string }[] {
+  return readdirSync(join(src, layer), { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.tsx?$/.test(file))
+    .flatMap((name) => {
+      const file = join(src, layer, name);
+      return [...readFileSync(file, "utf8").matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/gm)].map(([, specifier]) => ({
+        file: relative(src, file),
+        specifier: specifier!,
+        target: specifier!.startsWith(".") ? relative(src, join(dirname(file), specifier!)).split("/")[0]! : specifier!,
+      }));
+    });
+}
+
+test("each layer imports only itself and the layers under it", () => {
+  const under: Record<string, readonly string[]> = {
+    domain: [],
+    wasm: ["domain"],
+    engine: ["domain", "wasm"],
+    headless: ["domain", "wasm", "engine"],
+    "terminal-screen-emulator": ["domain", "wasm", "engine", "headless"],
+    server: ["domain", "wasm", "engine", "headless", "protocol"],
+  };
+  const upward = Object.entries(under).flatMap(([layer, allowed]) =>
+    importsOf(layer).filter(({ target }) => target !== layer && !allowed.includes(target)).map(({ file, specifier }) => `${file}: ${specifier}`));
+  expect(upward).toEqual([]);
+});
+
+async function bundle(source: string): Promise<{ inputs: string[]; code: string }> {
+  const entry = join(src, "bundle-entry.ts");
+  const result = await Bun.build({ entrypoints: [entry], files: { [entry]: source }, target: "browser", minify: true, metafile: true });
+  if (!result.success) throw new AggregateError(result.logs);
+  const code = await result.outputs[0]!.text();
+  const inputs = Object.entries(result.metafile!.outputs).flatMap(([, output]) => Object.entries(output.inputs))
+    .filter(([, { bytesInOutput }]) => bytesInOutput > 0).map(([path]) => relative(src, join(process.cwd(), path)));
+  return { inputs, code };
+}
+
+test("a bundle of the headless terminal has nothing of the browser's and builds for one", async () => {
+  const { inputs, code } = await bundle(`import { createHeadlessTerminal } from "./headless/index.ts"; console.log(await createHeadlessTerminal());`);
+  expect(inputs).toContain("headless/terminal.ts");
+  expect(inputs.filter((path) => !/^(?:domain|wasm|engine|headless|bundle-entry)\b/.test(path))).toEqual([]);
+  expect(code).not.toMatch(/\bdocument\b|\bwindow\b|requestAnimationFrame|getContext/);
+});
+
+test("a program that takes one value from it does not carry the terminal", async () => {
+  const { inputs } = await bundle(`import { cellsOf } from "./headless/index.ts"; console.log(cellsOf);`);
+  expect(inputs.filter((path) => /^(?:wasm|engine|headless)\b/.test(path))).toEqual([]);
+});

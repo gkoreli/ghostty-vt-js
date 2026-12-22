@@ -10,7 +10,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Ghostty } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
 import { GhosttyTerminalData } from "../src/wasm/abi.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 import { getScalar, withMemory } from "../src/wasm/conventions.ts";

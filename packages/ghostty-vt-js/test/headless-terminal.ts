@@ -1,4 +1,4 @@
-import { Ghostty, type GhosttyTerminal } from "../src/browser-terminal/ghostty.ts";
+import { Ghostty, type GhosttyTerminal } from "../src/engine/ghostty.ts";
 import type { ITerminalOptions } from "../src/browser-terminal/interfaces.ts";
 import { Terminal } from "../src/browser-terminal/index.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
@@ -8,7 +8,6 @@ export async function headlessTerminal(options: ITerminalOptions = {}): Promise<
   const ghostty = Ghostty.fromInstance(await instantiateEmulator());
   const { cols = 80, rows = 24, scrollback = 0 } = options;
   const terminal = new Terminal({ ...options, ghostty, cols, rows, scrollback });
-  const wasmTerm = ghostty.createTerminal({ cols, rows, maxScrollback: scrollback });
   const renderer = {
     resize() {}, clear() {}, dispose() {},
     render(term: GhosttyTerminal) {
@@ -18,11 +17,11 @@ export async function headlessTerminal(options: ITerminalOptions = {}): Promise<
   };
   // Supply the parts of open() that need a page. As in open(), paint the initial blank screen.
   Object.assign(terminal, {
-    isOpen: true, wasmTerm, renderer,
+    isOpen: true, renderer,
     geometry: { metrics: { width: 8, height: 16 }, devicePixelRatio: 1, applyDecision() {} },
     requestRender() {},
   });
-  terminal["installTerminalEffects"]();
-  renderer.render(wasmTerm);
+  terminal["core"] = terminal["createCore"]();
+  renderer.render(terminal.wasmTerm!);
   return terminal;
 }

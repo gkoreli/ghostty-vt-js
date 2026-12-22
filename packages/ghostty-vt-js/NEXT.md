@@ -13,10 +13,9 @@ Where work stopped after 1.8.1. Each item points at its section below or its rec
    Playwright suite that never blocks a merge (section 4). Add issue forms: a bug form (browser and OS, package version,
    renderer, steps or bytes to reproduce) and a device form for touch (device, keyboard app, what happened), since the
    device checks of section 4b are left to people who have the devices.
-2. **The headless module (ADR-033, Proposed).** First bring ADR-033 up to what landed since it was written
-   (`src/domain/`, the `Command` of ADR-035) and drop its MCP consumer, which is descoped. Then
-   `"sideEffects": false` with a test that bundles a headless-only import and finds no browser code in it, then the
-   headless terminal itself.
+2. **The headless module: done (2026-12-22, ADR-033 and its amendment).** `./headless` is in the package, and the
+   browser terminal, the session host and the emulator run on it. What it leaves open is at the end of the amendment.
+   Next are waiting for a condition (`until`), then search without a browser.
 3. **A screen-reader mode** (Beyond, below): an ADR first.
 4. **Small fixes** (Beyond, below): the `'webgpu'` backend name; `IBuffer.viewportY` and `baseY`; Shift+click
    extends the selection; every search match highlighted; a byte cap for scrollback; desktop notifications (OSC 9 and
@@ -105,7 +104,7 @@ for no suggestions. Left, each needing a real phone:
 - Shell integration is the engine's (2026-12-05, docs/adr/035): steps and commands as values, `isAtPrompt`, prompt
   jumps by Ghostty's keys, a command's output. What it leaves (ADR-035 decision 6): click-to-move at a prompt (the
   prompt's click mode is not in the C API), injecting Ghostty's shell scripts in the session host, links bounded by a
-  prompt, and the same events from the headless terminal (ADR-033).
+  prompt. The headless terminal reports the same steps and commands (`onEvent`).
 - Ligatures are drawn by joined runs in both renderers (2026-12-07, docs/adr/036): the sequences VS Code and
   xterm.js join, drawn together so the browser forms the font's ligature, broken at a color or style change, a
   selection edge and the cursor. What it leaves (ADR-036 decision 5): ligatures of the font outside the list, from

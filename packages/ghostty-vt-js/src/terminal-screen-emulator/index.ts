@@ -8,6 +8,10 @@
  * emulator compiled to WebAssembly — the same engine that renders Ghostty's
  * actual terminal UI, running in Node.js.
  *
+ * This is the short way to turn output into text, HTML or escape sequences. For
+ * the screen as data, events, replies and input, use `/headless`, which it is
+ * made of.
+ *
  * ## What It Does
  *
  * Feed it raw bytes (as if from a PTY or terminal process) and it maintains
@@ -16,7 +20,7 @@
  *
  * Then ask it to render the screen in any format:
  * - **PlainText** — just the visible characters (for AI agents, search, logs)
- * - **Html** — styled `<span>` elements with inline CSS (for web UIs)
+ * - **Html** — styled elements with inline CSS (for web UIs)
  * - **AnsiEscapes** — preserved VT sequences (for piping to another terminal)
  *
  * ## Quick Start
@@ -40,7 +44,7 @@
  *
  * // Render as HTML (for web display)
  * const html = screen.render(OutputFormat.Html);
- * // → '<span style="font-weight: bold; color: #ff0000">ERROR</span>: ...'
+ * // → '...<div style="display: inline;color: var(--vt-palette-1);font-weight: bold;">ERROR</div>: ...'
  *
  * // Resize the terminal (reflows content)
  * screen.resize(80, 24);
@@ -56,10 +60,10 @@
  * │  Your Code                                              │
  * │  screen.write(bytes) → screen.render(format)            │
  * ├─────────────────────────────────────────────────────────┤
- * │  Terminal Screen Emulator (this module)                  │
- * │  TypeScript wrapper — types, validation, memory mgmt    │
+ * │  Terminal Screen Emulator (this module)                 │
+ * │  a thin layer over the headless terminal (/headless)    │
  * ├─────────────────────────────────────────────────────────┤
- * │  ghostty-vt.wasm (542KB)                                │
+ * │  ghostty-vt.wasm                                        │
  * │  Ghostty's terminal emulator compiled to WebAssembly    │
  * │  Full VT100/VT220/xterm protocol implementation         │
  * └─────────────────────────────────────────────────────────┘
