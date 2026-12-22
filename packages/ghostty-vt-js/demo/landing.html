@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ghostty-vt-js — Programmable terminals for humans and agents</title>
-  <meta name="description" content="Try WebGL2 rendering, smooth scrollback, 24-bit color and Unicode in a live Ghostty web terminal. Measure browser FPS and render time on your device.">
+  <meta name="description" content="Ghostty's terminal for JavaScript. Read and drive programs from code, draw them in the browser with WebGL2, or let people join a live session. Try all three on this page.">
   <link rel="stylesheet" href="./landing.css">
   <script type="module" src="./landing.ts"></script>
 </head>
@@ -28,8 +28,8 @@
     <section class="first">
       <div class="pitch">
         <div>
-          <h1>Ghostty <em>in your browser.</em></h1>
-          <p>GPU rendering, smooth scrollback and 24-bit color. <br>A programmable terminal runtime for humans and agents.</p>
+          <h1>Ghostty’s terminal,<br><em>for JavaScript.</em></h1>
+          <p>Read a program’s screen from code, draw it in the browser, <br>or keep it running for people to join.</p>
         </div>
         <div class="install-block">
           <div class="install"><code id="command">bun add @gkoreli/ghostty-vt-js</code><button data-copy="command" aria-label="Copy install command">Copy</button></div>
@@ -81,28 +81,29 @@
       <div>
         <p class="eyebrow">Quickstart &nbsp; / &nbsp; Bun or Node.js</p>
         <h2>Read what’s on screen.</h2>
-        <p>Progress bars rewrite the same line. Feed both updates to Ghostty and your agent gets one final value, exactly where the cursor left it.</p>
+        <p>Progress bars rewrite the same line. Feed both updates to a headless terminal and your code gets one final value, as a person would see it. No browser and no drawing.</p>
         <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal">Explore the headless API →</a>
       </div>
       <div class="example">
         <div><span>screen.mjs</span><button data-copy="sample" aria-label="Copy JavaScript example">Copy</button></div>
-        <pre tabindex="0"><code id="sample"><b>import</b> { createTerminalScreen } <b>from</b>
-  <i>"@gkoreli/ghostty-vt-js/terminal-screen-emulator"</i>;
+        <pre tabindex="0"><code id="sample"><b>import</b> { createHeadlessTerminal } <b>from</b>
+  <i>"@gkoreli/ghostty-vt-js/headless"</i>;
 
-<b>const</b> screen = <b>await</b> createTerminalScreen({
+<b>const</b> terminal = <b>await</b> createHeadlessTerminal({
   columns: 40, rows: 1
 });
-<b>try</b> {
-  screen.write(<i>"Tests: 1/3"</i>);
-  screen.write(<i>"\rTests: 3/3"</i>);
-  console.log(screen.render()); <span>// Tests: 3/3</span>
-} <b>finally</b> {
-  screen.dispose();
-}</code></pre>
+terminal.write(<i>"Tests: 1/3"</i>);
+terminal.write(<i>"\rTests: \x1b[32m3/3"</i>);
+
+<b>const</b> [line] = terminal.screen().lines;
+console.log(line.text); <span>// Tests: 3/3</span>
+console.log(line.spans[1].style); <span>// { foreground: 2 }</span>
+terminal.dispose();</code></pre>
       </div>
     </section>
     <section class="paths">
       <h2>Choose your integration.</h2>
+      <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#headless-terminal"><strong>Headless terminal</strong><span>Read the screen as data, hear titles and finished commands, send keys. No DOM.</span><b>→</b></a>
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart"><strong>Browser terminal</strong><span>Render with WebGL2 or Canvas, handle input and search scrollback.</span><b>→</b></a>
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions"><strong>React + PTY</strong><span>Keep the PTY and host alive in your app. Attach writers and read-only viewers.</span><b>→</b></a>
       <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#run-a-terminal-without-a-browser"><strong>Headless session</strong><span>Run a real Bash process that waits for Ghostty to answer with no browser open.</span><b>→</b></a>

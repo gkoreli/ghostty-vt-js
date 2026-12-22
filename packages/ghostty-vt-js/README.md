@@ -69,6 +69,7 @@ This is a recording from September 2026, before version 1.9, and the GIF plays a
 An agent starts a debugger. You open it in a browser, inspect the stack, hit **continue** and close the tab. When the next breakpoint hits, you open it again and see the current screen. Your application keeps the process running. The session host keeps the screen and answers the program while nobody watches.
 
 - **Joining.** A viewer on the same engine version gets a Ghostty snapshot, which is complete even in the middle of an escape sequence. Any other viewer gets a replay: the screen, its history, modes and cursor as escape sequences. [What a replay leaves out](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#show-it-somewhere-else)
+- **Typing.** What people type arrives whole and once, across reconnects. If it can't, because the connection was gone for more than 30 seconds or the session ended, none of it is sent and your application is told.
 - **Size.** Every viewer proposes a size and the host decides, by rules like tmux's.
 - **Watching.** Read-only viewers can't type or change the size.
 
@@ -138,7 +139,7 @@ Checked on December 22, 2026.
 - **No screen-reader mode.** The browser terminal's text is drawn, not readable by assistive software.
 - **No inline images and no clipboard reads.** The images are missing from every WebAssembly build of Ghostty's engine.
 - **Touch is untested on real phones.** The gestures were built and checked in desktop Chromium.
-- **A slow viewer can end up with a wrong screen.** The host doesn't slow the program down or notice that output was lost. Some WebSocket servers drop messages when a viewer falls behind. Close the socket when a send fails, so that the viewer reconnects and gets the current screen.
+- **A slow viewer can show an old screen for a while.** The host doesn't slow the program down for it. If a server drops output on the way, the viewer notices at the next output and reconnects. To put it right at once, close the socket when a send fails.
 - **The headless terminal can't wait or search yet.** Waiting for text to appear, search and selection without a browser are [still open](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/adr/033-headless-terminal-primitives.md#amendment-2026-12-22-the-terminal-as-built).
 
 You need Node.js 22+ or Bun 1.4.2+ on a server, a browser with WebAssembly and Canvas on a page, and React 18+ for the React component. [Compatibility](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#scope-and-compatibility)

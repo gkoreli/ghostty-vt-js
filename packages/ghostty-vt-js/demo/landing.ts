@@ -1,4 +1,5 @@
 import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.ts";
+import { loadEngine } from "../src/headless/index.ts";
 import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
 import { applyServerFrame } from "../src/react/server-frame.ts";
 import { snapshotFromWire } from "../src/protocol/index.ts";
@@ -73,6 +74,8 @@ async function start() {
   host?.dispose();
   replies.length = 0;
   host = await TerminalSessionHost.create({
+    // Its own engine, as on a server: the page's terminals and the session share nothing but frames.
+    engine: await loadEngine(new URL("./ghostty-vt.wasm", location.href)),
     sessionId: "tests", initialGeometry: trace.grid, policy: "manual",
     pty: { write: data => replies.push(data), resize() {}, kill() {} },
   });

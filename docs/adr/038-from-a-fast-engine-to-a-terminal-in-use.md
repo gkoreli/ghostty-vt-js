@@ -104,6 +104,10 @@ someone needs doesn't exist, or fails between two components.
 
 ## Candidate gap 2: nothing slows a producer when a viewer falls behind
 
+**Update, 2026-12-22.** A viewer now notices lost output at the next frame and reconnects for the right screen
+([ADR-039](039-nothing-goes-missing-unnoticed.md)). The host still doesn't slow a producer or skip ahead for a slow viewer,
+so the choice between the options below is open. The rest of this section describes 1.12.0.
+
 **Verified in the source**
 
 - `TerminalSessionHost.ingest()` returns nothing and hands every chunk to every client. `TerminalClient.send()` returns

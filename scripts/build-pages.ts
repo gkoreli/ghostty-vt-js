@@ -9,16 +9,6 @@ const pages = ["landing", "playground", "showcase"];
 const build = await Bun.build({
   entrypoints: pages.map(page => `${demo}/${page}.ts`),
   outdir: output, target: "browser", minify: true,
-  plugins: [{
-    // Pages has no filesystem. Run the real session host with an independent browser WASM instance.
-    name: "session-in-browser",
-    setup(build) {
-      build.onLoad({ filter: /terminal-screen-emulator\/wasm-loader\.ts$/ }, () => ({
-        loader: "ts",
-        contents: 'export { loadGhosttyWasm as instantiateEmulator } from "../browser-terminal/wasm-loader.ts";',
-      }));
-    },
-  }],
 });
 if (!build.success) throw new AggregateError(build.logs, "Pages build failed");
 for (const page of pages) {

@@ -107,7 +107,7 @@ function dispose() {
 }
 ```
 
-This example transports raw output only. Your backend must also receive size changes using its own protocol. For synchronized PTY geometry and reconnect handling, use the React/session integration below instead. Its WebSocket frames are JSON protocol messages, not raw terminal bytes.
+This example transports raw output only. Don't add a reconnect to it as it stands: keys typed in between would be lost and the rest sent, so the program could get a command nobody typed. Your backend must also receive size changes using its own protocol. For synchronized PTY geometry and reconnect handling, use the React/session integration below instead. Its WebSocket frames are JSON protocol messages, not raw terminal bytes.
 
 ## Run a terminal without a browser
 
@@ -175,6 +175,8 @@ terminal once it is open and `undefined` before it goes. A bar beside a finished
 
 Serve WASM as described above. The component handles initialization, socket lifecycle, reconnect attempts, geometry proposals/decisions, and teardown. The `/ws` endpoint must implement the package's `TerminalClientFrame`/`TerminalServerFrame` protocol.
 
+If the connection drops, the component reconnects. What was typed meanwhile, or sent into the dead connection, reaches the program once and in order. It is not sent when it waited more than 30 seconds, or when the session it was meant for is gone. Then `onError` says so, after `onAttach`. If the server lost some output, the component connects again for the right screen, and `onClose` reports code 1006.
+
 On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` accepts a `PtyHandle` supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
 
 The host answers program queries once, even with no browser connected. Pass the same `theme` to the host and browser
@@ -182,6 +184,10 @@ for consistent color reports. The React adapter negotiates replies automatically
 `canDeferQueries: true` on `attach`, include `cellPixels: terminal.cellPixels()` on `attach` and `viewport`, and set
 `terminal.options.deferQueries = frame.deferQueries === true` before applying each `attached` frame. Keep forwarding
 `onData` for user input.
+
+Pass each frame on as it is. A server that merges or leaves out frames must remove `position` and `inputApplied` from all of them, or the viewer takes the missing numbers for lost output.
+
+A custom client gets the same protection by [the protocol's rule 6](../packages/ghostty-vt-js/src/protocol/index.ts): send a random `viewer` name with every `attach`, number keys and pastes with `seq` from 1, and wait for `attached` before sending. After a reconnect, send again what comes after `inputApplied`. If it is `null` on a reconnect, the session is a new one: drop what was typed. Without `viewer`, the host behaves as before.
 
 An older host leaves replies to the browser. The 1.8.1 React client and custom clients that omit `canDeferQueries`
 answer queries in the browser. While one such interactive client is attached, the host lets that client

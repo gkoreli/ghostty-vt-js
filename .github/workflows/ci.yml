@@ -67,3 +67,6 @@ jobs:
         run: |
           bun run playwright install --with-deps --only-shell chromium
           bun scripts/check-scrollback.mjs
+
+      - name: Check sessions on a bad connection in Chromium
+        run: bun scripts/check-sessions.mjs

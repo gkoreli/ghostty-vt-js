@@ -23,6 +23,9 @@
  *   (or the `attached` frame's geometry), applied via `applyGeometry`.
  * - Frames are applied in arrival order, which is what keeps a resize
  *   positioned correctly relative to the output bytes around it.
+ * - What is typed arrives whole and once, across reconnects, or `onError` says
+ *   it did not. A missing frame from the host starts a new connection. The
+ *   rules are `SessionViewer`'s. This component gives it sockets.
  *
  * React is a `peerDependency` and only this entry point needs it; the core
  * (`./browser-terminal`, `./geometry`, `./protocol`) stays framework-free.
@@ -33,10 +36,10 @@ import { useEffect, useRef } from 'react';
 import { init, Terminal, type ITerminalOptions, type TerminalProgress } from '../browser-terminal/index.ts';
 import type { RendererFailure } from '../browser-terminal/interfaces.ts';
 import type {
-  TerminalClientFrame,
   TerminalGrid,
   TerminalServerFrame,
 } from '../protocol/index.ts';
+import { SessionViewer } from '../protocol/viewer.ts';
 import { applyServerFrame } from './server-frame.ts';
 import { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.ts';
 
@@ -74,7 +77,10 @@ export interface GhosttyTerminalProps {
    * same name.
    */
   shouldReconnect?: (close: TerminalSocketClose) => boolean;
-  /** The socket closed, with its code and reason, before any reconnect. Not called when the component unmounts. */
+  /**
+   * The socket closed, with its code and reason, before any reconnect. Also called, with code 1006, when output was lost
+   * on the way and the component gives the connection up. Not called when the component unmounts.
+   */
   onClose?: (close: TerminalSocketClose) => void;
   /**
    * The initial screen has parsed after a connect or reconnect. Visible terminals paint it before this
@@ -87,7 +93,10 @@ export interface GhosttyTerminalProps {
   onTitleChange?: (title: string) => void;
   /** The progress to show changed (OSC 9;4; see `Terminal.onProgress`). */
   onProgress?: (progress: TerminalProgress) => void;
-  /** Protocol/session errors, already rendered into the terminal as well. */
+  /**
+   * Errors of the session, which the terminal shows as well, and typing that a lost connection kept from the program,
+   * which it does not. The second comes after `onAttach`.
+   */
   onError?: (message: string) => void;
   /** Active renderer failed to recover; remount the component to fall back. */
   onRendererFailure?: (failure: RendererFailure) => void;
@@ -99,6 +108,9 @@ export interface GhosttyTerminalProps {
    */
   onTerminal?: (terminal: Terminal | undefined) => void;
 }
+
+/** A connection that lasts this long before it loses output is not part of a row of bad ones. */
+const STEADY_MS = 10_000;
 
 export function GhosttyTerminal({
   sessionId,
@@ -134,9 +146,24 @@ export function GhosttyTerminal({
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     // Reconnects in a row since the last attach: the backoff's attempt, back to 0 once a session attaches.
     let attempts = 0;
+    // Connections in a row that lost output soon after they attached. A network that can't keep up gets longer waits.
+    let gaps = 0;
+    let attachedAt = 0;
+    let typingLost = false;
+    const viewer = new SessionViewer({
+      send: (frame) => socket?.send(JSON.stringify(frame)),
+      onTypingLost: () => { typingLost = true; },
+    });
 
-    const send = (frame: TerminalClientFrame): void => {
-      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
+    /** Give up `connection`, which closed or lost a frame, and arrange the next one. */
+    const lose = (connection: WebSocket, close: TerminalSocketClose): void => {
+      if (disposed || connection !== socket) return;
+      socket = null;
+      viewer.disconnected();
+      callbacks.current.onClose?.(close);
+      if (!reconnectsAfter(close, reconnectDelayMs, callbacks.current.shouldReconnect)) return;
+      attempts += 1;
+      retryTimer = setTimeout(connect, reconnectDelayMs ?? reconnectDelay(Math.max(attempts, gaps)));
     };
 
     const connect = (): void => {
@@ -150,38 +177,46 @@ export function GhosttyTerminal({
       const frameCallbacks = {
         onAttach: () => {
           // The write queue can outlive this socket. Never announce a connection that has already closed.
-          if (!disposed && connection === socket && connection.readyState === WebSocket.OPEN) callbacks.current.onAttach?.();
+          if (disposed || connection !== socket || connection.readyState !== WebSocket.OPEN) return;
+          callbacks.current.onAttach?.();
+          if (!typingLost) return;
+          typingLost = false;
+          callbacks.current.onError?.('The connection was lost. Some of what was typed may not have reached the program.');
         },
         onExit: (code: number | null) => callbacks.current.onExit?.(code),
         onError: (message: string) => callbacks.current.onError?.(message),
       };
 
-      socket.onopen = () => {
+      connection.onopen = () => {
+        if (connection !== socket) return;
         // The proposal rides the attach frame — the whole point. There is no
         // "send dimensions once connected" step left to drop.
         // The engine version asks for a snapshot, which a host of the same version sends (ADR-032 decision 4).
-        send({
-          kind: 'attach', sessionId, viewport: terminal!.proposal, engine: terminal!.engineVersion,
+        viewer.attach({
+          sessionId, viewport: terminal!.proposal, engine: terminal!.engineVersion,
           canDeferQueries: true, cellPixels: terminal!.cellPixels(), ...(watch ? { watch: true } : {}),
         });
       };
-      socket.onmessage = (event) => {
+      connection.onmessage = (event) => {
+        if (disposed || !terminal || connection !== socket) return;
         let frame: TerminalServerFrame;
         try {
           frame = JSON.parse(String(event.data)) as TerminalServerFrame;
         } catch {
           return;
         }
-        if (terminal && !disposed && applyServerFrame(frame, terminal, frameCallbacks)) attempts = 0;
+        if (!viewer.receive(frame)) {
+          // Everything still on its way here is older than the screen a new connection gets.
+          gaps = performance.now() - attachedAt < STEADY_MS ? gaps + 1 : 1;
+          lose(connection, { code: 1006, reason: 'Output was lost on the way.' });
+          connection.close();
+          return;
+        }
+        if (!applyServerFrame(frame, terminal, frameCallbacks)) return;
+        attempts = 0;
+        attachedAt = performance.now();
       };
-      socket.onclose = (event) => {
-        if (disposed) return;
-        const close: TerminalSocketClose = { code: event.code, reason: event.reason };
-        callbacks.current.onClose?.(close);
-        if (!reconnectsAfter(close, reconnectDelayMs, callbacks.current.shouldReconnect)) return;
-        attempts += 1;
-        retryTimer = setTimeout(connect, reconnectDelayMs ?? reconnectDelay(attempts));
-      };
+      connection.onclose = (event) => lose(connection, { code: event.code, reason: event.reason });
     };
 
     // Back online, a waiting reconnect goes now rather than when its wait ends.
@@ -201,9 +236,9 @@ export function GhosttyTerminal({
 
       if (!watch) {
         // User input, plus query responses only when the host did not take them over.
-        terminal.onData((data) => send({ kind: 'input', data }));
+        terminal.onPtyData(({ data, source }) => viewer.input(data, source));
         // Measurements are proposals, never applied locally.
-        terminal.onProposal((viewport: TerminalGrid) => send({ kind: 'viewport', viewport, cellPixels: terminal!.cellPixels() }));
+        terminal.onProposal((viewport: TerminalGrid) => viewer.propose(viewport, terminal!.cellPixels()));
       }
       terminal.onTitleChange((title) => callbacks.current.onTitleChange?.(title));
       terminal.onProgress((progress) => callbacks.current.onProgress?.(progress));

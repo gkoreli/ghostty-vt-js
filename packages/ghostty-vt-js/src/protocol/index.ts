@@ -42,6 +42,13 @@
  *    attached yet). Zellij's watchers behave the same way (`zellij watch`,
  *    0.44.0), and tmux likewise keeps a window's size when no client counts
  *    (`resize.c`, `recalculate_size`).
+ * 6. **Nothing goes missing unnoticed.** A client that names itself with
+ *    `attach.viewer` keeps that name across connections. It numbers what is
+ *    typed (`input.seq`), and the host writes each number once and in order,
+ *    and says how far it got (`inputApplied`), so typing survives a reconnect
+ *    whole. The host numbers the session's frames for it (`position`), so a
+ *    missing one shows. Its new connection replaces the lost one, which would
+ *    otherwise still count as a viewer. Without `viewer` nothing changes.
  */
 
 /** A cell grid. Only rows and columns participate in geometry arbitration. */
@@ -97,13 +104,33 @@ export type TerminalClientFrame =
       readonly viewport: TerminalGrid;
       readonly watch?: boolean;
       readonly engine?: string;
+      /** The client's own name, random and the same on each of its connections (rule 6). */
+      readonly viewer?: string;
     })
   /** A new proposal (host box resized, font changed). Still only a proposal. */
   | { readonly kind: 'viewport'; readonly viewport: TerminalGrid; readonly cellPixels?: CellPixels }
   /** User input (and query responses unless deferred), as text: a JavaScript string, which the host writes to the pty as UTF-8. */
-  | { readonly kind: 'input'; readonly data: string }
+  | {
+      readonly kind: 'input';
+      readonly data: string;
+      /** The number of this piece of typing, from 1 (rule 6). Mouse and focus reports have none: they are not worth sending late. */
+      readonly seq?: number;
+    }
   /** Terminate the session's process. */
   | { readonly kind: 'kill' };
+
+/** What a frame of the session tells a client that sent `viewer` (rule 6). An application that merges or drops frames omits both. */
+interface Numbered {
+  /** The frame's number in the session, one more than the frame before it. `attached` has the last one its screen includes. */
+  readonly position?: number;
+  /** The last `input.seq` the program got from this viewer, when it changed. */
+  readonly inputApplied?: number;
+}
+
+/** In `attached`, null says that the session has not met this viewer. */
+interface Attached extends Omit<Numbered, 'inputApplied'> {
+  readonly inputApplied?: number | null;
+}
 
 /** Host → client. */
 export type TerminalServerFrame =
@@ -113,7 +140,7 @@ export type TerminalServerFrame =
    * authoritative — the client adopts `geometry` even if it disagrees with
    * its own proposal.
    */
-  | {
+  | (Attached & {
       readonly kind: 'attached';
       /** Leave program queries to the session. Absent on older hosts. */
       readonly deferQueries?: boolean;
@@ -122,8 +149,8 @@ export type TerminalServerFrame =
       /** A VT sequence that rebuilds the screen, for a client that did not ask for a snapshot or runs another engine. */
       readonly replay: string;
       readonly snapshot?: undefined;
-    }
-  | {
+    })
+  | (Attached & {
       readonly kind: 'attached';
       /** Leave program queries to the session. Absent on older hosts. */
       readonly deferQueries?: boolean;
@@ -132,16 +159,16 @@ export type TerminalServerFrame =
       /** Ghostty's snapshot of the host's terminal, base64 ({@link snapshotFromWire}), for `Terminal.restore`. */
       readonly snapshot: string;
       readonly replay?: undefined;
-    }
+    })
   /**
    * The decided grid changed (this client's proposal was accepted, another
    * client attached, or policy re-arbitrated). Ordered with `output`.
    */
-  | { readonly kind: 'geometry'; readonly geometry: TerminalGrid }
+  | (Numbered & { readonly kind: 'geometry'; readonly geometry: TerminalGrid })
   /** PTY output, as text: the host decodes the pty's UTF-8 with one streaming decoder, and the client's engine encodes it again. */
-  | { readonly kind: 'output'; readonly data: string }
+  | (Numbered & { readonly kind: 'output'; readonly data: string })
   /** The process exited. */
-  | { readonly kind: 'exit'; readonly code: number | null }
+  | (Numbered & { readonly kind: 'exit'; readonly code: number | null })
   /** Protocol or session error; the client may surface it in-band. */
   | { readonly kind: 'error'; readonly message: string };
 

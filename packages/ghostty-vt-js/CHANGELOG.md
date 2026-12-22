@@ -9,6 +9,31 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [1.12.1] - 2026-12-22
+
+### Fixed
+
+- `<GhosttyTerminal>` dropped keys typed while its connection was down and then sent the ones after them, so a program
+  could get a command nobody typed: `rm draft-old.txt` could arrive as `rm old.txt`. The same happened to keys sent into a
+  connection that was dead but still looked open. Typing now reaches the program whole and once, across reconnects. When it
+  can't, after 30 seconds or because the session is a new one, none of it is sent and `onError` says so.
+  Mouse and focus reports are still dropped without a connection, since they would land on another screen
+  ([ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md)).
+- Output that a server dropped on its way to a viewer left a wrong screen that nobody noticed. The component now notices at
+  the next output and reconnects. `onClose` reports it with code 1006.
+- After a reconnect the lost connection still counted as a second viewer until the server noticed, and held the session at
+  the smaller of the two sizes. The new connection now replaces it.
+- A size measured while the component was attaching could get lost if the server was still looking up the session.
+
+The protocol gained optional fields for this: `viewer`, `seq`, `position` and `inputApplied`. Older clients and hosts work as
+they did, without the protection. A server that merges or leaves out frames must remove `position` and `inputApplied`
+([how](../../docs/getting-started.md#react-and-pty-sessions)).
+
+### Changed
+
+- The READMEs describe the package as it is since 1.12.0 and correct the comparison with ghostty-web, the speed table and the
+  limits.
+
 ## [1.12.0] - 2026-12-22
 
 ### Added

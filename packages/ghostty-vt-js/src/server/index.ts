@@ -42,6 +42,7 @@ import type { ITheme } from "../domain/theme.ts";
 import { loadEngine, type Engine } from "../headless/engine.ts";
 import type { HeadlessTerminal } from "../headless/terminal.ts";
 import { QueryReplies } from "./queries.ts";
+import { Viewers, type Viewer } from "./viewers.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
 export interface PtyHandle {
@@ -83,6 +84,13 @@ export interface TerminalSessionHostOptions {
   engine?: Engine;
 }
 
+/** An attached client: its latest proposal, whether its first attach made it a watcher, and who it says it is. */
+interface Attachment extends QueryProposal {
+  readonly viewport: TerminalGrid;
+  readonly watch: boolean;
+  readonly viewer: Viewer | undefined;
+}
+
 export class TerminalSessionHost {
   readonly sessionId: string;
   private readonly pty: PtyHandle;
@@ -90,8 +98,11 @@ export class TerminalSessionHost {
   private readonly limitLegacyInteractiveClients: boolean;
   private readonly mirror: HeadlessTerminal;
   private readonly replies = new QueryReplies();
-  /** Attached clients, in attach order: each one's latest proposal, and whether its first attach made it a watcher. */
-  private readonly clients = new Map<TerminalClient, QueryProposal & { readonly viewport: TerminalGrid; readonly watch: boolean }>();
+  /** Attached clients, in attach order. */
+  private readonly clients = new Map<TerminalClient, Attachment>();
+  private readonly viewers = new Viewers();
+  /** The number of the last frame sent to every client. */
+  private position = 0;
   private disposed = false;
 
   private constructor(opts: TerminalSessionHostOptions, mirror: HeadlessTerminal) {
@@ -150,9 +161,10 @@ export class TerminalSessionHost {
    * between them.
    *
    * Pass the client's `canDeferQueries` and `cellPixels` in the last argument, or use `handle` with the whole frame.
-   * A client that omits the capability keeps answering queries itself.
+   * A client that omits the capability keeps answering queries itself. With `viewer`, a reconnect replaces the client's
+   * lost connection and learns how much of its typing arrived.
    */
-  attach(client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string, proposal: QueryProposal = {}): void {
+  attach(client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string, proposal: QueryProposal & { readonly viewer?: string } = {}): void {
     if (this.disposed) return;
     // Whether a client watches is its first attach's: attaching again cannot make a watcher type (rule 5).
     const watching = this.clients.get(client)?.watch ?? watch;
@@ -168,7 +180,12 @@ export class TerminalSessionHost {
         return;
       }
     }
-    this.clients.set(client, { viewport: { ...viewport }, watch: watching, canDeferQueries, cellPixels: proposal.cellPixels });
+    const connected = typeof proposal.viewer === "string" ? this.viewers.connect(proposal.viewer, client) : undefined;
+    // The lost connection may take minutes to close. Until then it would hold the grid and get output nobody reads.
+    if (connected?.replaced) this.clients.delete(connected.replaced);
+    this.clients.set(client, {
+      viewport: { ...viewport }, watch: watching, canDeferQueries, cellPixels: proposal.cellPixels, viewer: connected?.viewer,
+    });
     // Re-arbitrate first: the replay must describe the screen at the geometry
     // the client is about to adopt, not the previous one. The newcomer is
     // excluded from the broadcast — its decided geometry rides the `attached`
@@ -179,7 +196,9 @@ export class TerminalSessionHost {
     const frame = {
       kind: "attached" as const, sessionId: this.sessionId, geometry: this.geometry,
       ...(canDeferQueries ? { deferQueries: true } : {}),
+      ...(connected ? { position: this.position, inputApplied: connected.known ? connected.viewer.applied : null } : {}),
     };
+    if (connected) connected.viewer.told = connected.viewer.applied;
     client.send(snapshot === null ? { ...frame, replay: this.serialize() } : { ...frame, snapshot: snapshotToWire(snapshot) });
     this.replies.flush(this.pty);
   }
@@ -224,7 +243,7 @@ export class TerminalSessionHost {
         return;
       }
       case "input":
-        if (this.mayAct(client)) this.pty.write(frame.data);
+        if (this.mayAct(client) && this.isNext(client, frame.seq)) this.pty.write(frame.data);
         return;
       case "kill":
         if (this.mayAct(client)) this.pty.kill();
@@ -299,10 +318,34 @@ export class TerminalSessionHost {
     if (!exclude) this.replies.flush(this.pty);
   }
 
-  private broadcast(frame: TerminalServerFrame, exclude?: TerminalClient): void {
-    for (const client of this.clients.keys()) {
+  /**
+   * Whether typing with this number is the viewer's next, and note it if so. An earlier number has reached the program
+   * already. A later one means the application dropped a frame, and typing with a hole in it must not run.
+   */
+  private isNext(client: TerminalClient, seq: number | undefined): boolean {
+    const viewer = this.clients.get(client)?.viewer;
+    if (!viewer || seq === undefined) return true;
+    if (seq === viewer.applied + 1) {
+      viewer.applied = seq;
+      return true;
+    }
+    if (seq > viewer.applied) client.send({ kind: "error", message: "Some input did not arrive. Reconnect to continue typing." });
+    return false;
+  }
+
+  private broadcast(frame: Exclude<TerminalServerFrame, { kind: "attached" | "error" }>, exclude?: TerminalClient): void {
+    this.position += 1;
+    const numbered = { ...frame, position: this.position };
+    for (const [client, { viewer }] of this.clients) {
       if (client === exclude) continue;
-      client.send(frame);
+      if (!viewer) {
+        client.send(frame);
+      } else if (viewer.told === viewer.applied) {
+        client.send(numbered);
+      } else {
+        viewer.told = viewer.applied;
+        client.send({ ...numbered, inputApplied: viewer.applied });
+      }
     }
   }
 }

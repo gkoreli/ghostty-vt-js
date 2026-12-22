@@ -27,6 +27,7 @@ Bun, at the version pinned in `.mise.toml`, owns installation, workspaces, scrip
 - One package: `bun --filter './packages/ghostty-mcp' test`, or `build` or `typecheck`.
 - One test file: `bun test packages/ghostty-vt-js/test/wheel.test.ts`
 - Rendering, frame scheduling or DOM wiring: also `bun scripts/check-scrollback.mjs`, as CI does. It needs Playwright's Chromium, or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` set to an installed Chrome.
+- Sessions, the protocol or the React component: also `bun scripts/check-sessions.mjs`, with the same browser.
 - `mise run demo` is for looking at a browser change. It is a server that does not exit, not a check.
 
 ## Gotchas

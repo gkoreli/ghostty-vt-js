@@ -29,5 +29,6 @@ The full contracts are in the headers of `src/engine/vt/effects.ts` and `src/was
 ## Sessions
 
 - The session host is the only writer of PTY size. Clients propose geometry.
+- What a viewer may send, keep or drop is decided in `src/protocol/viewer.ts`, never by a socket's `readyState`. Typing is all or nothing: never send the end of something whose beginning was lost.
 - Query replies go out to the PTY, never back into the parser.
 - Replay is a self-contained reconstruction of the screen, never an arbitrary suffix of past bytes.

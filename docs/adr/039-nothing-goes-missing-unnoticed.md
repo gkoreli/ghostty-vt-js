@@ -1,0 +1,69 @@
+# ADR-039: Nothing goes missing between a viewer and a session unnoticed
+
+**Status:** Accepted, 2026-12-22. Shipped in 1.12.1.
+
+## The problem
+
+`<GhosttyTerminal>` sent a frame only when its socket's `readyState` was open, and otherwise dropped it without a word. Four
+failures followed. Each was reproduced in Chrome with 1.12.0 and the real session host (`scripts/check-sessions.mjs`):
+
+| What happened | What the program or the person got |
+|---|---|
+| `echo one && rm draft-old.txt`, with the connection down during `&& rm draft-` | `echo one old.txt` |
+| The same, with a connection that was dead but still looked open | `echo one old.txt` |
+| The server dropped one output frame of three | A screen without it, and no sign of that |
+| A reconnect before the server noticed the lost connection | Two viewers, and the smaller of their sizes |
+
+The first is the worst. Keys that vanish are annoying. Keys that vanish from the middle are another command.
+
+They have one cause: **the rules of the session lived in the socket.** A socket drops what it is given before it opens and
+after it dies, can look open long after the network is gone, and is a new object after every reconnect. The size had this
+bug first, which is why it rides the attach frame (ADR-027). That fixed one frame, not the class.
+
+## Decision
+
+The viewer is the thing that lasts. It has a name that stays the same across its connections, and it knows what it sent, what
+arrived and what is missing. `SessionViewer` (`src/protocol/viewer.ts`) is that model, with no socket, DOM or React in it. The
+React component gives it sockets.
+
+1. **Typing is one ordered stream, whole or not at all.** Keys and pastes are numbered and kept until the host confirms them.
+   The host writes each number once and in order. A reconnecting viewer learns how far the host got and sends the rest.
+2. **When it can't be whole, none of it goes, and the application is told.** That is when it waited more than 30 seconds, when
+   more than 1 Mi characters are waiting, or when the session is not the one it was typed for. Keys that follow within a
+   second belong to the same run and go with it, or the end of a command would arrive alone.
+3. **The mouse, focus and answers to the program belong to the moment.** They are dropped without a session to receive them. A
+   click sent late would land on another screen.
+4. **The session's frames are numbered.** A viewer that finds a number missing gives the connection up and attaches again.
+   There is one way to recover, the one a lost connection already uses.
+5. **A viewer's new connection replaces its old one** in the host, for the size, the output and the input.
+
+The fields are optional (`viewer`, `seq`, `position`, `inputApplied`), and a client that sends no `viewer` gets the frames it
+always got. With an older host, a viewer can't learn what arrived. It then treats what it sent as arrived and gives up what it
+typed since.
+
+## Why this way
+
+- **Sending late, rather than refusing input while disconnected.** Most drops last a moment, and people type through them. VS
+  Code's [`PersistentProtocol`](https://github.com/microsoft/vscode/blob/90db24b194c1/src/vs/base/parts/ipc/common/ipc.net.ts)
+  and Eternal Terminal's [`BackedWriter`](https://github.com/MisterTea/EternalTerminal/blob/7e61e2883bfc/src/base/BackedWriter.cpp)
+  number what they send, keep it and send it again. ttyd [drops it](https://github.com/tsl0922/ttyd/blob/9c87671ccae9/html/src/components/terminal/xterm/index.ts),
+  as we did.
+- **30 seconds, where those two wait for hours or have no limit.** A session here can have other people and agents in it. A `y`
+  from an old screen may answer another question. This is a judgment, not a measurement.
+- **A new connection on a gap, rather than a second attach on the same one.** Everything still queued on it is older than the
+  screen the new one gets.
+
+## How it is checked
+
+- `test/session-delivery.test.ts` has a case for each rule, and 300 random networks that delay, cut, go dead and drop output
+  between a viewer and the real host. After each: no hole inside a run, no repeat, a report for each loss and equal screens. A
+  run of 12,000 passed. Each rule was removed once to see a test fail.
+- `scripts/check-sessions.mjs` runs the four cases above in Chromium, in CI.
+
+## What it does not do
+
+- **It doesn't slow a program for a slow viewer, or skip ahead.** That is ADR-038's second gap, and still open.
+- **It can't see that the last frame before a pause was lost** until another one comes.
+- **It doesn't notice a dead connection sooner.** The browser and the server's own pings decide when it closes.
+- **`SessionViewer` is not exported.** A custom client follows the protocol's rule 6 itself. Exporting it is a new feature, and
+  waits for someone who needs it.
