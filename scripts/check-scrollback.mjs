@@ -117,8 +117,12 @@ try {
       for (let i = 0; i < n; i++) await new Promise(tick);
     };
     await write(Array.from({ length: 1000 }, (_, i) => `\x1b[32mtest ${i}\x1b[0m   pass\r\n`).join(""));
-    await frames(3);
-    sample();
+    // A new terminal measures and paints over a few frames, and over more of them on a busy machine.
+    for (let quiet = 0, waited = 0; quiet < 10; waited++) {
+      if (waited === 600) throw new Error("The terminal never went quiet");
+      await frames(1);
+      quiet = Object.values(sample()).some(Boolean) ? 0 : quiet + 1;
+    }
     await frames(60);
     const idleLive = sample();
     term.scrollLines(-100);
