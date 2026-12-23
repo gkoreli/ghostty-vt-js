@@ -105,7 +105,9 @@ async function open(client, name, { width = 800, beside } = {}) {
   const search = `?session=${key}&width=${width}`;
   const before = at.attaches;
   const page = await browser.newPage();
-  const settled = () => Bun.sleep(150);
+  // A slow page takes longer than any fixed time. It has done what it was given once it draws again.
+  const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const settled = async () => { await drawn(); await Bun.sleep(150); await drawn(); };
   const attached = async (count) => {
     for (const until = Date.now() + 8_000; at.attaches < count;) {
       if (Date.now() > until) throw new Error(`${search} attached ${at.attaches} times, not ${count}`);
@@ -119,7 +121,13 @@ async function open(client, name, { width = 800, beside } = {}) {
   return {
     at,
     proposal: () => page.evaluate(() => window.terminal.proposal),
-    host: at.host, network: at.network, typed: at.typed, page, settled, attached,
+    host: at.host, network: at.network, page, settled, attached,
+    /** What the program was sent, once that is as long as `text`, and anything that follows it. */
+    arrived: async (text) => {
+      for (const until = Date.now() + 8_000; at.typed().length < text.length && Date.now() < until;) await Bun.sleep(20);
+      await settled();
+      return at.typed();
+    },
     drop: () => { for (const ws of at.sockets) ws.terminate(); },
     errors: () => page.evaluate(() => window.log.errors.join("; ")),
     screen: () => page.evaluate(() => { const b = window.terminal.buffer.active; return Array.from({ length: window.terminal.rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) ?? "").join("\n").trimEnd(); }),
@@ -127,6 +135,7 @@ async function open(client, name, { width = 800, beside } = {}) {
   };
 }
 
+const line = "echo one && rm draft-old.txt\r";
 const checks = {
   async "keys typed while disconnected"(client) {
     const s = await open(client, "down");
@@ -139,8 +148,7 @@ const checks = {
     s.network.refuse = false;
     await s.attached(2);
     await s.page.keyboard.type("old.txt\r");
-    await s.settled();
-    return [s.typed() + await s.errors(), "echo one && rm draft-old.txt\r"];
+    return [await s.arrived(line) + await s.errors(), line];
   },
   async "keys typed into a dead connection that still looks open"(client) {
     const s = await open(client, "dead");
@@ -153,8 +161,7 @@ const checks = {
     s.drop();
     await s.attached(2);
     await s.page.keyboard.type("old.txt\r");
-    await s.settled();
-    return [s.typed() + await s.errors(), "echo one && rm draft-old.txt\r"];
+    return [await s.arrived(line) + await s.errors(), line];
   },
   async "output lost on the way"(client) {
     const s = await open(client, "lossy");
@@ -176,17 +183,17 @@ const checks = {
   async "a flood that the line can't carry"(client) {
     const s = await open(client, "slow");
     s.network.held = [];
-    const line = "all work and no play makes a dull terminal\r\n";
-    for (let n = 0; n < 200; n++) s.host.ingest(line.repeat(500));
+    const row = "all work and no play makes a dull terminal\r\n";
+    for (let n = 0; n < 200; n++) s.host.ingest(row.repeat(500));
     s.host.ingest("^C\r\n$ ");
-    // The line goes on, a frame at a time, with what the page asks and gets in between.
-    for (let frames = 0; frames < 400 && s.network.held.length > 0; frames++) {
-      s.network.held.shift()();
-      if (frames % 10 === 9) await Bun.sleep(5);
-      if (s.network.held.length === 0) await s.settled();
+    // The line goes on, a frame at a time, with what the page asks and gets in between, until the page is up to date.
+    const caughtUp = async () => s.network.held.length === 0 && await s.screen() === s.hostScreen();
+    for (let frames = 0, until = Date.now() + 20_000; Date.now() < until && !await caughtUp(); frames++) {
+      s.network.held.shift()?.();
+      if (frames % 10 === 9 || s.network.held.length === 0) await Bun.sleep(5);
     }
     s.network.held = null;
-    const printed = line.length * 100_000;
+    const printed = row.length * 100_000;
     const end = (screen) => `${screen.split("\n").length} rows, ${screen.split("\n").slice(-2).join(" ")}`;
     return [`${s.at.screens} screens, less than half sent: ${s.at.sent < printed / 2}, ${end(await s.screen())}`, `2 screens, less than half sent: true, ${end(s.hostScreen())}`];
   },
@@ -199,10 +206,10 @@ const checks = {
     await desk.page.keyboard.type("x".repeat(60));
     await desk.settled();
     sizes.push(size(desk.host.geometry));
-    const seen = await phone.page.evaluate(() => {
+    const seen = await phone.page.waitForFunction(() => {
       const { left, width } = window.terminal.cellClientRect(60, 0);
       return left >= 0 && left + width <= 260;
-    });
+    }, null, { timeout: 8_000 }).then(() => true, () => false);
     await phone.page.mouse.click(100, 100);
     await phone.settled();
     sizes.push(size(desk.host.geometry), size({ cols: await phone.page.evaluate(() => window.terminal.cols), rows: await phone.page.evaluate(() => window.terminal.rows) }));
@@ -219,6 +226,8 @@ const checks = {
       if (client === "react") window.render(options);
       else Object.assign(window.terminal.options, options);
     }, { client, options });
+    // The page proposes a size for the larger font, and has it once the host has decided.
+    await s.page.waitForFunction(() => window.terminal.cols < 60, null, { timeout: 8_000 }).catch(() => {});
     await s.settled();
     const { cols } = s.host.geometry;
     const now = await s.page.evaluate(() => ({ same: window.same === window.terminal, theme: window.terminal.options.theme.background, cols: window.terminal.cols }));
