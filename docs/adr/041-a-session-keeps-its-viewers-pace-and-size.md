@@ -1,6 +1,6 @@
 # ADR-041: A session fits the pace and the screen of whoever uses it
 
-**Status:** Accepted, 2026-12-23. Not released yet. Closes gap 2 and the size gap of
+**Status:** Accepted, 2026-12-23. Shipped in 1.14.0. Closes gap 2 and the size gap of
 [ADR-038](038-from-a-fast-engine-to-a-terminal-in-use.md).
 
 ## The problem

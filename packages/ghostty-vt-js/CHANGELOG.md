@@ -9,7 +9,27 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
-## [Unreleased]
+## [1.14.0] - 2026-12-23
+
+### Changed defaults
+
+Shared sessions behave differently after this update. Each row has the option that brings the old behavior back. All three
+are options of `TerminalSessionHost.create()`.
+
+| Now | Before | To get it back |
+|---|---|---|
+| A session has the size of the viewer in use: the one that typed, attached or changed its size last | With two or more viewers, the smallest size | `policy: "smallest"` |
+| A viewer that joins gets the last 1,000 rows of history | No history | `mirrorScrollback: 0` |
+| A viewer that is too slow skips to the current screen, and misses what was printed in between | It got everything, however late | `maxLagMs: Infinity` |
+
+Also check these:
+
+- **A `pty` that has `pause` and `resume`,** such as node-pty's passed as it is, now makes the program wait while every viewer
+  has enough to do. Pass an object without the two if you don't want that.
+- **Pages still on 1.13** keep working with a 1.14 host, and the other way around. Typing and output stay whole. But a 1.13
+  page smaller than the session's grid shows a part of it and doesn't follow the cursor. Update the pages first, or pass
+  `policy: "smallest"` until they are.
+- **`arbitrateGeometry` from `/protocol`** follows the same rule: `latest` is the last proposal, also with several.
 
 ### Added
 
@@ -20,6 +40,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   is more than 2 seconds or about 1 MB behind (`maxLagMs`), so its memory has a limit, and Ctrl+C at a flood shows its effect
   after 45 ms where it took over a second. A `pty` with `pause` and `resume` makes the program wait first, while every viewer
   has enough to do ([ADR-041](../../docs/adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
+- `ViewerConnection.applied(frame)` for clients built on `SessionViewer`: call it once the terminal has taken a frame, and that
+  viewer can skip ahead too. Without the call it gets all output, as before.
 - `policy` takes a function of the size proposals, in order of use, and `TerminalSessionHost.setSizePolicy` changes it later.
 - A terminal whose box is smaller than the session's grid follows the cursor.
 - The theme can change while a terminal runs: `terminal.options.theme`, `HeadlessTerminal.setTheme` and
@@ -31,10 +53,6 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Changed
 
-- `latest`, the default size policy, is the viewer in use: the one that typed, attached or changed its size last. With two
-  viewers it was the smaller size. Pass `policy: "smallest"` for that.
-- `mirrorScrollback` is 1,000 rows by default. It was 0, so a viewer that joined got no history.
-- A viewer that is too slow no longer gets all output. Pass `maxLagMs: Infinity` for that.
 - Drawing, reading and hidden tabs cost less ([ADR-040](../../docs/adr/040-pay-for-what-changed.md)). The WebGL2 renderer
   rebuilds the rows that changed, so six streaming panes keep the page's thread 5% busy, not 40%. `screen()` reads the rows
   that changed, and a line that says the same is the same object. A hidden tab keeps up with its output.

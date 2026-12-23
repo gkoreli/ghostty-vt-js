@@ -1,6 +1,6 @@
 # ADR-040: Measure the path, and pay for what changed
 
-**Status:** Accepted, 2026-12-23. Unreleased.
+**Status:** Accepted, 2026-12-23. Shipped in 1.14.0.
 
 ## The problem
 

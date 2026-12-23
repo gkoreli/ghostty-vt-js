@@ -1,6 +1,6 @@
 # ADR-042: How a terminal looks can change while it runs
 
-**Status:** Accepted, 2026-12-23. Not released yet. Closes "Appearance after `open()`" of
+**Status:** Accepted, 2026-12-23. Shipped in 1.14.0. Closes "Appearance after `open()`" of
 [ADR-038](038-from-a-fast-engine-to-a-terminal-in-use.md).
 
 ## The problem
