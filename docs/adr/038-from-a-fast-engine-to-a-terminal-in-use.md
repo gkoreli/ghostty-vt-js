@@ -3,6 +3,8 @@
 **Status:** Proposed, 2026-12-22. A starting record: it holds evidence, candidate gaps and open questions. **It decides
 nothing yet.** Each decision gets added here, or gets its own record, once it is made.
 
+**Continued** in [ADR-038.1](038.1-what-people-build-around-it.md), 2026-12-23: newer evidence and proposals.
+
 ## Intent
 
 An engine on a stand can be excellent and still take nobody anywhere. This record asks what stands between this

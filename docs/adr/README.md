@@ -23,6 +23,7 @@
 | [036](036-ligatures-by-joined-runs.md) | Accepted | Ligatures by joined runs, shaped by the browser |
 | [037](037-terminal-documents-and-xterm-migration.md) | Proposed | Give commands stable identities, expose explicit history and test a narrow xterm.js migration path |
 | [038](038-from-a-fast-engine-to-a-terminal-in-use.md) | Proposed | No decision yet: who uses the package, what they had to build around it, whole-path latency, viewers that fall behind and a first complete application |
+| [038.1](038.1-what-people-build-around-it.md) | Proposed | What users build around the package and what agent tools wait for, with proposals: a command's output and `until` first |
 | [039](039-nothing-goes-missing-unnoticed.md) | Accepted | Typing survives a reconnect whole or not at all, and a viewer notices lost output |
 | [040](040-pay-for-what-changed.md) | Accepted | Measure the path a person sees, and draw, read and send what changed |
 | [041](041-a-session-keeps-its-viewers-pace-and-size.md) | Accepted | A slow viewer skips to the current screen, the viewer in use has the size, and `/client` attaches a terminal without React |
