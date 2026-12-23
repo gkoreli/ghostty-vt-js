@@ -40,6 +40,40 @@ test.each([
   expect(all(target)).toEqual(all(source));
 });
 
+test("a replay goes on from the middle of any sequence, whatever is cut", () => {
+  for (const sequence of [
+    "\x1b[38;5;196mred", "\x1b[2;3Hx", "\x1b[?1049hx", "\x1b]2;a title\x07x", "\x1b]8;;https://ghostty.org\x1b\\link", "\x1b(0q",
+    "\x1bP$qm\x1b\\x", "\x1b_Ga=q,i=1;AAAA\x1b\\x", "\x1b7\x1b[1;1Hx",
+  ]) {
+    for (let cut = 1; cut < sequence.length; cut++) {
+      const source = make();
+      source.write(`$ ${sequence.slice(0, cut)}`);
+      const target = replayed(source);
+      for (const terminal of [source, target]) terminal.write(`${sequence.slice(cut)} after`);
+      expect(all(target), JSON.stringify([sequence, cut])).toEqual(all(source));
+    }
+  }
+});
+
+test("nor does the rest of a string too long to keep show up as text", () => {
+  for (const [start, end] of [["\x1b]1337;File=inline=1:", "\x07"], ["\x1b]52;c;", "\x1b\\"], ["\x1b_Gf=100;", "\x1b\\"], ["\x1bP1$r", "\x1b\\"]] as const) {
+    const source = make();
+    source.write(`$ ${start}${"QUFB".repeat(30_000)}`);
+    const target = replayed(source);
+    for (const terminal of [source, target]) terminal.write(`${"QUFB".repeat(100)}${end}after`);
+    expect(target.screen().lines[0]!.text, start).toBe("$ after");
+    expect(all(target)).toEqual(all(source));
+  }
+});
+
+test("half a character is left out, and the text goes on", () => {
+  const source = make();
+  const bytes = new TextEncoder().encode("a é");
+  source.write(bytes.subarray(0, 3));
+  expect(source.replay().endsWith("\ufffd")).toBe(false);
+  expect(replayed(source).screen().lines[0]!.text).toBe("a");
+});
+
 test("long lines stay whole, so the replay wraps with its terminal", () => {
   const source = make(10);
   source.write("a long line that was broken twice\r\nshort");

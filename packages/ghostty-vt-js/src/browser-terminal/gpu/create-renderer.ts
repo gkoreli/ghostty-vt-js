@@ -5,7 +5,8 @@ import {
 } from '../renderer.ts';
 import type { ITerminalRenderer } from '../renderer-interface.ts';
 import { GpuRenderer } from './adapter.ts';
-import { WEBGL2_CONTEXT_ATTRIBUTES } from './core/webgl2-renderer.ts';
+import { themeOpacity } from '../../domain/theme.ts';
+import { webgl2ContextAttributes } from './core/webgl2-renderer.ts';
 
 export interface TerminalRendererFactories {
   canvas(canvas: HTMLCanvasElement, options: RendererOptions): ITerminalRenderer;
@@ -36,7 +37,7 @@ export function createTerminalRenderer(
       // failed getContext leaves the canvas eligible for the 2D fallback;
       // once WebGL owns it, initialization defects must surface because the
       // same canvas can no longer vend a CanvasRenderingContext2D.
-      available = canvas.getContext('webgl2', WEBGL2_CONTEXT_ATTRIBUTES) !== null;
+      available = canvas.getContext('webgl2', webgl2ContextAttributes(themeOpacity(options.theme) < 1)) !== null;
     } catch (error) {
       console.warn('[ghostty-vt] WebGL2 renderer unavailable; falling back to CanvasRenderer.', error);
     }

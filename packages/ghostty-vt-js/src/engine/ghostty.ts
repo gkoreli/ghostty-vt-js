@@ -28,9 +28,11 @@
  * top of one or more C calls — those are explicitly marked `VT_NOTE`.
  */
 
+import type { ColorScheme } from "../domain/color.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
 import {
+  GhosttyColorScheme,
   GhosttyFocusEvent,
   GhosttyKeyEncoderOption,
   GhosttyTerminalData as TerminalData,
@@ -790,6 +792,17 @@ export class Terminal {
     const event = focused ? GhosttyFocusEvent.GAINED : GhosttyFocusEvent.LOST;
     // Three bytes; the header's own example uses an 8-byte buffer.
     return ptyString(readOutput(ex, "ghostty_focus_encode", (buf, len, written) => ex.ghostty_focus_encode(event, buf, len, written), 8));
+  }
+
+  /**
+   * What tells the program that the terminal is dark or light now, from `ghostty_color_scheme_report_encode`
+   * (`color_scheme.h`). Empty unless it asked to hear of changes (mode 2031): as with focus, the check is ours.
+   */
+  colorSchemeReport(scheme: ColorScheme): Uint8Array {
+    if (!this.getMode(VtModes.REPORT_COLOR_SCHEME)) return new Uint8Array();
+    const ex = this.ghostty.exports;
+    const value = scheme === "dark" ? GhosttyColorScheme.DARK : GhosttyColorScheme.LIGHT;
+    return readOutput(ex, "ghostty_color_scheme_report_encode", (buf, len, written) => ex.ghostty_color_scheme_report_encode(value, buf, len, written), 16);
   }
 
   // ─── Scrollback (gridRef-backed) ─────────────────────────────────────────────

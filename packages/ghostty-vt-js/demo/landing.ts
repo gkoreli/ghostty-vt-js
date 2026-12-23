@@ -1,7 +1,7 @@
 import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.ts";
 import { loadEngine } from "../src/headless/index.ts";
-import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
-import { applyServerFrame } from "../src/react/server-frame.ts";
+import { TerminalSessionHost } from "../src/server/index.ts";
+import { attachTerminal, type SessionTransport, type TerminalAttachment } from "../src/client/index.ts";
 import { snapshotFromWire } from "../src/protocol/index.ts";
 import trace from "./handoff.json" with { type: "json" };
 
@@ -12,7 +12,8 @@ const panel = byId("experiment");
 const replies: string[] = [];
 const messages = byId("messages") as HTMLDetailsElement;
 let host: TerminalSessionHost;
-let view: { terminal: Terminal; client: TerminalClient } | undefined;
+let view: { terminal: Terminal; attachment: TerminalAttachment } | undefined;
+let snapshotBytes = 0;
 
 function describe(stage: string, title: string, text: string, label: string) {
   panel.dataset.stage = stage;
@@ -23,7 +24,22 @@ function describe(stage: string, title: string, text: string, label: string) {
   action.disabled = false;
 }
 
-// A fresh Terminal for each connection. Use the same frame handler as the React adapter.
+/** The session is in this page, so its frames need no socket. */
+const inThisPage: SessionTransport = ({ open, frame }) => {
+  const client = {
+    send(sent: Parameters<typeof frame>[0]) {
+      if (sent.kind === "attached") {
+        if (sent.snapshot === undefined) throw Error("Expected a matching engine snapshot");
+        snapshotBytes = snapshotFromWire(sent.snapshot).byteLength;
+      }
+      frame(sent);
+    },
+  };
+  queueMicrotask(open);
+  return { send: (sent) => host.handle(client, sent), close: () => host.detach(client) };
+};
+
+// A fresh Terminal for each connection, attached as the React component attaches its own.
 async function attach() {
   mount.hidden = false;
   byId("exchange").hidden = true;
@@ -32,22 +48,10 @@ async function attach() {
     fontFamily: 'Menlo, "DejaVu Sans Mono", monospace', fontSize: 18,
     theme: { background: "#101621", foreground: "#e8edf7" },
   });
-  const ready = Promise.withResolvers<number>();
-  const client: TerminalClient = {
-    send(frame) {
-      if (frame.kind === "attached" && frame.snapshot === undefined) throw Error("Expected a matching engine snapshot");
-      applyServerFrame(frame, terminal, {
-        onAttach: () => {
-          if (frame.kind === "attached" && frame.snapshot) ready.resolve(snapshotFromWire(frame.snapshot).byteLength);
-        },
-      });
-    },
-  };
-  view = { terminal, client };
   terminal.open(mount);
-  host.handle(client, { kind: "attach", sessionId: host.sessionId, viewport: trace.grid,
-    engine: terminal.engineVersion, canDeferQueries: true, cellPixels: terminal.cellPixels() });
-  const size = await ready.promise;
+  const ready = Promise.withResolvers<void>();
+  view = { terminal, attachment: attachTerminal(terminal, { sessionId: host.sessionId, transport: inThisPage, onAttach: ready.resolve }) };
+  await ready.promise;
   if (!terminal.renderer) await new Promise<void>(resolve => {
     const painted = terminal.onRender(() => { painted.dispose(); resolve(); });
   });
@@ -56,12 +60,11 @@ async function attach() {
     terminal.buffer.active.getLine(i)?.translateToString(true) ?? "");
   byId("screen").textContent = rows.join("\n").trimEnd();
   byId("version").textContent = "libghostty-vt " + terminal.engineVersion;
-  return size;
 }
 
 function disconnect() {
   if (!view) return;
-  host.detach(view.client);
+  view.attachment.detach();
   view.terminal.dispose();
   view = undefined;
   mount.replaceChildren();
@@ -76,7 +79,7 @@ async function start() {
   host = await TerminalSessionHost.create({
     // Its own engine, as on a server: the page's terminals and the session share nothing but frames.
     engine: await loadEngine(new URL("./ghostty-vt.wasm", location.href)),
-    sessionId: "tests", initialGeometry: trace.grid, policy: "manual",
+    sessionId: "tests", initialGeometry: trace.grid, policy: "manual", mirrorScrollback: 0,
     pty: { write: data => replies.push(data), resize() {}, kill() {} },
   });
   host.ingest(trace.before);
@@ -109,9 +112,9 @@ async function advance() {
       break;
     }
     case "detached": {
-      const size = await attach();
+      await attach();
       if (!byId("screen").textContent?.includes("Complete")) throw Error("Missing restored result");
-      panel.dataset.snapshotBytes = String(size);
+      panel.dataset.snapshotBytes = String(snapshotBytes);
       describe("restored", "You’re back in the same session",
         "The new viewer restored the final screen from one snapshot. The tests ran only once.", "Start over");
       break;

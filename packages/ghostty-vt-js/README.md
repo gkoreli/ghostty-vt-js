@@ -62,6 +62,7 @@ This is a recording from September 2026, before version 1.9, and the GIF plays a
 - **Keyboard and mouse.** Ghostty encodes both by the program's modes, including the kitty keyboard protocol. Hold Shift to select text while a program has the mouse.
 - **Text.** Emoji and combined characters keep Ghostty's widths. Ligatures, input methods (IME) and Option as Meta on macOS work.
 - **Navigation.** Smooth wheel and trackpad scrolling, touch gestures, search and selection. With shell integration, jump between prompts.
+- **Looks.** Change the theme or font while it runs, let the page show through the background, and use web fonts without waiting for them. [How](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#change-how-it-looks-while-it-runs)
 - **Consent.** A program can't write to the clipboard, and a paste can't run commands by itself, unless your page allows it. The page can keep a strict `style-src 'self'` policy.
 
 [Browser quickstart](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#browser-quickstart) · [Canvas only](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#omit-webgl-when-canvas-2d-is-the-only-backend) · [Move a simple xterm.js embed](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#migrating-a-standalone-xtermjs-embed)
@@ -72,7 +73,8 @@ An agent starts a debugger. You open it in a browser, inspect the stack, hit **c
 
 - **Joining.** A viewer on the same engine version gets a Ghostty snapshot, which is complete even in the middle of an escape sequence. Any other viewer gets a replay: the screen, its history, modes and cursor as escape sequences. [What a replay leaves out](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#show-it-somewhere-else)
 - **Typing.** What people type arrives whole and once, across reconnects. If it can't, because the connection was gone for more than 30 seconds or the session ended, none of it is sent and your application is told.
-- **Size.** Every viewer proposes a size and the host decides, by rules like tmux's.
+- **Size.** The program has the size of the viewer in use. Type on your phone and it fits the phone; type at your desk and it fits the desk. Meanwhile the smaller screen follows the cursor. Other rules, or your own, are [one option](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#viewers-of-different-sizes).
+- **Slow connections.** A viewer that falls behind skips to the current screen, so a flood of output can't fill the server's memory and Ctrl+C shows its effect at once. Nobody waits for the slowest viewer. [How it works](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#viewers-that-are-too-slow)
 - **Watching.** Read-only viewers can't type or change the size.
 
 [Try the handoff](https://gkoreli.github.io/ghostty-vt-js/#sessions) · [Set up a host and React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#react-and-pty-sessions) · [Without React](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#without-react) · [Protocol](https://github.com/gkoreli/ghostty-vt-js/blob/main/packages/ghostty-vt-js/src/protocol/index.ts)
@@ -128,7 +130,7 @@ Checked on December 22, 2026.
 | Engine | Ghostty's signed libghostty-vt 1.1.0 | The same module since December 18, on `main` and in the `next` builds. Version 0.4.0, npm's `latest`, has a patched Ghostty build from December 2025 | Its own, in TypeScript |
 | Drawing | WebGL2, with Canvas 2D as a fallback | Canvas 2D | DOM, with WebGL2 as an addon |
 | Without a browser | `/headless`: data, events, replies, input, snapshots and replays | No documented entry point | `@xterm/headless`, and an addon that serializes the screen |
-| Shared sessions | A host, a React component, and `SessionViewer` for any other client | A demo server | An addon that connects a socket. The rest is yours |
+| Shared sessions | A host, a React component, and `attachTerminal` for any other page | A demo server | An addon that connects a socket. The rest is yours |
 | API | Its own, plus `/xterm` with xterm.js's common calls | xterm.js's: change the import | The original, with many addons |
 | Screen readers | No | No documented mode | Yes |
 
@@ -141,7 +143,7 @@ Checked on December 22, 2026.
 - **No screen-reader mode.** The browser terminal's text is drawn, not readable by assistive software.
 - **No inline images and no clipboard reads.** The images are missing from every WebAssembly build of Ghostty's engine.
 - **Touch is untested on real phones.** The gestures were built and checked in desktop Chromium.
-- **A slow viewer can show an old screen for a while.** The host doesn't slow the program down for it. If a server drops output on the way, the viewer notices at the next output and reconnects. To put it right at once, close the socket when a send fails.
+- **A viewer that is too slow misses output.** It skips to the current screen and the last 1,000 rows. What was printed in between is not in its history. [Two options](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#viewers-that-are-too-slow) send everything instead, or make the program wait.
 - **The headless terminal can't wait or search yet.** Waiting for text to appear, search and selection without a browser are [still open](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/adr/033-headless-terminal-primitives.md#amendment-2026-12-22-the-terminal-as-built).
 
 You need Node.js 22+ or Bun 1.4.2+ on a server, a browser with WebAssembly and Canvas on a page, and React 18+ for the React component. [Compatibility](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#scope-and-compatibility)

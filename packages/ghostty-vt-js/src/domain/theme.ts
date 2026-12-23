@@ -3,11 +3,15 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Shared by the session mirror and browser so the program sees the same colors as the viewer.
 
-import { colorSchemeOf, type ColorScheme, type RGB } from './color.ts';
+import { colorSchemeOf, parseCssColor, type ColorScheme, type RGB } from './color.ts';
 
-/** A terminal's colors, each a CSS hex or `rgb()` string. */
+/** A terminal's colors, each a CSS hex, `rgb()` or `rgba()` string. */
 export interface ITheme {
   foreground?: string;
+  /**
+   * With transparency (`#1e1e2ecc`, `rgba(255, 255, 255, 0)`) the page behind the terminal shows through. Give the
+   * color it has there: programs that ask for it are told that color, and whether it is dark or light.
+   */
   background?: string;
   cursor?: string;
   cursorAccent?: string;
@@ -65,8 +69,13 @@ export const DEFAULT_THEME: Required<ITheme> = {
   brightWhite: '#ffffff',
 };
 
+/** How much of the page a theme's background covers, 0 to 1. */
+export function themeOpacity(theme?: ITheme): number {
+  return parseCssColor(theme?.background)?.a ?? 1;
+}
+
 export function themeScheme(theme?: ITheme): ColorScheme {
-  return colorSchemeOf(parseColorToRgb(theme?.background) ?? parseColorToRgb(DEFAULT_THEME.background)!);
+  return colorSchemeOf(opaque(theme?.background) ?? opaque(DEFAULT_THEME.background)!);
 }
 
 /** The colors a theme gives a terminal: its defaults and all 256 palette entries. */
@@ -87,51 +96,17 @@ export function themeColors(overrides?: ITheme): ThemeColors {
     theme.brightBlue, theme.brightMagenta, theme.brightCyan, theme.brightWhite,
   ];
   return {
-    foreground: parseColorToRgb(theme.foreground),
-    background: parseColorToRgb(theme.background),
-    cursor: parseColorToRgb(theme.cursor),
-    palette: Array.from({ length: 256 }, (_, index) => parseColorToRgb(ansi[index]) ?? defaultIndexedColor(index)),
+    foreground: opaque(theme.foreground),
+    background: opaque(theme.background),
+    cursor: opaque(theme.cursor),
+    palette: Array.from({ length: 256 }, (_, index) => opaque(ansi[index]) ?? defaultIndexedColor(index)),
   };
 }
 
-/**
- * Parse a CSS color string to 0xRRGGBB format.
- * Returns 0 if the color is undefined or invalid.
- */
-function parseColorToHex(color?: string): number {
-  if (!color) return 0;
-
-  // Handle hex colors (#RGB, #RRGGBB)
-  if (color.startsWith('#')) {
-    let hex = color.slice(1);
-    if (hex.length === 3) {
-      hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
-    }
-    const value = Number.parseInt(hex, 16);
-    return Number.isNaN(value) ? 0 : value;
-  }
-
-  // Handle rgb(r, g, b) format
-  const match = color.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
-  if (match) {
-    const r = Number.parseInt(match[1], 10);
-    const g = Number.parseInt(match[2], 10);
-    const b = Number.parseInt(match[3], 10);
-    return (r << 16) | (g << 8) | b;
-  }
-
-  return 0;
-}
-
-/**
- * Parse a CSS color string to `{r, g, b}` (0–255 channels). Returns `null` for
- * invalid input so callers can skip the corresponding setter.
- */
-function parseColorToRgb(color?: string): RGB | null {
-  if (!color) return null;
-  const hex = parseColorToHex(color);
-  if (hex === 0 && !color.match(/^#0{3,6}$|^rgb\(0,\s*0,\s*0\)$/)) return null;
-  return { r: (hex >> 16) & 0xff, g: (hex >> 8) & 0xff, b: hex & 0xff };
+/** What the engine draws and reports with. It has no transparency: that is between the renderer and the page. */
+function opaque(color: string | undefined): RGB | null {
+  const parsed = parseCssColor(color);
+  return parsed && { r: parsed.r, g: parsed.g, b: parsed.b };
 }
 
 /**

@@ -68,6 +68,8 @@ export class GpuFrame {
 
   defaultForeground = packRgba(212, 212, 212);
   defaultBackground = packRgba(0, 0, 0);
+  /** How much of the page the default background covers, 0 to 1. Every other color covers it all. */
+  backgroundOpacity = 1;
   cursorColor = packRgba(255, 255, 255);
   cursor: GpuCursor = { x: 0, y: 0, visible: false };
   /** The selection with its rows counted from the frame's first row (ADR-031). */

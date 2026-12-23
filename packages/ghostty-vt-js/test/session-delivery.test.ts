@@ -1,93 +1,11 @@
 // The protocol's rule 6: nothing goes missing between a viewer and a session unnoticed, whatever the network does.
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { loadEngine, type Engine, type HeadlessTerminal } from "../src/headless/index.ts";
-import {
-  SessionViewer, type TerminalClientFrame, type TerminalGrid, type TerminalServerFrame, type ViewerConnection,
-} from "../src/protocol/index.ts";
+import { SessionViewer, type TerminalClientFrame, type TerminalServerFrame, type ViewerConnection } from "../src/protocol/index.ts";
 import { TYPING_EXPIRES_MS, TYPING_KEPT_MOST, TYPING_RUN_MS } from "../src/protocol/typed-input.ts";
-import { applyServerFrame } from "../src/react/server-frame.ts";
-import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
-
-const GRID: TerminalGrid = { cols: 40, rows: 8 };
-const CELL = { width: 8, height: 16 };
-
-let engine: Engine;
-beforeAll(async () => { engine = await loadEngine(); });
-
-/** A program that repeats its input on the screen when `echo` is on, and notes what it got. */
-async function program(echo = true) {
-  const got: string[] = [];
-  const at = { got, echo, host: undefined! as TerminalSessionHost };
-  at.host = await TerminalSessionHost.create({
-    sessionId: "s", engine, initialGeometry: GRID,
-    pty: { write: (data) => { got.push(data); if (at.echo) at.host.ingest(data); }, resize() {}, kill() {} },
-  });
-  return at;
-}
-
-/** One connection: two lines of frames, delivered when the test says so. */
-class Connection {
-  readonly up: string[] = [];
-  readonly down: string[] = [];
-  /** Takes frames and delivers none, and neither end knows. */
-  dead = false;
-  readonly client: TerminalClient = { send: (frame) => { if (!this.dead) this.down.push(JSON.stringify(frame)); } };
-}
-
-/** A page: a viewer and the terminal it keeps up to date. */
-class Page {
-  connection: Connection | null = null;
-  attachment: ViewerConnection | null = null;
-  lost = 0;
-  clock = 0;
-  readonly screen: HeadlessTerminal = engine.createTerminal({ columns: GRID.cols, rows: GRID.rows, scrollback: 0 });
-  readonly viewer = new SessionViewer({
-    sessionId: "s",
-    onTypingLost: () => { this.lost += 1; },
-    now: () => this.clock,
-  });
-  host: TerminalSessionHost;
-
-  constructor(host: TerminalSessionHost) { this.host = host; }
-
-  connect(viewport = GRID): void {
-    const connection = this.connection = new Connection();
-    this.attachment = this.viewer.connect((frame) => { if (!connection.dead) connection.up.push(JSON.stringify(frame)); });
-    this.attachment.attach({ viewport, cellPixels: CELL, canDeferQueries: true });
-  }
-  cut(): void {
-    this.connection = null;
-    this.attachment?.detach();
-  }
-  type(data: string): void { this.viewer.input(data, "keyboard"); }
-  up(): void {
-    const frame = this.connection?.up.shift();
-    if (frame) this.host.handle(this.connection!.client, JSON.parse(frame) as TerminalClientFrame);
-  }
-  /** False when the page gave the connection up. */
-  down(): boolean {
-    const text = this.connection?.down.shift();
-    if (!text) return true;
-    const frame = JSON.parse(text) as TerminalServerFrame;
-    if (!this.attachment!.receive(frame)) {
-      this.connection = null;
-      return false;
-    }
-    applyServerFrame(frame, {
-      applyGeometry: ({ cols, rows }) => this.screen.resize(cols, rows, CELL),
-      write: (data) => this.screen.write(data),
-      showAttachment: (data) => this.screen.write(data as string),
-    }, {});
-    return true;
-  }
-  settle(): void {
-    for (let i = 0; i < 10_000 && this.connection && this.connection.up.length + this.connection.down.length > 0; i++) {
-      this.up();
-      this.down();
-    }
-  }
-}
+import { CONFIRM_EVERY } from "../src/server/delivery.ts";
+import type { TerminalClient } from "../src/server/index.ts";
+import { CELL, GRID, Page, program, random } from "./session-network.ts";
 
 async function attached(echo?: boolean) {
   const at = await program(echo);
@@ -255,13 +173,29 @@ test("a missing frame is noticed at the next one, and a new connection shows the
   expect(page.screen.format()).toBe("one\ntwo\nthree");
 });
 
-test("output on a new connection before its attach is answered is not taken for a gap", async () => {
+test("a lost answer to the attach is noticed at the next output", async () => {
   const { page, host } = await attached();
-  host.ingest("one");
-  page.settle();
+  host.ingest("one\r\n");
   page.cut();
   page.connect();
-  expect(page.attachment!.receive({ kind: "output", data: "two", position: 9 })).toBe(true);
+  page.up();
+  page.connection!.down.shift();
+  host.ingest("two\r\n");
+  expect(page.down()).toBe(false);
+  page.connect();
+  page.settle();
+  expect(page.screen.format()).toBe("one\ntwo");
+});
+
+test("attaching again on the same connection goes on from where it was", async () => {
+  const { page, host } = await attached();
+  page.attachment!.attach({ viewport: GRID, canDeferQueries: true });
+  host.ingest("one\r\n");
+  page.settle();
+  host.ingest("two\r\n");
+  page.settle();
+  expect(page.screens).toBe(2);
+  expect(page.screen.screen()).toEqual(host["mirror"].screen());
 });
 
 test("a client that sends no name gets the frames it always got, and an older host gets the input it always got", async () => {
@@ -350,67 +284,69 @@ test("a watcher says so when it attaches, and then sends nothing, and loses noth
   expect(lost).toBe(0);
 });
 
-/** Mulberry32: the same faults on every run. */
-function random(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+/** What a network and a program do to one viewer in `steps` turns. `busy` is output that keeps the viewer busy. */
+async function ordeal(seed: number, steps: number, busy = ""): Promise<Page> {
+  const next = random(seed);
+  const chance = (p: number) => next() < p;
+  const at = await program(chance(0.7));
+  const page = new Page(at.host);
+  const clock = spyOn(performance, "now").mockImplementation(() => page.clock);
+  const typedAt: number[] = [];
+  for (let step = 0; step < steps; step++) {
+    page.clock += Math.floor(next() * (chance(0.03) ? 40_000 : chance(0.2) ? 1_500 : 150));
+    if (chance(0.35)) {
+      page.type(`${typedAt.length},`);
+      typedAt.push(page.clock);
+    }
+    if (chance(busy ? 0.7 : 0.2)) at.host.ingest(`${busy}out ${step}\r\n`);
+    if (!page.connection) {
+      if (chance(0.3)) page.connect({ cols: 20 + Math.floor(next() * 40), rows: 8 });
+      continue;
+    }
+    if (chance(busy ? 0.01 : 0.04)) page.connection.dead = true;
+    if (chance(busy ? 0.02 : 0.06)) page.cut();
+    if (chance(busy ? 0.02 : 0.05)) page.connection?.down.splice(Math.floor(next() * page.connection.down.length), 1);
+    for (let i = Math.floor(next() * 4); i > 0; i--) page.up();
+    for (let i = Math.floor(next() * (busy ? 2 : 4)); i > 0; i--) page.down();
+  }
+  // The network recovers. Half the time the connection it left is still good, and what it lost shows at the next frame.
+  if (page.connection?.dead || chance(0.5)) page.cut();
+  const recover = () => {
+    page.settle();
+    if (page.connection) return;
+    page.connect();
+    page.settle();
   };
+  recover();
+  at.host.ingest("end");
+  recover();
+  clock.mockRestore();
+
+  const got = at.got.join("").split(",").slice(0, -1).map(Number);
+  let before = -1;
+  let holes = 0;
+  for (const token of [...got, typedAt.length]) {
+    expect(token).toBeGreaterThan(before);
+    if (token !== before + 1) {
+      holes += 1;
+      // What follows a loss is a new run, not the tail of the lost one.
+      if (token < typedAt.length) expect(typedAt[token]! - typedAt[token - 1]!).toBeGreaterThanOrEqual(TYPING_RUN_MS);
+    }
+    before = token;
+  }
+  expect(page.lost).toBeGreaterThanOrEqual(holes);
+  expect(page.screen.screen()).toEqual(at.host["mirror"].screen());
+  page.screen.dispose();
+  at.host.dispose();
+  return page;
 }
 
 test("on a network that delays, cuts, goes dead and drops output: no hole, no repeat, and the right screen", async () => {
-  for (let seed = 1; seed <= 300; seed++) {
-    const next = random(seed);
-    const chance = (p: number) => next() < p;
-    const at = await program(chance(0.7));
-    const page = new Page(at.host);
-    const typedAt: number[] = [];
-    for (let step = 0; step < 150; step++) {
-      page.clock += Math.floor(next() * (chance(0.03) ? 40_000 : chance(0.2) ? 1_500 : 150));
-      if (chance(0.35)) {
-        page.type(`${typedAt.length},`);
-        typedAt.push(page.clock);
-      }
-      if (chance(0.2)) at.host.ingest(`out ${step}\r\n`);
-      if (!page.connection) {
-        if (chance(0.3)) page.connect({ cols: 20 + Math.floor(next() * 40), rows: 8 });
-        continue;
-      }
-      if (chance(0.04)) page.connection.dead = true;
-      if (chance(0.06)) page.cut();
-      if (chance(0.05)) page.connection?.down.splice(Math.floor(next() * page.connection.down.length), 1);
-      for (let i = Math.floor(next() * 4); i > 0; i--) page.up();
-      for (let i = Math.floor(next() * 4); i > 0; i--) page.down();
-    }
-    // The network recovers. Half the time the connection it left is still good, and what it lost shows at the next frame.
-    if (page.connection?.dead || chance(0.5)) page.cut();
-    const recover = () => {
-      page.settle();
-      if (page.connection) return;
-      page.connect();
-      page.settle();
-    };
-    recover();
-    at.host.ingest("end");
-    recover();
+  for (let seed = 1; seed <= 300; seed++) await ordeal(seed, 150);
+}, 30_000);
 
-    const got = at.got.join("").split(",").slice(0, -1).map(Number);
-    let before = -1;
-    let holes = 0;
-    for (const token of [...got, typedAt.length]) {
-      expect(token).toBeGreaterThan(before);
-      if (token !== before + 1) {
-        holes += 1;
-        // What follows a loss is a new run, not the tail of the lost one.
-        if (token < typedAt.length) expect(typedAt[token]! - typedAt[token - 1]!).toBeGreaterThanOrEqual(TYPING_RUN_MS);
-      }
-      before = token;
-    }
-    expect(page.lost).toBeGreaterThanOrEqual(holes);
-    expect(page.screen.screen()).toEqual(at.host["mirror"].screen());
-    page.screen.dispose();
-    at.host.dispose();
-  }
-});
+test("and the same when the program prints more than the viewer can take, so that it skips ahead", async () => {
+  let skips = 0;
+  for (let seed = 1; seed <= 40; seed++) skips += (await ordeal(seed, 60, "\x1b[m".repeat(CONFIRM_EVERY / 4))).skips;
+  expect(skips).toBeGreaterThan(15);
+}, 30_000);

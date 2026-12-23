@@ -1,16 +1,12 @@
 /**
- * A session socket's close, whether `<GhosttyTerminal>` opens the socket again after it, and how long it waits.
+ * Whether a lost connection is made again, and how long that waits.
  */
 
-/** A session socket's close, as the browser reports it: its code and reason (RFC 6455 §7.1.5, §7.1.6). */
-export interface TerminalSocketClose {
-  readonly code: number;
-  readonly reason: string;
-}
+import type { TerminalSocketClose } from './transport.ts';
 
 /**
- * Whether the component opens the socket again after `close`: reconnecting is on (`reconnectDelayMs` unset or above
- * 0), and `shouldReconnect`, if given, does not refuse it. Without `shouldReconnect` it reconnects after every close.
+ * Whether to connect again after `close`: reconnecting is on (`reconnectDelayMs` unset or above
+ * 0), and `shouldReconnect`, if given, does not refuse it. Without `shouldReconnect` every close is followed by a new connection.
  */
 export function reconnectsAfter(
   close: TerminalSocketClose,

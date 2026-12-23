@@ -28,6 +28,7 @@ test("each layer imports only itself and the layers under it", () => {
     headless: ["domain", "wasm", "engine"],
     "terminal-screen-emulator": ["domain", "wasm", "engine", "headless"],
     protocol: [],
+    client: ["protocol"],
     server: ["domain", "wasm", "engine", "headless", "protocol"],
   };
   const upward = Object.entries(under).flatMap(([layer, allowed]) =>
@@ -62,4 +63,10 @@ test("a bundle of the session viewer has the protocol and nothing else", async (
   expect(inputs).toContain("protocol/viewer.ts");
   expect(inputs.filter((path) => !/^(?:protocol|bundle-entry)\b/.test(path))).toEqual([]);
   expect(code).not.toMatch(/\bdocument\b|\bwindow\b|WebSocket/);
+});
+
+test("a bundle of the session client has the protocol and no terminal", async () => {
+  const { inputs } = await bundle(`import { attachTerminal } from "./client/index.ts"; console.log(attachTerminal);`);
+  expect(inputs).toContain("client/index.ts");
+  expect(inputs.filter((path) => !/^(?:client|protocol|bundle-entry)\b/.test(path))).toEqual([]);
 });

@@ -1,0 +1,285 @@
+{
+  "note": "Five pairs in turns, `bun scripts/bench-path.mjs --only flood`, on an idle machine.",
+  "runs": [
+    {
+      "version": "before (8ff7b16)",
+      "measuredAt": "2026-12-23T04:36:52.369Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.26,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 109.91,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.12,
+          "ctrlCToStoppedMs": 1168.5,
+          "skips": 0
+        }
+      }
+    },
+    {
+      "version": "after",
+      "measuredAt": "2026-12-23T04:36:55.402Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 59.92,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 44.49,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.12,
+          "ctrlCToStoppedMs": 43.5,
+          "skips": 47
+        }
+      }
+    },
+    {
+      "version": "before (8ff7b16)",
+      "measuredAt": "2026-12-23T04:36:59.273Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.2,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 108.88,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.06,
+          "ctrlCToStoppedMs": 1171.5,
+          "skips": 0
+        }
+      }
+    },
+    {
+      "version": "after",
+      "measuredAt": "2026-12-23T04:37:02.385Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.1,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 44.86,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.12,
+          "ctrlCToStoppedMs": 42.2,
+          "skips": 47
+        }
+      }
+    },
+    {
+      "version": "before (8ff7b16)",
+      "measuredAt": "2026-12-23T04:37:06.718Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.23,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 104.9,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.12,
+          "ctrlCToStoppedMs": 1635.4,
+          "skips": 0
+        }
+      }
+    },
+    {
+      "version": "after",
+      "measuredAt": "2026-12-23T04:37:09.720Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.16,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 44.4,
+          "mostWaitingMiB": 0.18,
+          "waitingAtCtrlCMiB": 0,
+          "ctrlCToStoppedMs": 60.9,
+          "skips": 46
+        }
+      }
+    },
+    {
+      "version": "before (8ff7b16)",
+      "measuredAt": "2026-12-23T04:37:13.357Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.04,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 108.72,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.12,
+          "ctrlCToStoppedMs": 930,
+          "skips": 0
+        }
+      }
+    },
+    {
+      "version": "after",
+      "measuredAt": "2026-12-23T04:37:16.417Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 59.81,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 43.3,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.12,
+          "ctrlCToStoppedMs": 45.4,
+          "skips": 46
+        }
+      }
+    },
+    {
+      "version": "before (8ff7b16)",
+      "measuredAt": "2026-12-23T04:37:20.508Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.01,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 109.87,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.12,
+          "ctrlCToStoppedMs": 1414.7,
+          "skips": 0
+        }
+      }
+    },
+    {
+      "version": "after",
+      "measuredAt": "2026-12-23T04:37:23.532Z",
+      "machine": {
+        "platform": "darwin/arm64",
+        "cpu": "Apple M5",
+        "cores": 10
+      },
+      "browser": "Chromium 159.0.8154.113",
+      "bun": "1.4.5",
+      "renderer": "gpu",
+      "grid": {
+        "cols": 160,
+        "rows": 48
+      },
+      "results": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)",
+        "flood": {
+          "fps": 60.04,
+          "worstFrameMs": 16.8,
+          "parsedMiBPerSecond": 43.6,
+          "mostWaitingMiB": 0.12,
+          "waitingAtCtrlCMiB": 0.06,
+          "ctrlCToStoppedMs": 45.7,
+          "skips": 46
+        }
+      }
+    }
+  ]
+}

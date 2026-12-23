@@ -41,6 +41,8 @@ A key press mostly waits for the next frame of a 60 Hz display, so less work doe
 
 Run `bun scripts/bench-path.mjs` from the repository root. A real session host and a page talk over a WebSocket on one machine. The program answers at once, so the time is ours: encoding the key, the host, the socket, the write queue, the wait for a frame and the draw call. It leaves out the network, a real program, GPU completion and the display. Each streaming pane redraws a coding agent's last rows as a synchronized update. The machine was compiling something else during these runs, which is why the versions took turns.
 
+**Ctrl+C at a flood** took 1,172 ms (930 to 1,635) to show its effect before the session host skipped ahead for a slow viewer, and 45 ms (42 to 61) after ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)). The program printed faster than the page could parse, for two seconds. Median and range of five pairs of runs in turns, on an idle machine. [Raw results](benchmarks/flood.json)
+
 A hidden tab was measured apart, because automation keeps a page looking visible. A Chrome tab behind another was given 44.7 MiB. In 1.13.0 it had parsed 6 to 12 MiB when we stopped it after 10 seconds, in five runs. Now it finished in 0.9 to 4 seconds in six of seven runs. In the seventh, on an overloaded machine, it had parsed 16.5 MiB after 10 seconds.
 
 ### Reading the screen from a program
@@ -108,11 +110,11 @@ The last run of every corpus in each round must agree on the full grapheme in ev
 | Attach by Ghostty snapshot | 0.60 ms | 0.88 ms | 57,331 bytes |
 | Attach by VT replay | 0.40 ms | 0.66 ms | 10,022 bytes |
 
-Replay was smaller and faster on this screen. The snapshot also carried unfinished parser input. When we split a cursor move across the join, only the snapshot placed the next text in the same cells as the uninterrupted terminal. Applications retaining scrollback should measure their own payloads.
+Replay was smaller and faster on this screen. When we split a cursor move across the join, only the snapshot placed the next text in the same cells as the uninterrupted terminal. A replay has carried unfinished input too since this measurement. Applications retaining scrollback should measure their own payloads.
 
 Run `bun scripts/bench-session.ts` in the same directory. A running 200×50 host with no scrollback ingests 128 strings of 64 styled log lines each, including CJK, combining marks and emoji. One attached client counts output frames. Both clients delegate query replies to the host and report 8×16 pixel cells. A second client then attaches by same-version snapshot or by VT replay, alternating order. The timer for each attach includes host serialization, UTF-8 JSON encoding and decoding in memory, and reconstruction in a fresh terminal on an already loaded engine. Frame sizes count the entire uncompressed JSON message. The [session results](benchmarks/session.json) report median and nearest-rank p95 over 21 runs after three warm-ups. These timings exclude PTY, network and rendering costs.
 
-Both paths must reproduce the uninterrupted terminal's styled screen before and after the next write. A separate untimed check interrupts a cursor movement between writes. Only a snapshot promises to carry that unfinished sequence. Run either script with `--smoke` for a short correctness check that leaves the saved results alone.
+Both paths must reproduce the uninterrupted terminal's styled screen before and after the next write. A separate untimed check interrupts a cursor movement between writes. Run either script with `--smoke` for a short correctness check that leaves the saved results alone.
 
 ### Size and start-up
 

@@ -18,7 +18,7 @@ export async function headlessTerminal(options: ITerminalOptions = {}): Promise<
   // Supply the parts of open() that need a page. As in open(), paint the initial blank screen.
   Object.assign(terminal, {
     isOpen: true, renderer,
-    geometry: { metrics: { width: 8, height: 16 }, devicePixelRatio: 1, applyDecision() {} },
+    geometry: { metrics: { width: 8, height: 16 }, devicePixelRatio: 1, applyDecision() {}, panFor: () => ({ x: 0, y: 0 }) },
     requestRender() {},
   });
   terminal["core"] = terminal["createCore"]();

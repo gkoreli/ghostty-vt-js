@@ -1,5 +1,6 @@
-// What a person types and what a program prints survive a bad connection. Drives <GhosttyTerminal>, and the guide's client
-// without React, in Chromium against a real session host whose sockets fail on purpose. Run from the root with bun scripts/check-sessions.mjs.
+// What a person types and what a program prints survive a bad connection, a slow one does not hold up the session, and a
+// session fits whoever uses it. Drives <GhosttyTerminal>, and the guide's client without React, in Chromium against a real
+// session host whose sockets fail on purpose. Run from the root with bun scripts/check-sessions.mjs.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -13,7 +14,7 @@ const guide = await readFile("docs/getting-started.md", "utf8");
 const [, client] = guide.slice(guide.indexOf("### Without React")).match(/```ts\n([^]*?)```/);
 const plain = [
   ['"@gkoreli/ghostty-vt-js"', '"../src/browser-terminal/index.ts"'],
-  ['"@gkoreli/ghostty-vt-js/protocol"', '"../src/protocol/index.ts"'],
+  ['"@gkoreli/ghostty-vt-js/client"', '"../src/client/index.ts"'],
   ['"/ws"', '"/ws" + location.search'],
 ].reduce((code, [from, to]) => {
   assert.equal(code.split(from).length, 2, `The guide's client has ${from} once`);
@@ -33,10 +34,12 @@ try {
     import { createRoot } from "react-dom/client";
     import { GhosttyTerminal } from "../src/react/index.tsx";
     const log = (window as any).log = { errors: [] as string[] };
-    createRoot(document.getElementById("terminal")!).render(
-      <GhosttyTerminal url={"/ws" + location.search} sessionId="s" style={{ width: 800, height: 400 }}
+    const root = createRoot(document.getElementById("terminal")!);
+    const render = (window as any).render = (options?: object) => root.render(
+      <GhosttyTerminal url={"/ws" + location.search} sessionId="s" style={{ width: "100%", height: "100%" }} options={options}
         onTerminal={(terminal) => { (window as any).terminal = terminal; }}
         onError={(message) => { log.errors.push(message); }} />);
+    render();
   `);
   for (const name of ["react.tsx", "plain.ts"]) {
     const built = await Bun.build({ entrypoints: [join(work, name)], target: "browser", define: { "process.env.NODE_ENV": '"production"' } });
@@ -50,22 +53,22 @@ try {
 /** A session whose program repeats what it is sent, and a network this script can break. */
 async function session() {
   const typed = [];
-  const network = { refuse: false, deaf: false, mute: false };
+  const network = { refuse: false, deaf: false, mute: false, held: null };
   let host;
   const pty = { write: (data) => { typed.push(data); host.ingest(data.replaceAll("\r", "\r\n")); }, resize() {}, kill() {} };
   host = await TerminalSessionHost.create({ sessionId: "s", pty, initialGeometry: { cols: 80, rows: 24 } });
-  return { host, network, typed: () => typed.join(""), sockets: new Set(), attaches: 0 };
+  return { host, network, typed: () => typed.join(""), sockets: new Set(), attaches: 0, sent: 0, screens: 0 };
 }
 const sessions = new Map();
 const server = Bun.serve({
   hostname: "127.0.0.1", port: 0,
   routes: {
-    "/:client": ({ params }) => new Response(`<!doctype html><body style="margin:0"><div id="terminal" style="width:800px;height:400px"></div><script type="module" src="/js/${params.client}"></script>`, { headers: { "Content-Type": "text/html" } }),
+    "/:client": ({ params, url }) => new Response(`<!doctype html><body style="margin:0"><div id="terminal" style="width:${new URL(url).searchParams.get("width") ?? 800}px;height:400px"></div><script type="module" src="/js/${params.client}"></script>`, { headers: { "Content-Type": "text/html" } }),
     "/js/:client": ({ params }) => new Response(scripts[params.client], { headers: { "Content-Type": "text/javascript" } }),
     "/ghostty-vt.wasm": () => new Response(Bun.file(join(pkg, "wasm/ghostty-vt.wasm"))),
     "/favicon.ico": () => new Response(null, { status: 204 }),
     "/ws": (request, server) => {
-      const at = sessions.get(new URL(request.url).search);
+      const at = sessions.get(new URL(request.url).searchParams.get("session"));
       if (at.network.refuse) return new Response("down", { status: 503 });
       return server.upgrade(request, { data: at }) ? undefined : new Response("no", { status: 400 });
     },
@@ -73,7 +76,12 @@ const server = Bun.serve({
   websocket: {
     open(ws) {
       const { network, sockets } = ws.data;
-      ws.client = { send: (frame) => { if (!network.mute) ws.send(JSON.stringify(frame)); } };
+      const send = (frame) => {
+        if (frame.kind === "attached") ws.data.screens += 1;
+        if (frame.kind === "output") ws.data.sent += frame.data.length;
+        ws.send(JSON.stringify(frame));
+      };
+      ws.client = { send: (frame) => { if (network.held) network.held.push(() => send(frame)); else if (!network.mute) send(frame); } };
       sockets.add(ws);
     },
     // A deaf network takes what the page sends and delivers it nowhere, as a dead Wi-Fi link does.
@@ -89,10 +97,13 @@ const server = Bun.serve({
 });
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
-async function open(client, name) {
-  const at = await session();
-  const search = `?${client}-${name}`;
-  sessions.set(search, at);
+/** A page of `width` pixels with a terminal on a session: a new one, or the one of another page. */
+async function open(client, name, { width = 800, beside } = {}) {
+  const at = beside?.at ?? await session();
+  const key = `${client}-${name}`;
+  sessions.set(key, at);
+  const search = `?session=${key}&width=${width}`;
+  const before = at.attaches;
   const page = await browser.newPage();
   const settled = () => Bun.sleep(150);
   const attached = async (count) => {
@@ -103,9 +114,11 @@ async function open(client, name) {
     await settled();
   };
   await page.goto(`${server.url.href}${client}${search}`);
-  await attached(1);
+  await attached(before + 1);
   await page.locator("textarea").first().focus();
   return {
+    at,
+    proposal: () => page.evaluate(() => window.terminal.proposal),
     host: at.host, network: at.network, typed: at.typed, page, settled, attached,
     drop: () => { for (const ws of at.sockets) ws.terminate(); },
     errors: () => page.evaluate(() => window.log.errors.join("; ")),
@@ -159,6 +172,57 @@ const checks = {
     await s.attached(2);
     const count = s.host.clientCount;
     return [`${count} client`, "1 client"];
+  },
+  async "a flood that the line can't carry"(client) {
+    const s = await open(client, "slow");
+    s.network.held = [];
+    const line = "all work and no play makes a dull terminal\r\n";
+    for (let n = 0; n < 200; n++) s.host.ingest(line.repeat(500));
+    s.host.ingest("^C\r\n$ ");
+    // The line goes on, a frame at a time, with what the page asks and gets in between.
+    for (let frames = 0; frames < 400 && s.network.held.length > 0; frames++) {
+      s.network.held.shift()();
+      if (frames % 10 === 9) await Bun.sleep(5);
+      if (s.network.held.length === 0) await s.settled();
+    }
+    s.network.held = null;
+    const printed = line.length * 100_000;
+    const end = (screen) => `${screen.split("\n").length} rows, ${screen.split("\n").slice(-2).join(" ")}`;
+    return [`${s.at.screens} screens, less than half sent: ${s.at.sent < printed / 2}, ${end(await s.screen())}`, `2 screens, less than half sent: true, ${end(s.hostScreen())}`];
+  },
+  async "a desk and a phone on one session"(client) {
+    const desk = await open(client, "desk");
+    const phone = await open(client, "phone", { width: 260, beside: desk });
+    const size = ({ cols, rows }) => `${cols}x${rows}`;
+    const sizes = [size(desk.host.geometry)];
+    // Whoever types has the size. The phone then sees the desk's grid, as far as its box goes.
+    await desk.page.keyboard.type("x".repeat(60));
+    await desk.settled();
+    sizes.push(size(desk.host.geometry));
+    const seen = await phone.page.evaluate(() => {
+      const { left, width } = window.terminal.cellClientRect(60, 0);
+      return left >= 0 && left + width <= 260;
+    });
+    await phone.page.mouse.click(100, 100);
+    await phone.settled();
+    sizes.push(size(desk.host.geometry), size({ cols: await phone.page.evaluate(() => window.terminal.cols), rows: await phone.page.evaluate(() => window.terminal.rows) }));
+    const [large, small] = [size(await desk.proposal()), size(await phone.proposal())];
+    return [`${sizes.join(" ")}, cursor in view: ${seen}`, `${small} ${large} ${small} ${small}, cursor in view: true`];
+  },
+  async "options that change while it is attached"(client) {
+    const s = await open(client, "options");
+    await s.page.keyboard.type("still here");
+    await s.settled();
+    const options = { fontSize: 30, theme: { background: "#102030" } };
+    await s.page.evaluate(({ client, options }) => {
+      window.same = window.terminal;
+      if (client === "react") window.render(options);
+      else Object.assign(window.terminal.options, options);
+    }, { client, options });
+    await s.settled();
+    const { cols } = s.host.geometry;
+    const now = await s.page.evaluate(() => ({ same: window.same === window.terminal, theme: window.terminal.options.theme.background, cols: window.terminal.cols }));
+    return [JSON.stringify([now, s.at.attaches, await s.screen(), cols < 60]), JSON.stringify([{ same: true, theme: "#102030", cols }, 1, "still here", true])];
   },
 };
 

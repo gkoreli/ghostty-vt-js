@@ -10,6 +10,8 @@
  *   Without a session to receive it, it is dropped.
  * - **The size** is a proposal, so only the newest counts. It goes once the host can hear it.
  * - **The session's frames** are numbered. A missing one means the screen is wrong, and a new attach puts it right.
+ * - **The terminal** can be slower than the session. The viewer says how far it is, and the host skips ahead for one that
+ *   is too far behind.
  */
 
 import { TypedInput, type Typed } from './typed-input.ts';
@@ -47,6 +49,12 @@ export interface ViewerConnection {
    * it are missing, or that this connection has ended: close its socket, and connect again for the right screen.
    */
   receive(frame: TerminalServerFrame): boolean;
+  /**
+   * The terminal has applied a frame that `receive` let through, such as in the callback of `Terminal.write`. Call it for
+   * every frame, in order. The host then knows a viewer that can't keep up, and skips ahead for it. Without it the host
+   * keeps sending, and everything waits its turn.
+   */
+  applied(frame: TerminalServerFrame): void;
   /** The connection is gone, or you give it up. It does not close your socket. */
   detach(): void;
 }
@@ -57,8 +65,12 @@ interface Link {
   attached: boolean;
   /** Whether this host confirms typing. An older one does not. */
   confirms: boolean;
-  /** The number of the session's last frame. Undefined with an older host, which numbers none. */
+  /** The number of the session's last frame. Undefined before the host's answer, and with an older host, which numbers none. */
   position: number | undefined;
+  /** How much output the host wants confirmed at once. Undefined when it asked for nothing. */
+  confirmEvery: number | undefined;
+  /** Output applied since the last confirmation. */
+  unconfirmed: number;
   /** The newest size measured since the attach request, until the host can hear it. */
   proposal: Extract<TerminalClientFrame, { kind: 'viewport' }> | null;
 }
@@ -89,11 +101,14 @@ export class SessionViewer {
    * before the host's answer goes to `receive`, which every socket does.
    */
   connect(send: (frame: TerminalClientFrame) => void): ViewerConnection {
-    const link: Link = { send, attached: false, confirms: false, position: undefined, proposal: null };
+    const link: Link = {
+      send, attached: false, confirms: false, position: undefined, confirmEvery: undefined, unconfirmed: 0, proposal: null,
+    };
     this.link = link;
     return {
       attach: (request) => { if (this.link === link) this.attach(link, request); },
       receive: (frame) => this.link === link && this.receive(link, frame),
+      applied: (frame) => { if (this.link === link) this.applied(link, frame); },
       detach: () => { if (this.link === link) this.link = null; },
     };
   }
@@ -123,7 +138,6 @@ export class SessionViewer {
 
   private attach(link: Link, request: AttachRequest): void {
     link.attached = false;
-    link.position = undefined;
     link.proposal = null;
     link.send({ kind: 'attach', sessionId: this.sessionId, ...request, ...(this.watch ? { watch: true } : {}), viewer: this.id });
   }
@@ -132,11 +146,16 @@ export class SessionViewer {
     if (frame.kind === 'error') return true;
     if (frame.kind === 'attached') {
       link.position = frame.position;
-      this.welcome(link, frame.inputApplied);
+      link.confirmEvery = frame.confirmEvery;
+      // On a connection that is attached already it is a newer screen, and what is typed goes on as before.
+      if (link.attached && typeof frame.inputApplied === 'number') this.typed.confirm(frame.inputApplied);
+      else this.welcome(link, frame.inputApplied);
       return true;
     }
-    if (link.position !== undefined && frame.position !== undefined) {
-      if (frame.position !== link.position + 1) {
+    if (frame.position !== undefined) {
+      // The host numbers frames only for a client it has attached. One without a predecessor means that its answer, or
+      // what came between, was lost.
+      if (link.position === undefined || frame.position !== link.position + 1) {
         this.link = null;
         return false;
       }
@@ -144,6 +163,15 @@ export class SessionViewer {
     }
     if (frame.inputApplied !== undefined) this.typed.confirm(frame.inputApplied);
     return true;
+  }
+
+  /** The host counts the same units in the same frames, so it knows which ones this confirms (the protocol's rule 7). */
+  private applied(link: Link, frame: TerminalServerFrame): void {
+    if (link.confirmEvery === undefined || frame.kind === 'error' || frame.position === undefined) return;
+    if (frame.kind === 'output') link.unconfirmed += frame.data.length;
+    if (frame.kind !== 'attached' && link.unconfirmed < link.confirmEvery) return;
+    link.unconfirmed = 0;
+    link.send({ kind: 'applied', position: frame.position });
   }
 
   /** The host has attached this viewer. `applied` is null when it had not met it, and undefined from an older host. */

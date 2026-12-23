@@ -345,3 +345,33 @@ test("a decision made for another viewport covers it and the host clips it, with
   assert.deepEqual(warnings, [], "nothing is reported, on any frame");
 });
 
+// ─── A grid larger than its host: another viewer's size, seen through this one's box ─────────────
+test("a grid that fits is never moved, and is not measured again to know it", () => {
+  let reads = 0;
+  const geom = new TerminalGeometry({ measureCell: () => cell(10, 20), readHostBox: () => { reads += 1; return { width: 400, height: 200 }; }, devicePixelRatio: 1, padding: 0 });
+  geom.applyDecision({ cols: 40, rows: 10 });
+  reads = 0;
+  assert.deepEqual(geom.panFor({ x: 39, y: 9 }, { x: 5, y: 5 }), { x: 0, y: 0 });
+  assert.equal(reads, 0, "every frame asks, and reading the box is a layout");
+});
+
+test("the view follows the cursor as tmux's does: middle of the width, last row of the height", () => {
+  const { geom } = make({ host: { width: 400, height: 200 }, cell: cell(10, 20) });
+  geom.applyDecision({ cols: 100, rows: 30 });
+  const start = { x: 0, y: 0 };
+  assert.deepEqual(geom.panFor({ x: 39, y: 9 }, start), { x: 0, y: 0 }, "in what fits, the view starts at the first cell");
+  assert.deepEqual(geom.panFor({ x: 40, y: 9 }, start), { x: 200, y: 0 }, "past it, the cursor is in the middle");
+  assert.deepEqual(geom.panFor({ x: 99, y: 29 }, start), { x: 600, y: 400 }, "the view ends at the last cell");
+  assert.deepEqual(geom.panFor({ x: 0, y: 15 }, start), { x: 0, y: 120 }, "the cursor's row is the last one in view");
+});
+
+test("with the cursor hidden the view stays where it was, within the grid, on whole device pixels", () => {
+  const { geom, setHost } = make({ host: { width: 401, height: 200 }, cell: cell(7.3, 15.4), dpr: 1.5 });
+  geom.applyDecision({ cols: 100, rows: 30 });
+  assert.deepEqual(geom.panFor(null, { x: 100, y: 50 }), { x: 100, y: 50 });
+  const moved = geom.panFor({ x: 70, y: 20 }, { x: 0, y: 0 });
+  for (const css of [moved.x, moved.y]) assert.ok(Math.abs(css * 1.5 - Math.round(css * 1.5)) < 1e-9, `${css} is on a device pixel`);
+  setHost({ width: 700, height: 460 });
+  geom.reproposal();
+  assert.deepEqual(geom.panFor(null, { x: 300, y: 200 }), { x: 30, y: 2 }, "a larger box shows more, not the empty space beyond the grid");
+});

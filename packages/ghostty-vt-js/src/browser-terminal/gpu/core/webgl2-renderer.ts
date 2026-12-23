@@ -82,18 +82,21 @@ export interface WebGl2RendererOptions {
   onContextLossTimeout?: (message: string) => void;
   /** The browser took the context. An owner that moves to another backend disposes this one, which stops the wait. */
   onContextLost?: () => void;
+  /** The page may show through the background ({@link webgl2ContextAttributes}). Default false. */
+  translucent?: boolean;
   /** Schedule a frame to repaint or retry resource creation after context restoration. */
   onContextRestored?: () => void;
 }
 
-export const WEBGL2_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
-  alpha: false,
+/** The first `getContext` of a canvas decides these for good. `translucent` lets the page show through the background. */
+export const webgl2ContextAttributes = (translucent = false): WebGLContextAttributes => ({
+  alpha: translucent,
   antialias: false,
   depth: false,
   stencil: false,
   premultipliedAlpha: true,
   preserveDrawingBuffer: false,
-};
+});
 
 export interface DeviceCellRect {
   x: number;
@@ -305,7 +308,7 @@ export class WebGl2RendererCore {
     this.canvas = canvas;
     this.contextLostCallback = options.onContextLost;
     this.contextRestoredCallback = options.onContextRestored;
-    const gl = canvas.getContext('webgl2', WEBGL2_CONTEXT_ATTRIBUTES);
+    const gl = canvas.getContext('webgl2', webgl2ContextAttributes(options.translucent));
     if (!gl) throw new Error('WebGL2 is unavailable');
     this.gl = gl;
     this.geometry = options.geometry;
@@ -385,10 +388,8 @@ export class WebGl2RendererCore {
     const originX = Math.round(g.gridOriginX * dpr);
     const originY = Math.round(g.gridOriginY * dpr);
     const gl = this.gl;
-    const [r, green, b] = unpackRgba(frame.defaultBackground);
     gl.disable(gl.SCISSOR_TEST);
-    gl.clearColor(r / 255, green / 255, b / 255, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.clearTo(frame.defaultBackground, frame.backgroundOpacity);
 
     const gridRight = Math.round((g.gridOriginX + g.gridCssWidth) * dpr);
     const gridBottom = Math.round((g.gridOriginY + g.gridCssHeight) * dpr);
@@ -610,11 +611,16 @@ export class WebGl2RendererCore {
     return changed;
   }
 
-  clear(color: number): void {
+  clear(color: number, opacity = 1): void {
     if (this.contextLost || this.disposed) return;
-    const [r, g, b] = unpackRgba(color);
     this.gl.disable(this.gl.SCISSOR_TEST);
-    this.gl.clearColor(r / 255, g / 255, b / 255, 1);
+    this.clearTo(color, opacity);
+  }
+
+  /** Premultiplied, as the page takes the surface (`premultipliedAlpha`). */
+  private clearTo(color: number, opacity: number): void {
+    const [r, g, b] = unpackRgba(color);
+    this.gl.clearColor((r / 255) * opacity, (g / 255) * opacity, (b / 255) * opacity, opacity);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
   }
 

@@ -65,7 +65,9 @@ import type {
   TerminalRendererPreference,
 } from './interfaces.ts';
 import { LinkDetector } from './link-detector.ts';
+import { watchFonts } from './late-fonts.ts';
 import { linkOpens } from './link-policy.ts';
+import type { ITheme } from '../domain/theme.ts';
 import { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
 import { UrlRegexProvider } from './providers/url-regex-provider.ts';
 import { DEFAULT_FONT_FAMILY, type RendererOptions } from './renderer.ts';
@@ -110,6 +112,26 @@ const KEYBOARD_ATTRIBUTES = {
   spellcheck: 'false',
   writingsuggestions: 'false',
 } as const;
+
+/** What an option is when it is not given, or is unset later. */
+const DEFAULT_OPTIONS = {
+  cols: 80,
+  rows: 24,
+  cursorBlink: false,
+  cursorStyle: 'block',
+  theme: {},
+  scrollback: 10_000,
+  fontSize: 15,
+  fontFamily: DEFAULT_FONT_FAMILY,
+  allowTransparency: false,
+  renderer: DEFAULT_RENDERER_PREFERENCE,
+  convertEol: false,
+  disableStdin: false,
+  smoothScrollDuration: 100,
+  titleReport: false,
+  deferQueries: false,
+  focusReport: true,
+} as const satisfies ITerminalOptions;
 
 /** The element the renderer paints, out of the layout flow (the layout-isolation design). */
 function createPaintCanvas(): HTMLCanvasElement {
@@ -239,7 +261,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
   /**
    * A new grid PROPOSAL from measuring the host box (host resized, font
    * changed). Send it to whoever owns geometry; do NOT apply it locally — the
-   * authority answers with a decision (the geometry-authority design).
+   * authority answers with a decision (the geometry-authority design). A click
+   * on a terminal that shows another size than its own proposes its own again.
    */
   public readonly onProposal: IEvent<GridSize> = this.proposalEmitter.event;
   public readonly onBell: IEvent<void> = this.bellEmitter.event;
@@ -321,6 +344,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private geometry?: TerminalGeometry;
   /** Observes the host box and emits geometry PROPOSALS (never decisions). */
   private stopSurfaceWatch?: () => void;
+  private stopFontWatch?: () => void;
+  /** Where a surface larger than its host is moved, to the left and up ({@link TerminalGeometry.panFor}). */
+  private pan = { x: 0, y: 0 };
 
   // Phase 2: Viewport scrolling + scrollbar overlay (extracted modules —
   // see viewport-scroller.ts and scrollbar-overlay.ts for the semantics)
@@ -348,37 +374,16 @@ export abstract class BrowserTerminal implements ITerminalCore {
     // Use provided Ghostty instance (for test isolation) or get module-level instance
     this.ghostty = options.ghostty ?? getGhostty();
 
-    // Every option given, then the defaults (the engine instance is not an option to keep). Listing keys here dropped
+    // The defaults, then every option given (the engine instance is not an option to keep). Listing keys here dropped
     // any option the list forgot, as padding, lineHeight and macOptionIsMeta were.
     const { ghostty: _instance, ...given } = options;
-    const baseOptions = {
-      ...given,
-      cols: options.cols ?? 80,
-      rows: options.rows ?? 24,
-      cursorBlink: options.cursorBlink ?? false,
-      cursorStyle: options.cursorStyle ?? 'block',
-      theme: options.theme ?? {},
-      scrollback: options.scrollback ?? 10000,
-      fontSize: options.fontSize ?? 15,
-      fontFamily: options.fontFamily ?? DEFAULT_FONT_FAMILY,
-      allowTransparency: options.allowTransparency ?? false,
-      renderer: options.renderer ?? DEFAULT_RENDERER_PREFERENCE,
-      rendererTiming: options.rendererTiming,
-      convertEol: options.convertEol ?? false,
-      disableStdin: options.disableStdin ?? false,
-      smoothScrollDuration: options.smoothScrollDuration ?? 100, // Default: 100ms smooth scroll
-      titleReport: options.titleReport ?? false,
-      deferQueries: options.deferQueries ?? false,
-      focusReport: options.focusReport ?? true,
-      allowClipboardWrite: options.allowClipboardWrite,
-      allowUnsafePaste: options.allowUnsafePaste,
-      linkSchemes: options.linkSchemes,
-    };
+    const baseOptions = { ...DEFAULT_OPTIONS, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
 
     // Wrap in Proxy to intercept runtime changes (xterm.js compatibility)
     (this.options as any) = new Proxy(baseOptions, {
-      set: (target: any, prop: string, value: any) => {
+      set: (target: any, prop: string, given: any) => {
         const oldValue = target[prop];
+        const value = given ?? (DEFAULT_OPTIONS as Record<string, unknown>)[prop];
         target[prop] = value;
 
         // Apply runtime changes if terminal is open
@@ -430,9 +435,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
         break;
 
       case 'theme':
-        if (this.renderer) {
-          console.warn('browser-terminal: theme changes after open() are not yet fully supported');
-        }
+        this.applyTheme(this.options.theme ?? {});
         break;
 
       case 'fontSize':
@@ -464,6 +467,13 @@ export abstract class BrowserTerminal implements ITerminalCore {
         this.resize(this.options.cols, this.options.rows);
         break;
     }
+  }
+
+  private applyTheme(theme: ITheme): void {
+    if (!this.core) return;
+    this.core.setTheme(theme);
+    if (this.renderer && !this.renderer.setTheme(theme)) this.replaceRenderer();
+    else this.paint(true);
   }
 
   /**
@@ -668,6 +678,11 @@ export abstract class BrowserTerminal implements ITerminalCore {
         this.requestRender();
       });
       this.watchResolution();
+      this.stopFontWatch = watchFonts(root.ownerDocument, () => this.options.fontFamily ?? DEFAULT_FONT_FAMILY, () => {
+        // The same family, now with its own glyphs: what was measured and drawn is another font's.
+        this.renderer?.setFontFamily(this.options.fontFamily ?? DEFAULT_FONT_FAMILY);
+        this.handleFontChange();
+      });
 
       // Create mouse tracking configuration
       const mouseConfig: MouseTrackingConfig = {
@@ -734,7 +749,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
           grid: () => {
             const box = this.geometry!.canvasBox();
             const { width, height } = this.geometry!.metrics;
-            return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols };
+            return { originX: box.gridOriginX - this.pan.x, originY: box.gridOriginY - this.pan.y, cellWidth: width, cellHeight: height, columns: this.cols };
           },
           font: () => ({ family: this.options.fontFamily ?? DEFAULT_FONT_FAMILY, size: this.options.fontSize ?? 15 }),
           colors: () => {
@@ -859,7 +874,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.writeBuffer.write(() => this.restoreFrom(snapshot), callback);
   }
 
-  /** @internal Show an attached session's replay or snapshot before the next live output can change it. */
+  /**
+   * Show a session's whole screen in place of this one: a replay (text) or a snapshot (bytes), as the session protocol's
+   * `attached` frame carries it. `onAttach` runs once it is on the screen. `attachTerminal` from `/client` calls it.
+   */
   showAttachment(data: string | Uint8Array, onAttach?: () => void): void {
     this.assertOpen();
     const ready = () => {
@@ -957,11 +975,17 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private fallBackToCanvas(): void {
     if (this.isDisposed || !this.canvas || !this.renderer || this.renderer.backend === 'canvas') return;
     console.warn('[ghostty-vt] The browser took the WebGL2 context; this terminal goes on with the Canvas renderer.');
-    const next = createPaintCanvas();
-    next.style.cursor = this.canvas.style.cursor;
     this.forceCanvas = true;
+    this.replaceRenderer();
+  }
+
+  /** Draw on a new canvas from now on: one that has given a context cannot give another kind. */
+  private replaceRenderer(): void {
+    const next = createPaintCanvas();
+    next.style.cursor = this.canvas!.style.cursor;
+    next.style.transform = this.canvas!.style.transform;
     this.retireRenderer();
-    this.canvas.replaceWith(next);
+    this.canvas!.replaceWith(next);
     this.canvas = next;
     this.mountRenderer();
     if (this.wasmTerm) this.paint(true);
@@ -1012,7 +1036,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       convertEol: options.convertEol,
       get scrollback() { return options.scrollback; },
       get graphemeWidthMethod() { return options.graphemeWidthMethod; },
-      get theme() { return options.theme; },
+      theme: options.theme,
       get titleReport() { return options.titleReport; },
       // The page decides (ITerminalOptions.allowClipboardWrite, clipboard.ts). Without it or a clipboard there is none.
       get clipboardWrite() {
@@ -1735,12 +1759,21 @@ export abstract class BrowserTerminal implements ITerminalCore {
     timing?.onFrame({ backend: renderer.backend, cpuMs: performance.now() - start });
     if (!this.isOpen || this.renderer !== renderer) return;
     const cursor = this.wasmTerm!.getCursor();
+    this.followCursor(cursor.visible && this.viewportY === 0 ? cursor : null);
     this.composition?.follow();
     if (cursor.y !== this.lastCursorY) {
       this.lastCursorY = cursor.y;
       this.cursorMoveEmitter.fire();
     }
     if (drawn) this.renderEmitter.fire(drawn);
+  }
+
+  /** Keep the cursor in view when the session's grid, which another viewer decided, is larger than this terminal's box. */
+  private followCursor(cursor: { x: number; y: number } | null): void {
+    const { x, y } = this.geometry!.panFor(cursor, this.pan);
+    if (x === this.pan.x && y === this.pan.y) return;
+    this.pan = { x, y };
+    this.canvas!.style.transform = x || y ? `translate(${-x}px, ${-y}px)` : '';
   }
 
   /**
@@ -1769,6 +1802,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.cancelRender();
     this.stopSurfaceWatch?.();
     this.stopSurfaceWatch = undefined;
+    this.stopFontWatch?.();
+    this.stopFontWatch = undefined;
     this.resolutionQuery?.removeEventListener('change', this.handleResolutionChange);
     this.resolutionQuery = undefined;
     this.stopFocusWatch?.();
@@ -2060,6 +2095,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private handleClick = async (e: MouseEvent): Promise<void> => {
     // A finger's click opens a link only after a tap, not after a long press or a pan (touch.ts).
     if (this.touch && !this.touch.clickFromTap(e)) return;
+    // Someone uses this terminal, which shows a size that is not its own. Its session may give it its own now.
+    const { proposal, decided } = this.geometry!;
+    if (proposal.cols !== decided?.cols || proposal.rows !== decided.rows) this.proposalEmitter.fire(proposal);
     // For more reliable clicking, detect the link at click time
     // rather than relying on cached hover state (avoids async races)
     if (!this.canvas || !this.renderer || !this.linkDetector || !this.wasmTerm) return;

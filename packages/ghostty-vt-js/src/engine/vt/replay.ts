@@ -1,7 +1,8 @@
 /**
  * A terminal written out as a sequence that rebuilds it (`HeadlessTerminal.replay`): on any terminal of the same size,
  * of any engine or version, where a snapshot restores only on its own. Ghostty's formatter writes the cells and the
- * state around them (`formatter.h`); this module adds the two things it does not know, the cursor's shape and the title.
+ * state around them (`formatter.h`); this module adds what it does not know: the cursor's shape, the title, and the
+ * sequence that the last write left unfinished.
  */
 import {
   GHOSTTY_FORMATTER_EXTRAS_ALL,
@@ -20,6 +21,7 @@ import { formatTerminal } from "../../wasm/formatter.ts";
 import { readBits } from "../../wasm/manifest.ts";
 import { offsetOf, readU32, readU64, readU8, sizeOf, writeU16, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
+import { continuationOf } from "../../wasm/snapshot.ts";
 import type { Terminal } from "../ghostty.ts";
 import { PointTag } from "../types.ts";
 import { cellFields } from "./row-cells.ts";
@@ -50,7 +52,7 @@ export function replayOf(exports: GhosttyExports, terminal: Terminal, { scrollba
   // The formatter sets every mode before the cells. These two decide how text is written, so they wait until it is.
   const noWrap = terminal.getMode(GHOSTTY_MODE_WRAPAROUND) ? "" : "\x1b[?7l";
   const insert = terminal.getMode(GHOSTTY_MODE_INSERT) ? "\x1b[4h" : "";
-  const end = cursorShape(terminal) + title(terminal) + noWrap + insert;
+  const end = cursorShape(terminal) + title(terminal) + noWrap + insert + unfinished(exports, terminal);
   let kept = Math.min(history, Math.max(0, Math.floor(scrollback)));
   const joints = jointsOf(exports, terminal, history - kept, total);
 
@@ -146,6 +148,16 @@ function jointsOf(exports: GhosttyExports, terminal: Terminal, first: number, la
     }
   });
   return joints;
+}
+
+/**
+ * The start of a sequence whose end is still to come, so that the end is not taken for text. One too long to be kept can
+ * only be a string, such as an image's data. Its end is the same for any string, so an operating system command that
+ * means nothing takes the rest of it in. Half a character cannot be written as text, so it is left out.
+ */
+function unfinished(exports: GhosttyExports, terminal: Terminal): string {
+  const bytes = continuationOf(exports, terminal.handle);
+  return bytes === null ? "\x1b]x" : new TextDecoder().decode(bytes, { stream: true });
 }
 
 /** Nothing for the steady block a reset leaves, so a receiver with a default of its own keeps it. */

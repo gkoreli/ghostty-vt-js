@@ -5,15 +5,16 @@
  * restored only by the engine version that made it ({@link engineVersion}).
  */
 
-import { GhosttyBuildInfo, GhosttySnapshotDecoderData, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
+import { GhosttyBuildInfo, GhosttyResult, GhosttySnapshotDecoderData, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "./conventions.ts";
 import { offsetOf, sizeOf } from "./memory.ts";
-import { check } from "./result.ts";
+import { check, GhosttyError } from "./result.ts";
 
 /**
  * How much unfinished input a terminal keeps for its snapshots: an escape sequence or UTF-8 codepoint cut by the end
  * of a write. A sequence longer than this (a large OSC 52 or kitty graphics payload) makes the terminal unable to
- * encode until a later write finishes it; {@link encodeSnapshot} then throws and the caller falls back to a replay.
+ * encode until a later write finishes it; {@link encodeSnapshot} then throws and the caller falls back to a replay,
+ * which takes the rest of the sequence in without showing it.
  */
 export const CONTINUATION_MAX_BYTES = 64 * 1024;
 
@@ -24,6 +25,21 @@ export const CONTINUATION_MAX_BYTES = 64 * 1024;
 export function trackContinuation(exports: GhosttyExports, terminal: number, maxBytes = CONTINUATION_MAX_BYTES): void {
   setScalar(exports, "ghostty_terminal_set(OPT_CONTINUATION_MAX_BYTES)", "u32", maxBytes, (pointer) =>
     exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.CONTINUATION_MAX_BYTES, pointer));
+}
+
+/**
+ * The input that a write left unfinished (`ghostty_terminal_continuation_buf`): what another terminal must be written
+ * to be in the middle of the same sequence or codepoint. Empty when nothing is, and null when it is longer than
+ * {@link trackContinuation} keeps.
+ */
+export function continuationOf(exports: GhosttyExports, terminal: number): Uint8Array | null {
+  try {
+    return readOutput(exports, "ghostty_terminal_continuation_buf", (buffer, length, written) =>
+      exports.ghostty_terminal_continuation_buf(terminal, buffer, length, written));
+  } catch (error) {
+    if (error instanceof GhosttyError && error.result === GhosttyResult.INVALID_VALUE) return null;
+    throw error;
+  }
 }
 
 /**

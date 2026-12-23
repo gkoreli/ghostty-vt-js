@@ -249,6 +249,29 @@ export class TerminalGeometry {
   }
 
   /**
+   * How far the surface is moved to the left and up in a host too small for the grid, so that what happens stays in view.
+   * It is where tmux moves a window that is larger than its client (`tty.c`, `tty_window_offset1`): nowhere while the
+   * cursor is in the first columns and rows that fit. Beyond them the cursor is in the middle of the width, or on the last
+   * row. With no `cursor`, since a hidden one is anywhere, it stays as it is. On device pixels, or the text would blur.
+   *
+   * It is asked at every frame, so a grid that fits, which is almost every one, is answered without reading the layout.
+   */
+  panFor(cursor: { x: number; y: number } | null, now: { x: number; y: number }): { x: number; y: number } {
+    const fits = this._proposal;
+    if (!this._decided || !fits || (this._decided.cols <= fits.cols && this._decided.rows <= fits.rows)) return { x: 0, y: 0 };
+    const box = this.canvasBox();
+    const host = this.opts.readHostBox();
+    const { width, height } = this._metrics;
+    const along = (offset: number, most: number) => Math.round(Math.min(Math.max(0, offset), Math.max(0, most)) * box.devicePixelRatio) / box.devicePixelRatio;
+    let { x, y } = now;
+    if (cursor) {
+      x = (cursor.x + 1) * width <= host.width ? 0 : cursor.x * width - host.width / 2;
+      y = (cursor.y + 1) * height <= host.height ? 0 : (cursor.y + 1) * height - host.height;
+    }
+    return { x: along(x, box.cssWidth - host.width), y: along(y, box.cssHeight - host.height) };
+  }
+
+  /**
    * Map surface-local CSS pixels (e.g. a mouse event relative to the canvas)
    * to a cell, clamped to the decided grid. THE pixel→cell authority: input
    * handling must pipe through here rather than dividing by cell size itself,

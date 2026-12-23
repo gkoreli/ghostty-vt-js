@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Terminal } from "../src/browser-terminal/index.ts";
 import type { TerminalServerFrame } from "../src/protocol/index.ts";
-import { applyServerFrame } from "../src/react/server-frame.ts";
+import { applyServerFrame } from "../src/client/frames.ts";
 import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
@@ -21,7 +21,7 @@ async function session(limitLegacyInteractiveClients?: boolean) {
     async attach(legacy = false) {
       const term = await headlessTerminal();
       terminals.push(term);
-      const client: TerminalClient = { send(frame) { applyServerFrame(frame, term, {}); } };
+      const client: TerminalClient = { send(frame) { applyServerFrame(frame, term, {}, () => {}); } };
       term.onData((data) => host.handle(client, { kind: "input", data }));
       host.handle(client, {
         kind: "attach", sessionId: "s", viewport: grid, engine: term.engineVersion,
@@ -166,7 +166,7 @@ test("standalone terminals and clients of older hosts answer through onData", as
     term.write("\x1b[6n");
     await drain(term);
     term.options.deferQueries = true;
-    applyServerFrame({ kind: "attached", sessionId: "s", geometry: grid, replay: "\x1bc" }, term, {});
+    applyServerFrame({ kind: "attached", sessionId: "s", geometry: grid, replay: "\x1bc" }, term, {}, () => {});
     term.write("\x1b[6n");
     await drain(term);
     expect(data).toEqual(["\x1b[1;1R", "\x1b[1;1R"]);

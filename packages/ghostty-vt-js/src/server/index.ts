@@ -4,7 +4,7 @@
  * ## What this owns (the geometry-authority design)
  *
  * - **Geometry authority.** It is the *only* writer of the pty's size. Clients
- *   send proposals; this class arbitrates them under a {@link GeometryPolicy}
+ *   send proposals; this class arbitrates them under a {@link SizePolicy}
  *   and pushes the decision to the pty and to every attached client
  *   (Decision 1, tmux model).
  * - **A mirror engine.** Every byte the pty emits is also fed to a headless VT
@@ -18,6 +18,9 @@
  * - **Send ordering.** The host performs the sends, so the `attached` frame
  *   cannot be overtaken by live output — the interleaving window is closed by
  *   construction rather than by a lock.
+ * - **Pace.** A viewer that can't keep up skips ahead to the current screen, so
+ *   it slows neither the program nor the other viewers (ADR-041). With a pty
+ *   that can pause, the program waits while no viewer can take more.
  *
  * ## What this deliberately does NOT own
  *
@@ -28,10 +31,9 @@
  */
 
 import {
-  arbitrateGeometry,
   gridEquals,
   snapshotToWire,
-  type GeometryPolicy,
+  type CellPixels,
   type QueryProposal,
   type TerminalClientFrame,
   type TerminalGrid,
@@ -41,8 +43,12 @@ import { isTerminalSize } from "../domain/size.ts";
 import type { ITheme } from "../domain/theme.ts";
 import { loadEngine, type Engine } from "../headless/engine.ts";
 import type { HeadlessTerminal } from "../headless/terminal.ts";
+import { CONFIRM_EVERY, Delivery } from "./delivery.ts";
 import { QueryReplies } from "./queries.ts";
+import { decideSize, type SizePolicy } from "./size.ts";
 import { Viewers, type Viewer } from "./viewers.ts";
+
+export type { SizePolicy, SizeProposal } from "./size.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
 export interface PtyHandle {
@@ -52,6 +58,12 @@ export interface PtyHandle {
   resize(size: TerminalGrid): void;
   /** Terminate the process. */
   kill(): void;
+  /**
+   * Stop reading the process's output, so that it waits, and go on. node-pty has both. Give them and no output is skipped
+   * while a viewer can still keep up with a program that waits for it. Without them the program never waits.
+   */
+  pause?(): void;
+  resume?(): void;
 }
 
 /** An attached client. `send` must deliver frames in call order. */
@@ -67,13 +79,24 @@ export interface TerminalSessionHostOptions {
    * at this size. Other policies adopt the first interactive client's proposal.
    */
   initialGeometry: TerminalGrid;
-  /** Arbitration policy across attached clients. Default `latest`. */
-  policy?: GeometryPolicy;
-  /** Mirror history target in physical rows, subject to whole-page eviction. Default 0 disables history. */
+  /** Whose size the session has. Default `latest`, the client in use. Change it with {@link TerminalSessionHost.setSizePolicy}. */
+  policy?: SizePolicy;
+  /**
+   * How much history the session keeps for a client that attaches, reconnects or skips ahead, in rows. It is a target,
+   * subject to whole-page eviction. Default 1,000; 0 keeps none, and those clients then start without any.
+   */
   mirrorScrollback?: number;
+  /**
+   * How far behind a viewer may fall, in ms, before it skips ahead to the current screen. Default 2,000. `Infinity` sends
+   * every viewer all output, however long it takes and however much memory that is.
+   */
+  maxLagMs?: number;
   /** How the mirror measures text: the clients' `graphemeWidthMethod`. Default `unicode`, as theirs. */
   graphemeWidthMethod?: "unicode" | "legacy";
-  /** Session colors for OSC color queries and CSI ? 996 n. Defaults to the browser terminal's theme. */
+  /**
+   * The colors programs hear when they ask (OSC 4, 10, 11 and 12, and `CSI ? 996 n`). Defaults to the browser terminal's
+   * theme. Change them with {@link TerminalSessionHost.setTheme}.
+   */
   theme?: ITheme;
   /**
    * Allow at most one interactive client that cannot defer query replies. A second receives an error frame
@@ -84,31 +107,46 @@ export interface TerminalSessionHostOptions {
   engine?: Engine;
 }
 
-/** An attached client: its latest proposal, whether its first attach made it a watcher, and who it says it is. */
-interface Attachment extends QueryProposal {
-  readonly viewport: TerminalGrid;
+/** An attached client: what it asked for, the viewer behind it, and what is still on its way there. */
+interface Attachment {
+  readonly client: TerminalClient;
+  readonly viewer: Viewer;
+  /** Its viewer has a name, so its frames are numbered (rule 6). */
+  readonly named: boolean;
+  /** What its first attach said. Attaching again cannot make a watcher type (rule 5). */
   readonly watch: boolean;
-  readonly viewer: Viewer | undefined;
+  readonly canDeferQueries: boolean;
+  readonly engine: string | undefined;
+  readonly delivery: Delivery;
+  viewport: TerminalGrid;
+  cellPixels: CellPixels | undefined;
+  /** The process exited while this viewer was behind, so it has not been told. */
+  missedExit?: TerminalServerFrame;
 }
 
 export class TerminalSessionHost {
   readonly sessionId: string;
   private readonly pty: PtyHandle;
-  private readonly policy: GeometryPolicy;
+  private readonly maxLagMs: number;
   private readonly limitLegacyInteractiveClients: boolean;
   private readonly mirror: HeadlessTerminal;
   private readonly replies = new QueryReplies();
   /** Attached clients, in attach order. */
   private readonly clients = new Map<TerminalClient, Attachment>();
   private readonly viewers = new Viewers();
+  private policy: SizePolicy;
   /** The number of the last frame sent to every client. */
   private position = 0;
+  /** The program waits for its viewers, until this says that they take too long. */
+  private paused = false;
+  private patience: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
 
   private constructor(opts: TerminalSessionHostOptions, mirror: HeadlessTerminal) {
     this.sessionId = opts.sessionId;
     this.pty = opts.pty;
     this.policy = opts.policy ?? "latest";
+    this.maxLagMs = opts.maxLagMs ?? 2_000;
     this.limitLegacyInteractiveClients = opts.limitLegacyInteractiveClients ?? false;
     this.mirror = mirror;
     mirror.onReply((bytes) => this.replies.add(bytes));
@@ -120,7 +158,7 @@ export class TerminalSessionHost {
     return new TerminalSessionHost(opts, engine.createTerminal({
       columns: opts.initialGeometry.cols,
       rows: opts.initialGeometry.rows,
-      scrollback: opts.mirrorScrollback ?? 0,
+      scrollback: opts.mirrorScrollback ?? 1_000,
       graphemeWidthMethod: opts.graphemeWidthMethod,
       theme: opts.theme ?? {},
     }));
@@ -131,9 +169,29 @@ export class TerminalSessionHost {
     return { cols: this.mirror.columns, rows: this.mirror.rows };
   }
 
-  /** Number of attached clients (arbitration degrades to `smallest` above 1). */
+  /** Number of attached clients, watchers too. */
   get clientCount(): number {
     return this.clients.size;
+  }
+
+  /**
+   * Change whose size the session has, and decide it again. Call it as well when your own policy would now answer
+   * otherwise. A size of your choice, whoever watches, is `() => ({ cols: 120, rows: 40 })`.
+   */
+  setSizePolicy(policy: SizePolicy): void {
+    if (this.disposed) return;
+    this.policy = policy;
+    this.rearbitrate();
+  }
+
+  /**
+   * Change the session's colors, such as when the page turns dark. Programs hear the new ones when they ask, and one that
+   * asked to be told of it (mode 2031) is told. What each client draws with is its own (`terminal.options.theme`).
+   */
+  setTheme(theme: ITheme): void {
+    if (this.disposed) return;
+    this.mirror.setTheme(theme);
+    this.replies.flush(this.pty);
   }
 
   /**
@@ -149,6 +207,7 @@ export class TerminalSessionHost {
     this.mirror.write(data);
     this.broadcast({ kind: "output", data });
     this.replies.flush(this.pty);
+    this.pace();
   }
 
   /**
@@ -166,8 +225,9 @@ export class TerminalSessionHost {
    */
   attach(client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string, proposal: QueryProposal & { readonly viewer?: string } = {}): void {
     if (this.disposed) return;
+    const before = this.clients.get(client);
     // Whether a client watches is its first attach's: attaching again cannot make a watcher type (rule 5).
-    const watching = this.clients.get(client)?.watch ?? watch;
+    const watching = before?.watch ?? watch;
     const canDeferQueries = proposal.canDeferQueries === true;
     if (this.limitLegacyInteractiveClients && !watching && !canDeferQueries) {
       // Check before registration so a refused attach cannot change the grid or an existing attachment.
@@ -183,24 +243,36 @@ export class TerminalSessionHost {
     const connected = typeof proposal.viewer === "string" ? this.viewers.connect(proposal.viewer, client) : undefined;
     // The lost connection may take minutes to close. Until then it would hold the grid and get output nobody reads.
     if (connected?.replaced) this.clients.delete(connected.replaced);
-    this.clients.set(client, {
-      viewport: { ...viewport }, watch: watching, canDeferQueries, cellPixels: proposal.cellPixels, viewer: connected?.viewer,
-    });
+    const attachment: Attachment = {
+      client, viewer: connected?.viewer ?? before?.viewer ?? this.viewers.meet(client), named: connected !== undefined,
+      watch: watching, canDeferQueries, engine, delivery: new Delivery(),
+      viewport: { ...viewport }, cellPixels: proposal.cellPixels,
+    };
+    this.clients.set(client, attachment);
     // Re-arbitrate first: the replay must describe the screen at the geometry
     // the client is about to adopt, not the previous one. The newcomer is
     // excluded from the broadcast — its decided geometry rides the `attached`
     // frame below, and a `geometry` frame arriving *before* `attached` would be
     // the very out-of-order delivery this design exists to prevent.
     this.rearbitrate(client);
+    this.show(attachment, connected?.known === false ? null : attachment.viewer.applied);
+    this.replies.flush(this.pty);
+    this.pace();
+  }
+
+  /** Send a client the terminal as it is now: the answer to its attach, and a viewer's way ahead when it fell behind. */
+  private show({ client, viewer, named, canDeferQueries, engine, delivery }: Attachment, inputApplied: number | null): void {
+    const { position } = this;
     const snapshot = engine === this.mirror.engineVersion ? this.snapshot() : null;
     const frame = {
       kind: "attached" as const, sessionId: this.sessionId, geometry: this.geometry,
       ...(canDeferQueries ? { deferQueries: true } : {}),
-      ...(connected ? { position: this.position, inputApplied: connected.known ? connected.viewer.applied : null } : {}),
+      ...(named ? { position, inputApplied } : {}),
+      ...(named && this.watchesPace ? { confirmEvery: CONFIRM_EVERY } : {}),
     };
-    if (connected) connected.viewer.told = connected.viewer.applied;
+    viewer.told = viewer.applied;
+    delivery.screen(position, performance.now());
     client.send(snapshot === null ? { ...frame, replay: this.serialize() } : { ...frame, snapshot: snapshotToWire(snapshot) });
-    this.replies.flush(this.pty);
   }
 
   /**
@@ -219,6 +291,7 @@ export class TerminalSessionHost {
   detach(client: TerminalClient): void {
     if (!this.clients.delete(client)) return;
     this.rearbitrate();
+    this.pace();
   }
 
   /**
@@ -236,17 +309,32 @@ export class TerminalSessionHost {
       case "viewport": {
         const attached = this.clients.get(client);
         if (!attached || attached.watch) return; // proposals from detached clients and watchers never count
-        this.clients.set(client, {
-          ...attached, viewport: { ...frame.viewport }, cellPixels: frame.cellPixels ?? attached.cellPixels,
-        });
+        attached.viewport = { ...frame.viewport };
+        attached.cellPixels = frame.cellPixels ?? attached.cellPixels;
+        this.viewers.use(attached.viewer);
         this.rearbitrate();
         return;
       }
-      case "input":
-        if (this.mayAct(client) && this.isNext(client, frame.seq)) this.pty.write(frame.data);
+      case "input": {
+        const attached = this.clients.get(client);
+        if (!attached || attached.watch || !this.isNext(attached, frame.seq)) return;
+        // Someone types here, so here is where the screen has to fit, before the program sees the key. The mouse, focus
+        // and answers have no number, and begin with an escape on a client that numbers nothing.
+        if ((frame.seq !== undefined || !frame.data.startsWith("\x1b")) && this.viewers.use(attached.viewer)) this.rearbitrate();
+        this.pty.write(frame.data);
         return;
+      }
+      case "applied": {
+        const attached = this.clients.get(client);
+        if (!attached?.named) return;
+        attached.viewer.confirms = true;
+        attached.delivery.confirm(frame.position);
+        if (attached.delivery.canSkip) this.skipAhead(attached);
+        this.pace();
+        return;
+      }
       case "kill":
-        if (this.mayAct(client)) this.pty.kill();
+        if (this.clients.get(client)?.watch === false) this.pty.kill();
         return;
     }
   }
@@ -273,13 +361,8 @@ export class TerminalSessionHost {
     if (this.disposed) return;
     this.disposed = true;
     this.clients.clear();
+    this.pace();
     this.mirror.dispose();
-  }
-
-  /** Whether `client`'s input and kill reach the pty: it is attached, and not a watcher. */
-  private mayAct(client: TerminalClient): boolean {
-    const attached = this.clients.get(client);
-    return attached !== undefined && !attached.watch;
   }
 
   /**
@@ -299,15 +382,14 @@ export class TerminalSessionHost {
     // Old clients send answers and keystrokes in identical input frames. Let them answer until the last one leaves.
     this.replies.enabled = active.every((client) => client.canDeferQueries);
     // A proposal comes from another machine. One that is no terminal's size does not count, so it cannot stop the others.
-    const proposing = active.filter(({ viewport }) => isTerminalSize(viewport.cols, viewport.rows));
-    const decided = arbitrateGeometry(proposing.map((client) => client.viewport), this.policy);
-    if (!decided) return;
+    const proposing = active.filter(({ viewport }) => isTerminalSize(viewport.cols, viewport.rows))
+      .sort((a, b) => a.viewer.used - b.viewer.used);
+    const decision = decideSize(proposing, this.policy);
+    if (!decision) return;
 
-    // Prefer a client whose proposal won. When independent minima/maxima combine grids, use the column winner.
-    const owner = proposing.find((client) => gridEquals(client.viewport, decided))
-      ?? proposing.find((client) => client.viewport.cols === decided.cols);
+    const decided = decision.grid;
     const before = this.mirror.cellPixels;
-    const cell = owner?.cellPixels ?? before;
+    const cell = decision.cell ?? before;
     const changed = !gridEquals(decided, this.geometry);
     if (!changed && cell.width === before.width && cell.height === before.height) return;
     // The mirror first: a pty that answers a resize at once writes for the new size.
@@ -322,9 +404,8 @@ export class TerminalSessionHost {
    * Whether typing with this number is the viewer's next, and note it if so. An earlier number has reached the program
    * already. A later one means the application dropped a frame, and typing with a hole in it must not run.
    */
-  private isNext(client: TerminalClient, seq: number | undefined): boolean {
-    const viewer = this.clients.get(client)?.viewer;
-    if (!viewer || seq === undefined) return true;
+  private isNext({ client, named, viewer }: Attachment, seq: number | undefined): boolean {
+    if (!named || seq === undefined) return true;
     if (seq === viewer.applied + 1) {
       viewer.applied = seq;
       return true;
@@ -336,16 +417,67 @@ export class TerminalSessionHost {
   private broadcast(frame: Exclude<TerminalServerFrame, { kind: "attached" | "error" }>, exclude?: TerminalClient): void {
     this.position += 1;
     const numbered = { ...frame, position: this.position };
-    for (const [client, { viewer }] of this.clients) {
+    const now = performance.now();
+    for (const [client, attachment] of this.clients) {
       if (client === exclude) continue;
-      if (!viewer) {
+      const { named, viewer, delivery } = attachment;
+      if (!named) {
         client.send(frame);
-      } else if (viewer.told === viewer.applied) {
+        continue;
+      }
+      if (this.isBehind(attachment, now)) {
+        if (frame.kind === "exit") attachment.missedExit = frame;
+        continue;
+      }
+      if (frame.kind === "output") delivery.output(this.position, frame.data.length, now);
+      if (viewer.told === viewer.applied) {
         client.send(numbered);
       } else {
         viewer.told = viewer.applied;
         client.send({ ...numbered, inputApplied: viewer.applied });
       }
     }
+  }
+
+  /** Whether anything here depends on what the viewers confirm. */
+  private get watchesPace(): boolean {
+    return this.maxLagMs !== Infinity || this.pty.pause !== undefined;
+  }
+
+  /** A viewer that never confirmed anything is an older client, which gets everything. */
+  private isBehind({ viewer, delivery }: Attachment, now: number): boolean {
+    return viewer.confirms && delivery.judge(now, this.maxLagMs);
+  }
+
+  /** Everything sent has arrived at a viewer that was too far behind. It goes on from here. */
+  private skipAhead(attachment: Attachment): void {
+    this.show(attachment, attachment.viewer.applied);
+    // Without a number: the screen has the last one, and this frame is for one viewer only.
+    if (attachment.missedExit) attachment.client.send(attachment.missedExit);
+    attachment.missedExit = undefined;
+  }
+
+  /**
+   * Let the program wait while every viewer has enough to do, if the pty can. One that keeps up is reason enough to go on,
+   * and so is a viewer whose pace is unknown. One that is too far behind is no reason to wait.
+   */
+  private pace(): void {
+    const { pty } = this;
+    if (!pty.pause || !pty.resume) return;
+    clearTimeout(this.patience);
+    const reading = [...this.clients.values()].filter(({ delivery }) => !delivery.behind);
+    const wait = reading.length > 0 && reading.every(({ viewer, delivery }) => viewer.confirms && delivery.isFull(this.paused));
+    if (wait && this.maxLagMs !== Infinity) {
+      // Nothing is sent while the program waits, so only a timer can tell that a viewer has gone.
+      this.patience = setTimeout(() => {
+        const now = performance.now();
+        for (const attachment of this.clients.values()) this.isBehind(attachment, now);
+        this.pace();
+      }, this.maxLagMs);
+    }
+    if (wait === this.paused) return;
+    this.paused = wait;
+    if (wait) pty.pause();
+    else pty.resume();
   }
 }

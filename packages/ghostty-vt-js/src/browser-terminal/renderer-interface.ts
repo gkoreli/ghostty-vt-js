@@ -20,6 +20,7 @@
  */
 import type { TerminalRendererBackend } from './interfaces.ts';
 import type { GhosttyCell } from '../engine/types.ts';
+import type { ITheme } from '../domain/theme.ts';
 import type { FontMetrics, IRenderable, IScrollbackProvider } from './renderer.ts';
 import type { ScreenRange } from '../domain/screen-range.ts';
 import type { LigatureSequences } from '../domain/ligatures.ts';
@@ -66,6 +67,12 @@ export interface ITerminalRenderer {
   readonly charHeight: number;
   setFontSize(size: number): void;
   setFontFamily(family: string): void;
+
+  /**
+   * Draw with other colors from the next full frame on. False when this backend cannot: a canvas that was made opaque
+   * stays so. The terminal then makes a new one.
+   */
+  setTheme(theme: ITheme): boolean;
 
   // ── Cursor presentation ──
   setCursorStyle(style: 'block' | 'underline' | 'bar'): void;

@@ -97,7 +97,7 @@ async function newPage() {
       const viewer = new SessionViewer({ sessionId: name, onTypingLost() {} });
       const socket = new WebSocket(`ws://${location.host}/ws?s=${name}`);
       const connection = viewer.connect((f) => socket.send(JSON.stringify(f)));
-      const pane = { terminal, cpu, box, onOutput: undefined, received: 0, parsed: 0 };
+      const pane = { terminal, cpu, box, onOutput: undefined, received: 0, parsed: 0, screens: 0 };
       terminal.onPtyData(({ data, source }) => viewer.input(data, source));
       await new Promise((attached) => {
         socket.onopen = () => connection.attach({ viewport: { cols: 160, rows: 48 }, engine: terminal.engineVersion, canDeferQueries: true });
@@ -106,11 +106,13 @@ async function newPage() {
           if (!connection.receive(f)) throw new Error("lost output");
           if (f.kind === "attached") {
             terminal.applyGeometry(f.geometry);
-            terminal.showAttachment(f.snapshot !== undefined ? snapshotFromWire(f.snapshot) : f.replay, attached);
+            pane.screens++;
+            // `applied` is new after 1.13.0, which sends every viewer everything.
+            terminal.showAttachment(f.snapshot !== undefined ? snapshotFromWire(f.snapshot) : f.replay, () => { connection.applied?.(f); attached(); });
           } else if (f.kind === "output") {
             pane.received += f.data.length;
             pane.onOutput?.(f.data);
-            terminal.write(f.data, () => { pane.parsed += f.data.length; pane.onParsed?.(); });
+            terminal.write(f.data, () => { pane.parsed += f.data.length; pane.onParsed?.(); connection.applied?.(f); });
           }
         };
       });
@@ -215,7 +217,7 @@ async function flood() {
     const stopped = () => { const b = pane.terminal.buffer.active; for (let y = 0; y < 48; y++) if (b.getLine(b.viewportY + y)?.translateToString(true).startsWith("stopped")) return true; return false; };
     while (!stopped()) await frame();
     on = false;
-    return { fps: frames / ((performance.now() - began) / 1000), worstFrameMs: worst, parsedMiBPerSecond: parsed / 2 ** 20 / seconds, mostWaitingMiB: most / 2 ** 20, waitingAtCtrlCMiB: waiting / 2 ** 20, ctrlCToStoppedMs: performance.now() - start };
+    return { fps: frames / ((performance.now() - began) / 1000), worstFrameMs: worst, parsedMiBPerSecond: parsed / 2 ** 20 / seconds, mostWaitingMiB: most / 2 ** 20, waitingAtCtrlCMiB: waiting / 2 ** 20, ctrlCToStoppedMs: performance.now() - start, skips: pane.screens - 1 };
   });
   await page.close();
   return Object.fromEntries(Object.entries(run).map(([k, v]) => [k, Number(v.toFixed(2))]));

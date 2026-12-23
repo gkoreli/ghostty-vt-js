@@ -109,9 +109,9 @@ describes 1.12.0.
 
 ## Candidate gap 2: nothing slows a producer when a viewer falls behind
 
-**Update, 2026-12-22.** A viewer now notices lost output at the next frame and reconnects for the right screen
-([ADR-039](039-nothing-goes-missing-unnoticed.md)). The host still doesn't slow a producer or skip ahead for a slow viewer,
-so the choice between the options below is open. The rest of this section describes 1.12.0.
+**Update, 2026-12-23.** Closed. A viewer notices lost output ([ADR-039](039-nothing-goes-missing-unnoticed.md)), and one that
+falls behind skips to the current screen, or the program waits for it if the pty can pause
+([ADR-041](041-a-session-keeps-its-viewers-pace-and-size.md)). The rest of this section describes 1.12.0.
 
 **Verified in the source**
 
@@ -202,7 +202,8 @@ ADR-033 already sketched the module that would replace these. Set against what t
 - `render(OutputFormat.Html)` drops the color of a row that has a background and no text. ANSI output and `replay()`
   keep it.
 
-**Smaller gaps in the same projects**
+**Smaller gaps in the same projects** (both closed on 2026-12-23, by
+[ADR-041](041-a-session-keeps-its-viewers-pace-and-size.md) and [ADR-042](042-appearance-is-a-value.md))
 
 - **Who owns the size.** In pika [typing claims it](https://github.com/minhuw/pika/blob/546189643fd09c90a42164f6e752fa8825eda355/docs/specs/NODE.md#L248)
   and other viewers follow. We have no such policy: `latest` becomes `smallest` with two interactive clients. pika tells
@@ -219,7 +220,7 @@ output today, and asks where both belong in the order of work. Whether they stay
 ADR-037 would try skipping ahead on read-only previews first. pika already does it for interactive viewers: it numbers
 its output, and a viewer that fell behind continues from a snapshot that carries the number it was taken at.
 
-## Options so far, none chosen
+## Options at the time of writing
 
 **For the path.** Measure one key press through every stage (input, host, process echo, delivery, parse, draw), locally
 and with added network delay, and publish the time of each stage.
@@ -263,8 +264,10 @@ order the work here. Two candidate jobs from existing records:
    following upstream?
 4. Which moment ends "key press to screen", given that a page can't see when the display shows a frame?
 5. When a viewer falls behind, what must it never lose, and may it ever slow the process? Does the answer differ for the
-   person typing, a watcher and an agent?
+   person typing, a watcher and an agent? **Answered by ADR-041:** its typing and the current screen, and only while every
+   viewer is behind. It is the same for all of them.
 6. Which part of gap 2 is the library's job, and which is the application's to handle with our documentation?
+   **Answered by ADR-041:** all of it, with one option for how late is too late.
 7. Do gaps 1 and 2 stay in this record, become amendments to ADR-037, or get their own? Gap 3 belongs to ADR-033.
 
 ## Evidence still needed
@@ -279,7 +282,7 @@ order the work here. Two candidate jobs from existing records:
 - ADR-027 (session authority), ADR-029 (the engine's releases), ADR-033 (headless primitives), ADR-033.1 (north star),
   ADR-037 (terminal documents); `docs/architecture.md`; `docs/performance.md`; `docs/comparison.md`.
 - Source: `src/server/index.ts`, `src/server/queries.ts`, `src/protocol/index.ts`, `src/react/index.tsx`,
-  `src/react/server-frame.ts`, `src/terminal-screen-emulator/emulator.ts`, `src/browser-terminal/write-buffer.ts` and
+  `src/react/server-frame.ts` (now `src/client/frames.ts`), `src/terminal-screen-emulator/emulator.ts`, `src/browser-terminal/write-buffer.ts` and
   `demo/server.ts` in `packages/ghostty-vt-js`.
 - MDN, [WebSocket API](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API). xterm.js,
   [Flow control](https://xtermjs.org/docs/guides/flowcontrol/). Bun,

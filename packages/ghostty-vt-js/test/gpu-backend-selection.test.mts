@@ -11,7 +11,7 @@ import {
   createTerminalRenderer,
   type TerminalRendererFactories,
 } from '../src/browser-terminal/gpu/create-renderer.ts';
-import { WEBGL2_CONTEXT_ATTRIBUTES } from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
+import { webgl2ContextAttributes } from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
 import type { RendererOptions } from '../src/browser-terminal/renderer.ts';
 import type { ITerminalRenderer } from '../src/browser-terminal/renderer-interface.ts';
 import { Terminal } from '../src/browser-terminal/index.ts';
@@ -67,7 +67,7 @@ test('explicit GPU falls back before WebGL claims the canvas', () => {
     const renderer = createTerminalRenderer(canvas, options(), 'gpu');
     assert.equal(renderer.backend, 'canvas');
     assert.deepEqual(calls, [
-      { kind: 'webgl2', attributes: WEBGL2_CONTEXT_ATTRIBUTES },
+      { kind: 'webgl2', attributes: webgl2ContextAttributes() },
       { kind: '2d', attributes: { alpha: true } },
     ]);
     renderer.dispose();
@@ -85,7 +85,7 @@ test('auto falls back to Canvas when WebGL2 acquisition fails', () => {
     const renderer = createTerminalRenderer(canvas, options(), 'auto', fakeFactories(factoryCalls));
     assert.equal(renderer.backend, 'canvas');
     assert.deepEqual(calls, [
-      { kind: 'webgl2', attributes: WEBGL2_CONTEXT_ATTRIBUTES },
+      { kind: 'webgl2', attributes: webgl2ContextAttributes() },
     ]);
     assert.deepEqual(factoryCalls, ['canvas']);
     renderer.dispose();
@@ -106,7 +106,7 @@ test('auto selects WebGL2 when context acquisition succeeds', () => {
   const renderer = createTerminalRenderer(canvas, options(), 'auto', fakeFactories(factoryCalls));
   assert.equal(renderer.backend, 'webgl2');
   assert.deepEqual(calls, [
-    { kind: 'webgl2', attributes: WEBGL2_CONTEXT_ATTRIBUTES },
+    { kind: 'webgl2', attributes: webgl2ContextAttributes() },
   ]);
   assert.deepEqual(factoryCalls, ['gpu']);
   renderer.dispose();

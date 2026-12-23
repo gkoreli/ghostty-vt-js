@@ -94,7 +94,7 @@ for (let run = -WARMUP; run < RUNS; run++) {
   }
 }
 
-// A different contract. Only the snapshot promises to finish a cursor move interrupted by the attach.
+// A cursor move that the attach interrupts.
 host.ingest("next\x1b[12;");
 original.write("\x1b[12;34Hcontinued");
 const matchesAfterSplitCSI = { snapshot: false, replay: false };
@@ -106,7 +106,7 @@ for (const mode of modes) {
 }
 original.dispose();
 host.dispose();
-if (!matchesAfterSplitCSI.snapshot) throw new Error("Snapshot lost the unfinished cursor move");
+for (const mode of modes) if (!matchesAfterSplitCSI[mode]) throw new Error(`${mode} lost the unfinished cursor move`);
 
 function summarize(ms: number[]) {
   const sorted = ms.toSorted((a, b) => a - b);

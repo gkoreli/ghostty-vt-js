@@ -81,6 +81,8 @@ Rendering is snapshot-based:
 
 A row is read from the snapshot in one call (`ROW_DATA_CELLS_RAW`) by one reader, `engine/vt/row-cells.ts`, for both renderers and for `HeadlessTerminal.screen()`. Its packed cells are decoded with the bit positions the loaded module's manifest gives, since the ABI does not freeze them; only a style's colors, a background-only cell and extra codepoints cost further calls ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md), Decision 5).
 
+A theme can change at any time. The engine keeps what the program chose apart from it, and a renderer that can't show a transparent background on its canvas says so and gets a new one ([ADR-042](adr/042-appearance-is-a-value.md)).
+
 Canvas 2D is the compatibility renderer. The GPU path accelerates cell backgrounds and glyph caching while retaining the same terminal state and geometry contracts.
 
 ## Geometry ownership
@@ -89,7 +91,7 @@ A terminal has one geometry owner. It measures cell metrics and the host content
 
 The canvas is absolutely positioned outside the measured layout flow. `ResizeObserver` reads browser-provided content-box measurements, and canvas writes occur on the next animation frame. This prevents the rendered surface from changing the element used to measure it.
 
-For attached PTY sessions, clients propose geometry and the server decides. The host is the sole writer of PTY size. Multiple-client arbitration follows the same vocabulary as tmux: `latest`, `smallest`, `largest`, or `manual`.
+For attached PTY sessions, clients propose geometry and the server decides. The host is the sole writer of PTY size. Multiple-client arbitration follows the same vocabulary as tmux: `latest`, `smallest`, `largest`, or `manual`, or a function of the proposals. By default it is the viewer in use, the one that typed, attached or changed its size last, that has the size. A viewer whose box is smaller than the grid follows the cursor ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
 
 ## Session protocol and replay
 
@@ -97,11 +99,13 @@ The protocol carries attach, viewport proposal, input, output, geometry decision
 
 The mirror answers size queries from the decided grid and one measured cell in device pixels. The first interactive client whose proposal matches the decision supplies the cell. If two proposals determine the rows and columns independently, the column winner supplies it. The host retains the last measurement when no client is attached. Before the first measurement, pixel dimensions are zero. A pixel-only change updates the mirror for mode 2048 without resizing the PTY.
 
-Typing survives a lost connection. A viewer names itself in its attach frame and numbers what is typed. The host writes each number to the PTY once and in order, and says how far it got. After a reconnect the viewer sends the rest, or none of it when that would leave a hole. The host numbers the session's frames too, so a viewer that misses one connects again instead of showing a wrong screen. `SessionViewer`, exported from `/protocol`, holds the viewer's side of this, without a socket or React ([ADR-039](adr/039-nothing-goes-missing-unnoticed.md)).
+Typing survives a lost connection. A viewer names itself in its attach frame and numbers what is typed. The host writes each number to the PTY once and in order, and says how far it got. After a reconnect the viewer sends the rest, or none of it when that would leave a hole. The host numbers the session's frames too, so a viewer that misses one connects again instead of showing a wrong screen. `SessionViewer`, exported from `/protocol`, holds the viewer's side of this, without a socket or React ([ADR-039](adr/039-nothing-goes-missing-unnoticed.md)). `attachTerminal` from `/client` gives it connections and a terminal, and the React component is an element around that.
+
+A viewer says how far its terminal is, once per 64 Ki units of output. One that is 2 seconds or 1 Mi units behind gets no more output until that has arrived, and then the current screen on the same connection. If the application's pty can pause, the program waits before that happens, as long as every viewer has enough to do ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
 
 A host maintains a headless mirror terminal. A new client that runs the host's libghostty-vt version, and says so in its attach frame, receives the mirror's snapshot: the terminal's complete state, which `Terminal.restore()` shows exactly (ADR-032 decision 4). Any other client receives a self-contained rendered screen prefixed by a terminal reset rather than an arbitrary suffix of historical bytes. Both prevent a reattach from starting inside an escape sequence or relying on discarded mode and style state.
 
-Replay is `HeadlessTerminal.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, tab stops, the cells with the history above them, the scrolling region, keyboard modes, the working directory, the cursor's position, style, hyperlink, protection, Kitty keyboard state and character sets), and last the cursor's shape and the title. Lines the terminal broke stay joined, so the viewer wraps them anew when it is resized. History can be limited by rows or by bytes. It leaves out the palette, which the viewer's theme owns, the saved cursor, the shell's marks, a sequence that has not ended, and the primary screen while the alternate one is active. ADR-027's amendment of 2026-12-03 and ADR-033's of 2026-12-22 have the reasons.
+Replay is `HeadlessTerminal.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, tab stops, the cells with the history above them, the scrolling region, keyboard modes, the working directory, the cursor's position, style, hyperlink, protection, Kitty keyboard state and character sets), and last the cursor's shape and the title. Lines the terminal broke stay joined, so the viewer wraps them anew when it is resized. History can be limited by rows or by bytes. It leaves out the palette, which the viewer's theme owns, the saved cursor, the shell's marks, and the primary screen while the alternate one is active. It ends with the start of a sequence that has not ended, so what comes next is read as it should be. ADR-027's amendment of 2026-12-03 and ADR-033's of 2026-12-22 have the reasons.
 
 ## Package boundaries
 

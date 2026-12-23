@@ -9,6 +9,42 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [Unreleased]
+
+### Added
+
+- `/client`: `attachTerminal(terminal, { sessionId, url })` does for any page what `<GhosttyTerminal>` does for React:
+  connections and reconnects, size, typing and output. `transport` takes your own in place of a WebSocket
+  ([the guide](../../docs/getting-started.md#without-react)).
+- A viewer that falls behind skips to the current screen, on the same connection. The session host stops sending to one that
+  is more than 2 seconds or about 1 MB behind (`maxLagMs`), so its memory has a limit, and Ctrl+C at a flood shows its effect
+  after 45 ms where it took over a second. A `pty` with `pause` and `resume` makes the program wait first, while every viewer
+  has enough to do ([ADR-041](../../docs/adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
+- `policy` takes a function of the size proposals, in order of use, and `TerminalSessionHost.setSizePolicy` changes it later.
+- A terminal whose box is smaller than the session's grid follows the cursor.
+- The theme can change while a terminal runs: `terminal.options.theme`, `HeadlessTerminal.setTheme` and
+  `TerminalSessionHost.setTheme`. A program that asked (mode 2031) hears when dark turns to light
+  ([ADR-042](../../docs/adr/042-appearance-is-a-value.md)).
+- A background with an alpha lets the page show through, in both renderers.
+- A web font that loads after the terminal opened is measured and drawn.
+- `<GhosttyTerminal>` gives changed `options` to the open terminal, without attaching again.
+
+### Changed
+
+- `latest`, the default size policy, is the viewer in use: the one that typed, attached or changed its size last. With two
+  viewers it was the smaller size. Pass `policy: "smallest"` for that.
+- `mirrorScrollback` is 1,000 rows by default. It was 0, so a viewer that joined got no history.
+- A viewer that is too slow no longer gets all output. Pass `maxLagMs: Infinity` for that.
+- Drawing, reading and hidden tabs cost less ([ADR-040](../../docs/adr/040-pay-for-what-changed.md)). The WebGL2 renderer
+  rebuilds the rows that changed, so six streaming panes keep the page's thread 5% busy, not 40%. `screen()` reads the rows
+  that changed, and a line that says the same is the same object. A hidden tab keeps up with its output.
+
+### Fixed
+
+- A viewer that joined in the middle of an escape sequence, on another engine version, showed the rest of it as text. A
+  replay now ends with the start of the sequence.
+- If the answer to an attach got lost, the viewer took later output for the whole screen. It now attaches again.
+
 ## [1.13.0] - 2026-12-22
 
 ### Added

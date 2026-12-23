@@ -47,11 +47,15 @@ export interface ITerminalOptions {
   rows?: number; // Default: 24
   cursorBlink?: boolean; // Default: false
   cursorStyle?: 'block' | 'underline' | 'bar';
+  /**
+   * The colors. They can change at any time: `terminal.options.theme = …`. A background with transparency shows the page
+   * behind the terminal ({@link ITheme.background}).
+   */
   theme?: ITheme;
   scrollback?: number; // Physical row target. Whole-page eviction can retain fewer or more. 0 disables history. Default 10000.
   fontSize?: number; // Default: 15
   fontFamily?: string; // Default: 'monospace'
-  allowTransparency?: boolean;
+  allowTransparency?: boolean; // xterm.js's. Not needed: a transparent background is enough.
   /**
    * Paint backend preference; default auto. Auto and gpu fall back to Canvas when WebGL2 is unavailable. Under auto a
    * WebGL context the browser takes later (Chromium drops the oldest past its limit) also falls back, at once; under

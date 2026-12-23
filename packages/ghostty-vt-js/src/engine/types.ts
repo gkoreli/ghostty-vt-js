@@ -37,6 +37,7 @@ import {
   GHOSTTY_MODE_MOUSE_EVENT_BUTTON,
   GHOSTTY_MODE_MOUSE_EVENT_NORMAL,
   GHOSTTY_MODE_MOUSE_FORMAT_SGR,
+  GHOSTTY_MODE_REPORT_COLOR_SCHEME,
   GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
   GHOSTTY_MODE_WIN32_INPUT,
   GHOSTTY_MODS_ALT,
@@ -174,6 +175,8 @@ export const VtModes = {
   SYNC_OUTPUT: GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
   /** DEC private mode 2027 — grapheme clustering: text measured by grapheme cluster (`graphemeWidthMethod`). */
   GRAPHEME_CLUSTER: GHOSTTY_MODE_GRAPHEME_CLUSTER,
+  /** DEC private mode 2031 — hear it when the terminal turns dark or light. */
+  REPORT_COLOR_SCHEME: GHOSTTY_MODE_REPORT_COLOR_SCHEME,
   /** DEC private mode 9001. The encoder still requires explicit KeyEncoderOption.WIN32_INPUT. */
   WIN32_INPUT: GHOSTTY_MODE_WIN32_INPUT,
 } as const;

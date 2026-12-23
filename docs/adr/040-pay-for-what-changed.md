@@ -15,7 +15,7 @@ in Chrome with a real session host ([`scripts/bench-path.mjs`](../../scripts/ben
 | Leave a session in a background tab | The tab parses about 1 MiB a second and falls further behind | Decision 2 |
 | Let a program watch a screen | Every `screen()` decodes every row, changed or not | Decision 3 |
 | Come back to a session from another network | 2.3 MB for a session with 10,000 rows of history: 1.9 seconds at 10 Mbit/s | Decision 4 |
-| Press Ctrl+C while output floods in | A viewer that is behind shows the old output first, for seconds | [Gap 2 of ADR-038](038-from-a-fast-engine-to-a-terminal-in-use.md#candidate-gap-2-nothing-slows-a-producer-when-a-viewer-falls-behind). It needs the protocol, so it gets its own record |
+| Press Ctrl+C while output floods in | A viewer that is behind shows the old output first, for seconds | [Gap 2 of ADR-038](038-from-a-fast-engine-to-a-terminal-in-use.md#candidate-gap-2-nothing-slows-a-producer-when-a-viewer-falls-behind). It needs the protocol, so it has its own record, [ADR-041](041-a-session-keeps-its-viewers-pace-and-size.md) |
 
 A key press alone was not among them: it was back on the screen within one or two frames, before and after.
 

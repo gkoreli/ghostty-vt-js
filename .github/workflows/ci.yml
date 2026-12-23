@@ -70,3 +70,6 @@ jobs:
 
       - name: Check sessions on a bad connection in Chromium
         run: bun scripts/check-sessions.mjs
+
+      - name: Check themes, transparency and late fonts in Chromium
+        run: bun scripts/check-appearance.mjs

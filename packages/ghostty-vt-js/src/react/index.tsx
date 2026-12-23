@@ -10,36 +10,23 @@
  * the socket existed, dropped by a `readyState` guard, leaving the PTY at its
  * spawn size forever. Consumers should not be able to write that code.
  *
- * This component owns: engine init, socket lifecycle with reconnect, the
- * geometry proposal/decision loop, and teardown. It owns **no product
- * decisions** — no chrome, no status UI, no styling beyond filling its host.
- *
- * ## The protocol rules it enforces
- *
- * - The measured viewport rides the **attach** frame, so the host never has to
- *   invent a default and there is no window in which a proposal can be dropped.
- * - Local measurements are only ever **proposals** (`onProposal` → `viewport`
- *   frame). The engine resizes exclusively on the host's `geometry` decision
- *   (or the `attached` frame's geometry), applied via `applyGeometry`.
- * - Frames are applied in arrival order, which is what keeps a resize
- *   positioned correctly relative to the output bytes around it.
- * - What is typed arrives whole and once, across reconnects, or `onError` says
- *   it did not. A missing frame from the host starts a new connection. The
- *   rules are `SessionViewer`'s. This component gives it sockets.
+ * This component owns: engine init, the terminal and its element, and teardown.
+ * The session is `attachTerminal`'s from `/client`: sockets and reconnects, the
+ * size, delivery and pace. It owns **no product decisions** — no chrome, no
+ * status UI, no styling beyond filling its host.
  *
  * React is a `peerDependency` and only this entry point needs it; the core
- * (`./browser-terminal`, `./geometry`, `./protocol`) stays framework-free.
+ * (`./browser-terminal`, `./client`, `./protocol`) stays framework-free.
  */
 
 import { useEffect, useRef } from 'react';
 
 import { init, Terminal, type ITerminalOptions, type TerminalProgress } from '../browser-terminal/index.ts';
 import type { RendererFailure } from '../browser-terminal/interfaces.ts';
-import { SessionViewer, type TerminalGrid, type TerminalServerFrame } from '../protocol/index.ts';
-import { applyServerFrame } from './server-frame.ts';
-import { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.ts';
+import { attachTerminal, type TerminalAttachment, type TerminalSocketClose } from '../client/index.ts';
+import { applyChanges } from './live-options.ts';
 
-export { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from './socket-close.ts';
+export { reconnectDelay, reconnectsAfter, type TerminalSocketClose } from '../client/index.ts';
 
 export interface GhosttyTerminalProps {
   /** Session to attach to. Changing it tears down and re-attaches. */
@@ -54,7 +41,11 @@ export interface GhosttyTerminalProps {
    * {@link GhosttyTerminal} about why the host must not be content-sized.
    */
   style?: React.CSSProperties;
-  /** Terminal appearance/behavior. Geometry is NOT configurable here — the host decides it. */
+  /**
+   * Terminal appearance/behavior. Geometry is NOT configurable here — the host decides it. What differs at a later render
+   * goes to the open terminal, without another attach: the theme, the font, the cursor. `renderer`, `padding` and the
+   * options of the engine, such as `scrollback`, count from the next terminal on.
+   */
   options?: Omit<ITerminalOptions, 'cols' | 'rows' | 'deferQueries'>;
   /**
    * Attach as a watcher (the protocol's rule 5): the engine takes no input (`disableStdin`), and after its attach
@@ -105,9 +96,6 @@ export interface GhosttyTerminalProps {
   onTerminal?: (terminal: Terminal | undefined) => void;
 }
 
-/** A connection that lasts this long before it loses output is not part of a row of bad ones. */
-const STEADY_MS = 10_000;
-
 export function GhosttyTerminal({
   sessionId,
   url,
@@ -130,125 +118,51 @@ export function GhosttyTerminal({
   // Callbacks live in refs so re-renders never tear down the session.
   const callbacks = useRef({ onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach, onTerminal });
   callbacks.current = { onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach, onTerminal };
-  const optionsRef = useRef(options);
+  // What the terminal has, or will be made with.
+  const given = useRef(options);
+  const current = useRef<Terminal | undefined>(undefined);
+
+  // Before the effect that makes the terminal, so that one made in the same commit is made with these.
+  useEffect(() => {
+    if (current.current) applyChanges(current.current, given.current, watch ? { ...options, disableStdin: given.current?.disableStdin } : options);
+    given.current = options;
+  });
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
     let disposed = false;
-    let terminal: Terminal | null = null;
-    let socket: WebSocket | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    // Reconnects in a row since the last attach: the backoff's attempt, back to 0 once a session attaches.
-    let attempts = 0;
-    // Connections in a row that lost output soon after they attached. A network that can't keep up gets longer waits.
-    let gaps = 0;
-    let attachedAt = 0;
-    let typingLost = false;
-    const viewer = new SessionViewer({ sessionId, watch, onTypingLost: () => { typingLost = true; } });
-
-    /** Arrange the next connection after `ws`, which closed or missed a frame. */
-    const lose = (ws: WebSocket, close: TerminalSocketClose): void => {
-      if (disposed || ws !== socket) return;
-      socket = null;
-      callbacks.current.onClose?.(close);
-      if (!reconnectsAfter(close, reconnectDelayMs, callbacks.current.shouldReconnect)) return;
-      attempts += 1;
-      retryTimer = setTimeout(connect, reconnectDelayMs ?? reconnectDelay(Math.max(attempts, gaps)));
-    };
-
-    const connect = (): void => {
-      retryTimer = null;
-      if (disposed || !terminal) return;
-      const absolute = /^wss?:/.test(url)
-        ? url
-        : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${url}`;
-      const ws = new WebSocket(absolute);
-      socket = ws;
-      const connection = viewer.connect((frame) => ws.send(JSON.stringify(frame)));
-      const frameCallbacks = {
-        onAttach: () => {
-          // The write queue can outlive this socket. Never announce a connection that has already closed.
-          if (disposed || ws !== socket || ws.readyState !== WebSocket.OPEN) return;
-          callbacks.current.onAttach?.();
-          if (!typingLost) return;
-          typingLost = false;
-          callbacks.current.onError?.('The connection was lost. Some of what was typed may not have reached the program.');
-        },
-        onExit: (code: number | null) => callbacks.current.onExit?.(code),
-        onError: (message: string) => callbacks.current.onError?.(message),
-      };
-
-      ws.onopen = () => {
-        // The proposal rides the attach frame — the whole point. There is no
-        // "send dimensions once connected" step left to drop.
-        // The engine version asks for a snapshot, which a host of the same version sends (ADR-032 decision 4).
-        connection.attach({
-          viewport: terminal!.proposal, engine: terminal!.engineVersion,
-          canDeferQueries: true, cellPixels: terminal!.cellPixels(),
-        });
-      };
-      ws.onmessage = (event) => {
-        if (disposed || !terminal || ws !== socket) return;
-        let frame: TerminalServerFrame;
-        try {
-          frame = JSON.parse(String(event.data)) as TerminalServerFrame;
-        } catch {
-          return;
-        }
-        if (!connection.receive(frame)) {
-          // Everything still on its way here is older than the screen a new connection gets.
-          gaps = performance.now() - attachedAt < STEADY_MS ? gaps + 1 : 1;
-          lose(ws, { code: 1006, reason: 'Output was lost on the way.' });
-          ws.close();
-          return;
-        }
-        if (!applyServerFrame(frame, terminal, frameCallbacks)) return;
-        attempts = 0;
-        attachedAt = performance.now();
-      };
-      ws.onclose = (event) => {
-        connection.detach();
-        lose(ws, { code: event.code, reason: event.reason });
-      };
-    };
-
-    // Back online, a waiting reconnect goes now rather than when its wait ends.
-    const reconnectNow = (): void => {
-      if (!retryTimer) return;
-      clearTimeout(retryTimer);
-      connect();
-    };
-    window.addEventListener('online', reconnectNow);
+    let terminal: Terminal | undefined;
+    let attachment: TerminalAttachment | undefined;
 
     void (async () => {
       await init();
       if (disposed) return;
 
-      terminal = new Terminal({ ...optionsRef.current, ...(watch ? { disableStdin: true } : {}) });
+      terminal = new Terminal({ ...given.current, ...(watch ? { disableStdin: true } : {}) });
       terminal.open(host);
-
-      if (!watch) {
-        // User input, plus query responses only when the host did not take them over.
-        terminal.onPtyData(({ data, source }) => viewer.input(data, source));
-        // Measurements are proposals, never applied locally.
-        terminal.onProposal((viewport: TerminalGrid) => viewer.propose(viewport, terminal!.cellPixels()));
-      }
+      current.current = terminal;
       terminal.onTitleChange((title) => callbacks.current.onTitleChange?.(title));
       terminal.onProgress((progress) => callbacks.current.onProgress?.(progress));
       terminal.onRendererFailure((failure) => callbacks.current.onRendererFailure?.(failure));
+      attachment = attachTerminal(terminal, {
+        sessionId, url, watch, reconnectDelayMs,
+        shouldReconnect: (close) => callbacks.current.shouldReconnect?.(close) !== false,
+        onAttach: () => callbacks.current.onAttach?.(),
+        onClose: (close) => callbacks.current.onClose?.(close),
+        onExit: (code) => callbacks.current.onExit?.(code),
+        onError: (message) => callbacks.current.onError?.(message),
+        onTypingLost: () => callbacks.current.onError?.('The connection was lost. Some of what was typed may not have reached the program.'),
+      });
       callbacks.current.onTerminal?.(terminal);
-
-      connect();
     })();
 
     return () => {
       disposed = true;
-      window.removeEventListener('online', reconnectNow);
-      if (retryTimer) clearTimeout(retryTimer);
       // Detach, never kill: the session outlives this component.
-      socket?.close();
+      attachment?.detach();
+      current.current = undefined;
       if (terminal) callbacks.current.onTerminal?.(undefined);
       terminal?.dispose();
     };

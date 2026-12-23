@@ -49,7 +49,7 @@ export interface HeadlessTerminalOptions {
   readonly convertEol?: boolean;
   /**
    * The colors programs hear when they ask (OSC 4, 10, 11 and 12, and `CSI ? 996 n` for dark or light). Give the ones
-   * the terminal is drawn with. Without it those queries get no answer.
+   * the terminal is drawn with. Without it those queries get no answer. {@link HeadlessTerminal.setTheme} changes it.
    */
   readonly theme?: ITheme;
   /** One cell in device pixels, for programs that ask for sizes in pixels. Default 0 by 0: not known. */
@@ -157,6 +157,7 @@ export class HeadlessTerminal {
   /** The lines of the last {@link screen} without history. */
   private lastLines?: readonly ScreenLine[];
 
+  private theme: ITheme | undefined;
   private cell: CellPixels;
   private convertsEol: boolean;
   private title = "";
@@ -179,6 +180,7 @@ export class HeadlessTerminal {
     this.ghostty = ghostty;
     this.options = options;
     this.hooks = hooks;
+    this.theme = options.theme;
     this.cell = options.cellPixels ?? { width: 0, height: 0 };
     this.convertsEol = options.convertEol ?? false;
     this.start(options.columns ?? 80, options.rows ?? 24);
@@ -404,8 +406,9 @@ export class HeadlessTerminal {
    * A sequence that makes any other terminal of the same size show what this one shows, with its modes, cursor, title
    * and history. It starts with a reset, so it does not matter what the other one showed.
    *
-   * It does not carry the palette, which is the viewer's, the saved cursor, the shell's marks (OSC 133), a sequence that
-   * has not ended, or, while a full-screen program runs, the screen behind it. A {@link snapshot} does.
+   * What is written next goes on from it, also when the last write ended in the middle of a sequence: the replay ends
+   * with the start of it. It does not carry the palette, which is the viewer's, the saved cursor, the shell's marks
+   * (OSC 133) or, while a full-screen program runs, the screen behind it. A {@link snapshot} does.
    */
   replay(options?: ReplayOptions): string {
     return this.call((vt) => replayOf(this.ghostty.exports, vt, options));
@@ -418,6 +421,22 @@ export class HeadlessTerminal {
     this.call((vt) => {
       vt.resize(columns, rows, cellPixels);
       this.cell = cellPixels;
+    });
+  }
+
+  /**
+   * Change the colors it is drawn with. What the program chose for itself stays. A program that asked to hear of it
+   * (mode 2031) gets a reply when dark turns to light, or light to dark.
+   */
+  setTheme(theme: ITheme): void {
+    const before = this.theme && themeScheme(this.theme);
+    this.call((vt) => {
+      applyTheme(this.ghostty.exports, vt.handle, theme);
+      this.theme = theme;
+      const scheme = themeScheme(theme);
+      if (scheme === before) return;
+      const report = vt.colorSchemeReport(scheme);
+      if (report.length > 0) this.outbox.push(() => this.replies.fire(report));
     });
   }
 
@@ -473,7 +492,8 @@ export class HeadlessTerminal {
   private adopt(vt: EngineTerminal, restored: boolean): void {
     this.engine = vt;
     const { exports } = this.ghostty;
-    const { theme, titleReport = false } = this.options;
+    const { theme } = this;
+    const { titleReport = false } = this.options;
     if (restored) {
       // A snapshot brings the limits and defaults of the terminal that made it. This one's replace them, but a mode
       // the program set stays as it is until the next reset.
@@ -528,7 +548,7 @@ export class HeadlessTerminal {
       },
       onRenderHold: () => this.hooks.renderHold?.(),
       reportSize: () => ({ columns: vt.cols, rows: vt.rows, cellWidth: this.cell.width, cellHeight: this.cell.height }),
-      reportColorScheme: () => (this.options.theme ? themeScheme(this.options.theme) : null),
+      reportColorScheme: () => (this.theme ? themeScheme(this.theme) : null),
       // DA1 says there is a clipboard (52) while a write can be granted, and is the engine's own otherwise.
       reportDeviceFeatures: () => (this.options.clipboardWrite ? [GHOSTTY_DA_FEATURE_ANSI_COLOR, GHOSTTY_DA_FEATURE_CLIPBOARD] : null),
       onClipboardWrite: (write) => {

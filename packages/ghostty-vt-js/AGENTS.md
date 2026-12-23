@@ -30,5 +30,7 @@ The full contracts are in the headers of `src/engine/vt/effects.ts` and `src/was
 
 - The session host is the only writer of PTY size. Clients propose geometry.
 - What a viewer may send, keep or drop is decided in `src/protocol/viewer.ts`, never by a socket's `readyState`. Typing is all or nothing: never send the end of something whose beginning was lost.
+- How far behind a viewer may be is decided in `src/server/delivery.ts`, and whose size counts in `src/server/size.ts` and `viewers.ts`. None of them has a socket, a timer or a terminal in it. Keep it so.
+- `src/client` works for any page and any framework. The React component only adds an element and props.
 - Query replies go out to the PTY, never back into the parser.
 - Replay is a self-contained reconstruction of the screen, never an arbitrary suffix of past bytes.

@@ -2,7 +2,8 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 
-import { DEFAULT_THEME } from '../domain/theme.ts';
+import { parseCssColor } from '../domain/color.ts';
+import { DEFAULT_THEME, themeOpacity } from '../domain/theme.ts';
 export { DEFAULT_THEME } from '../domain/theme.ts';
 import { deviceSpan, type CellMetrics, type TerminalGeometry } from './geometry.ts';
 /**
@@ -129,32 +130,8 @@ export const DEFAULT_FONT_FAMILY =
 // Helpers
 // ============================================================================
 
-/**
- * Parse a CSS color string (`#rgb`, `#rrggbb`, or `rgb(r, g, b)`) into 0–255
- * RGB channels. Used to compare cell colors against the theme background so we
- * can skip per-cell fills for cells matching the default. Returns `{0,0,0}` if
- * the input is unrecognized — defensive: theme strings are well-controlled.
- */
-function parseCssColorToRgb(color: string): { r: number; g: number; b: number } {
-  if (color.startsWith('#')) {
-    let hex = color.slice(1);
-    if (hex.length === 3) {
-      hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
-    }
-    const v = Number.parseInt(hex, 16);
-    if (Number.isNaN(v)) return { r: 0, g: 0, b: 0 };
-    return { r: (v >> 16) & 0xff, g: (v >> 8) & 0xff, b: v & 0xff };
-  }
-  const m = color.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
-  if (m) {
-    return {
-      r: Number.parseInt(m[1], 10),
-      g: Number.parseInt(m[2], 10),
-      b: Number.parseInt(m[3], 10),
-    };
-  }
-  return { r: 0, g: 0, b: 0 };
-}
+/** What a color in a form we can't read compares as. The browser still draws it. */
+const NO_COLOR = { r: 0, g: 0, b: 0 };
 
 // ============================================================================
 // CanvasRenderer Class
@@ -174,6 +151,8 @@ export class CanvasRenderer implements ITerminalRenderer {
   // matches the theme default — those cells skip their per-cell fillRect because
   // the line-level fill already covers them. Recomputed in `setTheme()`.
   private themeBackgroundRgb: { r: number; g: number; b: number };
+  /** The background lets the page through, so what it is painted over has to go first. */
+  private translucent: boolean;
   private devicePixelRatio: number;
   /** The geometry owner — sole source of cell metrics and the canvas box. */
   private readonly geometry: TerminalGeometry;
@@ -242,7 +221,8 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.cursorBlink = options.cursorBlink ?? false;
     this.ligatures = options.ligatures ?? NO_LIGATURES;
     this.theme = { ...DEFAULT_THEME, ...options.theme };
-    this.themeBackgroundRgb = parseCssColorToRgb(this.theme.background);
+    this.themeBackgroundRgb = parseCssColor(this.theme.background) ?? NO_COLOR;
+    this.translucent = themeOpacity(this.theme) < 1;
     this.devicePixelRatio = options.devicePixelRatio ?? window.devicePixelRatio ?? 1;
 
     // Build color palette (16 ANSI colors)
@@ -336,8 +316,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // background — in surface space, so temporarily drop the grid transform.
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.fillStyle = this.theme.background;
-    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    this.fillBackground(0, 0, this.canvas.width, this.canvas.height);
     this.ctx.restore();
     this.surfaceCleared = true;
   }
@@ -652,9 +631,9 @@ export class CanvasRenderer implements ITerminalRenderer {
     // On fractional edges both fills antialiased: the boundary pixel kept part
     // of what was there (faint lines after a clear), and clearRect punched
     // alpha that the next fill could not restore (seams over a colored page).
-    // Nothing here may punch alpha out of the opaque surface filled at resize.
-    this.ctx.fillStyle = this.theme.background;
-    this.ctx.fillRect(0, row.start, lineWidth, row.size);
+    // Nothing here may punch alpha out of the opaque surface filled at resize. A translucent background is another
+    // matter (`fillBackground`).
+    this.fillBackground(0, row.start, lineWidth, row.size);
 
     // PASS 1: Draw all cell backgrounds first
     // This ensures all backgrounds are painted before any text, allowing text
@@ -941,11 +920,12 @@ export class CanvasRenderer implements ITerminalRenderer {
   // ==========================================================================
 
   /**
-   * Update theme colors
+   * Update theme colors. A 2D canvas can always show the page through its background.
    */
-  public setTheme(theme: ITheme): void {
+  public setTheme(theme: ITheme): boolean {
     this.theme = { ...DEFAULT_THEME, ...theme };
-    this.themeBackgroundRgb = parseCssColorToRgb(this.theme.background);
+    this.themeBackgroundRgb = parseCssColor(this.theme.background) ?? NO_COLOR;
+    this.translucent = themeOpacity(this.theme) < 1;
 
     // Rebuild palette
     this.palette = [
@@ -966,6 +946,9 @@ export class CanvasRenderer implements ITerminalRenderer {
       this.theme.brightCyan,
       this.theme.brightWhite,
     ];
+    // The rim around the grid belongs to no row, so painting the rows would leave it as it was.
+    this.clear();
+    return true;
   }
 
   /**
@@ -1023,12 +1006,20 @@ export class CanvasRenderer implements ITerminalRenderer {
     const dpr = this.devicePixelRatio;
     const ctx = this.ctx;
     ctx.save();
-    ctx.fillStyle = this.theme.background;
+    const surface = [-Math.round(box.gridOriginX * dpr) / dpr, -Math.round(box.gridOriginY * dpr) / dpr, this.canvas.width / dpr, this.canvas.height / dpr] as const;
     ctx.beginPath();
-    ctx.rect(-Math.round(box.gridOriginX * dpr) / dpr, -Math.round(box.gridOriginY * dpr) / dpr, this.canvas.width / dpr, this.canvas.height / dpr);
+    ctx.rect(...surface);
     ctx.rect(0, 0, this.columns(0, dims.cols).size, this.rows(0, dims.rows).size);
-    ctx.fill('evenodd');
+    ctx.clip('evenodd');
+    this.fillBackground(...surface);
     ctx.restore();
+  }
+
+  /** Cover a box, whose edges are on device pixels, with the theme's background and nothing else. */
+  private fillBackground(x: number, y: number, width: number, height: number): void {
+    if (this.translucent) this.ctx.clearRect(x, y, width, height);
+    this.ctx.fillStyle = this.theme.background;
+    this.ctx.fillRect(x, y, width, height);
   }
 
   /**
@@ -1111,11 +1102,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // Whole-surface operation → surface space, not grid space.
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // clearRect first because fillRect composites rather than replaces,
-    // so transparent/translucent backgrounds wouldn't clear previous content.
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    this.ctx.fillStyle = this.theme.background;
-    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    this.fillBackground(0, 0, this.canvas.width, this.canvas.height);
     this.ctx.restore();
     this.surfaceCleared = true;
   }

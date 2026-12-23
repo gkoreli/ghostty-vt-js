@@ -1,14 +1,14 @@
 /**
- * Tests for when `<GhosttyTerminal>` opens its socket again: after every close by default, never when reconnecting is
+ * Tests for when a client connects again: after every close by default, never when reconnecting is
  * off, and not after a close `shouldReconnect` refuses.
  *
- * Run: bun test test/socket-close.test.mts
+ * Run: bun test test/client-reconnect.test.mts
  */
 
 import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
-import { RECONNECT_MOST_MS, reconnectDelay, reconnectsAfter } from "../src/react/socket-close.ts";
+import { RECONNECT_MOST_MS, reconnectDelay, reconnectsAfter } from "../src/client/reconnect.ts";
 
 const dropped = { code: 1006, reason: "" };
 const refused = { code: 4404, reason: "no such session" };

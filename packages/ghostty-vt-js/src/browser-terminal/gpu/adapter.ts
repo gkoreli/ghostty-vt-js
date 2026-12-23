@@ -15,6 +15,8 @@ import {
   type IRenderable,
   type IScrollbackProvider,
 } from '../renderer.ts';
+import { parseCssColor } from '../../domain/color.ts';
+import { themeOpacity } from '../../domain/theme.ts';
 import { rangeFrom, sameRange } from '../../domain/screen-range.ts';
 import { NO_LIGATURES, type LigatureSequences } from '../../domain/ligatures.ts';
 import type { SelectionSource } from '../renderer-interface.ts';
@@ -41,25 +43,14 @@ export interface GpuRendererOptions {
   ligatures?: LigatureSequences;
 }
 
-function parseCssColor(color: string): number {
-  if (color.startsWith('#')) {
-    let hex = color.slice(1);
-    if (hex.length === 3) hex = hex.split('').map((value) => value + value).join('');
-    const value = Number.parseInt(hex, 16);
-    if (!Number.isNaN(value)) {
-      return packRgba((value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff);
-    }
-  }
-  const rgb = color.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
-  if (rgb) {
-    return packRgba(
-      Number.parseInt(rgb[1], 10),
-      Number.parseInt(rgb[2], 10),
-      Number.parseInt(rgb[3], 10),
-    );
-  }
-  return packRgba(0, 0, 0);
+/** A theme's color as the GPU takes it. */
+function packed(color: string): number {
+  const { r, g, b, a } = parseCssColor(color) ?? { r: 0, g: 0, b: 0, a: 1 };
+  return packRgba(r, g, b, Math.round(a * 255));
 }
+
+/** Without its transparency, as the engine reports the cells that have it. */
+const opaque = (color: number): number => (color | 0xff000000) >>> 0;
 
 export class GpuRenderer implements ITerminalRenderer {
   readonly backend = 'webgl2' as const;
@@ -68,6 +59,8 @@ export class GpuRenderer implements ITerminalRenderer {
   private readonly geometry: TerminalGeometry;
   private readonly core: WebGl2RendererCore;
   private readonly frame = new GpuFrame();
+  /** The canvas was made to let the page through. */
+  private readonly translucent: boolean;
 
   private fontSize: number;
   private fontFamily: string;
@@ -99,13 +92,8 @@ export class GpuRenderer implements ITerminalRenderer {
     this.requestRender = options.requestRender;
     this.cursorBlink = options.cursorBlink ?? false;
     this.ligatures = options.ligatures ?? NO_LIGATURES;
-    const theme = { ...DEFAULT_THEME, ...options.theme };
-    this.frame.selectionForeground = parseCssColor(theme.selectionForeground);
-    this.frame.selectionBackground = parseCssColor(theme.selectionBackground);
-    this.frame.cursorAccent = parseCssColor(theme.cursorAccent);
-    this.frame.defaultForeground = parseCssColor(theme.foreground);
-    this.frame.defaultBackground = parseCssColor(theme.background);
-    this.frame.cursorColor = parseCssColor(theme.cursor);
+    this.translucent = themeOpacity(options.theme) < 1;
+    this.setTheme(options.theme ?? {});
 
     const renderGeometry = this.readGeometry();
     this.geometryKey = this.fontGeometryKey(renderGeometry);
@@ -113,6 +101,7 @@ export class GpuRenderer implements ITerminalRenderer {
       geometry: renderGeometry,
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
+      translucent: this.translucent,
       onContextLost: options.onContextLost,
       onContextRestored: this.requestRender,
       onContextLossTimeout: (message) => {
@@ -214,7 +203,7 @@ export class GpuRenderer implements ITerminalRenderer {
   }
 
   clear(): void {
-    this.core.clear(this.frame.defaultBackground);
+    this.core.clear(this.frame.defaultBackground, this.frame.backgroundOpacity);
     this.visualDirty = true;
   }
 
@@ -247,6 +236,21 @@ export class GpuRenderer implements ITerminalRenderer {
   setFontFamily(family: string): void {
     this.fontFamily = family;
     this.fontDirty = true;
+  }
+
+  setTheme(overrides: ITheme): boolean {
+    const opacity = themeOpacity(overrides);
+    if (opacity < 1 && !this.translucent) return false;
+    const theme = { ...DEFAULT_THEME, ...overrides };
+    this.frame.selectionForeground = packed(theme.selectionForeground);
+    this.frame.selectionBackground = packed(theme.selectionBackground);
+    this.frame.cursorAccent = packed(theme.cursorAccent);
+    this.frame.defaultForeground = opaque(packed(theme.foreground));
+    this.frame.defaultBackground = opaque(packed(theme.background));
+    this.frame.backgroundOpacity = opacity;
+    this.frame.cursorColor = packed(theme.cursor);
+    this.visualDirty = true;
+    return true;
   }
 
   setLigatures(sequences: LigatureSequences): void {

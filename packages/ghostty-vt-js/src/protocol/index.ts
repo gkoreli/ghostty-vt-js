@@ -51,6 +51,13 @@
  *    otherwise still count as a viewer. Without `viewer` nothing changes.
  *    {@link SessionViewer} is the client's side of this rule, and the session
  *    host in `/server` is the other.
+ * 7. **A viewer that falls behind skips ahead.** A socket hides how much is
+ *    still on its way, so a viewer says what its terminal has applied
+ *    (`applied`), as often as the host asks (`attached.confirmEvery`). For one
+ *    that is too far behind the host stops sending, and once the rest has
+ *    arrived it sends a new `attached` on the same connection: the screen as it
+ *    is now. The other viewers never wait for it. tmux does the same for a
+ *    terminal that can't keep up (`tty.c`, `tty_block_maybe`).
  */
 
 export {
@@ -69,16 +76,12 @@ export interface TerminalGrid {
 
 /**
  * How a host reconciles proposals when several clients are attached to one
- * session. Vocabulary taken from tmux's `window-size` option.
+ * session. The names and their meaning are tmux's `window-size` option's.
  */
 export type GeometryPolicy =
-  /** Newest proposal wins. Right when panes are effectively single-owner. */
+  /** The client in use wins: the last one opened, typed in or resized. tmux's default, and ours. */
   | 'latest'
-  /**
-   * Smallest proposal across attached clients wins — the only policy under
-   * which every attached client can display the whole grid. tmux's default,
-   * and our fallback whenever more than one client is attached.
-   */
+  /** Smallest proposal wins, the only policy under which every client shows the whole grid. */
   | 'smallest'
   /** Largest proposal wins; smaller clients see a cropped view. */
   | 'largest'
@@ -126,6 +129,8 @@ export type TerminalClientFrame =
       /** The number of this piece of typing, from 1 (rule 6). Mouse and focus reports have none: they are not worth sending late. */
       readonly seq?: number;
     }
+  /** The client's terminal has applied every frame up to `position` (rule 7). Only for a host that asked (`confirmEvery`). */
+  | { readonly kind: 'applied'; readonly position: number }
   /** Terminate the session's process. */
   | { readonly kind: 'kill' };
 
@@ -140,6 +145,11 @@ interface Numbered {
 /** In `attached`, null says that the session has not met this viewer. */
 interface Attached extends Omit<Numbered, 'inputApplied'> {
   readonly inputApplied?: number | null;
+  /**
+   * Send `applied` for this frame, and then each time this many UTF-16 code units of output have been applied since the
+   * last one (rule 7).
+   */
+  readonly confirmEvery?: number;
 }
 
 /** Host → client. */
@@ -148,7 +158,8 @@ export type TerminalServerFrame =
    * Attach accepted. `geometry` is the decided grid (already applied to the
    * pty); `snapshot` or `replay` is the current terminal (rule 4). Both are
    * authoritative — the client adopts `geometry` even if it disagrees with
-   * its own proposal.
+   * its own proposal. Another one on the same connection replaces the screen
+   * of a client that fell behind (rule 7).
    */
   | (Attached & {
       readonly kind: 'attached';
@@ -185,13 +196,8 @@ export type TerminalServerFrame =
 /**
  * Arbitrate a decided grid from the currently attached clients' proposals.
  *
- * Shared by hosts so the policy is implemented once. Falls back to `smallest`
- * whenever more than one client is attached under `latest`: with two viewports
- * of different sizes there is no way to show the whole grid to both, which is
- * the reasoning behind tmux's default.
- *
- * @param proposals Proposals of every attached client, in attach order (the
- *   last entry is the newest).
+ * @param proposals Proposals of every attached client, in the order the clients
+ *   were last used (the last entry is the one in use).
  * @param policy Defaults to `latest`.
  * @returns The decided grid, or `null` for manual geometry or no proposals.
  */
@@ -209,7 +215,7 @@ export function arbitrateGeometry(
         rows: Math.max(...proposals.map((p) => p.rows)),
       };
     case 'latest':
-    // Multiple attachers under `latest` degrade to `smallest` — see above.
+      return { ...proposals.at(-1)! };
     case 'smallest':
       return {
         cols: Math.min(...proposals.map((p) => p.cols)),

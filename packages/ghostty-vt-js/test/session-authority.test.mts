@@ -48,9 +48,8 @@ test("arbitration: tmux vocabulary, no invented defaults, per-dimension min", ()
   assert.deepEqual(arbitrateGeometry([{ cols: 100, rows: 30 }]), { cols: 100, rows: 30 },
     "single client's proposal is adopted verbatim");
 
-  const two = [{ cols: 200, rows: 50 }, { cols: 80, rows: 24 }];
-  assert.deepEqual(arbitrateGeometry(two, "latest"), { cols: 80, rows: 24 },
-    "latest degrades to smallest with >1 attacher (every client must fit)");
+  const two = [{ cols: 80, rows: 24 }, { cols: 200, rows: 50 }];
+  assert.deepEqual(arbitrateGeometry(two, "latest"), { cols: 200, rows: 50 }, "latest is the client used last");
   assert.deepEqual(arbitrateGeometry(two, "smallest"), { cols: 80, rows: 24 });
   assert.deepEqual(arbitrateGeometry(two, "largest"), { cols: 200, rows: 50 });
   assert.equal(arbitrateGeometry(two, "manual"), null, "manual ignores proposals");
