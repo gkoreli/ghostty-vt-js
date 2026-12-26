@@ -9,7 +9,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
-## [Unreleased]
+## [1.15.0] - 2026-12-26
+
+Small scrollback targets now allow room for a whole page to be evicted. If you run many
+terminals, you can also [limit scrollback memory](../../docs/getting-started.md#limit-scrollback-memory)
+with `scrollbackBytes`. The byte budget can evict rows before the row target is reached.
+A positive budget must still accommodate the screen and whole pages.
 
 ### Added
 
@@ -18,7 +23,6 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   without changing the selection. Passing a needle keeps the existing synchronous behavior.
 - Headless `search(needle)` returns distinct screen ranges, newest first. The [engine's page-boundary
   limitations](../../docs/upstream/libghostty-vt-1.1.0/README.md#search) still apply.
-
 - `scrollbackBytes` sets an optional native page budget alongside the browser and headless row target.
   Change it live with `terminal.options.scrollbackBytes` or `headless.setScrollbackBytes(bytes)`.
   Session hosts have `mirrorScrollbackBytes` and `setMirrorScrollbackBytes(bytes)`. The screen emulator
@@ -37,7 +41,6 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 - Small scrollback targets now leave room for Ghostty to evict a whole page during sustained output.
   The reserve follows the terminal width. Zero still disables history.
-
 - Canvas and WebGL2 now show completed frames when a program ends one synchronized update and starts the
   next before the browser paints. Continuous redraws could previously freeze the display until output stopped.
 
