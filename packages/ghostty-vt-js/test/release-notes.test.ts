@@ -26,6 +26,12 @@ test("a relative link becomes the file at the release's tag; others are kept", (
   ]);
 });
 
+test("code inside a label keeps the link while a link inside code stays literal", () => {
+  const source = "Read [`TerminalReader`](../../docs/getting-started.md#read-an-existing-session) and [`rows[0]`](./NEXT.md). `[x](./literal)`";
+  expect(relativeLinks(source, base.directory)).toEqual(["docs/getting-started.md", "packages/ghostty-vt-js/NEXT.md"]);
+  expect(absoluteLinks(source, base)).toContain("[`TerminalReader`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.6.0/docs/getting-started.md#read-an-existing-session)");
+});
+
 test("a link that leaves the repository is refused", () => {
   expect(repositoryPath("packages/ghostty-vt-js", "./NEXT.md")).toEqual({ path: "packages/ghostty-vt-js/NEXT.md", fragment: "" });
   expect(() => repositoryPath("packages/ghostty-vt-js", "../../../outside.md")).toThrow("leaves the repository");

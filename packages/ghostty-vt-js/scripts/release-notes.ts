@@ -48,19 +48,15 @@ export function absoluteLinks(markdown: string, base: LinkBase): string {
         return line;
       }
       if (fence) return line;
-      return line
-        .split(/(`[^`]*`)/)
-        .map((part, i) =>
-          i % 2 === 1
-            ? part
-            : part.replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (link, image: string, text: string, destination: string) => {
-                if (!isRelative(destination)) return link;
-                const { path, fragment } = repositoryPath(base.directory, destination);
-                const kind = image ? 'raw' : 'blob';
-                return `${image}[${text}](https://github.com/${base.repository}/${kind}/${base.ref}/${path}${fragment})`;
-              }),
-        )
-        .join('');
+      // Match whichever starts first. A code span can contain a literal link,
+      // and a link label can itself contain code, including square brackets.
+      return line.replace(/`[^`]*`|(!?)\[((?:`[^`]*`|[^\]`])*)\]\(([^)\s]+)\)/g,
+        (link, image: string, text: string, destination?: string) => {
+          if (!destination || !isRelative(destination)) return link;
+          const { path, fragment } = repositoryPath(base.directory, destination);
+          const kind = image ? 'raw' : 'blob';
+          return `${image}[${text}](https://github.com/${base.repository}/${kind}/${base.ref}/${path}${fragment})`;
+        });
     })
     .join('\n');
 }
