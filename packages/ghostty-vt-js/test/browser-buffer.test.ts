@@ -126,3 +126,35 @@ test("cached history resolves current colors before paint and held buffer lines 
     terminal.dispose();
   }
 });
+
+test("the browser owns queued subarrays, lines and snapshots before a transport reuses or transfers them", async () => {
+  const t = await headlessTerminal({ cols: 24, rows: 2 });
+  const core = t["core"]!;
+  const done: string[] = [];
+  try {
+    const chunk = new TextEncoder().encode(".first.");
+    const line = Buffer.from(" next");
+    const drained = new Promise<void>(resolve => {
+      t.write(chunk.subarray(1, 6), () => done.push("write"));
+      t.writeln(line, () => { done.push("line"); resolve(); });
+    });
+    structuredClone(chunk, { transfer: [chunk.buffer] });
+    line.fill(0);
+    expect(done).toEqual([]);
+    await drained;
+    expect(done).toEqual(["write", "line"]);
+    expect(core.format()).toContain("first next");
+    const saved = core.snapshot();
+    for (const attach of [false, true]) {
+      const snapshot = saved.slice();
+      t.write("\x1b[H\x1b[2Jdiscard");
+      const applied = new Promise<void>(resolve => {
+        if (attach) t.showAttachment(snapshot, resolve);
+        else t.restore(snapshot, resolve);
+      });
+      snapshot.fill(0);
+      await applied;
+      expect(core.format()).toContain("first next");
+    }
+  } finally { t.dispose(); }
+});

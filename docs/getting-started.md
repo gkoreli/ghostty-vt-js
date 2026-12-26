@@ -52,7 +52,7 @@ terminal.focus();
 // On view teardown: terminal.dispose();
 ```
 
-`write()` queues output in order. Its optional callback runs after the chunk is parsed. `onData` emits keyboard input and engine-generated terminal responses; route both toward the process.
+`write()` queues output in order. You can reuse or transfer a byte array as soon as `write()` or `restore()` returns. The write callback runs after the chunk is parsed. `onData` emits keyboard input and engine-generated terminal responses; route both toward the process.
 
 ### Omit WebGL when Canvas 2D is the only backend
 

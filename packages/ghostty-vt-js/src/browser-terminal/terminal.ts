@@ -872,7 +872,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   }
 
   /**
-   * Write data to terminal.
+   * Write data to the terminal. The queue takes its own copy of byte views before returning.
    *
    * Asynchronous by contract (xterm.js-compatible): the data is enqueued and
    * parsed from a scheduled task, and `callback` fires once *this chunk* has
@@ -882,7 +882,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   write(data: string | Uint8Array, callback?: () => void): void {
     this.assertOpen();
 
-    this.writeBuffer.write(data, callback);
+    this.writeBuffer.write(typeof data === 'string' ? data : new Uint8Array(data), callback);
   }
 
   /**
@@ -897,7 +897,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
    */
   restore(snapshot: Uint8Array, callback?: () => void): void {
     this.assertOpen();
-    this.writeBuffer.write(() => this.restoreFrom(snapshot), callback);
+    this.enqueueSnapshot(snapshot, undefined, callback);
   }
 
   /**
@@ -919,9 +919,15 @@ export abstract class BrowserTerminal implements ITerminalCore {
         this.core!.endCommands();
       });
       this.write(data, ready);
-    } else this.writeBuffer.write(() => {
-      if (this.restoreFrom(data)) ready();
-    });
+    } else this.enqueueSnapshot(data, ready);
+  }
+
+  /** Keep the queue's bytes alive through transfer or reuse of the transport's receive buffer. */
+  private enqueueSnapshot(data: Uint8Array, applied?: () => void, drained?: () => void): void {
+    const snapshot = new Uint8Array(data);
+    this.writeBuffer.write(() => {
+      if (this.restoreFrom(snapshot)) applied?.();
+    }, drained);
   }
 
   /** End the process in stream order. Detaching a viewer leaves the process running. */
@@ -1178,12 +1184,13 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (typeof data === 'string') {
       this.write(data + '\r\n', callback);
     } else {
-      // Append \r\n to Uint8Array
+      this.assertOpen();
+      // The new array already belongs to the queue.
       const newData = new Uint8Array(data.length + 2);
       newData.set(data);
       newData[data.length] = 0x0d; // \r
       newData[data.length + 1] = 0x0a; // \n
-      this.write(newData, callback);
+      this.writeBuffer.write(newData, callback);
     }
   }
 
