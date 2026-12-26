@@ -93,6 +93,8 @@ async function measure(dir, candidate) {
       assert(!has(/\/dist\/xterm\//));
       if (key === "canvas") assert(!has(/\/gpu\//));
       if (key === "headless") assert(!has(/\/browser-terminal\//));
+      if (key === "headless" && candidate)
+        assert(!has(/\/(?:engine\/ghostty|vt\/(?:history-row|row-cells|render-state))\.js$/));
       if (candidate && ["url", "cells", "text", "client"].includes(key))
         assert(!engine, builder + " included the engine in " + key);
       if (candidate && ["canvas", "browser"].includes(key)) assert(!has(/\/vt\/(?:screen-lines|replay)\.js$/));

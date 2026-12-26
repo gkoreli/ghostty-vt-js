@@ -16,7 +16,7 @@ const sizes = (bytes) => ({
   brotli: brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length,
 });
 
-async function build(root, path, names, embedded) {
+async function build(root, path, names, embedded, candidate = false) {
   const entry = join(root, "consumer.js");
   const result = await Bun.build({
     root,
@@ -41,6 +41,10 @@ async function build(root, path, names, embedded) {
   );
   if (path.includes("/canvas/")) assert(!included.some((file) => file.includes("/gpu/")));
   if (path.includes("/headless/")) assert(!included.some((file) => file.includes("/browser-terminal/")));
+  if (candidate && path.includes("/headless/"))
+    assert(
+      !included.some((file) => /\/(?:engine\/ghostty|vt\/(?:row-cells|render-state|history-row))\.js$/.test(file)),
+    );
   if (!path.includes("/xterm/")) assert(!included.some((file) => file.includes("/xterm/adapter.")));
   if (["cellsOf", "textOf"].includes(names)) assert(!included.some((file) => /\b(wasm|engine)\//.test(file)));
   return { ...sizes(js), sha256: digest(js), engineCode: included.some((file) => /\b(wasm|engine)\//.test(file)) };
@@ -49,7 +53,7 @@ async function build(root, path, names, embedded) {
 async function measure(root, candidate = false) {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const { name, version } = pkg;
-  const entry = async (path, names) => build(root, pkg.exports[path].import, names);
+  const entry = async (path, names) => build(root, pkg.exports[path].import, names, undefined, candidate);
   if (name === "@xterm/xterm") {
     const terminal = await build(root, "./" + pkg.module, "Terminal");
     const css = await Bun.build({ entrypoints: [join(root, pkg.style)], target: "browser", minify: true });

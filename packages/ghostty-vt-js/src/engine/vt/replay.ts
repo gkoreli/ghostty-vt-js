@@ -17,7 +17,7 @@ import {
 import { historyDepth } from "../../domain/scrollback.ts";
 import { formatTerminal } from "../../wasm/formatter.ts";
 import { continuationOf } from "../../wasm/snapshot.ts";
-import type { Terminal } from "../ghostty.ts";
+import type { NativeTerminal } from "../instance.ts";
 import { withGrid } from "./grid.ts";
 
 export interface ReplayOptions {
@@ -40,7 +40,7 @@ const EXTRAS = GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PALETTE;
 /** DECSCUSR's parameter for a steady cursor of each shape; a blinking one is one less. It has none for a hollow block. */
 const DECSCUSR: ReadonlyMap<number, number> = new Map([[GhosttyCursorStyle.BLOCK, 2], [GhosttyCursorStyle.UNDERLINE, 4], [GhosttyCursorStyle.BAR, 6]]);
 
-export function replayOf(exports: GhosttyExports, terminal: Terminal, { scrollback = Infinity, maxBytes = Infinity }: ReplayOptions = {}): string {
+export function replayOf(exports: GhosttyExports, terminal: NativeTerminal, { scrollback = Infinity, maxBytes = Infinity }: ReplayOptions = {}): string {
   const history = terminal.scrollbackRows();
   const total = history + terminal.rows;
   // The formatter sets every mode before the cells. These two decide how text is written, so they wait until it is.
@@ -110,7 +110,7 @@ function joinRows(state: string, columns: number, jointAfter: (row: number) => J
  * How each row from `first` to `last`, counted from the top of the history, runs into the next. A row can be marked as
  * wrapped when it no longer does, after either was erased or scrolled away: then it is left out.
  */
-function jointsOf(exports: GhosttyExports, terminal: Terminal, first: number, last: number): ReadonlyMap<number, Joint> {
+function jointsOf(exports: GhosttyExports, terminal: NativeTerminal, first: number, last: number): ReadonlyMap<number, Joint> {
   const joints = new Map<number, Joint>();
   withGrid(exports, terminal.handle, ({ cell, wraps }) => {
     for (let y = first; y < last - 1; y++) {
@@ -128,13 +128,13 @@ function jointsOf(exports: GhosttyExports, terminal: Terminal, first: number, la
  * only be a string, such as an image's data. Its end is the same for any string, so an operating system command that
  * means nothing takes the rest of it in. Half a character cannot be written as text, so it is left out.
  */
-function unfinished(exports: GhosttyExports, terminal: Terminal): string {
+function unfinished(exports: GhosttyExports, terminal: NativeTerminal): string {
   const bytes = continuationOf(exports, terminal.handle);
   return bytes === null ? "\x1b]x" : new TextDecoder().decode(bytes, { stream: true });
 }
 
 /** Nothing for the steady block a reset leaves, so a receiver with a default of its own keeps it. */
-function cursorShape(terminal: Terminal): string {
+function cursorShape(terminal: NativeTerminal): string {
   terminal.updateRenderState();
   const { visualStyle, blinking } = terminal.renderState.cursor;
   const steady = DECSCUSR.get(visualStyle);
@@ -143,7 +143,7 @@ function cursorShape(terminal: Terminal): string {
 }
 
 /** The title as OSC 2, which a control character would end early. */
-function title(terminal: Terminal): string {
+function title(terminal: NativeTerminal): string {
   // eslint-disable-next-line no-control-regex -- Strip C0, DEL and C1 controls before replaying a title.
   const text = terminal.getTitle().replace(/[\x00-\x1f\x7f-\x9f]/g, "");
   return text && `\x1b]2;${text}\x1b\\`;

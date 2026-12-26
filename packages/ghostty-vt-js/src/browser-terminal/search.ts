@@ -1,5 +1,5 @@
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
-import type { Terminal } from '../engine/ghostty.ts';
+import type { NativeTerminal } from '../engine/instance.ts';
 import { TerminalSearch } from '../wasm/search.ts';
 import type { SearchDirection, SearchState } from '../domain/search.ts';
 import type { SearchResults } from './interfaces.ts';
@@ -76,7 +76,7 @@ export class BrowserSearch {
 
   /** Advance once per display frame. Copy the ranges while Ghostty sees the same rows as the browser.
    * Restore the bottom before another reader, renderer or callback can observe the borrowed viewport. */
-  frame(vt: Terminal, top: number): SearchResults | undefined {
+  frame(vt: NativeTerminal, top: number): SearchResults | undefined {
     const refresh = this.dirty || this.top !== top;
     if (!refresh && this.complete) return;
     const deadline = performance.now() + 3;

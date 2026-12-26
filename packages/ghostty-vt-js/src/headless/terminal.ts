@@ -4,7 +4,7 @@ import type { MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../
 import { alternateScrollKeys, checkWheelTravel } from "../domain/wheel.ts";
 import { copyScreen, sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
-import type { KeyEncoder, Terminal as EngineTerminal } from "../engine/ghostty.ts";
+import type { KeyEncoder, NativeTerminal as EngineTerminal } from "../engine/instance.ts";
 import { keyEvent, modBits } from "../engine/keys.ts";
 import { PointTag, RenderStateDirty, VtModes } from "../engine/types.ts";
 import { MouseAction, MouseButton, type MouseEncoder, wheelRouteFor } from "../engine/vt/mouse.ts";
@@ -85,7 +85,7 @@ const MOUSE_BUTTONS: Readonly<Record<MouseButtonName, MouseButton>> = {
  * call that caused them and before that call returns. So a listener may call anything here. What such a call causes in
  * turn is heard after what was already waiting.
  */
-export class HeadlessTerminal extends HeadlessTerminalCore {
+export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends HeadlessTerminalCore<V> {
   private keyEncoder?: KeyEncoder;
   private mouseEncoder?: MouseEncoder;
   private linesReader?: ScreenLinesReader;
@@ -96,7 +96,7 @@ export class HeadlessTerminal extends HeadlessTerminalCore {
   private exposed = false;
 
   /** @internal The raw terminal can be changed outside this observer's lifetime. */
-  override get vt(): EngineTerminal {
+  override get vt(): V {
     const current = super.vt;
     this.exposed = true;
     this.lastView = undefined;

@@ -261,6 +261,15 @@ export type CellContentTag = GhosttyCellContentTag;
 export const CellWide = GhosttyCellWide;
 export type CellWide = GhosttyCellWide;
 
+export function cellWidth(wide: number): 0 | 1 | 2 {
+  return wide === CellWide.WIDE ? 2 : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD ? 0 : 1;
+}
+
+/** A `GhosttyColorRgb` (3 bytes) as one number: R | G << 8 | B << 16 | 0xff << 24, the GPU frame's packing. */
+export function packRgb(bytes: Uint8Array, pointer: number): number {
+  return (bytes[pointer] | (bytes[pointer + 1] << 8) | (bytes[pointer + 2] << 16) | 0xff000000) >>> 0;
+}
+
 // =============================================================================
 // Render State — render.h
 // =============================================================================

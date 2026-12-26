@@ -2,7 +2,7 @@
  * @module engine/vt/row-cells
  *
  * One row of a render-state snapshot, read in bulk: the one reader both renderers use, the GPU frame
- * (`RenderState.updateInto`) and the Canvas rows (`RenderState.getRow`).
+ * (`RenderState.updateInto`) and the Canvas rows (`RenderState.paintRow`).
  *
  * `GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW` (`render.h`) gives a row's packed cells in one call, "the bulk alternative
  * to iterating cells one at a time" for "callers with expensive call boundaries (e.g. WebAssembly embedders)". A cell
@@ -18,7 +18,6 @@ import {
   GhosttyCellsViewLayout,
   GhosttyStyleLayout,
   GhosttyCellContentTag as CellContentTag,
-  GhosttyCellWide as CellWide,
   GhosttyRenderStateRowCellsData as RowCellsData,
   GhosttyRenderStateRowData as RowData,
   GhosttyResult,
@@ -28,17 +27,13 @@ import { GRAPHEME_BYTES, GraphemeBuffer } from "../../wasm/graphemes.ts";
 import { createHandle } from "../../wasm/conventions.ts";
 import { cellFields, readBits, type CellFields } from "../../wasm/manifest.ts";
 import { check } from "../../wasm/result.ts";
+import { cellWidth, packRgb } from "../types.ts";
 import { readStyleFlagsFromView } from "./style.ts";
 
 /** `ownColors` bit: the cell has a foreground color of its own; otherwise draw the default foreground. */
 export const OWN_FOREGROUND = 1;
 /** `ownColors` bit: the cell has a background color of its own; otherwise draw the default background. */
 export const OWN_BACKGROUND = 2;
-
-/** A `GhosttyColorRgb` (3 bytes) as one number: R | G << 8 | B << 16 | 0xff << 24, the GPU frame's packing. */
-export function packRgb(bytes: Uint8Array, pointer: number): number {
-  return (bytes[pointer] | (bytes[pointer + 1] << 8) | (bytes[pointer + 2] << 16) | 0xff000000) >>> 0;
-}
 
 /** One decoded row, by column. Reused from row to row: its arrays grow and are overwritten, never reallocated per row. */
 export class RowCells {
@@ -99,10 +94,6 @@ export class RowCells {
     for (let i = 0; i < this.graphemeLengths[x]; i++) text += String.fromCodePoint(this.graphemeCodepoints[start + i]);
     return text;
   }
-}
-
-export function cellWidth(wide: number): 0 | 1 | 2 {
-  return wide === CellWide.WIDE ? 2 : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD ? 0 : 1;
 }
 
 /** Scratch the reader keeps for its whole life: the cells view, the row-cells handle slot and the per-cell values. */

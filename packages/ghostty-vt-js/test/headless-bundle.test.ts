@@ -57,6 +57,12 @@ test("one coordinate reader can shed unrelated ABI types and layouts", async () 
 test("a bundle of the headless terminal has nothing of the browser's and builds for one", async () => {
   const { inputs, code } = await bundle(`import { createHeadlessTerminal } from "./headless/index.ts"; console.log(await createHeadlessTerminal());`);
   expect(inputs).toContain("headless/terminal.ts");
+  expect(inputs).toContain("engine/instance.ts");
+  expect(inputs).toContain("engine/vt/screen-state.ts");
+  expect(inputs).not.toContain("engine/ghostty.ts");
+  for (const module of ["row-cells", "render-state", "history-row"]) {
+    expect(inputs).not.toContain("engine/vt/" + module + ".ts");
+  }
   expect(inputs.filter((path) => !/^(?:domain|wasm|engine|headless|bundle-entry)\b/.test(path))).toEqual([]);
   expect(code).not.toMatch(/\bdocument\b|\bwindow\b|requestAnimationFrame|getContext/);
   expect(code).not.toContain('GhosttyColorRgb:{kind:"struct"');

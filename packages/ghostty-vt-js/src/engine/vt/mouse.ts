@@ -59,11 +59,11 @@ import {
 import { createHandle, readOutput, ScratchBuffer, setScalar } from "../../wasm/conventions.ts";
 import { check } from "../../wasm/result.ts";
 import { checkWheelTravel, wheelRoute, type WheelRoute } from "../../domain/wheel.ts";
-import type { Terminal } from "../ghostty.ts";
+import type { NativeTerminal } from "../instance.ts";
 import { VtModes, type Mods } from "../types.ts";
 
 /** The program can change the route between any two input events. */
-export function wheelRouteFor(terminal: Terminal): WheelRoute {
+export function wheelRouteFor(terminal: NativeTerminal): WheelRoute {
   return wheelRoute({
     alternateScreen: terminal.isAlternateScreen(),
     mouseTracking: terminal.hasMouseTracking(),

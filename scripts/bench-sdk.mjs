@@ -59,7 +59,7 @@ async function sample(dir) {
   const log = "\x1b[37mINFO\x1b[0m worker ready \x1b[31mWARN\x1b[0m " + "example ".repeat(6) + "\r\n";
   const t = create(12000);
   for (let n = 0; n < 10000; n++) t.write(log);
-  const view = measure("unchangedScreen", 1000, () => t.screen());
+  const view = measure("unchangedScreen", 10000, () => t.screen());
   checks.screen = hash(JSON.stringify(view));
   assert.equal(view.history, 9969);
   const changed = measure("oneCellAndScreen", 300, (i) => {
@@ -75,8 +75,21 @@ async function sample(dir) {
   const snapshot = measure("snapshotHistory", 1, () => t.snapshot());
   checks.snapshot = hash(snapshot);
   const peer = create(12000);
+  const peerMemory = peer.vt._ghostty.exports.memory;
+  const beforeRestore = peerMemory.buffer.byteLength;
   peer.restore(snapshot);
-  for (const terminal of [t, peer]) terminal.write("continued\x1b[6n");
+  const restoreGrowthBytes = peerMemory.buffer.byteLength - beforeRestore;
+  measure("restoreHistory", 1, () => peer.restore(snapshot));
+  const replies = [];
+  for (const terminal of [t, peer]) {
+    const seen = [];
+    terminal.onReply((bytes) => seen.push(Buffer.from(bytes).toString("hex")));
+    terminal.write("continued\x1b[6n");
+    assert.equal(seen.length, 1);
+    replies.push(seen[0]);
+  }
+  assert.equal(replies[0], replies[1]);
+  checks.reply = replies[0];
   assert.deepEqual(t.screen(), peer.screen());
   assert.equal(peer.format({ scrollback: Infinity }), t.format({ scrollback: Infinity }));
   t.dispose();
@@ -111,10 +124,11 @@ async function sample(dir) {
   const disposed = await sampleHeap();
   assert(wrappers.every((terminal) => terminal.commands === undefined));
 
-  // Inspect a scrollback cache without asking the renderer to paint it.
-  const pane = engine.createTerminal({ columns: 200, rows: 40, scrollback: 10000 });
-  const vt = pane.vt;
-  pane.write("row\r\n".repeat(2200));
+  // The low-level browser terminal is the owner of the display cache. No canvas or DOM.
+  const { Ghostty } = await import(pathToFileURL(join(dir, manifest.exports["."].import)));
+  const display = Ghostty.fromInstance(new WebAssembly.Instance(engine.module, {}));
+  const vt = display.createTerminal({ cols: 200, rows: 40, maxScrollback: 10000 });
+  vt.write("row\r\n".repeat(2200));
   const history = vt.getScrollbackLength();
   for (let i = 0; i < 2000; i++) assert.equal(vt.getScrollbackLine(i)[0].codepoint, 114);
   const cachedCells = [...vt.scrollbackRowCache.values()].reduce((sum, cells) => sum + cells.length, 0);
@@ -123,7 +137,7 @@ async function sample(dir) {
   const suspended = await sampleHeap();
   assert.equal(vt.getScrollbackLength(), history);
   assert.equal(vt.scrollbackRowCache.size, 0);
-  pane.dispose();
+  vt.dispose();
   return {
     version: manifest.version,
     wasm: hash(readFileSync(join(dir, manifest.exports["./wasm"]))),
@@ -131,6 +145,7 @@ async function sample(dir) {
     snapshotBytes: snapshot.byteLength,
     observations,
     wasmGrowthBytes: growth,
+    restoreGrowthBytes,
     wrappers: { count: wrappers.length, idle, open, disposed },
     cache: { history, cachedCells, inspected, suspended },
   };

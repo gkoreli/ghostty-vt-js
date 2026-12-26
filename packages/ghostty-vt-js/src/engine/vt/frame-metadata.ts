@@ -7,8 +7,7 @@ import {
 } from "../../wasm/abi.ts";
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import { check } from "../../wasm/result.ts";
-import { CursorVisualStyle, type RenderStateCursor, type RenderStateDirty } from "../types.ts";
-import { packRgb } from "./row-cells.ts";
+import { packRgb, CursorVisualStyle, type RenderStateCursor, type RenderStateDirty } from "../types.ts";
 import { WRAP_BYTES } from "./row-wrap.ts";
 
 // One stable set of output pointers for the lifetime of a render state. Align each

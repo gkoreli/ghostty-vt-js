@@ -17,27 +17,17 @@
  * cursor blinks). Keep those mutable JS copies for this frame alone.
  */
 
-import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
-import {
-  GhosttyRenderStateColorsLayout,
-  GhosttyRenderStateOverscanLayout,
-  GhosttyRenderStateData as RenderStateData,
-  GhosttyRenderStateOption,
-  GhosttyRenderStateRowData,
-  type GhosttyExports,
-} from "../../wasm/abi.ts";
-import { FrameMetadata } from "./frame-metadata.ts";
+import { GhosttyRenderStateData as RenderStateData, GhosttyRenderStateRowData } from "../../wasm/abi.ts";
+import { ScreenState } from "./screen-state.ts";
+export type { RenderStateDeps } from "./screen-state.ts";
 import { rowWrap, type RowWrap } from "./row-wrap.ts";
-import { createHandle, withMemory } from "../../wasm/conventions.ts";
-import { readRgb, readU8, readU16, readU64, writeU16, writeU32 } from "../../wasm/memory.ts";
+import { createHandle } from "../../wasm/conventions.ts";
+import { readU16, readU64, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import {
-  GhosttyResult,
   type GhosttyCell,
   type RGB,
   type RenderCell,
-  type RenderStateColors,
-  type RenderStateCursor,
   RenderStateDirty,
 } from "../types.ts";
 import { OWN_BACKGROUND, OWN_FOREGROUND, RowCells, RowCellsReader } from "./row-cells.ts";
@@ -71,32 +61,14 @@ export interface RenderFrameWriter {
 }
 
 /**
- * Minimal Ghostty-shaped dependency for {@link RenderState}: the module's exports. Struct layouts are the generated
- * ABI's named layouts, so nothing else is needed. The full `Ghostty` class satisfies this shape.
- */
-export interface RenderStateDeps {
-  readonly exports: GhosttyExports;
-}
-
-
-/**
  * Render-state instance — wraps a `GhosttyRenderState` opaque handle.
  *
  * After `update(termHandle)`, dirty state and per-row data are valid until the
  * next `update()` call.
  */
-export class RenderState {
-  private readonly deps: RenderStateDeps;
-  /** @internal */
-  readonly handle: number;
-  private _disposed = false;
+export class RenderState extends ScreenState {
   /** A release since the last frame, followed by a new hold if the completed screen is captured. */
   private pending?: "released" | "captured";
-
-  /** Dirty kind from the last `update()`. */
-  dirty: RenderStateDirty = RenderStateDirty.FULL;
-
-  private readonly frame: FrameMetadata;
 
   /** Object rows requested during this frame. Never mutate a row a reader might still hold. */
   private readonly rowCache: RenderCell[][] = [];
@@ -107,9 +79,6 @@ export class RenderState {
   /** Only partial Canvas frames need per-row flags. */
   private canvasDirtyRows = new Uint8Array(0);
 
-  /** Effective colors after `update()`. */
-  private _colors: RenderStateColors | null = null;
-
   /** Cached row iterator handle, allocated lazily. */
   private rowIter?: number;
   // A headless screen owns its own styled row reader and needs neither of these.
@@ -118,42 +87,13 @@ export class RenderState {
   private get rowReader() { return this.reader ??= new RowCellsReader(this.deps.exports); }
   private get decodedRow() { return this.decoded ??= new RowCells(); }
 
-  /**
-   * Long-lived `GhosttyRenderStateColors` struct buffer, reused every frame
-   * (audit B9). The struct is ~772 bytes (3-byte palette × 256 + scalars);
-   * allocating fresh on every `update()` is pure churn.
-   */
-  private _colorsBuf?: { ptr: number; size: number };
   /** Dirty rows from the latest SoA snapshot, also identifying its backing storage. */
   private _soaDirtyRows?: Uint8Array;
 
-  constructor(deps: RenderStateDeps) {
-    this.deps = deps;
-    const ex = deps.exports;
-    this.handle = createHandle(ex, "ghostty_render_state_new", slot => ex.ghostty_render_state_new(0, slot));
-    try {
-      this.frame = new FrameMetadata(ex);
-    } catch (error) {
-      ex.ghostty_render_state_free(this.handle);
-      throw error;
-    }
-  }
-
-  /**
-   * Sync from a terminal and refresh the cached snapshot.
-   *
-   * Mirrors `ghostty_render_state_update(state, terminal)` from `render.h`.
-   * After this call:
-   * - {@link dirty} reflects the global dirty kind
-   * - {@link cursor}, {@link colors}, per-row data are all up to date
-   *
-   * The renderer should call `clearDirty()` after painting.
-   */
-  update(terminalHandle: number, paint = false): RenderStateDirty {
-    this.snapshot(terminalHandle);
+  /** In addition to the shared header, capture Canvas damage only once per displayed row. */
+  override update(terminalHandle: number, paint = false): RenderStateDirty {
+    super.update(terminalHandle, paint);
     this._soaDirtyRows = undefined;
-
-    this.dirty = this.frame.read(this.handle, paint);
     if (this.dirty === RenderStateDirty.PARTIAL) {
       if (this.canvasDirtyRows.length !== this.frame.rows) this.canvasDirtyRows = new Uint8Array(this.frame.rows);
       else this.canvasDirtyRows.fill(0);
@@ -175,9 +115,7 @@ export class RenderState {
    * render-state update.
    */
   updateInto(terminalHandle: number, target: RenderFrameWriter): RenderStateDirty {
-    this.snapshot(terminalHandle);
-
-    this.dirty = this.frame.read(this.handle, true);
+    super.update(terminalHandle, true);
     const resized = target.ensureSize(this.frame.columns, this.frame.rows);
     // A different frame (even one already sized) may have missed updates, as
     // may this one if a Canvas frame consumed the damage in between.
@@ -216,34 +154,8 @@ export class RenderState {
     return this.dirty;
   }
 
-  /** Cols from the last `update()` snapshot. (`GHOSTTY_RENDER_STATE_DATA_COLS`) */
-  get cols(): number {
-    return this.frame.columns;
-  }
-  /** Rows from the last `update()` snapshot. (`GHOSTTY_RENDER_STATE_DATA_ROWS`) */
-  get rows(): number {
-    return this.frame.rows;
-  }
-
-  /**
-   * Capture up to `above` rows of history over the viewport from the next update on (`GHOSTTY_RENDER_STATE_OPT_OVERSCAN`).
-   * The row iterator then starts with them. This class's own row reads count from the viewport and expect none, so a
-   * caller sets it back to 0 and updates again before anyone reads rows here.
-   */
-  setOverscan(above: number): void {
-    this.assertAlive();
-    const ex = this.deps.exports;
-    withMemory(ex, GhosttyRenderStateOverscanLayout.size, (overscan) => {
-      writeU16(ex.memory, overscan + GhosttyRenderStateOverscanLayout.offset.above, Math.min(above, 0xffff));
-      check("ghostty_render_state_set(OVERSCAN)", ex.ghostty_render_state_set(this.handle, GhosttyRenderStateOption.OVERSCAN, overscan));
-    });
-  }
-
-  /** Acknowledge a fully consumed frame, including its per-row flags. */
-  clearDirty(): void {
-    this.assertAlive();
-    check("ghostty_render_state_clean", this.deps.exports.ghostty_render_state_clean(this.handle));
-    this.dirty = RenderStateDirty.NONE;
+  override clearDirty(): void {
+    super.clearDirty();
     this._soaDirtyRows?.fill(0);
   }
 
@@ -253,18 +165,6 @@ export class RenderState {
     if (this.dirty === RenderStateDirty.FULL) return true;
     if (this._soaDirtyRows) return this._soaDirtyRows[y] !== 0;
     return this.dirty === RenderStateDirty.PARTIAL && this.canvasDirtyRows[y] !== 0;
-  }
-
-  /** Read-only snapshot of the cursor at the time of the last `update()`. */
-  get cursor(): RenderStateCursor {
-    return this.frame.cursor;
-  }
-
-  /** Read-only snapshot of effective colors at the time of the last `update()`. */
-  get colors(): RenderStateColors {
-    this.assertAlive();
-    if (!this._colors) this.refreshColors();
-    return this._colors!;
   }
 
   /** Copy row `y` on first access in this snapshot. */
@@ -338,75 +238,24 @@ export class RenderState {
   }
 
   /** @internal Drop decoded copies and any pending frame when updating or suspending the display. */
-  releaseCachedRows(): void {
+  override releaseCachedRows(): void {
     this.pending = undefined;
     this.iteratorY = this.decodedY = -1;
     this.rowCache.length = 0;
     this.wrapCache.length = 0;
-    this._colors = null;
+    super.releaseCachedRows();
   }
 
   /** Free the WASM render-state handle and any iterator/scratch slots. */
-  dispose(): void {
+  override dispose(): void {
     if (this._disposed) return;
-    this._disposed = true;
-    this.releaseCachedRows();
     this._soaDirtyRows = undefined;
     this.reader?.dispose();
     this.reader = this.decoded = undefined;
     if (this.rowIter !== undefined) {
       this.deps.exports.ghostty_render_state_row_iterator_free(this.rowIter);
     }
-    this.frame.dispose();
-    if (this._colorsBuf) {
-      freeBytes(this.deps.exports, this._colorsBuf.ptr, this._colorsBuf.size);
-      this._colorsBuf = undefined;
-    }
-    this.deps.exports.ghostty_render_state_free(this.handle);
-  }
-
-  // ─── Internal: read raw render-state fields ────────────────────────────
-
-  private refreshColors(): void {
-    const memory = this.deps.exports.memory;
-    // Reuse one struct buffer across frames (audit B9). Size is constant for
-    // the lifetime of the WASM module so this can never need re-sizing.
-    if (!this._colorsBuf) {
-      const size = GhosttyRenderStateColorsLayout.size;
-      this._colorsBuf = { ptr: allocZeroedBytes(this.deps.exports, size), size };
-    }
-    const { ptr, size } = this._colorsBuf;
-    // A sized struct: re-initialize it before each read (`ghostty_sized_init` sets `size` and zeroes the rest).
-    this.deps.exports.ghostty_sized_init(ptr, size);
-    const result = this.deps.exports.ghostty_render_state_get(this.handle, RenderStateData.COLORS, ptr);
-    if (result === GhosttyResult.SUCCESS) {
-      const bgOff = GhosttyRenderStateColorsLayout.offset.background;
-      const fgOff = GhosttyRenderStateColorsLayout.offset.foreground;
-      const cursorOff = GhosttyRenderStateColorsLayout.offset.cursor;
-      const cursorHasOff = GhosttyRenderStateColorsLayout.offset.cursor_has_value;
-      const paletteOff = GhosttyRenderStateColorsLayout.offset.palette;
-      const palette: RGB[] = [];
-      for (let i = 0; i < 256; i++) {
-        palette.push(readRgb(memory, ptr + paletteOff + i * 3));
-      }
-      this._colors = {
-        background: readRgb(memory, ptr + bgOff),
-        foreground: readRgb(memory, ptr + fgOff),
-        cursor: readRgb(memory, ptr + cursorOff),
-        cursorHasValue: readU8(memory, ptr + cursorHasOff) !== 0,
-        palette,
-      };
-    } else {
-      // Fall back to neutral defaults so first-render before any update doesn't crash.
-      this._colors = {
-        background: { r: 0, g: 0, b: 0 },
-        foreground: { r: 204, g: 204, b: 204 },
-        cursor: { r: 255, g: 255, b: 255 },
-        cursorHasValue: false,
-        palette: Array.from({ length: 256 }, () => ({ r: 0, g: 0, b: 0 })),
-      };
-    }
-    // Buffer is reused next frame; do NOT free it here.
+    super.dispose();
   }
 
   /** @internal Called during parsing. Ghostty's rendering guide permits exactly this snapshot
@@ -417,7 +266,7 @@ export class RenderState {
       this.pending = "released";
     } else if (this.pending === "released") {
       // The next byte can erase the completed screen. Keep just the latest one.
-      this.capture(terminalHandle);
+      super.capture(terminalHandle);
       this.pending = "captured";
     }
   }
@@ -425,21 +274,12 @@ export class RenderState {
   /** @internal A completed frame is ready even though the next update is still open. */
   get hasHeldFrame(): boolean { return this.pending === "captured"; }
 
-  private snapshot(terminalHandle: number): void {
+  protected override capture(terminalHandle: number): void {
     if (this.hasHeldFrame) {
       this.releaseCachedRows();
       return;
     }
-    this.capture(terminalHandle);
-  }
-
-  private capture(terminalHandle: number): void {
-    this.assertAlive();
-    this.releaseCachedRows();
-    check(
-      "ghostty_render_state_update",
-      this.deps.exports.ghostty_render_state_update(this.handle, terminalHandle),
-    );
+    super.capture(terminalHandle);
   }
 
   /** A top-to-bottom paint walks the iterator once. A backward lookup rebinds it. */
@@ -467,10 +307,6 @@ export class RenderState {
   }
 
   // ─── Internal: handle/scratch lifecycle ────────────────────────────────
-
-  private assertAlive(): void {
-    if (this._disposed) throw new Error("RenderState has been disposed");
-  }
 
   private ensureRowIter(): number {
     if (this.rowIter !== undefined) return this.rowIter;

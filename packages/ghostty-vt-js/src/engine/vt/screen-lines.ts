@@ -30,8 +30,7 @@ import { readU16, readU32, readU64, readU8, writeU32 } from "../../wasm/memory.t
 import { check } from "../../wasm/result.ts";
 import { hexColor } from "../../domain/color.ts";
 import { LineBuilder, PLAIN, type CellAttributes, type ScreenLine, type TextColor, type TextStyle, type Underline } from "../../domain/screen.ts";
-import { StyleColorTag, type Style, type StyleColor } from "../types.ts";
-import { cellWidth } from "./row-cells.ts";
+import { cellWidth, StyleColorTag, type Style, type StyleColor } from "../types.ts";
 import { readStyle } from "./style.ts";
 
 const SPACE = 0x20;

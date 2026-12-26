@@ -16,9 +16,8 @@ import type { ScratchBuffer } from "../../wasm/conventions.ts";
 import { type CellFields, readBits } from "../../wasm/manifest.ts";
 import { readU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
-import { PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
+import { cellWidth, PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
 import { rowWrap, WRAP_BYTES, type RowWrap } from "./row-wrap.ts";
-import { cellWidth } from "./row-cells.ts";
 import { readStyle, resolveStyleColor } from "./style.ts";
 
 const REF = GhosttyPointLayout.size;

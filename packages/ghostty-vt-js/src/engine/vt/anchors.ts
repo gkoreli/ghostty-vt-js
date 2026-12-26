@@ -2,7 +2,7 @@ import type { ScreenCell } from "../../domain/screen-range.ts";
 import { GhosttyResult } from "../../wasm/abi.ts";
 import { GhosttyError } from "../../wasm/result.ts";
 import { trackCell, type TrackedCell } from "../../wasm/tracked-row.ts";
-import type { Terminal } from "../ghostty.ts";
+import type { NativeTerminal } from "../instance.ts";
 import type { CommandTracker } from "./command-tracker.ts";
 import type { SelectionOwner } from "./selection.ts";
 import { withGrid } from "./grid.ts";
@@ -25,7 +25,7 @@ export class TerminalAnchors {
   private reading?: Set<TrackedCell>;
 
   /** A listener can synchronously resize or replace the terminal before mutate returns. */
-  followRow(vt: Terminal, row: number, mutate: () => void): number | null {
+  followRow(vt: NativeTerminal, row: number, mutate: () => void): number | null {
     const ref = optionalLocation(() => trackCell(vt._ghostty.exports, vt.handle, { x: 0, y: row }));
     if (!ref) {
       mutate();
@@ -42,7 +42,7 @@ export class TerminalAnchors {
     }
   }
 
-  beforeResize(vt: Terminal, selection?: SelectionOwner, command?: CommandTracker): void {
+  beforeResize(vt: NativeTerminal, selection?: SelectionOwner, command?: CommandTracker): void {
     if (!selection && !command?.anchored && !this.reading?.size) return;
     const checked = optionalLocation(() => withGrid(vt._ghostty.exports, vt.handle, ({ cell }) => {
       const hidden = vt.isAlternateScreen();

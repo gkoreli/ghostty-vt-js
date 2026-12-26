@@ -1,6 +1,6 @@
 import { GHOSTTY_MODE_WRAPAROUND } from "../../wasm/abi.ts";
 import { trackCell, type TrackedCell } from "../../wasm/tracked-row.ts";
-import type { Terminal } from "../ghostty.ts";
+import type { NativeTerminal } from "../instance.ts";
 import { withGrid } from "./grid.ts";
 
 /**
@@ -8,7 +8,7 @@ import { withGrid } from "./grid.ts";
  * reflow unless some reader happens to track it. Make the break a property of
  * the grid. Only column zero is needed. See ADR-044 and docs/upstream.
  */
-export function reflow(vt: Terminal, resize: () => void): void {
+export function reflow(vt: NativeTerminal, resize: () => void): void {
   if (vt.isAlternateScreen() || !vt.getMode(GHOSTTY_MODE_WRAPAROUND)) return resize();
   const ex = vt._ghostty.exports;
   const rows = vt.scrollbackRows() + vt.rows;

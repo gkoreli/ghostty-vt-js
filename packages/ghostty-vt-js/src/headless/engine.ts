@@ -1,4 +1,4 @@
-import { Ghostty } from "../engine/ghostty.ts";
+import { NativeEngine } from "../engine/instance.ts";
 import { compileResponse, instantiateModuleSync } from "../wasm/compile.ts";
 import { packagedModule, readModule } from "../wasm/packaged.ts";
 import { HeadlessTerminal, type HeadlessTerminalOptions } from "./terminal.ts";
@@ -32,7 +32,7 @@ export class Engine {
    * @throws {Error} When the module is not the libghostty-vt version this package was made for.
    */
   createTerminal(options?: HeadlessTerminalOptions): HeadlessTerminal {
-    return new HeadlessTerminal(Ghostty.fromInstance(instantiateModuleSync(this.module)), options);
+    return new HeadlessTerminal(NativeEngine.fromInstance(instantiateModuleSync(this.module)), options);
   }
 }
 

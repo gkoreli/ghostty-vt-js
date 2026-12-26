@@ -4,6 +4,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { loadEngine, type Engine, textOf, text, until } from "../src/headless/index.ts";
 import { HeadlessTerminal } from "../src/headless/terminal.ts";
 import { Ghostty } from "../src/engine/ghostty.ts";
+import { NativeEngine } from "../src/engine/instance.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 
 let engine: Engine;
@@ -141,6 +142,32 @@ test("concurrent text waits and readers of a single write use one native frame a
     expect(textOf(t.screen())).toBe("\n");
   } finally { t.dispose(); }
   expect(() => t.screen()).toThrow(/disposed/);
+});
+
+test("a partial headless frame traverses its dirty rows only once across resets and restores", async () => {
+  const { exports: ex } = await instantiateEmulator();
+  let passes = 0;
+  const t = new HeadlessTerminal(NativeEngine.fromInstance({ exports: {
+    ...ex,
+    ghostty_render_state_row_iterator_next_dirty(...args) {
+      const found = ex.ghostty_render_state_row_iterator_next_dirty(...args);
+      if (!found) passes++;
+      return found;
+    },
+  } }), { columns: 80, rows: 24 });
+  try {
+    for (const replace of [() => {}, () => t.restore(t.snapshot()), () => t.reset()]) {
+      replace();
+      t.write("\x1b[5;1HA");
+      const before = t.screen();
+      passes = 0;
+      t.write("B");
+      const after = t.screen();
+      expect(after.lines[4].text).toBe("AB");
+      expect(after.lines[3]).toBe(before.lines[3]);
+      expect(passes).toBe(1);
+    }
+  } finally { t.dispose(); }
 });
 
 test("a borrowed engine can write and consume damage between two screen reads", () => {

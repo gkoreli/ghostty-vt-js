@@ -192,7 +192,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   // Components (created on open())
   private ghostty?: Ghostty;
   /** The terminal itself, without a screen (ADR-033). This class draws it, and is its keyboard and pointer. */
-  private core?: HeadlessTerminalCore;
+  private core?: HeadlessTerminalCore<GhosttyTerminal>;
   /** The engine terminal the core has now: what the renderers, the buffer and the link providers read frames from. */
   public get wasmTerm(): GhosttyTerminal | undefined {
     return this.core?.vt;
@@ -1077,7 +1077,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
    * The terminal this one draws, listened to by the page's events. Its options are read when the engine terminal
    * starts, at a reset or restore too, so they are the page's options as they are then.
    */
-  private createCore(): HeadlessTerminalCore {
+  private createCore(): HeadlessTerminalCore<GhosttyTerminal> {
     const { options } = this;
     const core = new HeadlessTerminalCore(this.ghostty!, {
       columns: this.cols,

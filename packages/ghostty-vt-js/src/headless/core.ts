@@ -13,7 +13,7 @@ import { TerminalSearch } from "../wasm/search.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { NO_COMMAND, nextCommand, type CommandState } from "../domain/shell.ts";
 import { themeScheme, type ITheme } from "../domain/theme.ts";
-import type { Ghostty, Terminal as EngineTerminal } from "../engine/ghostty.ts";
+import type { NativeEngine, NativeTerminal as EngineTerminal } from "../engine/instance.ts";
 import { VtModes } from "../engine/types.ts";
 import { applyTheme } from "../engine/vt/colors.ts";
 import { installEffects, type InstalledEffects } from "../engine/vt/effects.ts";
@@ -79,7 +79,7 @@ export interface HeadlessTerminalHooks {
  * A browser draws this state directly. HeadlessTerminal adds the readers a
  * non-graphical consumer uses instead (ADR-045). No second engine or event loop.
  */
-export class HeadlessTerminalCore {
+export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   /** What the program told its terminal. */
   readonly onEvent: IEvent<TerminalEvent>;
   /**
@@ -88,16 +88,19 @@ export class HeadlessTerminalCore {
    */
   readonly onReply: IEvent<Uint8Array>;
 
-  // The active terminal is the sole owner. A retained, disposed wrapper must not
-  // keep a private WebAssembly instance and its entire high-water allocation alive.
-  protected get ghostty(): Ghostty { return this.current._ghostty; }
+  // Keep the factory for replacements only while this stream is live.
+  private instance?: NativeEngine<V>;
+  protected get ghostty(): NativeEngine<V> {
+    if (!this.instance) throw new Error("This terminal has been disposed.");
+    return this.instance;
+  }
   // Read again whenever an engine terminal starts, so an owner whose options change can give getters.
   private readonly options: HeadlessTerminalOptions;
   private readonly hooks: HeadlessTerminalHooks;
   private readonly events = new EventEmitter<TerminalEvent>();
   private readonly replies = new EventEmitter<Uint8Array>();
 
-  private engine?: EngineTerminal;
+  private engine?: V;
   private effects?: InstalledEffects;
 
   private theme: ITheme | undefined;
@@ -134,7 +137,7 @@ export class HeadlessTerminalCore {
   private pasted?: Uint8Array[];
 
   /** @internal Programs call `createHeadlessTerminal` or `Engine.createTerminal`. */
-  constructor(ghostty: Ghostty, options: HeadlessTerminalOptions = {}, hooks: HeadlessTerminalHooks = {}) {
+  constructor(ghostty: NativeEngine<V>, options: HeadlessTerminalOptions = {}, hooks: HeadlessTerminalHooks = {}) {
     this.onEvent = this.events.event;
     // A mutable byte array can be overwritten or transferred by its recipient.
     this.onReply = listener => this.replies.event(bytes => listener(bytes.slice()));
@@ -144,7 +147,8 @@ export class HeadlessTerminalCore {
     this.theme = options.theme;
     this.cell = Object.freeze({ ...(options.cellPixels ?? { width: 0, height: 0 }) });
     this.convertsEol = options.convertEol ?? false;
-    this.start(ghostty, options.columns ?? 80, options.rows ?? 24);
+    this.instance = ghostty;
+    this.start(options.columns ?? 80, options.rows ?? 24);
   }
 
   // ─── What it is ────────────────────────────────────────────────────────
@@ -295,7 +299,7 @@ export class HeadlessTerminalCore {
   setTheme(theme: ITheme): void {
     const before = this.theme && themeScheme(this.theme);
     this.call((vt) => {
-      vt.invalidateScrollbackCache();
+      vt.invalidateScrollbackCache?.();
       applyTheme(this.ghostty.exports, vt.handle, theme);
       this.theme = theme;
       const scheme = themeScheme(theme);
@@ -318,9 +322,9 @@ export class HeadlessTerminalCore {
 
   /** Start over for another stream: nothing of the last one stays, not even a sequence it left unfinished. */
   reset(): void {
-    const { cols, rows, _ghostty: ghostty } = this.current;
+    const { cols, rows } = this.current;
     this.assertIdle();
-    this.start(ghostty, cols, rows);
+    this.start(cols, rows);
   }
 
   /** Free the terminal. Nothing can be called afterwards but this. */
@@ -328,6 +332,7 @@ export class HeadlessTerminalCore {
     if (!this.engine) return;
     this.assertIdle();
     this.release();
+    this.instance = undefined;
     this.activity.dispose();
     this.events.dispose();
     this.replies.dispose();
@@ -336,11 +341,11 @@ export class HeadlessTerminalCore {
   // ─── For the browser terminal and the session host ─────────────────────
 
   /** @internal The engine terminal, which `reset` and `restore` replace. */
-  get vt(): EngineTerminal {
+  get vt(): V {
     return this.current;
   }
 
-  private get current(): EngineTerminal {
+  private get current(): V {
     if (!this.engine) throw new Error("This terminal has been disposed.");
     return this.engine;
   }
@@ -393,15 +398,15 @@ export class HeadlessTerminalCore {
     return { maxScrollback: this.options.scrollback ?? 10_000, maxScrollbackBytes: this.scrollbackBytes };
   }
 
-  private start(ghostty: Ghostty, columns: number, rows: number): void {
-    this.adopt(ghostty.createTerminal({
+  private start(columns: number, rows: number): void {
+    this.adopt(this.ghostty.createTerminal({
       cols: columns, rows, ...this.scrollbackConfig(), graphemeWidthMethod: this.options.graphemeWidthMethod,
     }), false);
     this.title = this.workingDirectory = "";
   }
 
   /** Finish configuring the replacement before retiring the old stream and its observers. */
-  private adopt(vt: EngineTerminal, restored: boolean): void {
+  private adopt(vt: V, restored: boolean): void {
     let effects: InstalledEffects | undefined;
     try {
       this.configure(vt, restored);

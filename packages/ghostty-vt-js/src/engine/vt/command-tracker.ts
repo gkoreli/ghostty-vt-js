@@ -9,7 +9,7 @@ import { getScalar } from "../../wasm/conventions.ts";
 import { rangeHasText, readRangeText } from "../../wasm/formatter.ts";
 import { selectOutput } from "../../wasm/selection.ts";
 import { trackCell, type TrackedCell } from "../../wasm/tracked-row.ts";
-import type { Terminal } from "../ghostty.ts";
+import type { NativeTerminal } from "../instance.ts";
 
 const FAILED = Object.freeze({ kind: "unavailable", reason: "capture-failed" } as const);
 const REDRAWN = Object.freeze({ kind: "unavailable", reason: "redrawn" } as const);
@@ -21,7 +21,7 @@ const REDRAWN = Object.freeze({ kind: "unavailable", reason: "redrawn" } as cons
  */
 export class CommandTracker implements CommandHistory {
   private readonly index: CommandIndex;
-  private vt?: Terminal;
+  private vt?: NativeTerminal;
   private initialRow = 0;
   private marked = false;
   private start?: TrackedCell;
@@ -29,7 +29,7 @@ export class CommandTracker implements CommandHistory {
   private unavailable: CommandOutput = FAILED;
   readonly afterOsc?: () => void;
 
-  constructor(options: CommandIndexOptions, vt: Terminal) {
+  constructor(options: CommandIndexOptions, vt: NativeTerminal) {
     this.index = new CommandIndex(options);
     if (!this.index.maxOutputLength) return;
     this.vt = vt;
@@ -151,7 +151,7 @@ export class CommandTracker implements CommandHistory {
 }
 
 /** Sample one marked cell on the shell side of the boundary, without retaining the input itself. */
-function shellAnchor(vt: Terminal, { x, y }: ScreenCell): boolean {
+function shellAnchor(vt: NativeTerminal, { x, y }: ScreenCell): boolean {
   if (x === 0 && y === 0) return false;
   const ref = vt.gridRef({ tag: GhosttyPointTag.SCREEN, x: x ? x - 1 : 0, y: x ? y : y - 1 });
   if (!ref) return false;
@@ -161,13 +161,13 @@ function shellAnchor(vt: Terminal, { x, y }: ScreenCell): boolean {
   } finally { ref.dispose(); }
 }
 
-function shellCell(vt: Terminal, cell: bigint): boolean {
+function shellCell(vt: NativeTerminal, cell: bigint): boolean {
   const ex = vt._ghostty.exports;
   const mark = getScalar(ex, "ghostty_cell_get", "u32", ptr => ex.ghostty_cell_get(cell, GhosttyCellData.SEMANTIC_CONTENT, ptr));
   return mark === GhosttyCellSemanticContent.INPUT || mark === GhosttyCellSemanticContent.PROMPT;
 }
 
-function followsInput(vt: Terminal, x: number, y: number): boolean {
+function followsInput(vt: NativeTerminal, x: number, y: number): boolean {
   if (x === 0) {
     if (y === 0) return false;
     y--;

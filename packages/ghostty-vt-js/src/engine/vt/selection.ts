@@ -3,7 +3,7 @@ import { GhosttyResult } from "../../wasm/abi.ts";
 import { GhosttyError } from "../../wasm/result.ts";
 import { setTerminalSelection, terminalSelection } from "../../wasm/selection.ts";
 import { trackCell, type TrackedCell } from "../../wasm/tracked-row.ts";
-import type { Terminal } from "../ghostty.ts";
+import type { NativeTerminal } from "../instance.ts";
 
 /**
  * OPT_SELECTION can only be cleared on the active screen. A write can hide the primary
@@ -14,12 +14,12 @@ export class SelectionOwner {
   private primary = false;
   private held?: { start: TrackedCell; end: TrackedCell; rectangle: boolean };
 
-  set(vt: Terminal, range: ScreenRange | null): void {
+  set(vt: NativeTerminal, range: ScreenRange | null): void {
     setTerminalSelection(vt._ghostty.exports, vt.handle, range);
     if (!vt.isAlternateScreen()) this.primary = range !== null;
   }
 
-  beforeWrite(vt: Terminal): void {
+  beforeWrite(vt: NativeTerminal): void {
     if (!this.primary || this.held || vt.isAlternateScreen()) return;
     try { this.hold(vt); }
     catch (error) {
@@ -28,7 +28,7 @@ export class SelectionOwner {
     }
   }
 
-  private hold(vt: Terminal): void {
+  private hold(vt: NativeTerminal): void {
     const ex = vt._ghostty.exports;
     const range = terminalSelection(ex, vt.handle);
     if (range) setTerminalSelection(ex, vt.handle, null);
@@ -44,7 +44,7 @@ export class SelectionOwner {
     }
   }
 
-  afterWrite(vt: Terminal): void {
+  afterWrite(vt: NativeTerminal): void {
     const held = this.held;
     if (!held || vt.isAlternateScreen()) return;
     try {
@@ -55,7 +55,7 @@ export class SelectionOwner {
     } finally { this.dropHidden(); }
   }
 
-  beforeResize(vt: Terminal, supported: (at: ScreenCell) => boolean): void {
+  beforeResize(vt: NativeTerminal, supported: (at: ScreenCell) => boolean): void {
     this.dropHidden();
     if (!this.primary && !vt.isAlternateScreen()) return;
     const range = terminalSelection(vt._ghostty.exports, vt.handle);
@@ -63,7 +63,7 @@ export class SelectionOwner {
   }
 
   /** Clearing the native selection needs no scratch allocation. */
-  invalidate(vt: Terminal): void {
+  invalidate(vt: NativeTerminal): void {
     this.dropHidden();
     setTerminalSelection(vt._ghostty.exports, vt.handle, null);
     this.primary = false;
