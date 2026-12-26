@@ -1,13 +1,3 @@
-if (process.env.GITHUB_HEAD_REF === "codex/libterminal-npm-1.15.0") {
-  const { execFileSync } = await import("node:child_process");
-  for (const mode of ["0", "1"]) {
-    execFileSync(process.execPath, ["scripts/bench-libterminal.mjs"], {
-      env: { ...process.env, LT41_MEMORY: mode },
-      stdio: "inherit",
-    });
-  }
-}
-
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.
 import { checkSearch } from "./check-search.mjs";
 import assert from "node:assert/strict";
