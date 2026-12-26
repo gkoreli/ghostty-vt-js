@@ -16,6 +16,11 @@ const controls = {
     "1.16.0",
     "sha512-Wy0Vm7TwsJelx5ftUS71Pu+xjhimKnXLL2URZgzCSOdxwKT96KEvC3ElZ3uJyYfjQXNolrYrkIiynQMUwnX+PA==",
   ],
+  vt117: [
+    "@gkoreli/ghostty-vt-js",
+    "1.17.0",
+    "sha512-/HcSl3XPFsDywVggqv0gsHCgAelCtAl0bk3oYeU0q5LvqDynvtBnLmQvrQhsVzaXbxvuwWFLfHnR9DlRRjcH3Q==",
+  ],
   coder: [
     "ghostty-web",
     "0.4.0",
