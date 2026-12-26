@@ -246,18 +246,24 @@ export class CanvasRenderer implements ITerminalRenderer {
   // Font Metrics Measurement
   // ==========================================================================
 
-  /** Cell metrics, read from the geometry owner (never measured here). */
-  private get metrics(): CellMetrics {
-    return this.geometry.metrics;
-  }
+  /** One geometry snapshot for every glyph, decoration and fill in a paint. */
+  private metrics!: CellMetrics;
 
 
   // ==========================================================================
   // Color Conversion
   // ==========================================================================
 
+  private lastRgb = -1;
+  private lastCss = '';
+
   private rgbToCSS(r: number, g: number, b: number): string {
-    return `rgb(${r}, ${g}, ${b})`;
+    const rgb = (r << 16) | (g << 8) | b;
+    if (rgb !== this.lastRgb) {
+      this.lastRgb = rgb;
+      this.lastCss = `rgb(${r}, ${g}, ${b})`;
+    }
+    return this.lastCss;
   }
 
   // ==========================================================================
@@ -327,6 +333,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // same point in time. Mirrors `ghostty_render_state_update(state, term)`
     // (`render.h`). Falls back to a no-op for legacy IRenderable shapes.
     buffer.beginFrame?.();
+    this.metrics = this.geometry.metrics;
     const cursor = buffer.getCursor();
     const dims = buffer.getDimensions();
     this.joinCursor = viewportY === 0 && cursor.visible ? cursor : null;
@@ -569,10 +576,25 @@ export class CanvasRenderer implements ITerminalRenderer {
     // PASS 1: Draw all cell backgrounds first
     // This ensures all backgrounds are painted before any text, allowing text
     // to "bleed" across cell boundaries without being covered by adjacent backgrounds
-    for (let x = 0; x < line.length; x++) {
+    // Consecutive cells share device-aligned edges. Merge only contiguous
+    // runs of the same resolved fill, including a wide cell's spacer.
+    let start = 0, end = 0;
+    let fill: string | undefined;
+    for (let x = 0; x <= line.length; x++) {
       const cell = line[x];
-      if (cell.width === 0) continue; // Skip spacer cells for wide characters
-      this.renderCellBackground(cell, x, y);
+      if (cell?.width === 0) continue;
+      const next = cell && this.cellBackground(cell, x, y);
+      if (fill !== undefined && (next !== fill || x !== end)) {
+        const span = this.columns(start, end - start);
+        this.ctx.fillStyle = fill;
+        this.ctx.fillRect(span.start, row.start, span.size, row.size);
+        fill = undefined;
+      }
+      if (next !== undefined) {
+        if (fill === undefined) start = x;
+        fill = next;
+        end = x + cell.width;
+      }
     }
 
     // PASS 2: Draw all cell text and decorations
@@ -625,29 +647,22 @@ export class CanvasRenderer implements ITerminalRenderer {
   }
 
   /**
-   * Render a cell's background only (Pass 1 of two-pass rendering)
+   * Resolve a cell's background (pass one). The default row fill is already in place.
    * Selection highlighting is integrated here to avoid z-order issues with
    * complex glyphs (like Devanagari) that extend outside their cell bounds.
    */
-  private renderCellBackground(cell: GhosttyCell, x: number, y: number): void {
+  private cellBackground(cell: GhosttyCell, x: number, y: number): string | undefined {
     const hit = this.search?.[y]?.[x];
-    let fill: string;
-    if (this.isInSelection(x)) fill = this.theme.selectionBackground;
-    else if (hit) fill = hit === 2 ? this.theme.searchSelectedBackground : this.theme.searchBackground;
-    else {
-      const inverse = cell.flags & CellFlags.INVERSE;
-      const r = inverse ? cell.fg_r : cell.bg_r;
-      const g = inverse ? cell.fg_g : cell.bg_g;
-      const b = inverse ? cell.fg_b : cell.bg_b;
-      const bg = this.themeBackgroundRgb;
-      const opaque = this.translucent && (inverse || (cell.flags & CellFlags.EXPLICIT_BACKGROUND));
-      if (!opaque && r === bg.r && g === bg.g && b === bg.b) return; // Already filled by the row.
-      fill = this.rgbToCSS(r, g, b);
-    }
-    const column = this.columns(x, cell.width);
-    const row = this.rows(y);
-    this.ctx.fillStyle = fill;
-    this.ctx.fillRect(column.start, row.start, column.size, row.size);
+    if (this.isInSelection(x)) return this.theme.selectionBackground;
+    if (hit) return hit === 2 ? this.theme.searchSelectedBackground : this.theme.searchBackground;
+    const inverse = cell.flags & CellFlags.INVERSE;
+    const r = inverse ? cell.fg_r : cell.bg_r;
+    const g = inverse ? cell.fg_g : cell.bg_g;
+    const b = inverse ? cell.fg_b : cell.bg_b;
+    const bg = this.themeBackgroundRgb;
+    const opaque = this.translucent && (inverse || (cell.flags & CellFlags.EXPLICIT_BACKGROUND));
+    if (!opaque && r === bg.r && g === bg.g && b === bg.b) return;
+    return this.rgbToCSS(r, g, b);
   }
 
   /**
@@ -926,7 +941,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     ctx.restore();
   }
   public getMetrics(): FontMetrics {
-    return { ...this.metrics };
+    return { ...this.geometry.metrics };
   }
 
   /** The canvas element. */
@@ -974,14 +989,14 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Get character cell width (for coordinate conversion)
    */
   public get charWidth(): number {
-    return this.metrics.width;
+    return this.geometry.metrics.width;
   }
 
   /**
    * Get character cell height (for coordinate conversion)
    */
   public get charHeight(): number {
-    return this.metrics.height;
+    return this.geometry.metrics.height;
   }
 
   /**

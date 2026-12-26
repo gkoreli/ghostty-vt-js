@@ -7,6 +7,9 @@ import { headlessTerminal } from "./headless-terminal.ts";
 // Record the real Canvas renderer's calls without measuring or rasterizing a font.
 function canvasFrame() {
   const glyphs: [string, number, number, string][] = [];
+  const fills: [string, number, number, number, number][] = [];
+  let reads = 0;
+  const metrics = { width: 8, height: 16, baseline: 12 };
   const fonts: string[] = [];
   const strokes: string[] = [];
   const ctx = {
@@ -26,18 +29,49 @@ function canvasFrame() {
     beginPath() {},
     rect() {},
     clip() {},
-    fillRect() {},
+    fillRect(x: number, y: number, width: number, height: number) {
+      fills.push([this.fillStyle, x, y, width, height]);
+    },
     moveTo() {},
     lineTo() {},
   };
   const canvas = { getContext: () => ctx, width: 64, height: 32 } as unknown as HTMLCanvasElement;
   const geometry = {
-    metrics: { width: 8, height: 16, baseline: 12 },
+    get metrics() {
+      reads++;
+      return { ...metrics };
+    },
     canvasBox: () => ({ deviceWidth: 64, deviceHeight: 32 }),
   } as TerminalGeometry;
   const renderer = new CanvasRenderer(canvas, { geometry, devicePixelRatio: 1, fontFamily: "monospace" });
-  return { renderer, glyphs, fonts, strokes };
+  return { renderer, glyphs, fonts, strokes, fills, metrics, reads: () => reads };
 }
+
+test("one paint uses one geometry snapshot and merges only equal adjacent background spans", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2 });
+  const { renderer, glyphs, fills, metrics, reads } = canvasFrame();
+  try {
+    const bg = "\x1b[48;2;1;2;3m";
+    await new Promise<void>(done => t.write("\x1b[?25l" + bg + "漢AB\x1b[0m " + bg + "\x1b[K", done));
+    renderer.render(t.wasmTerm!, true, 0, t);
+    expect(reads()).toBe(1);
+    const colored = () => fills.filter(([color]) => color === "rgb(1, 2, 3)");
+    expect(colored()).toEqual([
+      ["rgb(1, 2, 3)", 0, 0, 32, 16],
+      ["rgb(1, 2, 3)", 40, 0, 24, 16],
+    ]);
+    fills.length = glyphs.length = 0;
+    metrics.width = 7.5;
+    metrics.baseline = 11;
+    renderer.render(t.wasmTerm!, true, 0, t);
+    expect(reads()).toBe(2);
+    expect(glyphs.find(([text]) => text === "A")?.slice(1, 3)).toEqual([15, 11]);
+    expect(colored().map(fill => fill.slice(1))).toEqual([[0, 0, 30, 16], [38, 0, 22, 16]]);
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
 
 test("Canvas joins only matching text with the same effective paint and no cursor inside", async () => {
   const t = await headlessTerminal({ cols: 8, rows: 2 });
