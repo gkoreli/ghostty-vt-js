@@ -1,6 +1,11 @@
 if (process.env.GITHUB_HEAD_REF === "codex/libterminal-41-evidence") {
-  process.env.LT41_MEMORY = "1";
-  await import("./bench-libterminal.mjs");
+  const { execFileSync } = await import("node:child_process");
+  for (const mode of ["0", "1"]) {
+    execFileSync(process.execPath, ["scripts/bench-libterminal.mjs"], {
+      env: { ...process.env, LT41_MEMORY: mode },
+      stdio: "inherit",
+    });
+  }
 }
 
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.

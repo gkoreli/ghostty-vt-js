@@ -88,6 +88,8 @@ export interface TerminalSessionHostOptions {
    * subject to whole-page eviction. Default 1,000; 0 keeps none, and those clients then start without any.
    */
   mirrorScrollback?: number;
+  /** Additional native page budget for the mirror. Infinity by default. Zero keeps only the screen. */
+  mirrorScrollbackBytes?: number;
   /**
    * How far behind a viewer may fall, in ms, before it skips ahead to the current screen. Default 2,000. `Infinity` sends
    * every viewer all output, however long it takes and however much memory that is.
@@ -161,6 +163,7 @@ export class TerminalSessionHost {
       columns: opts.initialGeometry.cols,
       rows: opts.initialGeometry.rows,
       scrollback: opts.mirrorScrollback ?? 1_000,
+      scrollbackBytes: opts.mirrorScrollbackBytes,
       graphemeWidthMethod: opts.graphemeWidthMethod,
       theme: opts.theme ?? {},
     }));
@@ -194,6 +197,11 @@ export class TerminalSessionHost {
     if (this.disposed) return;
     this.mirror.setTheme(theme);
     this.replies.flush(this.pty);
+  }
+
+  /** Change how much history the mirror can send on future joins and recovery. Viewers keep their own limits. */
+  setMirrorScrollbackBytes(bytes: number): void {
+    if (!this.disposed) this.mirror.setScrollbackBytes(bytes);
   }
 
   /**

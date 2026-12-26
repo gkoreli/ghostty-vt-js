@@ -51,7 +51,9 @@ const FORMATS: Readonly<Record<OutputFormat, FormatOptions["format"]>> = {
  */
 export async function createTerminalScreen(config: TerminalScreenConfig = {}): Promise<TerminalScreen> {
   const { columns, rows, maxScrollbackLines = 0, graphemeWidthMethod } = config;
-  const terminal = (await loadEngine()).createTerminal({ columns, rows, scrollback: maxScrollbackLines, graphemeWidthMethod });
+  const terminal = (await loadEngine()).createTerminal({
+    columns, rows, scrollback: maxScrollbackLines, scrollbackBytes: config.maxScrollbackBytes, graphemeWidthMethod,
+  });
   return {
     write: (data) => terminal.write(data),
     render(options = OutputFormat.PlainText) {

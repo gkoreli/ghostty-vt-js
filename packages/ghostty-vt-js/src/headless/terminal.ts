@@ -45,6 +45,8 @@ export interface HeadlessTerminalOptions {
   readonly rows?: number;
   /** Rows of history to keep, about: the engine drops whole pages. Default 10,000; 0 keeps none. */
   readonly scrollback?: number;
+  /** Additional native page budget in bytes. Infinity (default) lifts it, 0 disables history. The screen always fits. */
+  readonly scrollbackBytes?: number;
   /** How text is measured, as Ghostty's `grapheme-width-method`. Default `unicode`. */
   readonly graphemeWidthMethod?: GraphemeWidthMethod;
   /** A line feed also returns to the first column, for output that never went through a tty. Default false. */
@@ -162,6 +164,7 @@ export class HeadlessTerminal {
   private theme: ITheme | undefined;
   private cell: CellPixels;
   private convertsEol: boolean;
+  private scrollbackBytes: number;
   private title = "";
   private workingDirectory = "";
   private command: CommandState = NO_COMMAND;
@@ -181,6 +184,7 @@ export class HeadlessTerminal {
     this.onReply = this.replies.event;
     this.ghostty = ghostty;
     this.options = options;
+    this.scrollbackBytes = options.scrollbackBytes ?? Infinity;
     this.hooks = hooks;
     this.theme = options.theme;
     this.cell = options.cellPixels ?? { width: 0, height: 0 };
@@ -465,6 +469,18 @@ export class HeadlessTerminal {
     });
   }
 
+  /**
+   * Change the native page budget now and across resets and restores. Lowering it may permanently evict
+   * history. Zero discards all history. Infinity leaves the row target in charge.
+   */
+  setScrollbackBytes(bytes: number): void {
+    this.call((vt) => {
+      vt.setScrollbackBytes(bytes);
+      this.scrollbackBytes = bytes;
+      this.lastLines = undefined;
+    });
+  }
+
   /** Start over for another stream: nothing of the last one stays, not even a sequence it left unfinished. */
   reset(): void {
     const { cols, rows } = this.vt;
@@ -505,10 +521,15 @@ export class HeadlessTerminal {
 
   // ─── The engine ────────────────────────────────────────────────────────
 
+  private scrollbackConfig() {
+    return { maxScrollback: this.options.scrollback ?? 10_000, maxScrollbackBytes: this.scrollbackBytes };
+  }
+
   private start(columns: number, rows: number): void {
-    const { scrollback = 10_000, graphemeWidthMethod } = this.options;
     this.title = this.workingDirectory = "";
-    this.adopt(this.ghostty.createTerminal({ cols: columns, rows, maxScrollback: scrollback, graphemeWidthMethod }), false);
+    this.adopt(this.ghostty.createTerminal({
+      cols: columns, rows, ...this.scrollbackConfig(), graphemeWidthMethod: this.options.graphemeWidthMethod,
+    }), false);
     // The size in pixels is not part of making a terminal.
     if (this.cell.width > 0 || this.cell.height > 0) this.call((vt) => vt.resize(columns, rows, this.cell));
   }
@@ -522,7 +543,7 @@ export class HeadlessTerminal {
     if (restored) {
       // A snapshot brings the limits and defaults of the terminal that made it. This one's replace them, but a mode
       // the program set stays as it is until the next reset.
-      vt.configureScrollback(this.options.scrollback ?? 10_000);
+      vt.configureScrollback(this.scrollbackConfig());
       keepingMode(vt, VtModes.GRAPHEME_CLUSTER, () =>
         measureText(exports, vt.handle, this.options.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD));
       keepingMode(vt, GHOSTTY_MODE_LINEFEED, () => setModeDefault(exports, vt.handle, GHOSTTY_MODE_LINEFEED, this.convertsEol));

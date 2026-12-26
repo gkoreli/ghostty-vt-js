@@ -52,6 +52,8 @@ export interface ITerminalOptions {
    * behind the terminal ({@link ITheme.background}).
    */
   theme?: ITheme;
+  /** Native page budget alongside scrollback. Live in write order. Infinity (default) lifts it, 0 discards history. */
+  scrollbackBytes?: number;
   scrollback?: number; // Physical row target. Includes room for whole-page eviction. Actual depth varies. 0 disables history. Default 10000.
   fontSize?: number; // Default: 15
   fontFamily?: string; // Default: 'monospace'

@@ -63,11 +63,22 @@ export async function checkSearch(page, renderer) {
       const updates = progress.length;
       t.scrollToTop();
       const history = await settle();
+      const trim = async bytes => {
+        progress.length = 0;
+        t.options.scrollbackBytes = bytes;
+        await settle();
+        for (let i = 0; i < 60 && !progress.at(-1)?.complete; i++) await frame();
+        return { depth: t.getScrollbackLength(), distance: t.viewportY, total: progress.at(-1)?.total,
+          complete: progress.at(-1)?.complete, pixel: pixels[0] };
+      };
+      // The first row is evicted. Its replacement still matches. Zero then takes us back to live.
+      const pruned = await trim(1024 * 1024);
+      const live = await trim(0);
       t.search("obsolete");
       t.clearSearch();
       const empty = await settle();
       return { all, selected, moved, kept, cleared, replaced, edit, synchronous, total: finished.total,
-        complete: finished.complete, history, empty, idlePaints, call, updates, elapsed };
+        complete: finished.complete, history, pruned, live, empty, idlePaints, call, updates, elapsed };
     } finally { t.dispose(); }
   }, renderer);
   console.log("Chromium search", renderer, result);
@@ -84,5 +95,9 @@ export async function checkSearch(page, renderer) {
   assert.equal(result.complete, true);
   assert.equal(result.idlePaints, 0);
   assert.equal(result.history[0], hit);
+  assert.ok(result.pruned.depth > 0 && result.pruned.depth < 9977);
+  assert.deepEqual(result.pruned, { depth: result.pruned.depth, distance: result.pruned.depth,
+    total: result.pruned.depth + 23, complete: true, pixel: hit });
+  assert.deepEqual(result.live, { depth: 0, distance: 0, total: 23, complete: true, pixel: hit });
   assert.equal(result.empty[0], normal);
 }
