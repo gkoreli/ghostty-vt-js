@@ -12,6 +12,16 @@ Describe and test the independent terminal use case for a native change. Keep co
 translations in the optional adapter. Native features can ship without an xterm.js equivalent.
 See [the rationale and review examples](docs/architecture.md#keep-the-native-api-uncompromised).
 
+## Observing a terminal must never change its behavior
+
+Run the same workload with an observer absent, present and disposed. Compare the next write,
+resize, cursor and PTY replies. Equal screenshots or snapshot bytes alone can hide a divergence.
+Exercise failed readers too. Uncertain output must remain visibly uncertain. A broken viewer
+must leave healthy viewers and PTY replies intact. After exit, test trailing output and verify
+that no path can write to the process. See the
+[platform tenets and their rationale](docs/architecture.md#observation-independence)
+and [ADR-044](docs/adr/044-observation-independence.md).
+
 ## A public repository
 
 Everything here is public: files, commit messages, pull request descriptions and release notes. Write about the

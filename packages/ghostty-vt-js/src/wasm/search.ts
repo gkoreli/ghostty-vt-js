@@ -10,18 +10,15 @@ import { GhosttyResult, GhosttySearchData, GhosttySearchOption, GhosttySearchScr
 import { createHandle, ScratchBuffer, withMemory } from "./conventions.ts";
 import { offsetOf, readU32, sizeOf, writeU32 } from "./memory.ts";
 import { check } from "./result.ts";
-import { sameRange, type ScreenRange } from "../domain/screen-range.ts";
-import { readCell, readRange } from "./selection.ts";
+import type { ScreenRange } from "../domain/screen-range.ts";
+import { readCell } from "./selection.ts";
 
-/** Where a search stands: how many matches, which one is selected (0 the newest), and its range. */
-export interface SearchState {
-  readonly total: number;
-  readonly index: number | null;
-  readonly match: ScreenRange | null;
-}
+import { SearchIndex, type SearchDirection, type SearchState } from "../domain/search.ts";
 
-/** Which way to step: `older` from the bottom up into history, as Ghostty's "next" goes; `newer` back down. */
-export type SearchDirection = "older" | "newer";
+const BUFFER = sizeOf("GhosttySelectionBuffer");
+const STRIDE = sizeOf("GhosttySelection");
+const HEADER = 20 + BUFFER * 2;
+const DEFAULT_MATCHES = 8;
 
 /** One search over one terminal. It never scrolls: the caller shows the match it selects. */
 export class TerminalSearch {
@@ -31,11 +28,13 @@ export class TerminalSearch {
   private readonly scratch: ScratchBuffer;
   private readonly range: ScratchBuffer;
   private needle?: string;
+  private current: ScreenRange | null = null;
+  private results?: SearchIndex;
 
   constructor(exports: GhosttyExports, terminal: number) {
     this.exports = exports;
     this.terminal = terminal;
-    this.scratch = new ScratchBuffer(exports);
+    this.scratch = new ScratchBuffer(exports, HEADER + 2 * DEFAULT_MATCHES * STRIDE);
     this.range = new ScratchBuffer(exports);
     this.handle = createHandle(exports, "ghostty_search_new", (slot) => exports.ghostty_search_new(0, slot, terminal));
     // Our viewport is not the engine's (ADR-031 decision 7), so the engine must not scroll its own.
@@ -45,22 +44,111 @@ export class TerminalSearch {
     });
   }
 
-  /**
-   * Look for `needle` and select the next match `direction` from the selected one. The same needle again keeps the
-   * results, so a find bar can resubmit on every Enter. An empty needle clears the search.
-   */
+  /** The native history and viewport scans overlap and can disagree at a page boundary in 1.1.0.
+   * Keep both scans native. Resolve borrowed selections before the terminal can change. */
+  matches(needle: string): readonly ScreenRange[] {
+    this.setNeedle(needle);
+    if (!needle) return Object.freeze([]);
+    check("ghostty_search_run", this.exports.ghostty_search_run(this.handle));
+    return this.readMatches().ranges();
+  }
+
   find(needle: string, direction: SearchDirection): SearchState {
     this.setNeedle(needle);
-    if (needle === "") return { total: 0, index: null, match: null };
+    if (!needle) return { total: 0, index: null, match: null };
     check("ghostty_search_run", this.exports.ghostty_search_run(this.handle));
+    this.results = this.readMatches();
     return this.select(direction);
   }
 
-  /** Navigate the results already available, without running the remaining search. */
   select(direction: SearchDirection): SearchState {
-    const result = direction === "older" ? this.exports.ghostty_search_select_next(this.handle) : this.exports.ghostty_search_select_prev(this.handle);
-    if (result !== GhosttyResult.NO_VALUE) check("ghostty_search_select", result);
-    return this.state();
+    const state = (this.results ?? this.readMatches()).state(this.current, direction);
+    this.current = state.match;
+    return state;
+  }
+
+  state(): SearchState {
+    return (this.results ?? this.readMatches()).state(this.current);
+  }
+
+  /** Intermediate totals are provisional. Never copy all of history on each tick. */
+  progress(): SearchState {
+    return this.scratch.with(4, out => {
+      check("ghostty_search_get", this.exports.ghostty_search_get(this.handle, GhosttySearchData.TOTAL_MATCHES, out));
+      return { total: readU32(this.exports.memory, out), index: null, match: this.current };
+    });
+  }
+
+  invalidate(): void {
+    this.results = undefined;
+  }
+
+  private readMatches(): SearchIndex {
+    const ex = this.exports;
+    const { memory } = ex;
+    let full = DEFAULT_MATCHES, viewport = DEFAULT_MATCHES;
+    // A short search fits the reusable scratch. Each undersized buffer reports its exact requirement.
+    for (;;) {
+      const matches = this.scratch.with(HEADER + (full + viewport) * STRIDE, p => {
+        const all = p + 20, visible = all + BUFFER;
+        const init = (buf: number, ptr: number, cap: number) => {
+          writeU32(memory, buf + offsetOf("GhosttySelectionBuffer", "ptr"), ptr);
+          writeU32(memory, buf + offsetOf("GhosttySelectionBuffer", "cap"), cap);
+          writeU32(memory, buf + offsetOf("GhosttySelectionBuffer", "len"), 0);
+        };
+        init(all, p + HEADER, full);
+        init(visible, p + HEADER + full * STRIDE, viewport);
+        // get_multi stops at the first short buffer. Size the smaller one first so a retry
+        // never copies the entire history just to discover that the viewport needs space.
+        new Uint32Array(memory.buffer, p, 5).set([GhosttySearchData.VIEWPORT_MATCHES, GhosttySearchData.MATCHES, visible, all, 0]);
+        const result = ex.ghostty_search_get_multi(this.handle, 2, p, p + 8, p + 16);
+        const count = (buf: number) => readU32(memory, buf + offsetOf("GhosttySelectionBuffer", "len"));
+        const a = count(all), b = count(visible);
+        if (result === GhosttyResult.OUT_OF_SPACE && (a > full || b > viewport)) {
+          full = Math.max(full, a);
+          viewport = Math.max(viewport, b);
+          return null;
+        }
+        check("ghostty_search_get_multi", result);
+        if (a > full || b > viewport) throw new RangeError("Ghostty returned more matches than allocated");
+        const index = new SearchIndex();
+        this.range.with(sizeOf("GhosttyPointCoordinate"), out => {
+          this.collect(index, p + HEADER, a, out);
+          this.collect(index, p + HEADER + full * STRIDE, b, out);
+        });
+        return index.finish();
+      });
+      if (matches) return matches;
+    }
+  }
+
+  /** Resolve the screen row once per run of page-local cells. A wrapped match can end
+   * on another page. Page identities are valid only during this synchronous read. */
+  private collect(index: SearchIndex, ptr: number, count: number, out: number, top = 0, bottom = Infinity): void {
+    const ex = this.exports;
+    const first = offsetOf("GhosttySelection", "start"), last = offsetOf("GhosttySelection", "end");
+    const node = offsetOf("GhosttyGridRef", "node"), y = offsetOf("GhosttyGridRef", "y"), x = offsetOf("GhosttyGridRef", "x");
+    let view = new DataView(ex.memory.buffer);
+    let page = -1, row = -1, screen = -1;
+    for (let i = 0; i < count; i++, ptr += STRIDE) {
+      const start = ptr + first, end = ptr + last;
+      const p = view.getUint32(start + node, true), r = view.getUint16(start + y, true);
+      if (p !== page || r !== row) {
+        page = p;
+        row = r;
+        screen = readCell(ex, this.terminal, start, out)?.y ?? -1;
+        if (view.buffer !== ex.memory.buffer) view = new DataView(ex.memory.buffer);
+      }
+      if (screen < 0 || screen >= bottom) continue;
+      const column = view.getUint16(start + x, true);
+      if (page === view.getUint32(end + node, true) && row === view.getUint16(end + y, true)) {
+        if (screen >= top) index.add(column, screen, view.getUint16(end + x, true), screen);
+      } else {
+        const stop = readCell(ex, this.terminal, end, out);
+        if (stop && stop.y >= top) index.add(column, screen, stop.x, stop.y);
+        if (view.buffer !== ex.memory.buffer) view = new DataView(ex.memory.buffer);
+      }
+    }
   }
 
   /** Refresh the active screen and the pages at the terminal's current viewport. */
@@ -75,103 +163,35 @@ export class TerminalSearch {
       do {
         check("ghostty_search_tick", ex.ghostty_search_tick(this.handle, out));
         const status = readU32(ex.memory, out);
-        if (status === GhosttySearchStatus.COMPLETE) return true;
+        if (status === GhosttySearchStatus.COMPLETE) {
+          this.results = this.readMatches();
+          this.current = this.results.state(this.current).match;
+          return true;
+        }
         if (status === GhosttySearchStatus.FEED_REQUIRED) this.feed();
       } while (performance.now() < deadline);
       return false;
     });
   }
 
-  /** Some engine versions repeat or misorder page-boundary hits. Return distinct ranges
-   * in reverse reading order, independently of the current viewport. */
-  all(needle: string): ScreenRange[] {
-    this.setNeedle(needle);
-    if (!needle) return [];
-    check("ghostty_search_run", this.exports.ghostty_search_run(this.handle));
-    const matches = this.readMatches(GhosttySearchData.MATCHES, 0, Infinity);
-    matches.sort((a, b) => b.start.y - a.start.y || b.start.x - a.start.x || b.end.y - a.end.y || b.end.x - a.end.x);
-    return matches.filter((m, i) => i === 0 || !sameRange(m, matches[i - 1]));
-  }
-
   /** Viewport pages can extend past either edge of the displayed grid. */
-  viewportMatches(top: number, rows: number): ScreenRange[] {
-    return this.readMatches(GhosttySearchData.VIEWPORT_MATCHES, top, rows);
-  }
-
-  /** Copy into screen coordinates before the next terminal mutation. */
-  private readMatches(key: GhosttySearchData, top: number, rows: number): ScreenRange[] {
+  viewportMatches(top: number, rows: number): readonly ScreenRange[] {
     const ex = this.exports;
     const field = "GhosttySelectionBuffer";
-    const stride = sizeOf("GhosttySelection");
-    return this.scratch.with(sizeOf(field), buffer => {
-      const get = () => ex.ghostty_search_get(this.handle, key, buffer);
+    return this.scratch.with(BUFFER, buffer => {
+      const get = () => ex.ghostty_search_get(this.handle, GhosttySearchData.VIEWPORT_MATCHES, buffer);
       const result = get();
       if (result !== GhosttyResult.OUT_OF_SPACE) check("ghostty_search_get(matches)", result);
       const count = readU32(ex.memory, buffer + offsetOf(field, "len"));
       if (!count) return [];
-      return withMemory(ex, count * stride, ptr => {
+      return withMemory(ex, count * STRIDE, ptr => {
         writeU32(ex.memory, buffer + offsetOf(field, "ptr"), ptr);
         writeU32(ex.memory, buffer + offsetOf(field, "cap"), count);
         check("ghostty_search_get(matches)", get());
-        return this.copyMatches(ptr, count, top, rows);
+        const index = new SearchIndex();
+        this.range.with(sizeOf("GhosttyPointCoordinate"), out => this.collect(index, ptr, count, out, top, top + rows));
+        return index.finish().ranges();
       });
-    });
-  }
-
-  private copyMatches(ptr: number, count: number, top: number, rows: number): ScreenRange[] {
-    const ex = this.exports;
-    const stride = sizeOf("GhosttySelection");
-    // A page can hold tens of thousands of matches outside the view. Use page and
-    // page-local row only as an identity (grid_ref.h). Ghostty resolves screen coordinates.
-    const startOffset = offsetOf("GhosttySelection", "start"), endOffset = offsetOf("GhosttySelection", "end");
-    const node = offsetOf("GhosttyGridRef", "node"), y = offsetOf("GhosttyGridRef", "y");
-    return this.range.with(sizeOf("GhosttyPointCoordinate"), out => {
-      const matches: ScreenRange[] = [];
-      let lastPage = -1, lastRow = -1;
-      let view = new DataView(ex.memory.buffer);
-      for (let i = 0; i < count; i++) {
-        const at = ptr + i * stride;
-        const first = at + startOffset, last = at + endOffset;
-        const page = view.getUint32(first + node, true), row = view.getUint16(first + y, true);
-        const single = page === view.getUint32(last + node, true) && row === view.getUint16(last + y, true);
-        if (single && lastPage === page && lastRow === row) continue;
-        const start = readCell(ex, this.terminal, first, out);
-        if (single && start && (start.y < top || start.y >= top + rows)) {
-          lastPage = page;
-          lastRow = row;
-        } else if (start) {
-          const stop = readCell(ex, this.terminal, last, out);
-          if (stop && stop.y >= top && start.y < top + rows) matches.push({ start, end: stop, rectangle: false });
-        }
-        if (view.buffer !== ex.memory.buffer) view = new DataView(ex.memory.buffer);
-      }
-      return matches;
-    });
-  }
-
-  /** The count, the selected index and the selected match, as of the last step. */
-  state(): SearchState {
-    const exports = this.exports;
-    // wasm32: three enum keys, three output pointers, out_written, total, index, then the selection.
-    // search.h stops at the first absent field. Read total first so a missing selection retains the count.
-    const matchOffset = 9 * 4;
-    return this.scratch.with(matchOffset + sizeOf("GhosttySelection"), (ptr) => {
-      const match = ptr + matchOffset;
-      const words = new Uint32Array(exports.memory.buffer, ptr, 9);
-      words[0] = GhosttySearchData.TOTAL_MATCHES;
-      words[1] = GhosttySearchData.SELECTED_INDEX;
-      words[2] = GhosttySearchData.SELECTED_MATCH;
-      words[3] = ptr + 7 * 4;
-      words[4] = ptr + 8 * 4;
-      words[5] = match;
-      const result = exports.ghostty_search_get_multi(this.handle, 3, ptr, ptr + 3 * 4, ptr + 6 * 4);
-      const [written, total, index] = new Uint32Array(exports.memory.buffer, ptr + 6 * 4, 3);
-      if (result !== GhosttyResult.NO_VALUE || written === 0) check("ghostty_search_get_multi", result);
-      return {
-        total,
-        index: written >= 2 ? index : null,
-        match: written === 3 ? readRange(exports, this.terminal, match, this.range) : null,
-      };
     });
   }
 
@@ -180,16 +200,19 @@ export class TerminalSearch {
     this.scratch.dispose();
     this.range.dispose();
     this.needle = undefined;
+    this.invalidate();
     this.exports.ghostty_search_free(this.handle);
   }
 
   setNeedle(needle: string): void {
     if (needle === this.needle) return;
+    const fold = (text: string) => text.replace(/[A-Z]/g, c => c.toLowerCase());
+    if (this.needle === undefined || fold(needle) !== fold(this.needle)) this.current = null;
+    this.invalidate();
     // The search copies its input. Continue to run it on every step to pick up terminal changes.
     const set = (ptr: number) => check("ghostty_search_set", this.exports.ghostty_search_set(this.handle, GhosttySearchOption.NEEDLE, ptr));
     if (needle) this.scratch.withString(needle, set);
     else set(0);
-    // Avoid keeping a second copy of an arbitrarily large paste.
-    this.needle = needle.length <= 256 ? needle : undefined;
+    this.needle = needle;
   }
 }

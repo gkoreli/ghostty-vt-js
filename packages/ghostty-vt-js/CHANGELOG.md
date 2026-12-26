@@ -11,11 +11,34 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- Headless `TerminalEvent` includes `program-status` (OSC 7501) and `notification` (OSC 9 and 777).
+  Update exhaustive switches. Browser terminals expose `onProgramStatus` and `onNotification`.
+- `trackCommands` accepts `maxOutputLength` to retain rendered OSC 133 output at command end.
+  Capture defaults to off. Check `output.kind` and `complete` before relying on the text.
+- Session hosts accept `onClientError(client, error)` to report a synchronous transport failure after delivery.
+- Headless `until` and `TerminalSessionHost.until` wait for shell and program reports, prompt state,
+  visible text or silence. Session hosts can track commands locally and read current program records.
+- Browser `searchRanges(needle)` and session host `search(needle)` return distinct ranges without
+  changing the selection or moving the live search.
+
 ### Fixed
 
 - Browser mouse drags keep their original destination across Shift changes and pane boundaries.
   Releasing over another pane ends the drag in the first. An application right-click suppresses
   the browser menu. Read-only viewers can select text even when the program tracks the mouse.
+- Isolate reply bytes per subscriber, freeze shared screen lines and terminal events, and deliver
+  to remaining listeners before propagating a listener failure.
+- Keep an erased continuation's hard break during primary-screen reflow even with no observers.
+- Drop references on blank cells and hidden screens before resizing so a reader cannot retain an empty
+  row or change the cursor position. Preserve the command ID when its output location expires.
+- Reject stale rows at command start, including shells that send only OSC 133 C and D. Preserve leading
+  blank lines and rendered text beyond a carriage return or a cursor move.
+- Isolate failed viewers and prevent duplicate delivery to clients joining during a broadcast.
+  Apply session exit after queued output and before the viewer's exit callback. Keep trailing output
+  readable without sending input, replies, signals, flow control or resizes to an exited PTY.
+- Include wrapped matches from the engine's viewport scan and correct duplicate and misordered search results.
 
 ## [1.15.0] - 2026-12-26
 

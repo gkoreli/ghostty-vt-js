@@ -29,6 +29,7 @@
  */
 
 import type { ColorScheme } from "../domain/color.ts";
+import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
 import {
@@ -41,7 +42,7 @@ import {
   type GhosttyExports,
 } from "../wasm/abi.ts";
 import { createHandle, getScalar, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
-import { offsetOf, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
+import { offsetOf, readString, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
 import { keepScrollback, newTerminal, setHistoryLimit, setScrollbackBytes, TerminalInput, type ScrollbackConfig, type TerminalConfig } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
@@ -309,12 +310,16 @@ export class Terminal {
     // Give narrower rows room before reflow. Only trim after widening. Leave the byte budget alone.
     const target = { cols, maxScrollback: this.historyTarget };
     if (cols < this._cols) setHistoryLimit(this.ghostty.exports, this.handle, target);
-    checkResult("ghostty_terminal_resize", this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height));
-    if (cols > this._cols) setHistoryLimit(this.ghostty.exports, this.handle, target);
-    this._cols = cols;
-    this._rows = rows;
-    this._cellWidthPx = cellPixels.width;
-    this._cellHeightPx = cellPixels.height;
+    const resize = () => {
+      checkResult("ghostty_terminal_resize", this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height));
+      if (cols > this._cols) setHistoryLimit(this.ghostty.exports, this.handle, target);
+      this._cols = cols;
+      this._rows = rows;
+      this._cellWidthPx = cellPixels.width;
+      this._cellHeightPx = cellPixels.height;
+    };
+    if (cols !== this._cols) reflow(this, resize);
+    else resize();
   }
 
   /**
@@ -343,11 +348,16 @@ export class Terminal {
    * Strings are UTF-8 encoded before being written. Empty inputs are no-ops.
    */
   write(data: string | Uint8Array): void {
+    this.writeObserved(data);
+  }
+
+  /** @internal Only the owning headless terminal may inspect intermediate OSC boundaries. */
+  writeObserved(data: string | Uint8Array, afterOsc?: () => void): void {
     this.assertAlive();
     if (data.length === 0) return;
     // Appending and evicting rows can both shift cached offsets.
     this.invalidateScrollbackCache();
-    this.input.write(this.handle, data);
+    this.input.write(this.handle, data, afterOsc);
   }
 
   // ─── Modes ─────────────────────────────────────────────────────────────
@@ -449,7 +459,7 @@ export class Terminal {
 
   /** Only MOUSE_SHIFT_CAPTURE can be unset (terminal.h). */
   private getBool(kind: typeof TerminalData.MOUSE_SHIFT_CAPTURE): boolean | null;
-  private getBool(kind: typeof TerminalData.MOUSE_TRACKING | typeof TerminalData.MODIFY_OTHER_KEYS_STATE_2): boolean;
+  private getBool(kind: typeof TerminalData.MOUSE_TRACKING | typeof TerminalData.MODIFY_OTHER_KEYS_STATE_2 | typeof TerminalData.CURSOR_PENDING_WRAP): boolean;
   private getBool(kind: TerminalData): boolean | null {
     this.assertAlive();
     const outPtr = this.scratchU8Ptr();
@@ -477,11 +487,7 @@ export class Terminal {
     const ex = this.ghostty.exports;
     return withMemory(ex, sizeOf("GhosttyString"), (outPtr) => {
       checkResult("ghostty_terminal_get", ex.ghostty_terminal_get(this.handle, kind, outPtr));
-      const view = new DataView(ex.memory.buffer);
-      const ptr = view.getUint32(outPtr + offsetOf("GhosttyString", "ptr"), true);
-      const len = view.getUint32(outPtr + offsetOf("GhosttyString", "len"), true);
-      if (len === 0 || ptr === 0) return "";
-      return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(ex.memory.buffer, ptr, len));
+      return readString(ex.memory, outPtr);
     });
   }
 
@@ -503,6 +509,15 @@ export class Terminal {
   /** True if the active screen is the alternate (full-screen-app) screen. */
   isAlternateScreen(): boolean {
     return this.getU32(TerminalData.ACTIVE_SCREEN) === 1;
+  }
+
+  /** @internal Live cursor in screen coordinates, independent of viewport, paint and cursor visibility. */
+  outputCursor() {
+    return {
+      x: this.getU16(TerminalData.CURSOR_X),
+      y: this.scrollbackRows() + this.getU16(TerminalData.CURSOR_Y),
+      wrap: this.getBool(TerminalData.CURSOR_PENDING_WRAP),
+    };
   }
 
   /** Total scrollback rows. Mirrors `GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS`. */

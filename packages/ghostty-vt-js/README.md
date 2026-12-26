@@ -109,9 +109,32 @@ terminal.onCommandEnd(() => {
 
 Each observed output start gets an ID with the session, epoch and a one-based ordinal. `commands.running` exposes the current command. `commands.get(id)` resolves a past command until it expires. Identical command lines, scrolling and reflow cannot change the ID. A missing status is unknown. A new start without the preceding end records an interruption.
 
-The index keeps no output. Its `output.kind` is `"unavailable"` because a shell step alone cannot prove which text belongs to it. Command lines and errors are omitted by default. To retain these untrusted fields, pass a positive `maxTextLength` in UTF-16 code units per field. Oversized fields are omitted. Existing `onCommandEnd` events are unchanged.
+By default the index omits command lines, errors and output. Set `maxTextLength` to keep shell-reported lines and errors that fit. Set `maxOutputLength` to keep the tail of each command’s rendered text. Both limits count UTF-16 code units. These fields may contain secrets.
+
+The engine reads the output at the command end, even when the next command clears the display in the same write. A text result has `complete: false` if the start was lost or the text was shortened. Check for `output.kind === "unavailable"` before using it. A redraw can leave no reliable range. Existing `onCommandEnd` events are unchanged.
 
 Use a fresh epoch every time. The IDs are local to one observation and do not travel in a terminal snapshot. A reset, a successful snapshot restore, a session replay, `commands.dispose()` or terminal disposal clears the index. Start a new observation after a gap. Shells without OSC 133 produce no records.
+
+## Wait for a command or a permission request
+
+In a headless terminal, start the wait **before** sending input to your PTY. A session host can use `host.until(condition, options)` on its own mirror even with no viewers attached.
+
+```ts
+import { anyOf, commandEnded, programBlocked, until } from "@gkoreli/ghostty-vt-js/headless";
+
+terminal.trackCommands({ sessionId, epoch: crypto.randomUUID(), capacity: 20, maxOutputLength: 4_096 });
+const next = until(terminal, anyOf(commandEnded(), programBlocked({ kind: "permission" })), { timeout: 60_000 });
+pty.write("bun test\r");
+const result = await next;
+if (result.type === "command") {
+  const output = result.indexed?.output;
+  if (output?.kind === "text") showResult(result.command.exitCode, output.text, output.complete);
+} else {
+  askUser(result.status);
+}
+```
+
+A blocked report requires a program that emits OSC 7501. A command end requires shell integration. The browser exposes `onProgramStatus`, `programs` and `onNotification`. Treat all three as untrusted data. The application controls consent and display. [Runnable example, text waits and cancellation](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#wait-for-a-program)
 
 ## The numbers
 

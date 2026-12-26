@@ -58,6 +58,8 @@ import { GhosttyColorScheme, GhosttyTerminalOption, type GhosttyExports } from "
 import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
 import { readClipboardWrite, replyClipboardWrite } from "./clipboard.ts";
+import type { NotificationRequest, ProgramStatus } from "../../domain/program.ts";
+import { readNotification, readProgramStatus } from "./program.ts";
 import { readProgressReport } from "./progress.ts";
 import { readShellStep } from "./shell.ts";
 import type { ShellStep } from "../../domain/shell.ts";
@@ -106,6 +108,9 @@ export interface EffectHandlers {
   reportColorScheme?(): ColorScheme | null;
   /** OSC 9;4 progress, as the program sent it (`domain/progress.ts`). */
   onProgressReport?(progress: TerminalProgress): void;
+  onProgramStatus?(status: ProgramStatus): void;
+  onNotification?(request: NotificationRequest): void;
+  onReset?(): void;
   /**
    * A program's clipboard write (`domain/clipboard.ts`), answered by the result: decide now, since the engine waits for it.
    * A location this module doesn't know is answered `unsupported` without asking.
@@ -206,6 +211,26 @@ export function installEffects(
       return 1;
     });
     installed.push({ option: GhosttyTerminalOption.COLOR_SCHEME, fn });
+  }
+
+  if (handlers.onProgramStatus) {
+    const notify = handlers.onProgramStatus;
+    const fn = fnTable.installCallback("GhosttyTerminalProgramStatusFn", (_, __, ptr) => {
+      const status = readProgramStatus(exports.memory, ptr);
+      if (status) notify(status);
+    });
+    installed.push({ option: GhosttyTerminalOption.PROGRAM_STATUS, fn });
+  }
+  if (handlers.onNotification) {
+    const notify = handlers.onNotification;
+    const fn = fnTable.installCallback("GhosttyTerminalDesktopNotificationFn", (_, __, ptr) => {
+      notify(readNotification(exports.memory, ptr));
+    });
+    installed.push({ option: GhosttyTerminalOption.DESKTOP_NOTIFICATION, fn });
+  }
+  if (handlers.onReset) {
+    const reset = handlers.onReset;
+    installed.push({ option: GhosttyTerminalOption.RESET, fn: fnTable.installCallback("GhosttyTerminalResetFn", () => reset()) });
   }
 
   if (handlers.onProgressReport) {

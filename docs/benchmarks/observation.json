@@ -1,0 +1,63 @@
+{
+  "bun": "1.4.5",
+  "platform": "darwin",
+  "arch": "arm64",
+  "grid": {
+    "cols": 120,
+    "rows": 32
+  },
+  "iterations": 1000,
+  "unit": "microseconds per operation",
+  "median": {
+    "resize": 780.51,
+    "twoViewers": 0.35,
+    "noViewer": 0.29,
+    "text": 10.29,
+    "metadata": 1.97,
+    "command": 1.25
+  },
+  "trials": {
+    "resize": [
+      796.14,
+      780.51,
+      711.65,
+      935.96,
+      772.35
+    ],
+    "twoViewers": [
+      0.35,
+      0.91,
+      0.35,
+      0.79,
+      0.34
+    ],
+    "noViewer": [
+      0.28,
+      0.45,
+      0.36,
+      0.29,
+      0.29
+    ],
+    "text": [
+      10.44,
+      10.31,
+      10.29,
+      8.72,
+      9.28
+    ],
+    "metadata": [
+      2.09,
+      2.11,
+      1.69,
+      1.31,
+      1.97
+    ],
+    "command": [
+      1.16,
+      1.11,
+      2.07,
+      1.25,
+      1.73
+    ]
+  }
+}

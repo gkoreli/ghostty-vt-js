@@ -96,7 +96,8 @@ export type { ProgressState, TerminalProgress } from '../domain/progress.ts';
 export type { AllowClipboardWrite, ClipboardWriteRequest } from './clipboard.ts';
 export type { ScreenCell, ScreenRange } from '../domain/screen-range.ts';
 export type { Command, PromptKind, ShellStep } from '../domain/shell.ts';
-export type { CommandHistory, CommandId, CommandIndexOptions, IndexedCommand, RunningCommand } from '../domain/command-index.ts';
+export type { NotificationRequest, ProgramStatus } from "../domain/program.ts";
+export type { CommandHistory, CommandId, CommandIndexOptions, CommandOutput, IndexedCommand, RunningCommand } from '../domain/command-index.ts';
 export { PROGRAMMING_LIGATURES } from '../domain/ligatures.ts';
 export type { ClipboardContent } from '../domain/clipboard.ts';
 

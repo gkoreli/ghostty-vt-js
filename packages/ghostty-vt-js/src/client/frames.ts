@@ -11,6 +11,8 @@ export interface FrameTarget {
   applyGeometry(geometry: TerminalGrid): void;
   /** `applied` runs once the text has been parsed. */
   write(data: string, applied?: () => void): void;
+  /** Finish the process after all earlier writes have been parsed. Optional for existing frame targets. */
+  endProgram?(applied: () => void): void;
   /** Show a session's whole screen in place of this one, from a replay (text) or a snapshot (bytes). */
   showAttachment(data: string | Uint8Array, applied?: () => void): void;
 }
@@ -38,9 +40,13 @@ export function applyServerFrame(frame: TerminalServerFrame, terminal: FrameTarg
     case 'output':
       terminal.write(frame.data, applied);
       return;
-    case 'exit':
-      events.onExit?.(frame.code);
-      return applied();
+    case 'exit': {
+      const finish = () => {
+        try { events.onExit?.(frame.code); }
+        finally { applied(); }
+      };
+      return terminal.endProgram ? terminal.endProgram(finish) : finish();
+    }
     case 'error':
       terminal.write(`\r\n\x1b[31m${frame.message}\x1b[0m\r\n`);
       events.onError?.(frame.message);

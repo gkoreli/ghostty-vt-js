@@ -1,5 +1,13 @@
 # Test fixtures
 
+## shell-commands.json
+
+Interactive PTY output from zsh and Bash in a 120 × 24 terminal, starting at the first marked prompt.
+The zsh hooks are in the [guide](../../../../docs/getting-started.md#wait-for-a-program). Bash used
+`PS1` for A and B, `PS0` for C and `PROMPT_COMMAND` for D and the exit code. Both shells ran
+`echo fail && false`, `true`, `printf "0%%\\r100%%\\n"` and `printf "\\033[2J\\033[H"`.
+Keep the cursor movement and padding. They exercise the shell's actual prompt redraws.
+
 ## rex-terminal-stream.bin
 
 The stream bytes of one Rex `rex.data.terminal.v1` data connection, recorded after the WELCOME

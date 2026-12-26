@@ -9,22 +9,15 @@ import {
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
   GHOSTTY_MODE_INSERT,
   GHOSTTY_MODE_WRAPAROUND,
-  GhosttyCellContentTag,
   GhosttyCellWide,
   GhosttyCursorStyle,
   GhosttyFormatterFormat,
-  GhosttyRowData,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
-import { withMemory } from "../../wasm/conventions.ts";
 import { formatTerminal } from "../../wasm/formatter.ts";
-import { readBits } from "../../wasm/manifest.ts";
-import { offsetOf, readU32, readU64, readU8, sizeOf, writeU16, writeU32 } from "../../wasm/memory.ts";
-import { check } from "../../wasm/result.ts";
 import { continuationOf } from "../../wasm/snapshot.ts";
 import type { Terminal } from "../ghostty.ts";
-import { PointTag } from "../types.ts";
-import { cellFields } from "./row-cells.ts";
+import { withGrid } from "./grid.ts";
 
 export interface ReplayOptions {
   /** How many rows of history to bring along, at most. Default all of them. */
@@ -117,31 +110,9 @@ function joinRows(state: string, columns: number, jointAfter: (row: number) => J
  */
 function jointsOf(exports: GhosttyExports, terminal: Terminal, first: number, last: number): ReadonlyMap<number, Joint> {
   const joints = new Map<number, Joint>();
-  const fields = cellFields(exports);
-  const { memory } = exports;
-  const coordinate = offsetOf("GhosttyPoint", "value");
-  const ref = sizeOf("GhosttyPoint");
-  const value = ref + sizeOf("GhosttyGridRef");
-  withMemory(exports, value + 8, (point) => {
-    writeU32(memory, point + offsetOf("GhosttyPoint", "tag"), PointTag.SCREEN);
-    const seek = (x: number, y: number): void => {
-      writeU16(memory, point + coordinate + offsetOf("GhosttyPointCoordinate", "x"), x);
-      writeU32(memory, point + coordinate + offsetOf("GhosttyPointCoordinate", "y"), y);
-      check("ghostty_terminal_grid_ref", exports.ghostty_terminal_grid_ref(terminal.handle, point, point + ref));
-    };
-    const cell = (x: number, y: number) => {
-      seek(x, y);
-      check("ghostty_grid_ref_cell", exports.ghostty_grid_ref_cell(point + ref, point + value));
-      const [low, high] = [readU32(memory, point + value), readU32(memory, point + value + 4)];
-      const tag = readBits(low, high, fields.contentTag);
-      const isText = tag === GhosttyCellContentTag.CODEPOINT || tag === GhosttyCellContentTag.CODEPOINT_GRAPHEME;
-      return { wide: readBits(low, high, fields.wide), hasText: isText && readBits(low, high, fields.codepoint) !== 0 };
-    };
+  withGrid(exports, terminal.handle, ({ cell, wraps }) => {
     for (let y = first; y < last - 1; y++) {
-      seek(0, y);
-      check("ghostty_grid_ref_row", exports.ghostty_grid_ref_row(point + ref, point + value));
-      check("ghostty_row_get(WRAP)", exports.ghostty_row_get(readU64(memory, point + value), GhosttyRowData.WRAP, point + value));
-      if (readU8(memory, point + value) === 0) continue;
+      if (!wraps(y)) continue;
       const end = cell(terminal.cols - 1, y);
       if (end.wide === GhosttyCellWide.SPACER_TAIL || end.hasText) joints.set(y, "full");
       else if (end.wide === GhosttyCellWide.SPACER_HEAD && cell(0, y + 1).wide === GhosttyCellWide.WIDE) joints.set(y, "wide");

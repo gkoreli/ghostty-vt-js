@@ -4,10 +4,9 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter, Terminal as Native, init, setGhosttyWasmUrl, type ITerminalOptions } from '../src/browser-terminal/index.ts';
-import { TerminalSelection } from '../src/browser-terminal/selection.ts';
 import { FitAddon, Terminal } from '../src/xterm/index.ts';
 import { Adapter } from '../src/xterm/adapter.ts';
-import { headlessTerminal } from './headless-terminal.ts';
+import { headlessTerminal, installSelection } from './headless-terminal.ts';
 
 const host = {} as HTMLElement;
 const { Terminal: Reference } = createRequire(import.meta.url)('@xterm/headless') as typeof import('@xterm/headless');
@@ -189,11 +188,7 @@ test('scrolling and outbound input match xterm, including overlapping pages and 
 
 test('queued selection uses the engine, with an exclusive right edge and full buffer select-all', async () => {
   const native = await fixture({ cols: 8, rows: 3 });
-  // Keep the real selection and formatter. Skip the constructor's DOM pointer listeners.
-  native['selection'] = Object.assign(Object.create(TerminalSelection.prototype), {
-    host: { exports: native['ghostty']!.exports, terminal: () => native.wasmTerm!.handle },
-    events: { change: () => native['selectionChangeEmitter'].fire() }, listeners: [],
-  });
+  installSelection(native);
   const t = new Adapter({ cols: 8, rows: 3 }, async () => native);
   try {
     let changes = 0;

@@ -68,9 +68,27 @@ test('a wrap split across native storage pages is highlighted even when the full
     vt.write('ordinary\r\n'.repeat(382) + 'x'.repeat(118) + 'error\r\n');
     const top = vt.getScrollbackLength();
     bar.start('error');
-    bar.frame(vt, top);
+    let result = bar.frame(vt, top);
     expect(bar.rows[382 - top]?.slice(118)).toEqual(Uint8Array.of(1, 1));
     expect(bar.rows[383 - top]?.slice(0, 4)).toEqual(Uint8Array.of(1, 1, 1, 0));
+    // Highlighting is immediate. The final count can take more than one frame.
+    for (let i = 0; i < 100 && bar.pending; i++) result = bar.frame(vt, top) ?? result;
+    expect(result).toEqual({ total: 1, index: null, complete: true });
+    expect(bar.move('older').match?.start).toEqual({ x: 118, y: 382 });
+  } finally { dispose(); }
+});
+
+test('a scrolled live search counts page overlaps once and navigates in physical order', async () => {
+  const { vt, bar, dispose } = await fixture(120, 32);
+  try {
+    vt.write('log\r\n'.repeat(382) + 'log' + 'x'.repeat(118) + '\r\n'.repeat(31));
+    bar.start('log');
+    let result;
+    for (let i = 0; i < 100 && bar.pending; i++) result = bar.frame(vt, 0) ?? result;
+    expect(result).toEqual({ total: 383, index: null, complete: true });
+    expect(bar.move('older').match?.start.y).toBe(382);
+    expect(bar.move('older').match?.start.y).toBe(381);
+    expect(bar.move('newer').match?.start.y).toBe(382);
   } finally { dispose(); }
 });
 

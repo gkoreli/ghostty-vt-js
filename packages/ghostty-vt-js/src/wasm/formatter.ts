@@ -5,9 +5,9 @@
  * "Copying it out").
  */
 
-import { GHOSTTY_FORMATTER_EXTRA_PALETTE, GhosttyFormatterFormat, GhosttyFormatterOption, type GhosttyExports } from "./abi.ts";
+import { GHOSTTY_FORMATTER_EXTRA_PALETTE, GhosttyResult, GhosttyFormatterFormat, GhosttyFormatterOption, type GhosttyExports } from "./abi.ts";
 import { createHandle, setScalar, takeAllocated, withMemory } from "./conventions.ts";
-import { sizeOf } from "./memory.ts";
+import { readU32, sizeOf } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { writeRange } from "./selection.ts";
@@ -33,6 +33,29 @@ export interface FormatRequest {
  * @throws {GhosttyError} If any call fails.
  */
 export function formatTerminal(exports: GhosttyExports, terminal: number, request: FormatRequest): string {
+  return withFormatter(exports, terminal, request, "", formatter => {
+    const bytes = withMemory(exports, 8, (out) => {
+      check("ghostty_formatter_format_alloc", exports.ghostty_formatter_format_alloc(formatter, 0, out, out + 4));
+      const view = new DataView(exports.memory.buffer);
+      return takeAllocated(exports, view.getUint32(out, true), view.getUint32(out + 4, true));
+    });
+    return new TextDecoder().decode(bytes);
+  });
+}
+
+/** Ask Ghostty whether a range would render any text, without copying the content into JS.
+ * An invalid selection cannot prove a clean output area. */
+export function rangeHasText(exports: GhosttyExports, terminal: number, range: ScreenRange): boolean {
+  const request = { format: GhosttyFormatterFormat.PLAIN, unwrap: true, trim: true, range };
+  return withFormatter(exports, terminal, request, true, formatter => withMemory(exports, 4, size => {
+    const result = exports.ghostty_formatter_format_buf(formatter, 0, 0, size);
+    if (result === GhosttyResult.OUT_OF_SPACE) return true;
+    check("ghostty_formatter_format_buf", result);
+    return readU32(exports.memory, size) !== 0;
+  }));
+}
+
+function withFormatter<T>(exports: GhosttyExports, terminal: number, request: FormatRequest, invalid: T, read: (formatter: number) => T): T {
   const formatter = createHandle(exports, "ghostty_formatter_terminal_new", (slot) => exports.ghostty_formatter_terminal_new(0, slot, terminal));
   try {
     const set = (option: number, type: "u32" | "bool", value: number | boolean) =>
@@ -49,14 +72,9 @@ export function formatTerminal(exports: GhosttyExports, terminal: number, reques
         check("ghostty_formatter_set", exports.ghostty_formatter_set(formatter, GhosttyFormatterOption.SELECTION, pointer));
         return true;
       });
-      if (!selected) return "";
+      if (!selected) return invalid;
     }
-    const bytes = withMemory(exports, 8, (out) => {
-      check("ghostty_formatter_format_alloc", exports.ghostty_formatter_format_alloc(formatter, 0, out, out + 4));
-      const view = new DataView(exports.memory.buffer);
-      return takeAllocated(exports, view.getUint32(out, true), view.getUint32(out + 4, true));
-    });
-    return new TextDecoder().decode(bytes);
+    return read(formatter);
   } finally {
     exports.ghostty_formatter_free(formatter);
   }

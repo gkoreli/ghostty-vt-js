@@ -1,11 +1,17 @@
-import { CommandIndex, type CommandHistory, type CommandIndexOptions } from "../domain/command-index.ts";
+import { ProgramStatuses, type ProgramStatus } from "../domain/program.ts";
+import { TerminalAnchors } from "../engine/vt/anchors.ts";
+import { SelectionOwner } from "../engine/vt/selection.ts";
+import { CommandTracker } from "../engine/vt/command-tracker.ts";
+import type { CommandHistory, CommandIndexOptions } from "../domain/command-index.ts";
 import type { ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.ts";
 import { hexColor, type TerminalColors } from "../domain/color.ts";
+import { isTerminalSize } from "../domain/size.ts";
 import { EventEmitter, type IEvent } from "../domain/event-emitter.ts";
 import type { TerminalEvent } from "../domain/events.ts";
 import type { MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
 import { alternateScrollKeys, checkWheelTravel } from "../domain/wheel.ts";
 import { sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
+import { TerminalSearch } from "../wasm/search.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { NO_COMMAND, nextCommand, type CommandState } from "../domain/shell.ts";
 import { themeScheme, type ITheme } from "../domain/theme.ts";
@@ -26,11 +32,13 @@ import {
   GhosttyFormatterFormat,
 } from "../wasm/abi.ts";
 import { formatTerminal } from "../wasm/formatter.ts";
-import { TerminalSearch } from "../wasm/search.ts";
 import { pasteText } from "../wasm/paste.ts";
 import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
 import { encodeSnapshot, trackContinuation } from "../wasm/snapshot.ts";
 import { DEFAULT_GRAPHEME_WIDTH_METHOD, measureText, setModeDefault, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+
+/** @internal Only mutations and ordered events can wake a wait. */
+export type TerminalActivity = TerminalEvent | "write" | "view" | "end";
 
 /** One cell in device pixels. */
 export interface CellPixels {
@@ -142,7 +150,7 @@ export class HeadlessTerminal {
   readonly onEvent: IEvent<TerminalEvent>;
   /**
    * What the terminal answers its program: cursor position, sizes, colors, capabilities. Write it to the program's
-   * input. Nothing answers when nobody listens, and some programs then wait.
+   * input. Each listener owns its bytes. Nothing answers when nobody listens, and some programs then wait.
    */
   readonly onReply: IEvent<Uint8Array>;
 
@@ -167,8 +175,24 @@ export class HeadlessTerminal {
   private scrollbackBytes: number;
   private title = "";
   private workingDirectory = "";
+  private readonly anchors = new TerminalAnchors();
+  private selection?: SelectionOwner;
+  private programEnded = false;
   private command: CommandState = NO_COMMAND;
-  private commandIndex?: CommandIndex;
+  private commandIndex?: CommandTracker;
+  private statuses?: ProgramStatuses;
+  private readonly activity = new EventEmitter<TerminalActivity>();
+
+  /** Current OSC 7501 records with inherited app names, oldest update first. */
+  get programs(): readonly ProgramStatus[] { return this.statuses?.values() ?? []; }
+
+  /** @internal Observation for until(). Never poll or parse a second copy of the stream. */
+  readonly onActivity: IEvent<TerminalActivity> = listener => {
+    this.assertIdle();
+    if (!this.engine) throw new Error("This terminal has been disposed.");
+    if (this.programEnded) throw new Error("Terminal observation ended");
+    return this.activity.event(listener);
+  };
 
   /** The engine is in a call. Its callbacks run then, and it takes no other call (`terminal.h`). */
   private busy = false;
@@ -181,13 +205,14 @@ export class HeadlessTerminal {
   /** @internal Programs call `createHeadlessTerminal` or `Engine.createTerminal`. */
   constructor(ghostty: Ghostty, options: HeadlessTerminalOptions = {}, hooks: HeadlessTerminalHooks = {}) {
     this.onEvent = this.events.event;
-    this.onReply = this.replies.event;
+    // A mutable byte array can be overwritten or transferred by its recipient.
+    this.onReply = listener => this.replies.event(bytes => listener(bytes.slice()));
     this.ghostty = ghostty;
     this.options = options;
     this.scrollbackBytes = options.scrollbackBytes ?? Infinity;
     this.hooks = hooks;
     this.theme = options.theme;
-    this.cell = options.cellPixels ?? { width: 0, height: 0 };
+    this.cell = Object.freeze({ ...(options.cellPixels ?? { width: 0, height: 0 }) });
     this.convertsEol = options.convertEol ?? false;
     this.start(options.columns ?? 80, options.rows ?? 24);
   }
@@ -216,7 +241,18 @@ export class HeadlessTerminal {
 
   /** Output of the program: text (as UTF-8) or bytes. A sequence or a character may be split between two writes. */
   write(data: string | Uint8Array): void {
-    this.call((vt) => vt.write(data));
+    this.call((vt) => {
+      const tracker = this.commandIndex;
+      const afterOsc = !this.programEnded && tracker?.active ? tracker.afterOsc : undefined;
+      const selection = this.selection;
+      if (!selection) vt.writeObserved(data, afterOsc);
+      else {
+        selection.beforeWrite(vt);
+        try { vt.writeObserved(data, afterOsc); }
+        finally { if (this.selection === selection) selection.afterWrite(vt); }
+      }
+      if (data.length && this.activity.observed) this.outbox.push(() => this.activity.fire("write"));
+    });
   }
 
   // ─── What it shows ─────────────────────────────────────────────────────
@@ -299,17 +335,6 @@ export class HeadlessTerminal {
     });
   }
 
-  /** Search the active screen and its history synchronously. Newest first, in the coordinates of
-   * `format({ range })`. ASCII letters match either case. Neither the view nor the selection moves. */
-  search(needle: string): readonly ScreenRange[] {
-    return this.call(vt => {
-      if (!needle) return [];
-      const search = new TerminalSearch(this.ghostty.exports, vt.handle);
-      try { return search.all(needle); }
-      finally { search.free(); }
-    });
-  }
-
   /** The colors it draws with now. */
   colors(): TerminalColors {
     return this.call((vt) => {
@@ -333,6 +358,7 @@ export class HeadlessTerminal {
       if (to === "bottom") vt.scrollViewportBottom();
       else if (to === "top") vt.scrollViewportRow(0);
       else vt.scrollViewportDelta(Math.trunc(to));
+      if (this.activity.observed) this.outbox.push(() => this.activity.fire("view"));
     });
   }
 
@@ -385,6 +411,25 @@ export class HeadlessTerminal {
     });
   }
 
+  /** Distinct matches in the active buffer, newest first. Coordinates belong to this read only.
+   * The engine folds ASCII case. Neither the caller's viewport nor a selection moves. */
+  search(needle: string): readonly ScreenRange[] {
+    return this.call(vt => {
+      const ex = this.ghostty.exports;
+      const top = viewportTop(ex, vt.handle);
+      const scrolled = top !== vt.scrollbackRows();
+      const search = new TerminalSearch(ex, vt.handle);
+      try {
+        // The supplementary buffer must cover the live page boundary even if a reader is in history.
+        if (scrolled) vt.scrollViewportBottom();
+        return search.matches(needle);
+      } finally {
+        search.free();
+        if (scrolled) vt.scrollViewportRow(top);
+      }
+    });
+  }
+
   // ─── Commands ──────────────────────────────────────────────────────────
 
   /**
@@ -392,8 +437,10 @@ export class HeadlessTerminal {
    * {@link dispose} end it, since what follows is another stream: start again with a fresh epoch.
    */
   trackCommands(options: CommandIndexOptions): CommandHistory {
+    if (this.programEnded) throw new Error("Terminal observation ended");
     if (this.commands) throw new Error("Command tracking is already active");
-    return (this.commandIndex = new CommandIndex(options));
+    this.assertIdle();
+    return (this.commandIndex = new CommandTracker(options, this.vt));
   }
 
   /** The history {@link trackCommands} keeps, while it does. */
@@ -448,8 +495,12 @@ export class HeadlessTerminal {
   /** Change the size. The text is wrapped anew, and a program that asked to hear of sizes (mode 2048) gets a reply. */
   resize(columns: number, rows: number, cellPixels: CellPixels = this.cell): void {
     this.call((vt) => {
+      if ((columns !== vt.cols || rows !== vt.rows) && isTerminalSize(columns, rows)) {
+        this.anchors.beforeResize(vt, this.selection, this.commandIndex);
+      }
       vt.resize(columns, rows, cellPixels);
-      this.cell = cellPixels;
+      this.cell = Object.freeze({ ...cellPixels });
+      if (this.activity.observed) this.outbox.push(() => this.activity.fire("view"));
     });
   }
 
@@ -465,7 +516,7 @@ export class HeadlessTerminal {
       const scheme = themeScheme(theme);
       if (scheme === before) return;
       const report = vt.colorSchemeReport(scheme);
-      if (report.length > 0) this.outbox.push(() => this.replies.fire(report));
+      if (report.length > 0) this.queueReply(vt, report);
     });
   }
 
@@ -494,6 +545,7 @@ export class HeadlessTerminal {
     if (!this.engine) return;
     this.assertIdle();
     this.release();
+    this.activity.dispose();
     this.events.dispose();
     this.replies.dispose();
   }
@@ -506,6 +558,18 @@ export class HeadlessTerminal {
     return this.engine;
   }
 
+  /** @internal Follow a reader through a mutation without lending it ownership of a pin. */
+  followRow(row: number, mutate: () => void): number | null {
+    this.assertIdle();
+    return this.anchors.followRow(this.vt, row, mutate);
+  }
+
+  /** @internal Keep selection references owned by the same terminal as the write and resize path. */
+  setSelection(range: ScreenRange | null): void {
+    this.assertIdle();
+    (this.selection ??= new SelectionOwner()).set(this.vt, range);
+  }
+
   /** @internal Convert line feeds, or stop, from now on and after every reset. */
   setConvertEol(enabled: boolean): void {
     this.convertsEol = enabled;
@@ -514,9 +578,26 @@ export class HeadlessTerminal {
 
   /** @internal Forget the command that runs and stop tracking: a replay of another stream follows. */
   endCommands(): void {
+    this.activity.fire("end");
+    this.anchors.release();
+    this.selection?.dropHidden();
+    this.selection = undefined;
+    this.statuses = undefined;
+    this.programEnded = false;
     this.command = NO_COMMAND;
     this.commandIndex?.dispose();
     this.commandIndex = undefined;
+  }
+
+  /** End outstanding waits and active work at PTY exit. Keep completed commands for review. */
+  endProgram(): void {
+    this.assertIdle();
+    if (this.programEnded) return;
+    this.programEnded = true;
+    this.command = NO_COMMAND;
+    this.commandIndex?.end();
+    this.statuses?.end();
+    this.activity.fire("end");
   }
 
   // ─── The engine ────────────────────────────────────────────────────────
@@ -577,18 +658,31 @@ export class HeadlessTerminal {
     return installEffects(this.ghostty.exports, vt.handle, {
       onWritePty: (bytes) => {
         if (this.pasted) this.pasted.push(bytes);
-        else this.outbox.push(() => this.replies.fire(bytes));
+        else this.queueReply(vt, bytes);
       },
       onBell: () => this.report({ type: "bell" }),
       onTitleChanged: () => this.reportTitle(vt.getTitle()),
       onPwdChanged: () => this.reportWorkingDirectory(vt.getPwd()),
       onProgressReport: (progress) => this.report({ type: "progress", progress }),
+      onProgramStatus: (status) => this.report({ type: "program-status", status }),
+      onNotification: (notification) => this.report({ type: "notification", notification }),
+      onReset: () => {
+        this.command = NO_COMMAND;
+        // The engine has reset. A borrowed selection cannot be restored after this write.
+        if (this.selection) {
+          const selection = this.selection;
+          this.selection = undefined;
+          this.outbox.push(() => selection.dropHidden());
+        }
+        if (this.commandIndex?.active) this.outbox.push(this.commandIndex.stageInterrupt());
+      },
       onShellStep: (step) => {
+        if (this.programEnded) return;
         const { state, ended } = nextCommand(this.command, step, (this.options.now ?? Date.now)());
         this.command = state;
         // The history moves on with the events, so whoever hears of a command finds it there as the last one.
         const history = this.commandIndex;
-        if (history) this.outbox.push(() => history.observe(step.kind, state, ended));
+        if (history?.active) this.outbox.push(history.stage(step.kind, state, ended));
         this.report({ type: "shell-step", step });
         if (ended) this.report({ type: "command", command: ended });
       },
@@ -616,8 +710,30 @@ export class HeadlessTerminal {
     });
   }
 
+  private queueReply(source: EngineTerminal, bytes: Uint8Array): void {
+    if (this.programEnded) return;
+    this.outbox.push(() => {
+      if (!this.programEnded && this.engine === source) this.replies.fire(bytes);
+    });
+  }
+
   private report(event: TerminalEvent): void {
-    this.outbox.push(() => this.events.fire(event));
+    // The waiters, public listeners and browser all share one value. Program reports and
+    // notifications are already frozen when copied out of the callback.
+    if (event.type === "shell-step") Object.freeze(event.step);
+    else if (event.type === "command") Object.freeze(event.command);
+    else if (event.type === "progress") Object.freeze(event.progress);
+    Object.freeze(event);
+    const source = this.engine;
+    this.outbox.push(() => {
+      if (this.engine !== source) return;
+      if (this.programEnded && (event.type === "program-status" || event.type === "notification"
+          || event.type === "shell-step" || event.type === "command")) return;
+      if (event.type === "program-status") (this.statuses ??= new ProgramStatuses()).report(event.status);
+      else if (event.type === "shell-step" && event.step.kind === "prompt") this.statuses?.end();
+      this.activity.fire(event);
+      this.events.fire(event);
+    });
   }
 
   /** The engine signals a title each time a program sets one, also when it is the same. */

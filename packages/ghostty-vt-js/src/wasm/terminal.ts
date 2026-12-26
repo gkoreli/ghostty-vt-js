@@ -4,18 +4,19 @@
  * The headless screen and the browser share terminal construction, scrollback policy, text measurement
  * and the transfer of VT output into WebAssembly.
  */
-import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyResult, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
+import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyResult, GhosttyTerminalBoundary, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
-import { offsetOf, sizeOf, writeU16, writeU8 } from "./memory.ts";
+import { offsetOf, readU32, sizeOf, writeU32, writeU16, writeU8 } from "./memory.ts";
 import { check, GhosttyError } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
 
 const encoder = new TextEncoder();
 const INPUT_BYTES = 4096;
+const STOP_BYTES = sizeOf("GhosttyTerminalWriteStop");
 
 /**
- * Scratch space owned by one terminal. Each write still makes one synchronous
- * ghostty_terminal_vt_write call, so effects and write callbacks keep their boundaries.
+ * Scratch space owned by one terminal. Ordinary writes make one call. Only command capture
+ * pauses at OSC ends, without delivering effects or returning to the application mid-write.
  * Keep only a pointer between calls, since parsing or another terminal can grow memory (wasm.h).
  */
 export class TerminalInput {
@@ -26,19 +27,22 @@ export class TerminalInput {
     this.exports = exports;
   }
 
-  write(terminal: number, data: string | Uint8Array): void {
+  write(terminal: number, data: string | Uint8Array, afterOsc?: () => void): void {
     if (!data.length) return;
     const ex = this.exports;
     // An embedder may pass a view into this instance. Allocation can detach that view.
     if (typeof data !== "string" && data.buffer === ex.memory.buffer) data = new Uint8Array(data);
 
+    // Capture borrows an aligned prefix of the same allocation. No second allocation per write.
+    const prefix = afterOsc ? STOP_BYTES : 0;
     // A UTF-16 code unit needs at most three UTF-8 bytes, including lone surrogates.
     // Give larger writes a temporary allocation without growing every pane permanently.
-    if ((typeof data === "string" ? data.length * 3 : data.length) > INPUT_BYTES) {
+    if ((typeof data === "string" ? data.length * 3 : data.length) > INPUT_BYTES - prefix) {
       const bytes = typeof data === "string" ? encoder.encode(data) : data;
-      withMemory(ex, bytes.length, (ptr) => {
+      withMemory(ex, prefix + bytes.length, (base) => {
+        const ptr = base + prefix;
         new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
-        ex.ghostty_terminal_vt_write(terminal, ptr, bytes.length);
+        this.feed(terminal, ptr, bytes.length, afterOsc);
       });
       return;
     }
@@ -47,7 +51,7 @@ export class TerminalInput {
       if (!this.pointer) throw new GhosttyError("ghostty_wasm_alloc", GhosttyResult.OUT_OF_MEMORY);
     }
     // Both paths overwrite the entire prefix we pass to the engine, including after a shorter write.
-    const target = new Uint8Array(ex.memory.buffer, this.pointer, INPUT_BYTES);
+    const target = new Uint8Array(ex.memory.buffer, this.pointer + prefix, INPUT_BYTES - prefix);
     let length: number;
     if (typeof data === "string") {
       length = encoder.encodeInto(data, target).written;
@@ -55,7 +59,25 @@ export class TerminalInput {
       target.set(data);
       length = data.length;
     }
-    ex.ghostty_terminal_vt_write(terminal, this.pointer, length);
+    this.feed(terminal, this.pointer + prefix, length, afterOsc);
+  }
+
+  private feed(terminal: number, ptr: number, length: number, afterOsc?: () => void): void {
+    const ex = this.exports;
+    if (!afterOsc) return ex.ghostty_terminal_vt_write(terminal, ptr, length);
+    const stop = ptr - STOP_BYTES;
+    new Uint8Array(ex.memory.buffer, stop, STOP_BYTES).fill(0);
+    writeU32(ex.memory, stop + offsetOf("GhosttyTerminalWriteStop", "size"), STOP_BYTES);
+    while (length) {
+      const result = ex.ghostty_terminal_vt_write_until(terminal, ptr, length, GhosttyTerminalBoundary.OSC_END, stop);
+      if (result === GhosttyResult.NO_VALUE) return; // Consumed the rest without an OSC end.
+      check("ghostty_terminal_vt_write_until", result);
+      const consumed = readU32(ex.memory, stop + offsetOf("GhosttyTerminalWriteStop", "consumed"));
+      if (!consumed || consumed > length) throw new Error("Invalid Ghostty write boundary");
+      ptr += consumed;
+      length -= consumed;
+      afterOsc();
+    }
   }
 
   dispose(): void {

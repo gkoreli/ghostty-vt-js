@@ -32,6 +32,7 @@ import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerP
 import { runsOnMac } from './keyboard.ts';
 import { WheelAccumulator, alternateScrollKeys, wheelPixels, type WheelRoute } from '../domain/wheel.ts';
 import { wheelRouteFor } from '../engine/vt/mouse.ts';
+import type { NotificationRequest, ProgramStatus } from '../domain/program.ts';
 import type { CommandHistory, CommandIndexOptions } from '../domain/command-index.ts';
 import { pinchFontSize } from '../domain/touch.ts';
 import { ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureSequences } from '../domain/ligatures.ts';
@@ -46,7 +47,6 @@ function ligaturesOf(option: boolean | readonly string[] | undefined): LigatureS
 }
 import type { Command, ShellStep } from '../domain/shell.ts';
 import { distanceFromLive, validateScrollbackBytes, viewportTop } from '../domain/scrollback.ts';
-import { trackRow } from '../wasm/tracked-row.ts';
 import { cursorAtPrompt, promptJump } from '../wasm/prompts.ts';
 import { selectOutput } from '../wasm/selection.ts';
 import { scrollbarPartAt, scrollbarShape, scrolledRowsAfterDrag, scrolledRowsAtTrack, type ScrollbarShape } from '../domain/scrollbar.ts';
@@ -80,7 +80,8 @@ import { CompositionView } from './composition.ts';
 import { codepointWidth } from '../wasm/unicode.ts';
 import { pasteIsSafe } from '../wasm/paste.ts';
 import { BrowserSearch } from './search.ts';
-import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
+import { TerminalSearch } from '../wasm/search.ts';
+import type { SearchDirection } from '../domain/search.ts';
 import type { ILink, ILinkProvider } from './links.ts';
 import { ptyString } from '../engine/encoding.ts';
 import {
@@ -245,6 +246,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private renderEmitter = new EventEmitter<{ start: number; end: number }>();
   private cursorMoveEmitter = new EventEmitter<void>();
   private rendererFailureEmitter = new EventEmitter<RendererFailure>();
+  private readonly statusEmitter = new EventEmitter<ProgramStatus>();
+  private readonly notificationEmitter = new EventEmitter<NotificationRequest>();
   private progressEmitter = new EventEmitter<TerminalProgress>();
   private shellStepEmitter = new EventEmitter<ShellStep>();
   private commandEndEmitter = new EventEmitter<Command>();
@@ -304,7 +307,13 @@ export abstract class BrowserTerminal implements ITerminalCore {
   /** A command the shell ran ended: its command line, exit code and times (`Date.now()`), from its OSC 133 steps. */
   public readonly onCommandEnd: IEvent<Command> = this.commandEndEmitter.event;
 
-  /** Local command metadata for the current observation epoch, if tracking is enabled. */
+  /** An untrusted OSC 7501 report, as sent. */
+  readonly onProgramStatus = this.statusEmitter.event;
+  /** Untrusted OSC 9 / 777 requests. The terminal never opens a system notification. */
+  readonly onNotification = this.notificationEmitter.event;
+  get programs(): readonly ProgramStatus[] { return this.core?.programs ?? []; }
+
+  /** Local command history for the current observation epoch, if tracking is enabled. */
   get commands(): CommandHistory | undefined {
     return this.core?.commands;
   }
@@ -312,7 +321,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   /**
    * Observe future OSC 133 starts in this open terminal. Supply a fresh epoch per observation. A successful
    * restore, session replay, reset or disposal ends the observation. Start again after the new attachment.
-   * This never records output. Shell-reported lines and errors are omitted unless maxTextLength is positive.
+   * Output and shell metadata are omitted unless maxOutputLength and maxTextLength respectively are positive.
    */
   trackCommands(options: CommandIndexOptions): CommandHistory {
     this.assertOpen();
@@ -781,6 +790,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
         {
           exports: this.ghostty!.exports,
           terminal: () => this.wasmTerm?.handle ?? null,
+          setSelection: range => this.core!.setSelection(range),
           layout: () => {
             const box = this.geometry!.canvasBox();
             const { width, height } = this.geometry!.metrics;
@@ -910,6 +920,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
     } else this.writeBuffer.write(() => {
       if (this.restoreFrom(data)) ready();
     });
+  }
+
+  /** End the process in stream order. Detaching a viewer leaves the process running. */
+  endProgram(applied?: () => void): void {
+    this.assertOpen();
+    this.writeBuffer.write(() => this.core!.endProgram(), applied);
   }
 
   /** The libghostty-vt version this terminal runs, such as `1.0.2`: the one whose snapshots it restores. */
@@ -1095,6 +1111,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
         // The indicator decides what shows and tells onProgress when that changes.
         case 'progress': return this.progressIndicator.report(event.progress);
         case 'shell-step': return this.shellStepEmitter.fire(event.step);
+        case 'program-status': return this.statusEmitter.fire(event.status);
+        case 'notification': return this.notificationEmitter.fire(event.notification);
         case 'command': return this.commandEndEmitter.fire(event.command);
       }
     });
@@ -1145,7 +1163,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private preserveReadingPosition(mutate: () => void): void {
     const term = this.wasmTerm!;
     const previous = this.viewportY;
-    const row = trackRow(this.ghostty!.exports, term.handle, this.topRow(), mutate);
+    const row = this.core!.followRow(this.topRow(), mutate);
     if (term !== this.wasmTerm || previous !== this.viewportY) return;
     const retained = term.isAlternateScreen() ? 0 : term.getScrollbackLength();
     this.scroller.reanchor(distanceFromLive(retained, row, previous));
@@ -1287,6 +1305,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // Resize WASM terminal (may reallocate buffers, invalidating TypedArray views)
       // With one cell's pixels: the engine answers size queries from them, and sends a program that set mode 2048
       // the new size itself.
+      // A gesture owns additional engine references outside the installed selection.
+      this.selection?.detachTerminal();
       const resize = () => this.core!.resize(cols, rows, this.cellPixels());
       if (this.scroller.scrolledUp) this.preserveReadingPosition(resize);
       else resize();
@@ -1513,6 +1533,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
     return this.find(needle, 'newer');
   }
 
+  /** Read matches without moving the viewport, selection or find bar. */
+  searchRanges(needle: string) {
+    this.assertOpen();
+    return this.core!.search(needle);
+  }
+
   /** End the search, leaving any text selection alone. */
   public clearSearch(): void {
     if (!this.findBar) return;
@@ -1728,6 +1754,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.rendererFailureEmitter.dispose();
     this.progressIndicator.dispose();
     this.progressEmitter.dispose();
+    this.statusEmitter.dispose();
+    this.notificationEmitter.dispose();
     this.shellStepEmitter.dispose();
     this.commandEndEmitter.dispose();
   }

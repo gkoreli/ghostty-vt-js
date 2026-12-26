@@ -94,8 +94,12 @@ export function terminalSelection(exports: GhosttyExports, terminal: number): Sc
  * copies it into tracked state. A range with an end off the screen clears the selection.
  */
 export function setTerminalSelection(exports: GhosttyExports, terminal: number, range: ScreenRange | null): void {
+  if (!range) {
+    check("ghostty_terminal_set", exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SELECTION, 0));
+    return;
+  }
   withMemory(exports, SELECTION_SIZE, (pointer) => {
-    const value = range && writeRange(exports, terminal, range, pointer) ? pointer : 0;
+    const value = writeRange(exports, terminal, range, pointer) ? pointer : 0;
     check("ghostty_terminal_set", exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SELECTION, value));
   });
 }

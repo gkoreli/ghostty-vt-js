@@ -1,6 +1,7 @@
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
 import type { Terminal } from '../engine/ghostty.ts';
-import { TerminalSearch, type SearchDirection, type SearchState } from '../wasm/search.ts';
+import { TerminalSearch } from '../wasm/search.ts';
+import type { SearchDirection, SearchState } from '../domain/search.ts';
 import type { SearchResults } from './interfaces.ts';
 
 /** Only the visible grid. Equal rows retain their identity so both renderers can skip them. */
@@ -28,7 +29,7 @@ function highlights(previous: SearchRows, matches: readonly ScreenRange[], curre
   return changed ? next : previous;
 }
 
-/** A live find bar. The engine owns matching and navigation. The browser owns the viewport and clock. */
+/** A live find bar. Ghostty finds the text. The shared index orders it. The browser owns the viewport and clock. */
 export class BrowserSearch {
   private readonly search: TerminalSearch;
   private dirty = true;
@@ -47,6 +48,7 @@ export class BrowserSearch {
   }
 
   invalidate(): void {
+    this.search.invalidate();
     this.dirty = true;
     this.complete = false;
   }
@@ -79,11 +81,13 @@ export class BrowserSearch {
     if (!refresh && this.complete) return;
     const deadline = performance.now() + 3;
     const scroll = top < vt.getScrollbackLength();
+    // Resolve the complete set at the live edge, even while the browser displays history.
+    if (refresh || scroll) this.search.feed();
+    if (!this.complete) this.complete = this.search.advance(deadline);
+    const state = this.complete ? this.search.state() : this.search.progress();
     if (scroll) vt.scrollViewportRow(top);
     try {
-      if (refresh) this.search.feed();
-      if (!this.complete) this.complete = this.search.advance(deadline);
-      const state = this.search.state();
+      if (scroll) this.search.feed();
       if (refresh || !sameRange(this.current, state.match)) {
         this.rows = highlights(this.rows, this.search.viewportMatches(top, vt.rows), state.match, top, vt.rows, vt.cols);
       }

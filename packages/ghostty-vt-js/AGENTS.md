@@ -15,6 +15,14 @@ The [capability map](../../docs/capabilities.md) gives each capability's header,
 - `HeadlessTerminal` is the one owner of an engine terminal. The browser terminal, the session host and the emulator hold one. Behavior that would be right without a screen goes there, not into one of them.
 - What leaves `./headless` is plain data. Handles, pointers and engine classes stay inside.
 
+## Observation independence
+
+A reader must leave later writes, reflow, modes and replies unchanged. Keep reader lifetimes in
+the core. Release tracked references before a mutation that would make their location ambiguous.
+Test the next operation against an unobserved control in `test/observation-contract.test.ts`.
+Include failure, disposal, height-only resize and a write after reflow.
+If reliable text is lost, return partial or unavailable evidence. See [ADR-044](../../docs/adr/044-observation-independence.md).
+
 ## Engine callbacks and WASM memory
 
 The full contracts are in the headers of `src/engine/vt/effects.ts` and `src/wasm/fn-table.ts`.
@@ -32,5 +40,7 @@ The full contracts are in the headers of `src/engine/vt/effects.ts` and `src/was
 - What a viewer may send, keep or drop is decided in `src/protocol/viewer.ts`, never by a socket's `readyState`. Typing is all or nothing: never send the end of something whose beginning was lost.
 - How far behind a viewer may be is decided in `src/server/delivery.ts`, and whose size counts in `src/server/size.ts` and `viewers.ts`. None of them has a socket, a timer or a terminal in it. Keep it so.
 - `src/client` works for any page and any framework. The React component only adds an element and props.
-- Query replies go out to the PTY, never back into the parser.
+- Query replies go out to the PTY, never back into the parser. SessionLifecycle decides whether
+  the process can receive anything. Test the same stream with a throwing viewer and a healthy peer,
+  including an exit inside delivery. A replay already includes frames through its position.
 - Replay is a self-contained reconstruction of the screen, never an arbitrary suffix of past bytes.

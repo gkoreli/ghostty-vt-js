@@ -18,7 +18,7 @@ import type { ClipboardContent } from '../domain/clipboard.ts';
 import type { GhosttyExports } from '../wasm/abi.ts';
 import { sameRange, type ScreenCell, type ScreenRange } from '../domain/screen-range.ts';
 import { rangeHtml, rangeText } from '../wasm/formatter.ts';
-import { SelectionGesture, selectAll, setTerminalSelection, terminalSelection, type SurfaceGeometry, type SurfacePoint } from '../wasm/selection.ts';
+import { SelectionGesture, selectAll, terminalSelection, type SurfaceGeometry, type SurfacePoint } from '../wasm/selection.ts';
 import { systemClipboard, writeToClipboard } from './clipboard.ts';
 import type { PointerSelection } from './pointer.ts';
 import type { SelectionSource } from './renderer-interface.ts';
@@ -39,6 +39,7 @@ export interface SelectionHost {
   readonly exports: GhosttyExports;
   /** The engine terminal, or null before it exists. */
   terminal(): number | null;
+  setSelection(range: ScreenRange | null): void;
   layout(): GridLayout;
   /**
    * Where a point on screen (a pointer event's clientX/clientY) is on the surface, in the CSS pixels the layout is in,
@@ -122,7 +123,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     const terminal = this.host.terminal();
     if (terminal === null) return;
     if (sameRange(terminalSelection(this.host.exports, terminal), range)) return;
-    setTerminalSelection(this.host.exports, terminal, range);
+    this.host.setSelection(range);
     this.events.change();
   }
 

@@ -38,6 +38,10 @@ The [migration examples](#3-make-migration-cheap-at-the-boundary) apply that rul
 
 6. **Measure the user's task.** Bytes parsed, first useful paint, time to find an error and usable screen-reader navigation answer different questions. A claim must name the workload it passed.
 
+7. **Observing a terminal must never change its behavior.** A tracked cell can change how an erased row reflows.
+Check the next write, resize and PTY replies with each reader absent and present. [ADR-044](044-observation-independence.md)
+defines the review rule and conformance cases.
+
 ## 1. Decide what a reference means
 
 The [xterm.js shell integration discussion](https://github.com/xtermjs/xterm.js/issues/5807) exposes two different needs. Applications want command features, and a reconstruction must preserve enough meaning to rebuild them. [VS Code](https://code.visualstudio.com/docs/terminal/shell-integration) supplies navigation, decorations, sticky commands and quick fixes above the emulator. Reuse the lower-level facts across consumers. Leave the UI and interpretation of particular tools to them.

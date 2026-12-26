@@ -39,10 +39,17 @@ export type { ITheme } from "../domain/theme.ts";
 export type { TerminalEvent } from "../domain/events.ts";
 export type { IDisposable, IEvent } from "../domain/event-emitter.ts";
 export type { Command, PromptKind, ShellStep } from "../domain/shell.ts";
-export type { CommandHistory, CommandId, CommandIndexOptions, IndexedCommand, RunningCommand } from "../domain/command-index.ts";
+export type { NotificationRequest, ProgramStatus } from "../domain/program.ts";
+export type { CommandHistory, CommandId, CommandIndexOptions, CommandOutput, IndexedCommand, RunningCommand } from "../domain/command-index.ts";
 export { ProgressIndicator, type ProgressState, type TerminalProgress } from "../domain/progress.ts";
 export type { ClipboardContent, ClipboardLocation, ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.ts";
 
 // ─── What is sent to a program ───────────────────────────────────────────────
 export { parseKey } from "../engine/keys.ts";
 export type { FocusInput, KeyInput, Modifier, MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
+
+// ─── Wait for a fact or a state ──────────────────────────────────────────────
+export { until, TerminalTimeoutError, type WaitOptions } from "./until.ts";
+export {
+  anyOf, atPrompt, commandEnded, programBlocked, quietFor, text, type WaitCondition, type WaitResult,
+} from "../domain/conditions.ts";

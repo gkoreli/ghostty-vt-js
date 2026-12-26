@@ -8,6 +8,12 @@ export class QueryReplies {
   private readonly waiting: Uint8Array[] = [];
   private flushing = false;
 
+  /** A synchronous viewer or PTY callback can end the process mid-delivery. */
+  close(): void {
+    this.enabled = false;
+    this.waiting.length = 0;
+  }
+
   add(bytes: Uint8Array): void {
     if (this.enabled) this.waiting.push(bytes);
   }

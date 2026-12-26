@@ -103,6 +103,13 @@ export function sizeOf(type: keyof typeof SIZES): number {
   return SIZES[type];
 }
 
+/** Copy a borrowed length-delimited GhosttyString while its owner is still valid. */
+export function readString(memory: WebAssembly.Memory, pointer: number): string {
+  const data = readU32(memory, pointer + offsetOf("GhosttyString", "ptr"));
+  const length = readU32(memory, pointer + offsetOf("GhosttyString", "len"));
+  return length && data ? new TextDecoder().decode(new Uint8Array(memory.buffer, data, length)) : "";
+}
+
 /** Read a NUL-terminated UTF-8 string the module returned, such as `ghostty_version()` or `ghostty_type_json()`. */
 export function readCString(memory: WebAssembly.Memory, pointer: number): string {
   const view = new Uint8Array(memory.buffer);

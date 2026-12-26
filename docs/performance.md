@@ -264,6 +264,30 @@ in 30 writes. The check also covers interleaved typing, both axes, modifiers and
 
 These are implementation properties, not a measured claim that scrolling is smoother than every competing library.
 
+## Cost of observation
+
+Run `bun scripts/bench-observation.mjs` from the repository root. These are medians of five trials
+after a warm-up on macOS arm64, Bun 1.4.5, libghostty-vt 1.1.0. The order alternates between
+trials. [Raw samples](benchmarks/observation.json) show the timing variation.
+
+| Operation on a 120 × 32 terminal | Median per operation |
+| --- | ---: |
+| One OSC 133 command with tracking off | 1.25 µs |
+| Same command with a 32-entry metadata index | 1.97 µs |
+| Same command with a 4,096-unit output limit | 10.29 µs |
+| Session ingest with no viewer | 0.29 µs |
+| Session ingest with two named viewers | 0.35 µs |
+| Width change between 120 and 100 columns with 5,000 short lines | 0.78 ms |
+
+Each command trial writes 1,000 complete commands with a two-character answer, one per write.
+Metadata stays on the ordinary parser path. Capture pays for OSC boundaries, the initial clean-area
+probe, a tracked cell and final formatting. The probe avoids a JS copy, but Ghostty still examines
+the range. Output limits bound stored text. They do not cap peak formatter memory or execution time.
+Session trials use 1,000 short log writes with in-process receivers. Resize trials time 20 changes
+after populating history, including native reflow and the SDK's scan for erased continuations.
+These numbers exclude terminal construction, network transport and painting. Use them for comparing
+the modes on the same machine. They are not browser latency estimates.
+
 ## Search while typing
 
 [Incremental search](getting-started.md#search-as-you-type) gives history a nominal 3 ms on each
@@ -276,9 +300,11 @@ a fresh 120 × 32 terminal with 10,000 lines. [Samples](benchmarks/search.json)
 
 | Workload | History steps | Total history work | Longest step | Refresh at top of history | Read top highlights |
 |---|---:|---:|---:|---:|---:|
-| One hit per row | 2 | 5.72 ms | 3.15 ms | 0.19 ms | 0.25 ms |
-| 79 hits per row | 14 | 77.29 ms | 16.19 ms | 9.89 ms | 2.71 ms |
+| One hit per row | 2 | 5.73 ms | 3.09 ms | 0.24 ms | 0.08 ms |
+| 79 hits per row | 15 | 93.07 ms | 17.92 ms | 10.14 ms | 3.35 ms |
 
+History work includes the final synchronous reconciliation of full and viewport results
+([ADR-044](adr/044-observation-independence.md)). It can exceed the time budget for a tick.
 The benchmark runs the steps back to back. A browser spreads them over frames, increasing time to the
 final count. A very common needle can still cost a frame. The Chromium check in `scripts/check-search.mjs`
 measures the time to return from the initial call separately from the time to a complete count and checks

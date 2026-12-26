@@ -186,7 +186,15 @@ Keep the process and its `TerminalSessionHost` together in your application. Loo
 
 A new viewer proposes a grid size and identifies its engine version. The host decides the grid, sends a snapshot or VT replay, then forwards live output in order. The React adapter calls `onAttach` after it applies the restored screen. At that point a caller can read `terminal.buffer.active` from the terminal supplied by `onTerminal`.
 
-When the program exits, call `host.notifyExit(code)` to notify connected viewers. Call `host.dispose()` when you are done with the session. Disposing the host frees the mirror and leaves process termination to your application. A snapshot alone cannot restart the process.
+Call `host.notifyExit(code)` once the process exits. The first exit wins. You can still pass trailing
+output to `host.ingest` and attach a viewer to inspect the screen and exit code. The host stops
+forwarding input, replies, size changes, signals and flow control to the PTY. Call `host.dispose()`
+after the output stream closes and you have finished with the mirror. Your application owns process termination.
+
+If a client's `send` throws synchronously, the host detaches that connection and continues delivering
+frames to its peers. Supply `onClientError(client, error)` when creating the host to close the failed
+transport or record the failure. It runs in a microtask. For asynchronous transport failures, call
+`host.detach(client)` from the transport's own error or close handler.
 
 ## React and PTY sessions
 
@@ -367,6 +375,71 @@ terminal.dispose();
 
 Every method is synchronous. Listeners run before the call that caused them returns, in order, and may use the terminal.
 
+### Wait for a program
+
+This example runs without a PTY. A simulated shell reports a failing command and immediately clears the display.
+The wait keeps the matching result even if the screen has changed by the time the promise resolves.
+
+```js
+import { createHeadlessTerminal, until, commandEnded } from "@gkoreli/ghostty-vt-js/headless";
+
+const terminal = await createHeadlessTerminal();
+try {
+  terminal.trackCommands({ sessionId: "build", epoch: "one", capacity: 10, maxOutputLength: 4096 });
+  const next = until(terminal, commandEnded(), { timeout: 1000 });
+  const mark = step => "\x1b]133;" + step + "\x07";
+  terminal.write(mark("A") + "$ " + mark("B") + "test\r\n" + mark("C")
+    + "FAIL a.test.ts\r\n" + mark("D;1") + "\x1b[2J\x1b[H");
+  const { command, indexed } = await next;
+  console.log(command.exitCode, indexed?.output);
+  // 1 { kind: "text", text: "FAIL a.test.ts", complete: true }
+} finally {
+  terminal.dispose();
+}
+```
+
+In a real session, feed PTY output into `terminal.write` and start the wait before sending input.
+[Ghostty's shell integration](https://github.com/ghostty-org/ghostty/tree/main/src/shell-integration) emits OSC 133.
+For a small experiment in a fresh interactive zsh, the following hooks report command boundaries.
+The first end without a start is ignored.
+
+```zsh
+preexec() { printf '\033]133;C\007' }
+precmd() { printf '\033]133;D;%d\007' "$?" }
+PROMPT=$'%{\e]133;A\a%}$ %{\e]133;B\a%}'
+```
+
+| Condition from `/headless` | What satisfies it |
+| --- | --- |
+| `commandEnded()` | The next paired OSC 133 end, including a failure or an unknown exit code. `indexed` is optional. |
+| `programBlocked({ kind: "permission" })` | A new OSC 7501 blocked report. Filter by `id`, `kind`, both or neither. Read `terminal.programs` for existing reports. |
+| `atPrompt()` | The visible cursor is at a marked prompt, including one already present. |
+| `text("ready")` | The current visible text or a later view contains the text. Soft wraps join. Marked input and prompts are excluded by default. Without marks the terminal cannot distinguish echo. Use `{ in: "screen" }` to include all spans. |
+| `quietFor(500)` | No nonempty writes for 500 ms. A quiet program may still be working. |
+| `anyOf(commandEnded(), programBlocked())` | The first match, identified by `result.type`. |
+
+Events arrive in order within each write. Screen conditions inspect the resulting view, so text erased in the same write can go unseen.
+Pass `{ signal, timeout }` to cancel or set a deadline in milliseconds. The default is 30 seconds.
+A `TerminalTimeoutError` carries the last `screen`, which may contain secrets. Reset, restore, disposal and session exit
+end outstanding waits. A session host accepts `host.until(condition, options)` and `host.trackCommands({ epoch, capacity, maxOutputLength })`.
+The host supplies its own session ID. Retained results stay local to the observer.
+
+Handle `program-status` and `notification` with `terminal.onEvent` or use the browser's `onProgramStatus` and
+`onNotification`. A request never opens a desktop notification. Treat reports as untrusted plain text, label their
+source and remove invisible formatting controls before showing them outside the terminal. Never authorize an action
+based on a program's report alone.
+
+For a standalone PTY call `terminal.endProgram()` on process exit. A session host does this through
+`host.notifyExit(code)`. Pending work ends while completed records remain available. Disconnecting
+a viewer leaves the process running. A change in width or height can invalidate a selection or an
+output location on blank cells or on a hidden primary screen. The command ID survives.
+
+At OSC 133 C the SDK checks for text from the cursor through the bottom of the live screen.
+If that area contains old text, the command result reports `unavailable` with reason `redrawn`.
+At D a cursor above the last printed line does not by itself exclude that line. Check `output.kind`
+first. For text, `complete: false` means only part of the rendered result is available. Even a
+complete result describes the rendered cells. Record PTY bytes separately if you need a transcript.
+
 ### Read the screen
 
 `screen()` returns plain, JSON-safe data. Each line has its `text`, whether it `wraps` into the next, and its `spans`: runs of text in one style, with the columns they cover. A color is a palette index or `#rrggbb`. For a grid, `cellsOf(line)` gives the cells.
@@ -385,14 +458,15 @@ const newest = hits[0];
 if (newest) console.log(terminal.format({ range: newest, unwrap: true }));
 ```
 
-Headless search runs synchronously over the active screen and its history. It returns distinct `ScreenRange`
+Headless and session host `search(needle)` and browser `searchRanges(needle)` run synchronously over the active screen and its history. They return distinct `ScreenRange`
 values, newest first. Rows count from the oldest retained row and both ends are inclusive. Read the text
 before another write or resize changes what those coordinates mean. A common one-character query can
 return a large array.
 
-Both APIs use Ghostty's literal search. It joins soft wraps and ignores ASCII letter case. In libghostty-vt
-1.1.0 a match near a [storage page boundary](upstream/libghostty-vt-1.1.0/README.md#search) can be
-missed, counted twice or visited out of order. The viewport can highlight a word the full search missed.
+Ghostty's literal search joins soft wraps and ignores ASCII letter case. Browser `searchRanges`
+leaves live highlighting, the find cursor and text selection alone. Completed searches combine
+the full and live viewport scans to correct [page-boundary failures](upstream/libghostty-vt-1.1.0/README.md#search).
+Counts during incremental search are provisional. A match omitted by both scans can still be missed.
 An empty result alone cannot establish that a program never printed a message.
 
 ### Send input

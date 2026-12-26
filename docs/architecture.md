@@ -26,6 +26,41 @@ Dependencies run from the adapter to the native API. Keep adapter code, types, r
 and compatibility-only work out of native imports and execution. Test the native bundle separately
 from compatibility tests so opting out has a measurable effect.
 
+## Observation independence
+
+**Observing a terminal must never change its behavior.** For the same initial state, PTY bytes,
+input, geometry and application decisions, adding or removing a reader must preserve the program's
+screen, history, cursor, modes, future behavior and reply bytes in order. Each reader owns its
+scroll offset, selection, navigation and retained evidence. Sending a key, applying a size proposal or
+changing a theme is an explicit action. A read must never imply one of those actions.
+
+**Why this matters.** A tracked reference can affect how Ghostty reflows an erased continuation.
+Two terminals with identical snapshot bytes returned different cursor reports to the same process
+after resizing. A passive debugger could therefore change the behavior it was investigating.
+
+**Only report what the terminal can establish.** A command keeps its identity even if its output
+has scrolled away. Distinguish silence, a retained tail and an unavailable result. The insertion
+cursor can move above output, and a row that survives a redraw can still belong to a previous
+command. An agent acting on a false success or another command's text can compound that error.
+
+**A failed observer must leave the process and other readers running.** A lost location can cost
+a selection or a captured value. A throwing transport can cost its connection. Neither may swallow
+the rest of a write, a peer's frame or a reply to the process. Only process exit closes the PTY
+side of a live session. Trailing bytes can still change the mirror after exit.
+
+| Review rule | Why it matters |
+| --- | --- |
+| Compare the next operation with and without a reader | A snapshot can omit latent state. Continue with a resize, another write and a query. |
+| Give each fact one owner | An attached viewer observes the host's process. Its connection can end while the process runs. |
+| Separate command identity, captured evidence and live coordinates | A cursor can move over rendered text. A retained result must never bind to a later occupant of the same row. |
+| Keep reads independent of navigation | A search can return ranges without moving a user's selection, changing another search cursor or consuming paint damage. |
+| Isolate subscribers | A recorder that transfers its reply bytes or throws must leave the PTY writer's delivery intact. Freeze shared data and copy mutable bytes. |
+| Bound the lifetime and cost of observation | Unused capabilities should add no write-time history scan, and failed or cancelled observers must release their resources. |
+
+**Review question** — If this reader had never attached, would the program receive exactly the same
+bytes and behave the same on its next operation? [ADR-044](adr/044-observation-independence.md)
+records the regressions, the scope of the tests and remaining upstream limitations.
+
 ## Canonical C ABI
 
 `@gkoreli/ghostty-vt-js` runs libghostty-vt's latest stable release, the WebAssembly module Ghostty builds, signs and publishes with each `vt-X.Y.Z` tag, and maps its public C API directly into TypeScript. It does not patch Ghostty, build its own engine, or introduce a replacement WASM ABI ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md)).

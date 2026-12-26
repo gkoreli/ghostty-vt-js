@@ -16,10 +16,22 @@ export class EventEmitter<T> {
   // registrations it started with, even when a listener fires another event.
   private listeners: readonly { listener: (arg: T) => void }[] = [];
 
+  get observed(): boolean { return this.listeners.length > 0; }
+
   fire(arg: T): void {
-    for (const { listener } of this.listeners) {
+    const listeners = this.listeners;
+    if (listeners.length === 1) {
+      const { listener } = listeners[0]!;
       listener(arg);
+      return;
     }
+    // Preserve the caller's error contract without letting one reader suppress its peers.
+    let first: { error: unknown } | undefined;
+    for (const { listener } of listeners) {
+      try { listener(arg); }
+      catch (error) { first ??= { error }; }
+    }
+    if (first) throw first.error;
   }
 
   event: IEvent<T> = (listener: (arg: T) => void) => {

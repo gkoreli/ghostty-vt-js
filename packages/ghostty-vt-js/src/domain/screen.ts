@@ -186,16 +186,18 @@ export class LineBuilder {
     for (const span of this.spans) text += span.text;
     let end = text.length;
     if (!wraps) while (end > 0 && text.charCodeAt(end - 1) === SPACE) end--;
-    return {
+    // Unchanged lines are shared across reads. Seal only newly built lines and spans.
+    return Object.freeze({
       text: text.slice(0, end),
-      spans: this.spans.map(({ x, width, cellWidth, text, attributes: { style, link, semantic } }) => {
+      spans: Object.freeze(this.spans.map(({ x, width, cellWidth, text, attributes: { style, link, semantic } }) => {
         const span: { -readonly [Key in keyof ScreenSpan]: ScreenSpan[Key] } = { x, width, cellWidth, text, style };
         if (semantic !== undefined) span.semantic = semantic;
         if (link !== undefined) span.link = link;
-        return span;
-      }),
+        if (!Object.isFrozen(style)) span.style = Object.freeze({ ...style });
+        return Object.freeze(span);
+      })),
       wraps,
-    };
+    });
   }
 
   private append(x: number, width: number, cellWidth: 1 | 2, text: string, joins: boolean, attributes: CellAttributes): void {

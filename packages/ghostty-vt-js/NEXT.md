@@ -1,13 +1,94 @@
-# NEXT — ghostty-vt work queue
+# Ghostty VT.js work queue
 
-Written 2026-07-24 at the end of the effects/extraction session. Prioritized;
-each item has its entry points. Context: the
-[capability map](../../docs/capabilities.md) is the source of truth for what's
-wired vs not.
+## Resume here · 2026-12-26
 
-## Next up (2026-12-11), in this order
+**Release boundary.** [1.15.0](CHANGELOG.md#1150---2026-12-26) includes incremental search, wheel
+encoding and the combined scrollback limits. [#93](https://github.com/gkoreli/ghostty-vt-js/pull/93)
+preserves a page of headroom for positive row targets. Keep its independent byte ceiling. The
+[published-package comparison](https://github.com/gkoreli/ghostty-vt-js/blob/e0195445ae02ba40829a091b318fabac7f5919dc/docs/benchmarks/libterminal.md)
+and [Chromium run](https://github.com/gkoreli/ghostty-vt-js/actions/runs/51939919021) support
+[libterminal #41](https://github.com/openclaw/libterminal/issues/41#issuecomment-8091423300).
+Those results cover 1.15.0 only.
 
-Where work stopped after 1.8.1. Each item points at its section below or its record.
+**Implemented since that release.** [ADR-043](../../docs/adr/043-observing-programs-and-commands.md)
+covers program reports, command evidence and waits. [ADR-044](../../docs/adr/044-observation-independence.md)
+covers reference ownership, independent readers, query replies, process exit and search reconciliation.
+See the [capability map](../../docs/capabilities.md) and [tenets](../../docs/architecture.md#observation-independence).
+Use the [changelog](CHANGELOG.md) to check what a package version contains.
+
+### Check before release
+
+1. Verify [CI](../../.github/workflows/ci.yml) on the exact candidate. Run `mise run check` and
+   `bun run pack:dry-run` from the repository root. The initial local run could not bind a port for
+   the WebSocket and module-loading tests or launch Chromium. Require results from an environment
+   that supports both. Run `bun scripts/check-scrollback.mjs` (includes Canvas and WebGL2 search),
+   `bun scripts/check-sessions.mjs` and `bun scripts/check-appearance.mjs`. Confirm the new API
+   examples against a packed install before recommending them to consumers.
+2. Keep [the differential matrix](test/observation-contract.test.ts) and
+   [continuation tests](test/observation-independence.test.ts) as controls. Seven reader configurations
+   across 270 streams and geometries yielded 1,890 comparisons. Even a height-only shrink with a
+   selected empty row changed a cursor report before the fix. Preserve replies, history and the
+   next write across disposal, failed allocations and reentrant delivery. Extend coverage to mixed
+   readers, repeated resize and eviction sequences. Retain the smallest failing stream as a fixture.
+3. Follow the upstream items below independently. An SDK pass verifies mitigation. A raw engine
+   pass on a new signed release is needed before retiring it.
+
+### Upstream correctness · signed libghostty-vt 1.1.0
+
+Run `bun docs/upstream/libghostty-vt-1.1.0/repro.mjs all` from the repository root. The signed
+[release manifest](wasm/release.json) identifies the binary. The [standalone reproducer](../../docs/upstream/libghostty-vt-1.1.0/repro.mjs)
+bypasses the SDK. Exit 1 currently reproduces 15 failed invariants. Rerun each case separately
+on a candidate, locate its actual page boundaries and check adjacent control rows. Search for
+existing upstream reports and follow the [contribution notes](../../docs/upstream/libghostty-vt-1.1.0/README.md#follow-up)
+before submitting anything.
+
+| Priority and evidence | What we know | Next check and exit criterion |
+| --- | --- | --- |
+| 1. [Search](../../docs/upstream/libghostty-vt-1.1.0/README.md#search) · 7 failures | At 120 × 32, a wrapped word after 382 rows appears in the viewport scan and disappears from full search. Hits can repeat or arrive out of order. | Check the active/history overlap and pruning with a native regression at the boundary. Require complete, unique, newest-first results, including wrapped and compressed history. Compare [SDK ranges](test/search-conformance.test.ts). Both scans can miss a match. An empty result cannot establish absence. |
+| 2. [Erased continuations](../../docs/upstream/libghostty-vt-1.1.0/README.md#reflow) · 3 failures | A 4 × 4 terminal widened to six columns can join two hard lines. A reader can change which outcome occurs. The [guard](src/engine/vt/reflow.ts) can inspect only the active primary screen. | Require equal hard breaks, subsequent writes and cursor replies with no pins, tracked cells, a scroll round trip, restore and a hidden primary. Verify the expected text as well as equality. |
+| 3. [Growth](../../docs/upstream/libghostty-vt-1.1.0/README.md#growth) · 5 failures | With wrapping disabled, spare capacity changes whether growth copies rows and preserves wrap flags. Equal snapshots can diverge after re-enabling wrap. | Exercise both allocation paths on primary and alternate screens, with wide spacers. Compare flags and the next reflow for two live terminals as well as a restored one. Avoid a snapshot-only workaround. |
+
+Keep [Podman Logs](https://github.com/podman-desktop/podman-desktop/pull/20530) opt-in while
+search completeness remains unresolved. Follow [ADR-029](../../docs/adr/029-track-libghostty-vt-stable-releases.md)
+for upgrades. Keep native experiments separate from the signed SDK dependency.
+
+### SDK investigations · next experiments
+
+| Work | Evidence and proposal | How to decide |
+| --- | --- | --- |
+| Capture cost and memory | [Five trials](../../docs/benchmarks/observation.json) gave 1.25 µs per short command with tracking off, 1.97 µs for metadata and 10.29 µs with text. The [probe](src/wasm/formatter.ts) avoids a JS copy of old text. The final formatter can still allocate more than the retained tail. | Run `bun scripts/bench-observation.mjs`. Add 10,000-row output, very wide rows and many retained commands. Compare peak WASM memory, retained JS heap and p95. Evaluate bounded native formatting only if [attribution and Unicode tests](test/command-output.test.ts) remain exact. Keep capture opt-in. |
+| Width changes | [Resize cost](../../docs/performance.md#cost-of-observation) was 0.78 ms for 5,000 short lines including native reflow. The guard visits retained rows on width changes. | Measure 1k, 10k and 100k histories, sparse erasures, dense wraps and repeated drag resizes. Isolate the scan from native work. Prefer an upstream invariant to a second mutable row index. |
+| Dense search | [Samples](../../docs/benchmarks/search.json) show a 17.92 ms median longest step at 79 hits per row. Final reconciliation can exceed the 3 ms tick budget. | Run `bun scripts/bench-search.mjs` and the [browser probe](../../scripts/check-search.mjs) through the scrollback check. Measure input latency and final count. Try bounded conversion of owned values, cancel on edits and never retain borrowed selections across mutations. |
+| Shell coverage | [Recorded waits](../../docs/adr/038.1-what-people-build-around-it.md#finding-4-every-agent-tool-waits-and-most-of-them-guess) matched typed text after 5 ms and silence after 205 ms for a command ending at 1,014 ms. [Bash and zsh fixtures](test/fixtures/shell-commands.json) now exercise shell marks. | Add sanitized fish, PowerShell, SSH and tmux recordings plus output from a background job after a prompt. Compare bulk, split and byte-at-a-time delivery. Verify ambiguous evidence stays unavailable and demonstrate a real consumer using `until`. |
+| Process and viewer boundaries | [SessionLifecycle](src/server/lifecycle.ts) stops PTY actions at exit. The [host](src/server/index.ts) isolates synchronous send failures. Transport owners handle asynchronous disconnects. | Exercise delayed close, slow-viewer catch-up across exit, failed reconnects and trailing bytes in a real browser. Confirm one exit per attachment, no duplicate input or output, no reopened command, and no PTY operation after exit. |
+
+### Proposals to revisit
+
+The [original investigation](../../docs/adr/038.1-what-people-build-around-it.md) distinguishes
+source inspection, measurements and hypotheses. Its comparison predates these changes. Proposals
+1 and 2 led to ADR-043. Appearance and active-viewer sizing are covered by
+[ADR-042](../../docs/adr/042-appearance-is-a-value.md) and [ADR-041](../../docs/adr/041-a-session-keeps-its-viewers-pace-and-size.md).
+
+- **Screen changes for viewers without WASM.** Prototype `changes(before, after)` using shared
+  immutable lines and scroll displacement. The [vim and less recordings](../../docs/adr/038.1-what-people-build-around-it.md#finding-5-send-bytes-to-whoever-has-the-engine)
+  suggest 9% and 13% of whole-screen traffic. Reproduce under one sixth with exact reconstruction
+  across reflow, clears and screen switches. Keep sending bytes to viewers with an engine.
+- **Adoption.** Validate the [integration proposals](../../docs/adr/038.1-what-people-build-around-it.md#proposals)
+  with a real downstream port. The pika comparison passed 17 behaviors in a harness. A deployed port
+  and maintainer demand remain unverified. Test Vite, Electron file URLs, strict CSP and a test runner
+  against public entry points. Map private imports to supported equivalents. Keep compatibility in
+  the adapter and measure which downstream patches can actually disappear.
+- **Smaller primitives.** Evaluate a browser screen read that preserves paint damage, an explanatory
+  key-routing hook and batched screen-reader announcements without input echo. Start accessibility
+  with an ADR. OSC 9 and 777 now report requests. Display and consent stay with the host. Keep
+  [command identity](../../docs/adr/037-terminal-documents-and-xterm-migration.md) independent of rows.
+- **Deferred.** Revisit inline graphics when the official WASM supports them. Prefer shell recipes
+  over bundling scripts. Keep parser replacements out of scope pending new
+  [end-to-end measurements](../../docs/adr/040-pay-for-what-changed.md).
+
+## Earlier work queue · 2026-12-11
+
+Historical priorities follow. Use the current checkpoint above for observation and release status.
 
 1. **Make outside reports and pull requests workable.** Move the Chromium checks the ADRs cite into the repository as a
    Playwright suite that never blocks a merge (section 4). Add issue forms: a bug form (browser and OS, package version,
@@ -15,11 +96,14 @@ Where work stopped after 1.8.1. Each item points at its section below or its rec
    device checks of section 4b are left to people who have the devices.
 2. **The headless module: done (2026-12-22, ADR-033 and its amendment).** `./headless` is in the package, and the
    browser terminal, the session host and the emulator run on it. What it leaves open is at the end of the amendment.
-   Search without a browser is implemented (ADR-031.1). Waiting for a condition (`until`) remains open.
+   `until` and headless search are implemented (ADR-043 and ADR-044). The shared reader, command
+   evidence and session exit checks are in `test/observation-contract.test.ts` and `test/command-output.test.ts`.
+   Before removing guards, rerun the [raw engine cases](../../docs/upstream/libghostty-vt-1.1.0/README.md)
+   on the next signed release alongside those controls. Compare `bun scripts/bench-observation.mjs`
+   from the repository root when changing the write or resize path.
 3. **A screen-reader mode** (Beyond, below): an ADR first.
 4. **Small fixes** (Beyond, below): the `'webgpu'` backend name; `IBuffer.viewportY` and `baseY`; Shift+click
-   extends the selection; desktop notifications (OSC 9 and
-   OSC 777) behind a consent callback.
+   extends the selection.
 
 ## 1. Terminal queries — done (2026-12-03)
 
@@ -29,8 +113,7 @@ the kitty keyboard query with no callback, and OSC 10/11 from the theme colors w
 14/16/18/19 and `CSI ? 996 n` (`vt/reports.ts`), and the cell pixels `ghostty_terminal_resize` keeps, from which
 the engine sends mode 2048's report. `test/terminal-queries.test.ts` pins every answer.
 
-- Left: mode 2031 color scheme reports, which need theme changes after `open()` (not supported yet; the
-  `Terminal` warns). `ghostty_color_scheme_report_encode` encodes the report.
+- Mode 2031 color scheme reports are covered by [theme tests](test/color-theme.test.ts).
 - DA1 advertises the clipboard feature (52) while a clipboard write can be allowed: done with clipboard writes.
 
 ## 2. Kitty graphics protocol — inline images (blocked upstream for WebAssembly)
@@ -139,13 +222,11 @@ selection with Shift+click remains separate.
 `scrollbackBytes` and `mirrorScrollbackBytes` use Ghostty's page limits alongside the existing row targets.
 [ADR-033.2](../../docs/adr/033.2-scrollback-byte-budget.md) records the measurements and live eviction rules.
 
-## Newly available upstream, unwired
+## Previously unwired capabilities
 
 From the 2026-07-29 bump:
 
-- `GhosttyTerminalOption.DESKTOP_NOTIFICATION` — OSC 9 / OSC 777. Needs a browser
-  Notification-permission consent gate; same class of decision as OSC 52
-  clipboard.
+- OSC 9 and OSC 777 requests are exposed as data (ADR-043). The application owns consent and display.
 
 From libghostty-vt 1.0 (`release-notes.md`): `ghostty_terminal_paste()`, `ghostty_search_*` and the selection gesture
 are wired (docs/adr/031).
