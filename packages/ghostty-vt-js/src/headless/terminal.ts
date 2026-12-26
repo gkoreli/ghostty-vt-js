@@ -382,6 +382,8 @@ export class HeadlessTerminal {
           return (this.keyEncoder ??= this.ghostty.createKeyEncoder()).encodeFor(vt, keyEvent(input));
         case "mouse":
           return this.encodeMouse(vt, input);
+        case "focus":
+          return new TextEncoder().encode(vt.focusReport(input.focused));
         case "wheel": {
           const { rows = 0, columns = 0 } = input;
           checkWheelTravel(rows, columns);
@@ -393,8 +395,6 @@ export class HeadlessTerminal {
             case "mouse-reports": return this.encodeMouse(vt, input);
           }
         }
-        case "focus":
-          return new TextEncoder().encode(vt.focusReport(input.focused));
       }
     });
   }
@@ -757,12 +757,12 @@ export class HeadlessTerminal {
   }
 
   /** Every use of the engine: one at a time, and then its listeners hear what it caused. */
-  private call<T>(use: (vt: EngineTerminal) => T): T {
+  private call<T>(operation: (vt: EngineTerminal) => T): T {
     const vt = this.vt;
     this.assertIdle();
     this.busy = true;
     try {
-      return use(vt);
+      return operation(vt);
     } finally {
       this.busy = false;
       if (this.outbox.length > 0) this.deliver();
