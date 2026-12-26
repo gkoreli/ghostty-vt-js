@@ -826,8 +826,6 @@ export class WebGl2RendererCore {
   /** Reused by {@link paintOf}: one cell's paint at a time, for drawing and for joining. */
   private readonly paint: CellPaint = { foreground: 0, background: 0, covered: false };
   private readonly joinPaint: CellPaint = { foreground: 0, background: 0, covered: false };
-  /** A row's cells as the joiner sees them, reused from row to row. */
-  private readonly ligatureCells: Array<{ text: string; style: number }> = [];
   /** The last pair of colors and what the contrast floor made of it: neighbours mostly share one. */
   private readonly contrast = { foreground: -1, background: -1, readable: 0 };
 
@@ -886,32 +884,21 @@ export class WebGl2RendererCore {
     const sequences = view.ligatures;
     if (!sequences || sequences.byFirst.size === 0) return NO_RANGES;
     const start = row * frame.cols;
-    let candidate = false;
-    for (let col = 0; col < frame.cols && !candidate; col++) {
-      const codepoint = frame.codepoints[start + col];
-      candidate = codepoint !== 0 && frame.graphemeLengths[start + col] === 0 && sequences.byFirst.has(String.fromCodePoint(codepoint));
-    }
-    if (!candidate) return NO_RANGES;
-    const cells = this.ligatureCells;
-    cells.length = frame.cols;
-    const paint = this.joinPaint;
-    for (let col = 0; col < frame.cols; col++) {
-      const index = start + col;
-      const style = frame.styles[index];
-      const codepoint = frame.codepoints[index];
-      const cell = (cells[col] ??= { text: '', style: -1 });
-      const text = codepoint === 0 ? '' : String.fromCodePoint(codepoint);
-      if (frame.widths[index] !== 1 || frame.graphemeLengths[index] !== 0 || !sequences.characters.has(text) || (style & GpuCellFlags.INVISIBLE) !== 0) {
-        cell.text = '';
-        cell.style = -1;
-        continue;
-      }
-      // The painted foreground (a packed RGBA below 2^32) and bold and italic, as one number.
-      const { foreground } = this.paintOf(frame, index, col === cursorColumn, col >= selectedFrom && col <= selectedTo, paint);
-      cell.text = text;
-      cell.style = foreground * 4 + ((style & GpuCellFlags.BOLD) !== 0 ? 1 : 0) + ((style & GpuCellFlags.ITALIC) !== 0 ? 2 : 0);
-    }
-    return ligatureRanges(cells, sequences, joinColumn < 0 ? null : joinColumn);
+    return ligatureRanges({
+      length: frame.cols,
+      codepoint: col => {
+        const index = start + col;
+        return frame.widths[index] === 1 && !frame.graphemeLengths[index] ? frame.codepoints[index] : 0;
+      },
+      style: col => {
+        const index = start + col;
+        const style = frame.styles[index];
+        if (style & GpuCellFlags.INVISIBLE) return null;
+        const { foreground } = this.paintOf(frame, index, col === cursorColumn,
+          col >= selectedFrom && col <= selectedTo, this.joinPaint);
+        return foreground * 4 + (style & (GpuCellFlags.BOLD | GpuCellFlags.ITALIC));
+      },
+    }, sequences, joinColumn < 0 ? null : joinColumn);
   }
 
   /**

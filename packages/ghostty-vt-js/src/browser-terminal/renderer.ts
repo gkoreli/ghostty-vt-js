@@ -23,7 +23,7 @@ import type { ITheme, RendererFailure } from './interfaces.ts';
 import type { ITerminalRenderer, RenderedRows } from './renderer-interface.ts';
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
 import { scrollbarShape, type ScrollbarShape, type SurfaceSize } from '../domain/scrollbar.ts';
-import { ligatureRanges, NO_LIGATURES, type LigatureCell, type LigatureRange, type LigatureSequences } from '../domain/ligatures.ts';
+import { ligatureRanges, NO_LIGATURES, type LigatureRange, type LigatureSequences } from '../domain/ligatures.ts';
 import type { SearchRows } from './search.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 import { CellFlags, type GhosttyCell } from '../engine/types.ts';
@@ -597,16 +597,18 @@ export class CanvasRenderer implements ITerminalRenderer {
 
   /** The ranges of a line drawn together: by character and by how the text is drawn (font and fill). */
   private lineLigatures(line: GhosttyCell[], y: number): readonly LigatureRange[] {
-    const sequences = this.ligatures;
-    if (sequences.byFirst.size === 0) return [];
-    const plain = (cell: GhosttyCell) => cell.width === 1 && cell.grapheme_len === 0 && cell.codepoint !== 0;
-    if (!line.some((cell) => plain(cell) && sequences.byFirst.has(String.fromCodePoint(cell.codepoint)))) return [];
-    const cells: LigatureCell[] = line.map((cell, x) => {
-      const style = plain(cell) && sequences.characters.has(String.fromCodePoint(cell.codepoint)) ? this.textStyle(cell, x, y) : null;
-      return style ? { text: String.fromCodePoint(cell.codepoint), style: `${style.font}|${style.fill}|${style.faint}` } : { text: '', style: -1 };
-    });
     const cursor = this.joinCursor;
-    return ligatureRanges(cells, sequences, cursor && cursor.y === y ? cursor.x : null);
+    return ligatureRanges({
+      length: line.length,
+      codepoint: x => {
+        const cell = line[x]!;
+        return cell.width === 1 && !cell.grapheme_len ? cell.codepoint : 0;
+      },
+      style: x => {
+        const style = this.textStyle(line[x]!, x, y);
+        return style ? `${style.font}|${style.fill}|${style.faint}` : null;
+      },
+    }, this.ligatures, cursor && cursor.y === y ? cursor.x : null);
   }
 
   private joinedText(line: GhosttyCell[], range: LigatureRange): string {

@@ -17,12 +17,13 @@ export const PROGRAMMING_LIGATURES: readonly string[] = [
   '/*', '*/', '+++', '<!--', '<!---',
 ];
 
-/** A cell as the joiner sees it. */
-export interface LigatureCell {
-  /** The cell's character: empty for a blank, a wide character's spacer, or a grapheme of several codepoints. */
-  readonly text: string;
-  /** How the cell is drawn (font style and resolved foreground): the cells of one range share it. */
-  readonly style: string | number;
+/** The two renderers can answer from their own frame without building a second row. */
+export interface LigatureRow {
+  readonly length: number;
+  /** A single narrow codepoint. Zero excludes blanks, wide cells, spacers and multi-codepoint graphemes. */
+  codepoint(x: number): number;
+  /** Effective font and foreground. Invisible cells cannot join. Read only after a textual match. */
+  style(x: number): string | number | null;
 }
 
 /** A row's range of columns `[start, end)` drawn together. */
@@ -60,29 +61,37 @@ export function ligatureSequences(sequences: readonly string[]): LigatureSequenc
  * sequence that fits wins, as in xterm.js; a range starts after the one before it ends.
  */
 export function ligatureRanges(
-  cells: readonly LigatureCell[],
+  row: LigatureRow,
   sequences: LigatureSequences,
   cursorColumn: number | null = null,
-): LigatureRange[] {
-  const ranges: LigatureRange[] = [];
-  for (let x = 0; x < cells.length; x++) {
-    const candidates = sequences.byFirst.get(cells[x]!.text);
+): readonly LigatureRange[] {
+  if (!sequences.byFirst.size) return NO_RANGES;
+  let ranges: LigatureRange[] | undefined;
+  for (let x = 0; x + 1 < row.length; x++) {
+    const first = row.codepoint(x);
+    if (!first || x === cursorColumn) continue;
+    const candidates = sequences.byFirst.get(String.fromCodePoint(first));
     if (!candidates) continue;
-    const style = cells[x]!.style;
-    for (const sequence of candidates) {
+    // Colons in timestamps and slashes in paths may start a sequence. Most
+    // have no matching suffix. Avoid computing paint for any of those rows.
+    candidate: for (const sequence of candidates) {
       const end = x + sequence.length;
-      if (end > cells.length) continue;
+      if (end > row.length) continue;
       if (cursorColumn !== null && cursorColumn >= x && cursorColumn < end) continue;
-      let matches = true;
-      for (let i = 1; i < sequence.length && matches; i++) {
-        const cell = cells[x + i]!;
-        matches = cell.text === sequence[i] && cell.style === style;
+      for (let i = 1; i < sequence.length; i++) {
+        if (row.codepoint(x + i) !== sequence[i]!.codePointAt(0)) continue candidate;
       }
-      if (!matches) continue;
-      ranges.push([x, end]);
+      const style = row.style(x);
+      if (style === null) break;
+      for (let i = x + 1; i < end; i++) {
+        if (row.style(i) !== style) continue candidate;
+      }
+      (ranges ??= []).push([x, end]);
       x = end - 1;
       break;
     }
   }
-  return ranges;
+  return ranges ?? NO_RANGES;
 }
+
+const NO_RANGES: readonly LigatureRange[] = [];

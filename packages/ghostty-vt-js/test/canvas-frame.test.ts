@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { CanvasRenderer } from "../src/browser-terminal/renderer.ts";
+import { ligatureSequences } from "../src/domain/ligatures.ts";
 import type { TerminalGeometry } from "../src/browser-terminal/geometry.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
@@ -37,6 +38,24 @@ function canvasFrame() {
   const renderer = new CanvasRenderer(canvas, { geometry, devicePixelRatio: 1, fontFamily: "monospace" });
   return { renderer, glyphs, fonts, strokes };
 }
+
+test("Canvas joins only matching text with the same effective paint and no cursor inside", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2 });
+  const { renderer, glyphs } = canvasFrame();
+  renderer.setLigatures(ligatureSequences(["->", "-->", "::", ":="]));
+  try {
+    await new Promise<void>(done => t.write("\x1b[?25l12:34-->\r\n-\x1b[31m>\x1b[0m::->", done));
+    renderer.render(t.wasmTerm!, true, 0, t);
+    expect(glyphs.map(([text]) => text)).toEqual(["1","2",":","3","4","-->","-",">","::","->"]);
+    glyphs.length = 0;
+    await new Promise<void>(done => t.write("\x1b[?25h\x1b[2;6H", done));
+    renderer.render(t.wasmTerm!, true, 0, t);
+    expect(glyphs.some(([text]) => text === "->")).toBe(false);
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
 
 test("a custom renderable can still supply clusters for a separate history provider", async () => {
   const t = await headlessTerminal({ cols: 8, rows: 2, scrollback: 10 });

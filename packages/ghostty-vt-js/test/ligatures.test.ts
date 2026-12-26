@@ -1,11 +1,21 @@
 // Which cells of a row are drawn together for the font's ligatures (ADR-036, src/domain/ligatures.ts).
 import { expect, test } from "bun:test";
-import { ligatureRanges, ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureCell } from "../src/domain/ligatures.ts";
+import { ligatureRanges, ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureRow } from "../src/domain/ligatures.ts";
 
 const list = ligatureSequences(PROGRAMMING_LIGATURES);
 /** A row of plain cells, one character each, all in one style; a space is a blank. */
-const row = (text: string, style: (x: number) => number = () => 0): LigatureCell[] =>
-  [...text].map((ch, x) => ({ text: ch === " " ? "" : ch, style: style(x) }));
+const row = (text: string, style: (x: number) => number | null = () => 0): LigatureRow => {
+  const characters = [...text];
+  return { length: characters.length, codepoint: x => characters[x] === " " ? 0 : characters[x]!.codePointAt(0)!, style };
+};
+
+test("a log row can reject every sequence without reading a single paint attribute", () => {
+  const input = row("12:05:01 /tmp/reports/10 +7% #12:43", () => { throw Error("unexpected paint"); });
+  expect(ligatureRanges(input, list)).toEqual([]);
+  expect(ligatureRanges(row("->", x => x === 1 ? null : 7), list)).toEqual([]);
+  expect(ligatureRanges(row("->", () => null), list)).toEqual([]);
+  expect(ligatureRanges(row("x𝒜𝒝!"), ligatureSequences(["𝒜𝒝"]))).toEqual([[1, 3]]);
+});
 
 test("a sequence of the list on consecutive cells is one range; the longest at each column wins", () => {
   expect(ligatureRanges(row("a -> b"), list)).toEqual([[2, 4]]);
@@ -18,7 +28,7 @@ test("a sequence of the list on consecutive cells is one range; the longest at e
 test("a change of style, a blank or a spacer between the characters joins nothing", () => {
   expect(ligatureRanges(row("->", (x) => x), list)).toEqual([]);
   expect(ligatureRanges(row("- >"), list)).toEqual([]);
-  expect(ligatureRanges([{ text: "-", style: 0 }, { text: "", style: 0 }, { text: ">", style: 0 }], list)).toEqual([]);
+  expect(ligatureRanges(row("- >"), ligatureSequences(["->", "- >"]))).toEqual([]);
   // "<==" in one style and ">" in another: the shorter "<==" still joins.
   expect(ligatureRanges(row("<==>", (x) => (x < 3 ? 0 : 1)), list)).toEqual([[0, 3]]);
 });
