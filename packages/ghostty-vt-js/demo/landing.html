@@ -38,6 +38,29 @@
       <div class="detail"><span>After playback or Stop, click inside and type <code>help</code>. FPS counts browser frames. CPU time excludes GPU completion.</span>
         <a href="./showcase.html">Open full showcase →</a></div>
     </section>
+    <section id="built-with" aria-labelledby="projects-title">
+      <div class="projects-heading">
+        <h2 id="projects-title">Built with Ghostty VT.js</h2>
+        <a href="https://gkoreli.com/ghostty-vt-js">How these projects use Ghostty <span aria-hidden="true">→</span></a>
+      </div>
+      <ul class="projects">
+        <li>
+          <h3><a href="https://github.com/minhuw/pika">Pika</a></h3>
+          <p>Pika keeps a terminal running alongside the coding agent’s shell so programs get replies even after you close the tab.</p>
+          <a href="https://github.com/minhuw/pika/blob/ecd61451679928ca7dd4f2d6173cdee131e114a3/packages/pika-node/src/ghostty.ts#L1-L15">View the daemon <span aria-hidden="true">↗</span></a>
+        </li>
+        <li>
+          <h3><a href="https://github.com/foliageSea/terminus">terminus</a></h3>
+          <p>This desktop app uses the same terminal renderer for local shells and remote SSH sessions.</p>
+          <a href="https://github.com/foliageSea/terminus/blob/6b510c1f18512e89ee79e51ce901ca6e84001ecf/src/renderer/src/lib/useTerminalView.ts#L111">View the terminal setup <span aria-hidden="true">↗</span></a>
+        </li>
+        <li>
+          <h3><a href="https://github.com/kaisersong/xiaok-cli">xiaok-cli</a></h3>
+          <p>CLI tests read individual cells to check that the prompt keeps its background color and padding after a resize.</p>
+          <a href="https://github.com/kaisersong/xiaok-cli/blob/452d9e10cc5ca7f8c7ba8999ce194d6ee91094e9/tests/support/ghostty-vt.mjs#L1-L12">View the test helper <span aria-hidden="true">↗</span></a>
+        </li>
+      </ul>
+    </section>
     <div class="hero" id="sessions">
       <section class="intro">
         <p class="eyebrow">Headless sessions</p>
