@@ -49,11 +49,18 @@ async function fixtures() {
     bridge,
     `
     import {Terminal, init, setGhosttyWasmUrl} from "${pkg}/src/canvas/index.ts";
+    import {TerminalGeometry,readHostContentBox} from "${pkg}/src/browser-terminal/geometry.ts";
     export {Terminal};
     export const Ghostty = {async load(url) {setGhosttyWasmUrl(url); await init()}};
     export class FitAddon {
       activate(t){this.t=t}
-      fit(){this.t.applyGeometry(this.t.proposal)}
+      fit(){
+        const t=this.t;
+        // libterminal expects a synchronous fit, even before ResizeObserver has delivered the change.
+        const measured = new TerminalGeometry({readHostBox:readHostContentBox(t.element),
+          measureCell:()=>t.geometryAuthority.metrics,padding:t.options.padding});
+        t.applyGeometry(measured.proposal);
+      }
       observeResize(){this.sub=this.t.onProposal(p=>this.t.applyGeometry(p))}
       dispose(){this.sub?.dispose()}
     }
@@ -276,7 +283,6 @@ async function correctness() {
   const parent = document.querySelector("#terminal");
   parent.style.width = "400px";
   parent.style.height = "160px";
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   c.fit();
   const fit = [t.cols, t.rows];
   if (!(t.cols > 0 && t.cols < 60 && t.rows > 0 && t.rows < 12)) throw Error("fit " + fit);
@@ -354,6 +360,7 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   try {
     report({ chromium: browser.version(), bun: Bun.version, arch: process.arch, os: process.platform });
+    const failures = [];
     async function sample(id, source, kind, round) {
       const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
       const errors = [];
@@ -377,6 +384,9 @@ async function main() {
         }
         assert.deepEqual(errors, []);
         report({ id, source, kind, round, ...start, ...result });
+      } catch (error) {
+        report({ id, source, kind, round, error: String(error) });
+        failures.push(error);
       } finally {
         await page.close();
       }
@@ -388,6 +398,7 @@ async function main() {
         for (const kind of ["plain", "unicode", "escapes"])
           for (const id of (round + (source === "node" ? 0 : 1)) % 2 ? ["vt", "coder"] : ["coder", "vt"])
             await sample(id, source, kind, round);
+    if (failures.length) throw new AggregateError(failures, "libterminal browser checks failed");
   } finally {
     await browser.close();
     server.stop(true);
