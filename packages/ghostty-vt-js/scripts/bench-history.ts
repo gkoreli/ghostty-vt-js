@@ -1,4 +1,4 @@
-/** node scripts/bench-history.ts — cost of materializing 32 uncached history rows. No paint or PTY. */
+/** bun scripts/bench-history.ts or node scripts/bench-history.ts — time to read 32 uncached rows. No paint or PTY. */
 import { strict as assert } from "node:assert";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
@@ -23,7 +23,8 @@ try {
     if (trial >= 0) samples.push(elapsed);
   }
   const medianMs = [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)];
-  console.log(JSON.stringify({ runtime: process.version, cols, rows, medianMs, samples }));
+  const runtime = process.versions.bun ? `Bun ${process.versions.bun}` : process.version;
+  console.log(JSON.stringify({ runtime, cols, rows, medianMs, samples }));
 } finally {
   t.dispose();
 }

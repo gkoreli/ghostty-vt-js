@@ -1,4 +1,4 @@
-// Run from the repository root with Node and Playwright Chromium. An existing
+// Run from the repository root with Bun or Node and Playwright Chromium. An existing
 // Chrome executable can be selected with PLAYWRIGHT_CHROMIUM_EXECUTABLE.
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -41,7 +41,7 @@ try {
     measuredAt: new Date().toISOString(),
     machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length },
     browser: `Chromium ${browser.version()}`,
-    node: process.version,
+    ...(process.versions.bun ? { bun: process.versions.bun } : { node: process.version }),
     wasmSha256: createHash("sha256").update(wasm).digest("hex"),
     method: "One browser, fresh page and context per run, uncompressed loopback HTTP, no-store, compileStreaming",
     bytes: {

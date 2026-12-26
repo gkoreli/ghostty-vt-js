@@ -118,13 +118,14 @@ Both paths must reproduce the uninterrupted terminal's styled screen before and 
 
 ### Size and start-up
 
-The 875,305-byte module compresses to 314,287 bytes with gzip level 9 or 245,081 bytes with Brotli quality 11. In Chromium 158 the median local fetch plus streaming compile took **8.9 ms**. Instantiating the module took **0.4 ms**.
+With Node 24.24.0 the 875,305-byte module compressed to 314,287 bytes with gzip level 9 or 245,081 bytes with Brotli quality 11. In Chromium 158 the median local fetch plus streaming compile took **8.9 ms**. Instantiating the module took **0.4 ms**.
 
-Run `node scripts/bench-startup.mjs` from the repository root with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an existing executable. The [nine samples](benchmarks/startup.json) use one browser, a fresh context and page per measurement, and uncompressed HTTP on loopback with caching disabled. They exclude browser launch, terminal setup and paint. Browser-level compiler caches may persist across contexts.
+Run `bun scripts/bench-startup.mjs` from the repository root with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an existing executable. Use `node scripts/bench-startup.mjs` to reproduce the [nine Node samples](benchmarks/startup.json). Both runs use one browser, a fresh context and page per measurement, and uncompressed HTTP on loopback with caching disabled. They exclude browser launch, terminal setup and paint. Browser-level compiler caches may persist across contexts. Compare byte counts with the same encoder and quality setting.
 
 The [Bun demo route](../packages/ghostty-vt-js/demo/wasm-response.ts) prepares the compressed variants
 once at startup. Bun 1.4.5 produced 272,846 bytes with Brotli quality 9 and 313,731 with `Bun.gzipSync`
-level 9 on macOS arm64. Quality 11 gives the smaller offline size above and takes substantially longer
+level 9 on macOS arm64. Bun 1.5.0 produced 271,398 and 306,046 bytes respectively at those settings
+and 244,682 bytes with Brotli quality 11. Quality 11 takes substantially longer
 to encode. Use it at build time for a static deployment. The signed module is identical after decoding.
 
 `bun scripts/check-scrollback.mjs` exercises the demo route on loopback HTTP. Chromium must report one

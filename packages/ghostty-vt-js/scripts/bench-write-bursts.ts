@@ -1,7 +1,8 @@
 /**
  * node scripts/bench-write-bursts.ts <path to @xterm/xterm/lib/xterm.js> [unpacked VT package directory]
  *
- * Run from packages/ghostty-vt-js under Node 24. Supply the browser build from the host app
+ * Run under Node 24. The xterm.js 6 browser build registers a global message listener that
+ * keeps Bun 1.5.0 alive after the final sample. Supply the browser build from the host app
  * so the VT package needs no xterm.js runtime dependency. Both queues drain asynchronously.
  * Measures through the final parse callback with no DOM, layout, paint or transport.
  */
@@ -71,6 +72,7 @@ function xterm() {
 
 const median = (times: number[]) => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
 const engines = { ghostty, xterm };
+const runtime = process.versions.bun ? `Bun ${process.versions.bun}` : process.version;
 const order = ["ghostty", "xterm"] as const;
 for (const [group, lines] of [[1, plain], [64, plain], [64, styled], [0, plain]] as const) {
   // Zero means one write to an empty queue, waiting for completion before the next.
@@ -105,5 +107,5 @@ for (const [group, lines] of [[1, plain], [64, plain], [64, styled], [0, plain]]
     }
   }
   const measurement = group ? `32768 lines, ${group} per write` : "one write into an idle queue";
-  console.log(JSON.stringify({ measurement, styled: lines === styled, historyRows, runtime: process.version, ghosttyMs: median(samples.ghostty), xtermMs: median(samples.xterm), samples }));
+  console.log(JSON.stringify({ measurement, styled: lines === styled, historyRows, runtime, ghosttyMs: median(samples.ghostty), xtermMs: median(samples.xterm), samples }));
 }
