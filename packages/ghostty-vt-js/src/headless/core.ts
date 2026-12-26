@@ -266,13 +266,9 @@ export class HeadlessTerminalCore {
    * @throws {Error} When the bytes are not a snapshot of this engine version. The terminal is then as it was.
    */
   restore(snapshot: Uint8Array): void {
-    const { cols, rows } = this.current;
-    // Decode first: a snapshot that does not decode changes nothing.
-    const restored = this.call(() => this.ghostty.restoreTerminal(snapshot).terminal);
-    this.release();
-    this.adopt(restored, true);
-    this.call((vt) => {
-      vt.resize(cols, rows, this.cell);
+    this.call(() => {
+      const { terminal: vt } = this.ghostty.restoreTerminal(snapshot);
+      this.adopt(vt, true);
       this.reportTitle(vt.getTitle());
       this.reportWorkingDirectory(vt.getPwd());
     });
@@ -324,7 +320,6 @@ export class HeadlessTerminalCore {
   reset(): void {
     const { cols, rows, _ghostty: ghostty } = this.current;
     this.assertIdle();
-    this.release();
     this.start(ghostty, cols, rows);
   }
 
@@ -399,18 +394,33 @@ export class HeadlessTerminalCore {
   }
 
   private start(ghostty: Ghostty, columns: number, rows: number): void {
-    this.title = this.workingDirectory = "";
     this.adopt(ghostty.createTerminal({
       cols: columns, rows, ...this.scrollbackConfig(), graphemeWidthMethod: this.options.graphemeWidthMethod,
     }), false);
-    // The size in pixels is not part of making a terminal.
-    if (this.cell.width > 0 || this.cell.height > 0) this.call((vt) => vt.resize(columns, rows, this.cell));
+    this.title = this.workingDirectory = "";
   }
 
-  /** Make `vt` this terminal: give it the options, and listen to it. */
+  /** Finish configuring the replacement before retiring the old stream and its observers. */
   private adopt(vt: EngineTerminal, restored: boolean): void {
+    let effects: InstalledEffects | undefined;
+    try {
+      this.configure(vt, restored);
+      effects = this.listen(vt);
+      // A snapshot brings its own geometry. A fresh terminal still needs the cell size in pixels.
+      if (restored) vt.resize(this.columns, this.rows, this.cell);
+      else if (this.cell.width > 0 || this.cell.height > 0) vt.resize(vt.cols, vt.rows, this.cell);
+      if (this.engine) this.release();
+    } catch (error) {
+      effects?.dispose();
+      vt.dispose();
+      throw error;
+    }
     this.engine = vt;
-    const { exports } = this.ghostty;
+    this.effects = effects;
+  }
+
+  private configure(vt: EngineTerminal, restored: boolean): void {
+    const { exports } = vt._ghostty;
     const { theme } = this;
     const { titleReport = false } = this.options;
     if (restored) {
@@ -427,7 +437,6 @@ export class HeadlessTerminalCore {
     trackContinuation(exports, vt.handle);
     if (theme || restored) applyTheme(exports, vt.handle, theme ?? null);
     vt.setTitleReport(titleReport);
-    this.effects = this.listen(vt);
   }
 
   /** Release optional readers before their underlying terminal is freed. */
@@ -448,7 +457,7 @@ export class HeadlessTerminalCore {
 
   /** The engine's callbacks. Each copies what it is given into the outbox: the engine is parsing (`vt/effects.ts`). */
   private listen(vt: EngineTerminal): InstalledEffects {
-    return installEffects(this.ghostty.exports, vt.handle, {
+    return installEffects(vt._ghostty.exports, vt.handle, {
       onWritePty: (bytes) => {
         if (this.pasted) this.pasted.push(bytes);
         else this.queueReply(vt, bytes);
@@ -480,6 +489,8 @@ export class HeadlessTerminalCore {
         if (ended) this.report({ type: "command", command: ended });
       },
       onRenderHold: (held) => {
+        // Resizing a candidate ends its hold. The display still belongs to the previous terminal.
+        if (this.engine !== vt) return;
         try {
           this.hooks.renderHold?.(held);
         } catch (error) {
@@ -504,7 +515,7 @@ export class HeadlessTerminalCore {
   }
 
   private queueReply(source: EngineTerminal, bytes: Uint8Array): void {
-    if (this.programEnded) return;
+    if (this.programEnded && this.engine === source) return;
     this.outbox.push(() => {
       if (!this.programEnded && this.engine === source) this.replies.fire(bytes);
     });

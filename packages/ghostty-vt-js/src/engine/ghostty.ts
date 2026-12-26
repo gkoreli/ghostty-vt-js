@@ -239,11 +239,16 @@ export class Terminal {
    */
   static adopt(ghostty: Ghostty, handle: number): Terminal {
     const probe = new Terminal(ghostty, { cols: 0, rows: 0, maxScrollback: 0 }, handle);
-    probe._cols = probe.getU16(TerminalData.COLS);
-    probe._rows = probe.getU16(TerminalData.ROWS);
-    // The size of its cells is not known here, so the first resize always reaches the engine.
-    probe._cellWidthPx = probe._cellHeightPx = NaN;
-    return probe;
+    try {
+      probe._cols = probe.getU16(TerminalData.COLS);
+      probe._rows = probe.getU16(TerminalData.ROWS);
+      // The size of its cells is not known here, so the first resize always reaches the engine.
+      probe._cellWidthPx = probe._cellHeightPx = NaN;
+      return probe;
+    } catch (error) {
+      probe.dispose();
+      throw error;
+    }
   }
 
   /** A decoded snapshot brings the sender's limits. Replace both before reflow. */

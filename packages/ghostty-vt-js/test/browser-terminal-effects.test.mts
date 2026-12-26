@@ -106,6 +106,17 @@ test("FnTable: install / release / recycle", async () => {
 });
 
 // ─── effects: DSR probe answered end-to-end ─────────────────────────────────
+test("effects: failure to grow the callback table recycles earlier slots", async () => {
+  const ghostty = await makeGhostty();
+  // One slot beyond the reserved null entry. A second callback must fail before either is bound.
+  const table = new WebAssembly.Table({ element: "anyfunc", initial: 1, maximum: 2 });
+  const limited = { ...ghostty.exports, __indirect_function_table: table };
+  assert.throws(() => installEffects(limited, 0, { onBell() {}, onWritePty() {} }), RangeError);
+  assert.equal(table.get(1), null);
+  assert.throws(() => installEffects(limited, 0, { onBell() {}, onWritePty() {} }), RangeError);
+  assert.equal(table.get(1), null);
+});
+
 test("effects: DSR/BELL/TITLE end-to-end + dispose", async () => {
   const ghostty = await makeGhostty();
   const term = ghostty.createTerminal({ cols: 80, rows: 24 });

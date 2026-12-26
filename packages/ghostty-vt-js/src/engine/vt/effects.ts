@@ -155,9 +155,32 @@ export function installEffects(
   terminalHandle: number,
   handlers: EffectHandlers,
 ): InstalledEffects {
-  const fnTable = fnTableFor(exports);
-  const installed: Array<{ option: number; fn: InstalledFn }> = [];
+  const slots: EffectSlot[] = [];
+  let bound = 0;
+  function dispose() {
+    for (let i = 0; i < bound; i++) exports.ghostty_terminal_set(terminalHandle, slots[i]!.option, 0);
+    for (const { fn } of slots) fn.release();
+    slots.length = bound = 0;
+  }
+  try {
+    // Table growth can fail even before the first callback reaches the terminal.
+    allocateCallbacks(exports, handlers, slots);
+    for (const { option, fn } of slots) {
+      const result = exports.ghostty_terminal_set(terminalHandle, option, fn.index);
+      if (result !== 0) throw new Error(`ghostty_terminal_set(option=${option}) failed: ${resultName(result)}`);
+      bound++;
+    }
+    return { dispose };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
 
+interface EffectSlot { option: number; fn: InstalledFn }
+
+function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, installed: EffectSlot[]): void {
+  const fnTable = fnTableFor(exports);
   // Each callback takes the signature the release's manifest gives its typedef (wasm/abi.ts CALLBACKS).
   if (handlers.onWritePty) {
     const onWritePty = handlers.onWritePty;
@@ -273,29 +296,4 @@ export function installEffects(
     });
     installed.push({ option: GhosttyTerminalOption.SEMANTIC_PROMPT, fn });
   }
-
-  for (const { option, fn } of installed) {
-    const result = exports.ghostty_terminal_set(terminalHandle, option, fn.index);
-    if (result !== 0) {
-      // Roll back everything installed so far — half-installed effects are
-      // worse than none (some queries answered, others dropped).
-      for (const { option: opt, fn: f } of installed) {
-        exports.ghostty_terminal_set(terminalHandle, opt, 0);
-        f.release();
-      }
-      throw new Error(`ghostty_terminal_set(option=${option}) failed: ${resultName(result)}`);
-    }
-  }
-
-  let disposed = false;
-  return {
-    dispose(): void {
-      if (disposed) return;
-      disposed = true;
-      for (const { option, fn } of installed) {
-        exports.ghostty_terminal_set(terminalHandle, option, 0);
-        fn.release();
-      }
-    },
-  };
 }

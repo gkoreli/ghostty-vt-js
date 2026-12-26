@@ -3,7 +3,7 @@ import { CommandOutputTail } from "../src/domain/command-output.ts";
 import { loadEngine } from "../src/headless/index.ts";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { HeadlessTerminal } from "../src/headless/terminal.ts";
-import { GhosttyResult, LIBRARY_VERSION } from "../src/wasm/abi.ts";
+import { GhosttyResult, GhosttyTerminalOption, LIBRARY_VERSION } from "../src/wasm/abi.ts";
 import { instantiateModule } from "../src/wasm/compile.ts";
 import { readOutput, withMemory } from "../src/wasm/conventions.ts";
 import { offsetOf, readU32 } from "../src/wasm/memory.ts";
@@ -71,6 +71,81 @@ test("a decoder cannot leak a completed terminal on a failed consumed-byte read"
     expect(freed).toBe(1);
     t.write("still alive");
     expect(t.screen().lines[0].text).toBe("still alive");
+  } finally { t.dispose(); }
+});
+
+test("a decoded terminal is freed when reading its geometry runs out of memory", async () => {
+  const t = (await loadEngine()).createTerminal();
+  try {
+    const bytes = t.snapshot();
+    const ex = t.vt._ghostty.exports;
+    let decoded = false;
+    let freed = 0;
+    const ghostty = Ghostty.fromInstance({ exports: {
+      ...ex,
+      ghostty_snapshot_decoder_get(...args) {
+        const result = ex.ghostty_snapshot_decoder_get(...args);
+        decoded = true;
+        return result;
+      },
+      ghostty_wasm_alloc(size) { return decoded ? 0 : ex.ghostty_wasm_alloc(size); },
+      ghostty_terminal_free(handle) { freed++; ex.ghostty_terminal_free(handle); },
+    } });
+    expect(() => ghostty.restoreTerminal(bytes)).toThrow(/OUT_OF_MEMORY/);
+    expect(freed).toBe(1);
+  } finally { t.dispose(); }
+});
+
+test("failed replacement frees the candidate and keeps the original terminal and listeners", async () => {
+  const { exports: ex } = await instantiateModule((await loadEngine()).module);
+  const freed: number[] = [];
+  let fail: "setup" | "effects" | "resize" | undefined;
+  const ghostty = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_terminal_set(handle, option, value) {
+      if (value && ((fail === "setup" && option === GhosttyTerminalOption.TITLE_REPORT)
+        || (fail === "effects" && option === GhosttyTerminalOption.TITLE_CHANGED))) return GhosttyResult.INVALID_VALUE;
+      return ex.ghostty_terminal_set(handle, option, value);
+    },
+    ghostty_terminal_resize(...args) {
+      return fail === "resize" ? GhosttyResult.OUT_OF_MEMORY : ex.ghostty_terminal_resize(...args);
+    },
+    ghostty_terminal_free(handle) { freed.push(handle); ex.ghostty_terminal_free(handle); },
+  } });
+  const t = new HeadlessTerminal(ghostty);
+  try {
+    const original = t.vt.handle;
+    const snapshot = t.snapshot();
+    t.write("keep");
+    const replies: string[] = [];
+    t.onReply(bytes => replies.push(new TextDecoder().decode(bytes)));
+    let endings = 0;
+    t.onActivity(event => { if (event === "end") endings++; });
+    const slots = ex.__indirect_function_table;
+    const start = slots.length;
+    for (const phase of ["setup", "effects", "resize"] as const) {
+      fail = phase;
+      expect(() => t.restore(snapshot)).toThrow(/INVALID_VALUE|OUT_OF_MEMORY/);
+      expect(t.vt.handle).toBe(original);
+      expect(freed).not.toContain(original);
+      expect(endings).toBe(0);
+      for (let i = start; i < slots.length; i++) expect(slots.get(i)).toBeNull();
+      t.write("\x1b[6n");
+      expect(replies.pop()).toBe("\x1b[1;5R");
+      expect(t.screen().lines[0]!.text).toBe("keep");
+    }
+    expect(freed).toHaveLength(3);
+    fail = "setup";
+    expect(() => new HeadlessTerminal(ghostty)).toThrow(/INVALID_VALUE/);
+    expect(() => t.reset()).toThrow(/INVALID_VALUE/);
+    expect(freed).toHaveLength(5);
+    expect(t.vt.handle).toBe(original);
+    fail = undefined;
+    t.restore(snapshot);
+    expect(endings).toBe(1);
+    expect(freed).toContain(original);
+    t.write("ok\x1b[6n");
+    expect(replies).toEqual(["\x1b[1;3R"]);
   } finally { t.dispose(); }
 });
 
