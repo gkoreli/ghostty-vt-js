@@ -3,16 +3,16 @@
  * WebAssembly) and @xterm/headless (xterm.js's engine), on the same output, the same grid and the same chunks, each in a
  * fresh process.
  *
- *   bun scripts/bench-parse.ts     rounds of both engines under Bun (JavaScriptCore) and, when `node` is on PATH, under
+ *   bun run build && bun scripts/bench-parse.ts     rounds of both engines under Bun (JavaScriptCore) and, when `node` is on PATH, under
  *                                  Node (V8; it runs the same TypeScript sources), alternating which engine goes first; prints the
- *                                  table and writes docs/benchmarks/parse.json
+ *                                  table and writes docs/benchmarks/parse-public.json. Set VT_PACKAGE to an unpacked tarball directory.
  *   bun scripts/bench-parse.ts --smoke   short correctness check, leaves the saved measurements alone
  *   bun|node scripts/bench-parse.ts --engine ghostty|xterm   one engine in this process (what a round runs)
  *
  * Both engines get the output in 64 KiB writes, as a PTY delivers it, into a 200x50 terminal with 10,000 lines of
  * scrollback. A run is timed from the first write until the engine has parsed the last byte (xterm.js: the last
  * write's callback). Per process: one warm-up, then the median of 7 runs. Before any speed is compared, both engines'
- * final screens on the last run of every round must have identical text in each column, including wide spacers.
+ * final screens on every run must have identical text in each column, including wide spacers.
  * This measures public write APIs including their scheduling. It does not compare styles, scrollback or rendering.
  */
 import { spawnSync } from "node:child_process";
@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { arch, cpus, loadavg, platform } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const COLUMNS = 200;
@@ -33,6 +33,7 @@ const ROUNDS = SMOKE ? 1 : 3;
 const TARGET_BYTES = SMOKE ? 256 * 1024 : 8 * 1024 * 1024;
 const SCRIPT = fileURLToPath(import.meta.url);
 const PACKAGE = dirname(dirname(SCRIPT));
+const VT = process.env.VT_PACKAGE ? resolve(process.env.VT_PACKAGE) : PACKAGE;
 const UNDER_BUN = typeof Bun !== "undefined";
 
 /** Four kinds of output, each TARGET_BYTES of UTF-8 rounded up to a whole line, built the same way every time. */
@@ -73,34 +74,27 @@ interface EngineTerminal {
 
 async function engineTerminals(engine: string): Promise<{ version: string; create: () => EngineTerminal }> {
   if (engine === "ghostty") {
-    const { compileFromBytes, instantiateModule } = await import("../src/wasm/compile.ts");
-    const { Ghostty } = await import("../src/engine/ghostty.ts");
-    const instance = await instantiateModule(await compileFromBytes(readFileSync(join(PACKAGE, "wasm/ghostty-vt.wasm"))));
-    const ghostty = Ghostty.fromInstance({ exports: instance.exports });
-    const own = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")).version;
+    // Use the same ESM, effect callbacks and parser continuation tracking as an application.
+    const pkg = JSON.parse(readFileSync(join(VT, "package.json"), "utf8"));
+    const { loadEngine, cellsOf } = await import(join(VT, pkg.exports["./headless"].import)) as typeof import("../src/headless/index.ts");
+    const module = await loadEngine();
     return {
-      version: `@gkoreli/ghostty-vt-js ${own}, libghostty-vt ${instance.version}`,
+      version: `@gkoreli/ghostty-vt-js ${pkg.version}, libghostty-vt ${JSON.parse(readFileSync(join(VT, "wasm/release.json"), "utf8")).version}`,
       create: () => {
-        const terminal = ghostty.createTerminal({ cols: COLUMNS, rows: ROWS, maxScrollback: SCROLLBACK });
+        const terminal = module.createTerminal({ columns: COLUMNS, rows: ROWS, scrollback: SCROLLBACK });
         return {
           write: (data) => {
             for (let at = 0; at < data.length; at += CHUNK) terminal.write(data.subarray(at, at + CHUNK));
           },
-          screen: () => {
-            terminal.beginFrame();
-            const rows = Array.from({ length: ROWS }, (_, y) => {
-              const line = terminal.getLine(y);
-              if (line?.length !== COLUMNS) throw new Error(`Missing Ghostty row ${y}`);
-              return JSON.stringify(line.map((cell, x) => {
-                if (cell.width === 0) return null;
-                if (cell.grapheme_len) return terminal.getGraphemeString(y, x);
-                return cell.codepoint ? String.fromCodePoint(cell.codepoint) : " ";
-              }));
-            });
-            terminal.endFrame();
-            return rows;
-          },
-          dispose: () => terminal.free(),
+          screen: () => terminal.screen().lines.map(line => {
+            const columns = new Array<string | null>(COLUMNS).fill(" ");
+            for (const cell of cellsOf(line)) {
+              columns[cell.x] = cell.text;
+              if (cell.width === 2) columns[cell.x + 1] = null;
+            }
+            return JSON.stringify(columns);
+          }),
+          dispose: () => terminal.dispose(),
         };
       },
     };
@@ -146,6 +140,7 @@ interface EngineResult {
   wallSamplesMs: Record<string, number[]>;
   /** This process's CPU milliseconds including user and system time across JIT and GC threads. */
   cpuMs: Record<string, number>;
+  inputs: Record<string, string>;
   screens: Record<string, string[]>;
 }
 
@@ -153,8 +148,9 @@ const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor
 
 async function runEngine(engine: string): Promise<EngineResult> {
   const { version, create } = await engineTerminals(engine);
-  const result: EngineResult = { version, bytes: {}, wallMs: {}, wallSamplesMs: {}, cpuMs: {}, screens: {} };
+  const result: EngineResult = { version, bytes: {}, wallMs: {}, wallSamplesMs: {}, cpuMs: {}, inputs: {}, screens: {} };
   for (const [name, data] of Object.entries(corpora())) {
+    result.inputs[name] = createHash("sha256").update(data).digest("hex");
     const wall: number[] = [];
     const cpu: number[] = [];
     for (let run = 0; run <= RUNS; run++) {
@@ -168,8 +164,11 @@ async function runEngine(engine: string): Promise<EngineResult> {
         wall.push(elapsed);
         cpu.push((used.user + used.system) / 1000);
       }
-      if (run === RUNS) result.screens[name] = terminal.screen();
+      const rows = terminal.screen();
       terminal.dispose();
+      if (rows.length !== ROWS || rows.some(row => JSON.parse(row).length !== COLUMNS)) throw new Error(`${name}: incomplete screen`);
+      if (run && rows.some((row, y) => result.screens[name][y] !== row)) throw new Error(`${name}: screen changed between runs`);
+      result.screens[name] = rows;
     }
     result.bytes[name] = data.length;
     result.wallMs[name] = median(wall);
@@ -183,6 +182,7 @@ const engineArgument = process.argv.indexOf("--engine");
 if (engineArgument !== -1) {
   console.log(JSON.stringify({ ...(await runEngine(process.argv[engineArgument + 1])), runtime: UNDER_BUN ? `Bun ${Bun.version}` : `Node ${process.version}` }));
 } else {
+  process.env.VT_PACKAGE = VT; // Keep a relative override stable across the child processes.
   const loadAtStart = loadavg()[0];
   const runtimes: [string, string][] = [["bun", process.execPath]];
   if (spawnSync("node", ["--version"]).status === 0) {
@@ -205,7 +205,7 @@ if (engineArgument !== -1) {
     for (const name of names) {
       const expected = rounds.ghostty[0];
       for (const run of [...rounds.ghostty, ...rounds.xterm]) {
-        if (run.bytes[name] !== expected.bytes[name]) throw new Error(`${name}: input lengths differ`);
+        if (run.bytes[name] !== expected.bytes[name] || run.inputs[name] !== expected.inputs[name]) throw new Error(`${name}: input bytes differ`);
         const y = expected.screens[name].findIndex((row, y) => row !== run.screens[name][y]);
         if (y !== -1) throw new Error(`${name}: ${run.version} differs from the first Ghostty round at row ${y + 1}`);
       }
@@ -229,6 +229,8 @@ if (engineArgument !== -1) {
         const xterm = side("xterm");
         return {
           output: name,
+          inputSha256: rounds.ghostty[0].inputs[name],
+          screenSha256: createHash("sha256").update(JSON.stringify(rounds.ghostty[0].screens[name])).digest("hex"),
           bytes,
           ghostty,
           xterm,
@@ -242,12 +244,13 @@ if (engineArgument !== -1) {
     measuredAt: new Date().toISOString(),
     machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length, loadAverageAtStart: loadAtStart, loadAverageAtEnd: loadavg()[0] },
     engines,
-    wasmSha256: createHash("sha256").update(readFileSync(join(PACKAGE, "wasm/ghostty-vt.wasm"))).digest("hex"),
+    entry: "packed ESM /headless via loadEngine().createTerminal(), @xterm/headless via new Terminal()",
+    wasmSha256: createHash("sha256").update(readFileSync(join(VT, "wasm/ghostty-vt.wasm"))).digest("hex"),
     method: {
       grid: `${COLUMNS}x${ROWS}`, scrollback: SCROLLBACK, chunkBytes: CHUNK, corpusBytes: TARGET_BYTES,
       runsPerProcess: RUNS, warmUpRuns: 1, rounds: ROUNDS,
       order: "alternating, a fresh process per engine per round",
-      correctness: "visible grapheme text and spacer columns on the last run of each corpus in every round",
+      correctness: "identical input digests per process, visible grapheme text and spacer columns on every run",
       times: "write through completion in ms, median and range of round medians, wall p95 by nearest rank over all measured runs",
     },
     results,
@@ -256,7 +259,7 @@ if (engineArgument !== -1) {
     console.log(`Parser checks passed for ${results.map((result) => result.runtime).join(" and ")}.`);
     process.exit(0);
   }
-  writeFileSync(join(PACKAGE, "../../docs/benchmarks/parse.json"), `${JSON.stringify(record, null, 2)}\n`);
+  writeFileSync(join(PACKAGE, "../../docs/benchmarks/parse-public.json"), `${JSON.stringify(record, null, 2)}\n`);
   console.log(`${engines.ghostty} vs ${engines.xterm}; ${record.machine.platform}, ${record.machine.cpu}`);
   const range = (stats: { range: number[] }) => `${stats.range[0].toFixed(0)}–${stats.range[1].toFixed(0)}`;
   for (const result of results) {
