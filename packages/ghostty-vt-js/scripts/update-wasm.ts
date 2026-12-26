@@ -68,11 +68,6 @@ function stableReleases(): Map<string, string> {
   return commits;
 }
 
-function compareVersions(a: string, b: string): number {
-  const [x, y] = [a, b].map((version) => version.split(".").map(Number));
-  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
-}
-
 async function download(url: string, to: string): Promise<Uint8Array<ArrayBuffer>> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`GET ${url}: ${response.status} ${response.statusText}`);
@@ -99,13 +94,14 @@ function moduleVersion(bytes: Uint8Array<ArrayBuffer>): string {
 }
 
 const releases = stableReleases();
+const latest = [...releases.keys()].toSorted(Bun.semver.order).at(-1);
 if (process.argv[2] === "--check") {
   const current = (JSON.parse(readFileSync(RECORD, "utf8")) as ReleaseRecord).version;
-  console.log(JSON.stringify({ current, latest: [...releases.keys()].toSorted(compareVersions).at(-1) ?? current }));
+  console.log(JSON.stringify({ current, latest: latest ?? current }));
   process.exit(0);
 }
 const requested = process.argv[2];
-const version = requested ?? [...releases.keys()].toSorted(compareVersions).at(-1);
+const version = requested ?? latest;
 if (version === undefined) throw new Error(`No vt-X.Y.Z tag on ${REPOSITORY}.`);
 const commit = releases.get(version);
 if (commit === undefined) throw new Error(`libghostty-vt ${version} is not a stable release; releases: ${[...releases.keys()].join(", ")}.`);

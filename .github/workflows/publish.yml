@@ -96,8 +96,8 @@ jobs:
           set -euo pipefail
           vt_manifest=packages/ghostty-vt-js/package.json
           mcp_manifest=packages/ghostty-mcp/package.json
-          vt_version=$(node -p "require('./$vt_manifest').version")
-          mcp_version=$(node -p "require('./$mcp_manifest').version")
+          vt_version=$(bun -p '(await Bun.file(process.argv[1]).json()).version' "$vt_manifest")
+          mcp_version=$(bun -p '(await Bun.file(process.argv[1]).json()).version' "$mcp_manifest")
           version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
           [[ "$vt_version" =~ $version_pattern ]] || { echo "Invalid VT version: $vt_version" >&2; exit 1; }
           [[ "$mcp_version" =~ $version_pattern ]] || { echo "Invalid MCP version: $mcp_version" >&2; exit 1; }
@@ -118,11 +118,7 @@ jobs:
               echo true
               return 0
             fi
-            previous=$(git show "$comparison_commit:$manifest" | node -e '
-              let input = "";
-              process.stdin.on("data", chunk => input += chunk);
-              process.stdin.on("end", () => console.log(JSON.parse(input).version));
-            ')
+            previous=$(git show "$comparison_commit:$manifest" | bun -p '(await Bun.stdin.json()).version')
             [[ "$previous" != "$current" ]] && echo true || echo false
           }
 
@@ -183,23 +179,13 @@ jobs:
 
           highest_published_version() {
             local package=$1
-            npm view "$package" versions --json --prefer-online | node -e '
-              let input = "";
-              process.stdin.on("data", chunk => input += chunk);
-              process.stdin.on("end", () => {
-                const value = JSON.parse(input);
-                const versions = (Array.isArray(value) ? value : [value])
-                  .filter(version => /^\d+\.\d+\.\d+$/.test(version))
-                  .map(version => version.split(".").map(Number))
-                  .sort((left, right) => {
-                    for (let index = 0; index < 3; index++) {
-                      if (left[index] !== right[index]) return left[index] - right[index];
-                    }
-                    return 0;
-                  });
-                if (versions.length === 0) process.exit(1);
-                console.log(versions.at(-1).join("."));
-              });
+            npm view "$package" versions --json --prefer-online | bun -e '
+              const value = await Bun.stdin.json();
+              const versions = (Array.isArray(value) ? value : [value])
+                .filter(version => /^\d+\.\d+\.\d+$/.test(version))
+                .sort(Bun.semver.order);
+              if (versions.length === 0) process.exit(1);
+              console.log(versions.at(-1));
             '
           }
 
@@ -208,17 +194,8 @@ jobs:
             local candidate=$2
             local highest
             highest=$(highest_published_version "$package")
-            node -e '
-              const parse = value => value.split(".").map(Number);
-              const compare = (left, right) => {
-                for (let index = 0; index < 3; index++) {
-                  if (left[index] !== right[index]) return left[index] - right[index];
-                }
-                return 0;
-              };
-              process.exit(compare(parse(process.argv[1]), parse(process.argv[2])) > 0 ? 0 : 1);
-            ' "$candidate" "$highest" || {
-              echo "Refusing to publish $package@$candidate below existing version $highest" >&2
+            bun -e 'process.exit(Bun.semver.order(process.argv[1], process.argv[2]) > 0 ? 0 : 1)' "$candidate" "$highest" || {
+              echo "Refusing to publish $package@$candidate at or below existing version $highest" >&2
               exit 1
             }
           }
@@ -234,11 +211,7 @@ jobs:
             current_commit=$(git rev-parse HEAD)
             if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
               target=$(git rev-list -n 1 "$tag")
-              tagged_version=$(git show "$tag:$manifest" | node -e '
-                let input = "";
-                process.stdin.on("data", chunk => input += chunk);
-                process.stdin.on("end", () => console.log(JSON.parse(input).version));
-              ')
+              tagged_version=$(git show "$tag:$manifest" | bun -p '(await Bun.stdin.json()).version')
               [[ "$tagged_version" == "$expected_version" ]] || {
                 echo "Tag $tag points to $target with manifest version $tagged_version" >&2
                 exit 1
@@ -276,13 +249,12 @@ jobs:
             require_monotonic_version @gkoreli/ghostty-mcp "$MCP_VERSION"
             ensure_tag "ghostty-mcp-v$MCP_VERSION" packages/ghostty-mcp/package.json "$MCP_VERSION" "$MCP_VERSION_CHANGED"
             mcp_archive=$(cd packages/ghostty-mcp && bun pm pack --destination "$RUNNER_TEMP" --quiet)
-            packed_vt_version=$(tar -xOf "$mcp_archive" package/package.json | node -e '
-              let input = "";
-              process.stdin.on("data", chunk => input += chunk);
-              process.stdin.on("end", () => {
-                console.log(JSON.parse(input).dependencies["@gkoreli/ghostty-vt-js"]);
-              });
-            ')
+            # Pass bytes so recovery also works at release commits pinned to Bun 1.4.
+            packed_vt_version=$(bun -e '
+              const name = "package/package.json";
+              const files = await new Bun.Archive(await Bun.file(process.argv[1]).bytes()).files(name);
+              console.log((await files.get(name).json()).dependencies["@gkoreli/ghostty-vt-js"]);
+            ' "$mcp_archive")
             [[ "$packed_vt_version" == "$VT_VERSION" ]] || {
               echo "Packed MCP dependency $packed_vt_version does not match VT $VT_VERSION" >&2
               exit 1
@@ -305,7 +277,7 @@ jobs:
               echo "Release $tag already exists"
               return 0
             fi
-            package=$(node -p "require('./$package_dir/package.json').name")
+            package=$(bun -p '(await Bun.file(process.argv[1]).json()).name' "$package_dir/package.json")
             notes="$RUNNER_TEMP/$tag.md"
             # The CHANGELOG section, unwrapped, with each relative link made absolute at the tag (a release body's
             # relative links resolve against the repository root, not the CHANGELOG).
