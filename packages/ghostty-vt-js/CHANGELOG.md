@@ -9,6 +9,59 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [1.17.0] - 2026-12-26
+
+A smaller terminal for agents and browsers, with a shared API for reading a running session.
+The signed [libghostty-vt 1.1.0](wasm/release.json) module and all public entry points stay the same.
+
+[Explore the benchmarks](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) ·
+[Results, raw samples and reproduction](../../docs/benchmarks/1.17.0.md) ·
+[How ownership works](../../docs/adr/045-terminal-working-memory.md)
+
+### Added
+
+- Pass a headless terminal or a session host as a [`TerminalReader`](../../docs/getting-started.md#read-an-existing-session).
+  The host reads the existing session, including trailing output after exit. No viewer needs to attach.
+- `textOf(screen)` joins soft wraps in saved screen data. `formatBytes()` returns owned UTF-8 for
+  text, ANSI or HTML. `replayBytes()` preserves a split UTF-8 character for byte transports.
+- `memoryUsage()` reports Ghostty page and image counts on the headless terminal, browser and
+  session host. [Set a byte budget](../../docs/getting-started.md#limit-scrollback-memory) for history separately.
+
+### Changed
+
+- In the Bun browser build, importing `createHeadlessTerminal` takes 108,278 minified JavaScript bytes,
+  down from 145,956. The separately cached engine still costs 875,305 bytes before compression.
+  Pure screen readers, the URL setter and the session client omit the engine.
+- WebAssembly input staging uses a lazy 4 KiB buffer or a temporary window up to 64 KiB.
+  Inspecting 2,000 history rows at 200×40 leaves 16,000 decoded cells cached, down from 400,000.
+  Both versions retained the same native history on this workload.
+- The formatter and snapshot encoder stream output. Large restores use a native reader.
+  [Command capture](../../docs/benchmarks/1.17.0.md#command-output) checks a suffix first and expands
+  the read for sparse output. Full prompt marks still require Ghostty's semantic selection.
+- A browser allocates key and mouse encoders on first use. Canvas reuses one row of paint data
+  and keeps combining marks, selection and the block cursor in the same frame.
+
+### Fixed
+
+- A restored terminal can immediately export another snapshot in the middle of an escape
+  sequence or UTF-8 character. Failed setup leaves the old terminal usable.
+- A queued browser write or attachment survives the caller transferring or reusing its buffer.
+  A failed command clock no longer discards later bytes or replies.
+- Search preserves the current match when a new needle is refused. Failed native setup, throwing
+  observers, add-ons and PTY resume errors no longer strand terminal resources.
+- Scrolled synchronized output cannot splice an old viewport onto newer history.
+  A stationary cursor that becomes hidden repaints its old cell.
+
+### Upgrading from 1.16.0
+
+- Use integer cell coordinates and valid scrollback limits. Invalid cells no longer wrap into
+  other rows or columns. A `NaN` history depth raises `RangeError`.
+- Use the public screen and formatter methods for headless reads. The internal `.vt` handle
+  no longer includes browser drawing and history readers. npm includes JavaScript and type
+  declarations without source maps for unpublished sources.
+- Use `replayBytes()` when PTY writes can split a character. `replay()` stays a string.
+  A same-engine snapshot remains the most complete handoff.
+
 ## [1.16.0] - 2026-12-26
 
 [Wait for a program](../../docs/getting-started.md#wait-for-a-program) and retain a bounded tail of
