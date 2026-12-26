@@ -140,6 +140,20 @@ test('a hold opened after a program changes the width protects the unfinished sc
     expect(t.wasmTerm!.renderState.cols).toBe(t.cols);
   }));
 
+test('a host width correction keeps the new hold until a second silent reset starts another frame', () =>
+  scene(async (t, tick) => {
+    const drawn: string[] = [];
+    t.onRender(() => drawn.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    await write(t, '\x1b[?40h\x1b[?3h\x1b[?2026hworking');
+    tick(0);
+    await write(t, '\x1b[?3ldone\x1b[?2026hpartial');
+    tick(10);
+    expect(drawn).toEqual(['done']);
+    await write(t, '\x1b[?2026l');
+    tick(20);
+    expect(drawn).toEqual(['done', 'donepartial']);
+  }));
+
 test('a silent synchronized-output reset cannot present a stale or wrong-width hold', () =>
   scene(async (t, tick) => {
     const hold = '\x1b[?2026h', release = '\x1b[?2026l';

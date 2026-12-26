@@ -67,8 +67,9 @@ export interface RenderFrameWriter {
  * next `update()` call.
  */
 export class RenderState extends ScreenState {
-  /** A release since the last frame, followed by a new hold if the completed screen is captured. */
-  private pending?: "holding" | "released" | "captured";
+  /** A mode transition since the last live snapshot. The next start can
+   * supersede a release, including one Ghostty did not report. */
+  private pending?: "boundary" | "captured";
 
   /** Object rows requested during this frame. Never mutate a row a reader might still hold. */
   private readonly rowCache: RenderCell[][] = [];
@@ -239,7 +240,9 @@ export class RenderState extends ScreenState {
 
   /** @internal Drop decoded copies and any pending frame when updating or suspending the display. */
   override releaseCachedRows(): void {
-    this.pending = undefined;
+    // Dropping a picture cannot consume a transition. A resize can invalidate
+    // the old grid while the next synchronized update is still in progress.
+    if (this.pending === "captured") this.pending = "boundary";
     this.iteratorY = this.decodedY = -1;
     this.rowCache.length = 0;
     this.wrapCache.length = 0;
@@ -261,17 +264,14 @@ export class RenderState extends ScreenState {
   /** @internal Called during parsing. Ghostty's rendering guide permits exactly this snapshot
    * at the start of a hold. Leave decoding, drawing and dirty acknowledgement to the renderer. */
   onRenderHold(terminalHandle: number, held: boolean): void {
-    if (!held) {
-      // A live frame can still take the latest state. Dirty rows accumulate until clearDirty().
-      this.pending = "released";
-    } else if (this.pending) {
+    if (held && this.pending) {
       // Ghostty reports transitions only. Two starts without a release mean
       // an intervening DECCOLM silently ended the previous hold.
       // The next byte can erase the completed screen. Keep just the latest one.
       super.capture(terminalHandle);
       this.pending = "captured";
     } else {
-      this.pending = "holding";
+      this.pending = "boundary";
     }
   }
 
@@ -281,12 +281,10 @@ export class RenderState extends ScreenState {
   protected override capture(terminalHandle: number): void {
     if (this.hasHeldFrame) {
       this.releaseCachedRows();
-      // This consumes the completed frame. The program is still drawing
-      // the next one, so another start would imply a silent release.
-      this.pending = "holding";
       return;
     }
     super.capture(terminalHandle);
+    this.pending = undefined;
   }
 
   /** A top-to-bottom paint walks the iterator once. A backward lookup rebinds it. */
