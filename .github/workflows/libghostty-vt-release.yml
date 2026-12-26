@@ -27,18 +27,15 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            /.mise.toml
             /package.json
             /packages/ghostty-vt-js/scripts/update-wasm.ts
             /packages/ghostty-vt-js/wasm/release.json
           sparse-checkout-cone-mode: false
 
-      - name: Install mise toolchain
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Install pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          install: true
-          install_args: bun
-          cache: true
+          bun-version-file: package.json
 
       - name: Compare with the latest stable release
         id: compare

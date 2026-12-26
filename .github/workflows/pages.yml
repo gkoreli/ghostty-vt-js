@@ -7,7 +7,7 @@ on:
       - 'packages/ghostty-vt-js/**'
       - 'scripts/build-pages.ts'
       - '.github/workflows/pages.yml'
-      - '.mise.toml'
+      - 'bunfig.toml'
       - 'package.json'
       - 'bun.lock'
       - 'LICENSE'
@@ -29,11 +29,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Install pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          install_args: bun
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: mise run pages:build
+      - run: bun scripts/build-pages.ts
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist/pages

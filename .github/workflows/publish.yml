@@ -77,12 +77,11 @@ jobs:
         run: npm install --global npm@12.2.3
 
       # No cache: a release restores nothing another workflow could have written (docs.zizmor.sh/audits/#cache-poisoning).
-      - name: Install mise toolchain
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Install pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          install: true
-          install_args: bun
-          cache: false
+          bun-version-file: package.json
+          no-cache: true
 
       - name: Verify release toolchain
         run: |
@@ -137,7 +136,7 @@ jobs:
 
       - name: Build, typecheck, test, and inspect packages
         run: |
-          mise run check
+          bun run check
           bun run pack:dry-run
 
       - name: Publish missing versions in dependency order

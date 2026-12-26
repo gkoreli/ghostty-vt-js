@@ -44,12 +44,10 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Install mise toolchain
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Install pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          install: true
-          install_args: bun
-          cache: true
+          bun-version-file: package.json
 
       - name: Verify pinned Bun
         run: test "$(bun --version)" = "$(bun -p "require('./package.json').packageManager.split('@')[1]")"
@@ -58,7 +56,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build, typecheck, and test
-        run: mise run check
+        run: bun run check
 
       - name: Verify package contents
         run: bun run pack:dry-run
