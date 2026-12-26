@@ -160,24 +160,19 @@ export class Buffer implements IBuffer {
     const history = this.baseY;
     if (!Number.isInteger(y) || y < 0 || y >= history + wasmTerm.rows) return undefined;
 
-    const inHistory = y < history;
-    const row = inHistory ? y : y - history;
-    const cells = inHistory ? wasmTerm.getScrollbackLine(row) : wasmTerm.getLine(row);
-    if (!cells) return undefined;
-
-    // Keep the line usable after another write. Only cells with additional codepoints need more than the packed row.
-    let graphemes: string[] | undefined;
-    if (inHistory) {
-      for (let x = 0; x < cells.length; x++) {
-        if (cells[x].grapheme_len === 0) continue;
-        graphemes ??= [];
-        graphemes[x] = wasmTerm.getScrollbackGraphemeString(row, x);
-      }
-    } else if (cells.some(cell => cell.grapheme_len > 0)) {
-      graphemes = wasmTerm.renderState.getRowGraphemes(row);
+    if (y < history) {
+      const line = wasmTerm.getScrollbackBufferRow(y);
+      if (!line) return undefined;
+      const { cells, wrap, graphemes } = line;
+      return new BufferLine(cells, wrap.wrapsToNext, cells.length, graphemes, wrap.continuesPrevious);
     }
-    const wrap = wasmTerm.rowWrap(row, inHistory);
-    if (!wrap) return undefined;
+
+    // Take cells, wrapping, and graphemes from the same frame, even if the parser has since advanced.
+    const row = y - history;
+    const cells = wasmTerm.getLine(row);
+    const wrap = wasmTerm.rowWrap(row, false);
+    if (!cells || !wrap) return undefined;
+    const graphemes = cells.some(cell => cell.grapheme_len > 0) ? wasmTerm.renderState.getRowGraphemes(row) : undefined;
     return new BufferLine(cells, wrap.wrapsToNext, cells.length, graphemes, wrap.continuesPrevious);
   }
 

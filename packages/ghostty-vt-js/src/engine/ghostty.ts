@@ -33,6 +33,7 @@ import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
 import {
+  GHOSTTY_MODE_REVERSE_COLORS,
   GhosttyColorScheme,
   GhosttyFocusEvent,
   GhosttyKeyEncoderOption,
@@ -64,8 +65,15 @@ import {
 import { setColors } from "./vt/colors.ts";
 import { MouseEncoder } from "./vt/mouse.ts";
 import { RenderState, type RowWrap } from "./vt/render-state.ts";
-import { historyRow, historyRowValue } from "./vt/history-row.ts";
-import { cellFields, type CellFields } from "./vt/row-cells.ts";
+import {
+  HISTORY_SCRATCH_SIZE,
+  historyCellFields,
+  historyColors,
+  historyRow,
+  historyRowWrap,
+  type HistoryCellFields,
+  type HistoryColors,
+} from "./vt/history-row.ts";
 import { readStyle } from "./vt/style.ts";
 
 /**
@@ -217,7 +225,7 @@ export class Terminal {
    */
   private readonly scratch: ScratchPool;
   private readonly work: ScratchBuffer;
-  private historyFields?: CellFields;
+  private historyFields?: HistoryCellFields;
   private readonly input: TerminalInput;
 
   constructor(ghostty: Ghostty, opts: TerminalConfig, adoptHandle?: number) {
@@ -225,7 +233,7 @@ export class Terminal {
     this._cols = opts.cols;
     this._rows = opts.rows;
     this.scratch = new ScratchPool(ghostty.exports);
-    this.work = new ScratchBuffer(ghostty.exports);
+    this.work = new ScratchBuffer(ghostty.exports, HISTORY_SCRATCH_SIZE);
     this.input = new TerminalInput(ghostty.exports);
     if (adoptHandle !== undefined) {
       this.handle = adoptHandle;
@@ -403,6 +411,7 @@ export class Terminal {
         this.ghostty.exports.ghostty_terminal_set(this.handle, TerminalOption.MODE, ptr),
       ),
     );
+    if (mode === GHOSTTY_MODE_REVERSE_COLORS) this.invalidateScrollbackCache();
   }
 
   /**
@@ -643,11 +652,13 @@ export class Terminal {
   setPalette(palette: RGB[] | null): void {
     this.assertAlive();
     setColors(this.ghostty.exports, this.handle, TerminalOption.COLOR_PALETTE, palette);
+    this.invalidateScrollbackCache();
   }
 
   private setColorOption(option: number, rgb: RGB | null): void {
     this.assertAlive();
     setColors(this.ghostty.exports, this.handle, option, rgb);
+    if (option !== TerminalOption.COLOR_CURSOR) this.invalidateScrollbackCache();
   }
 
   // ─── RenderState (lazy) ────────────────────────────────────────────────
@@ -861,17 +872,26 @@ export class Terminal {
 
   /** @internal Inspect a buffer line without making either renderer fetch wrap flags. */
   rowWrap(y: number, inHistory: boolean): RowWrap | undefined {
+    if (inHistory) {
+      const cells = this.readScrollbackRow(y);
+      return cells ? this.readScrollbackWrap(y, cells) : undefined;
+    }
     if (!this._renderState) this.updateRenderState();
-    if (!inHistory) return this.renderState.getRowWrap(y);
-    const cells = this.readScrollbackRow(y);
+    return this.renderState.getRowWrap(y);
+  }
+
+  /** @internal Copy a history line's metadata and any multi-codepoint cells for the buffer API. */
+  getScrollbackBufferRow(offset: number): { cells: GhosttyCell[]; wrap: RowWrap; graphemes?: string[] } | undefined {
+    const cells = this.readScrollbackRow(offset);
     if (!cells) return undefined;
-    // A write, resize or eviction replaces the cells. Keying on them shares that exact lifetime.
-    const cache = this.historyWraps ??= new WeakMap();
-    const cached = cache.get(cells);
-    if (cached) return cached;
-    const wrap = this.renderState.decodeRowWrap(historyRowValue(this.ghostty.exports, this.handle, y, this.work));
-    cache.set(cells, wrap);
-    return wrap;
+    const wrap = this.readScrollbackWrap(offset, cells);
+    let graphemes: string[] | undefined;
+    for (let x = 0; x < cells.length; x++) {
+      if (cells[x].grapheme_len === 0) continue;
+      graphemes ??= [];
+      graphemes[x] = this.getScrollbackGraphemeString(offset, x);
+    }
+    return { cells, wrap, graphemes };
   }
 
   /**
@@ -946,27 +966,19 @@ export class Terminal {
 
   // ─── Internal helpers used by the renderer-facing convenience methods ────────
 
-  /**
-   * Memo for {@link readScrollbackRow}, keyed by scrollback offset.
-   *
-   * Writes can shift every offset, and resizes can reflow retained text.
-   * Invalidate on write, grid changes and reset. Scrolling
-   * through static history (the common case) then costs zero wasm calls per
-   * frame; without this, a scrolled viewport re-walked every visible cell
-   * through ~5 FFI calls each, every frame (~30k calls/frame at 137×41).
-   *
-   * Bounded: cleared wholesale past {@link SCROLLBACK_CACHE_MAX_ROWS} rather
-   * than LRU-tracked — a full clear is cheap and the refill is one frame.
-   */
-  private scrollbackRowCache = new Map<number, GhosttyCell[] | null>();
+  // Two viewports keep adjacent scroll positions warm. The hard ceilings also
+  // cover unusually short, tall or wide grids and apply to each terminal.
+  private static readonly SCROLLBACK_CACHE_MAX_ROWS = 256;
+  private static readonly SCROLLBACK_CACHE_MAX_CELLS = 32_768;
+  private readonly scrollbackRowCache = new Map<number, GhosttyCell[]>();
   private historyWraps?: WeakMap<GhosttyCell[], RowWrap>;
+  private cachedHistoryColors?: HistoryColors;
 
-  private static readonly SCROLLBACK_CACHE_MAX_ROWS = 2000;
-
-  /** @internal Called on any state-mutating write/reset — see {@link scrollbackRowCache}. */
+  /** @internal Cached offsets and colors are valid only until the next grid or color mutation. */
   invalidateScrollbackCache(): void {
     this.scrollbackRowCache.clear();
     this.historyWraps = undefined;
+    this.cachedHistoryColors = undefined;
   }
 
   /** @internal A suspended display can discard JS copies while the engine keeps history and the last painted frame. */
@@ -976,22 +988,40 @@ export class Terminal {
   }
 
   private readScrollbackRow(offset: number): GhosttyCell[] | null {
-    const cached = this.scrollbackRowCache.get(offset);
-    if (cached !== undefined) return cached;
-    const row = this.readScrollbackRowUncached(offset);
-    if (this.scrollbackRowCache.size >= Terminal.SCROLLBACK_CACHE_MAX_ROWS) {
-      this.scrollbackRowCache.clear();
+    this.assertAlive();
+    const cache = this.scrollbackRowCache;
+    const cached = cache.get(offset);
+    if (cached !== undefined) {
+      // Touch the row so one miss doesn't evict the rest of a scrolling viewport.
+      cache.delete(offset);
+      cache.set(offset, cached);
+      return cached;
     }
-    this.scrollbackRowCache.set(offset, row);
+    if (!Number.isInteger(offset) || offset < 0 || offset > 0xffffffff) return null;
+    const ex = this.ghostty.exports;
+    this.historyFields ??= historyCellFields(ex);
+    const colors = this.cachedHistoryColors ??=
+      historyColors(ex, this.handle, this.getMode(GHOSTTY_MODE_REVERSE_COLORS), this.work);
+    const row = historyRow(ex, this.handle, offset, this._cols, colors, this.historyFields, this.work);
+    const limit = Math.min(
+      this._rows * 2,
+      Terminal.SCROLLBACK_CACHE_MAX_ROWS,
+      Math.floor(Terminal.SCROLLBACK_CACHE_MAX_CELLS / this._cols),
+    );
+    if (row && limit > 0) {
+      if (cache.size === limit) cache.delete(cache.keys().next().value!);
+      cache.set(offset, row);
+    }
     return row;
   }
 
-  private readScrollbackRowUncached(offset: number): GhosttyCell[] | null {
-    this.assertAlive();
-    if (!this._renderState) this.updateRenderState();
-    const ex = this.ghostty.exports;
-    this.historyFields ??= cellFields(ex);
-    return historyRow(ex, this.handle, offset, this._cols, this.renderState.colors, this.historyFields, this.work);
+  private readScrollbackWrap(offset: number, cells: GhosttyCell[]): RowWrap {
+    const cache = this.historyWraps ??= new WeakMap();
+    const cached = cache.get(cells);
+    if (cached) return cached;
+    const wrap = historyRowWrap(this.ghostty.exports, this.handle, offset, this.work);
+    cache.set(cells, wrap);
+    return wrap;
   }
 
   // ─── Internal helpers ──────────────────────────────────────────────────

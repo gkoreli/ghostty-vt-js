@@ -517,6 +517,7 @@ export class HeadlessTerminal {
   setTheme(theme: ITheme): void {
     const before = this.theme && themeScheme(this.theme);
     this.call((vt) => {
+      vt.invalidateScrollbackCache();
       applyTheme(this.ghostty.exports, vt.handle, theme);
       this.theme = theme;
       const scheme = themeScheme(theme);

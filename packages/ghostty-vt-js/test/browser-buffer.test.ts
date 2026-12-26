@@ -61,3 +61,68 @@ test("scrollback uses its own graphemes and column widths", async () => {
     terminal.dispose();
   }
 });
+
+
+test("evicting a cached history row preserves a held line and rereads its wrap, style and graphemes", async () => {
+  const terminal = await headlessTerminal({ cols: 10, rows: 2, scrollback: 100 });
+  try {
+    const cluster = "e" + "\u0301".repeat(10);
+    const output = `\x1b[1;3;38;2;10;20;30m漢${cluster}abcdefgXYZ\x1b[0m\r\n`;
+    await new Promise<void>(done => terminal.write(output + "tail\r\n".repeat(12), done));
+    const buffer = terminal.buffer.active;
+    const held = buffer.getLine(0)!;
+    const packed = terminal.getScrollbackLine(0);
+    expect(buffer.getLine(0)?.translateToString()).toBe(held.translateToString());
+    for (let y = 1; y <= 8; y++) expect(buffer.getLine(y)).toBeDefined();
+    expect(terminal.getScrollbackLine(0)).not.toBe(packed);
+    for (const line of [held, buffer.getLine(0)!]) {
+      expect(line.translateToString()).toBe(`漢${cluster}abcdefg`);
+      expect(line.isWrapped).toBe(true);
+      expect(line.isWrapContinuation).toBe(false);
+      expect(line.getCell(0)?.getWidth()).toBe(2);
+      expect(line.getCell(1)?.getWidth()).toBe(0);
+      expect(line.getCell(2)?.getFgColor()).toBe(0x0a141e);
+      expect(line.getCell(2)?.isBold()).toBe(1);
+      expect(line.getCell(2)?.isItalic()).toBe(1);
+    }
+    expect(buffer.getLine(1)?.isWrapContinuation).toBe(true);
+    expect(buffer.getLine(1)?.isWrapped).toBe(false);
+  } finally {
+    terminal.dispose();
+  }
+});
+
+test("cached history resolves current colors before paint and held buffer lines keep their colors", async () => {
+  const terminal = await headlessTerminal({
+    cols: 8, rows: 2, scrollback: 100,
+    theme: { foreground: "#223344", background: "#334455", red: "#aa1010" },
+  });
+  const write = (data: string) => new Promise<void>(done => terminal.write(data, done));
+  try {
+    const vt = terminal.wasmTerm!;
+    await write("\x1b[31mR\x1b[0mD\r\nnext\r\nlast");
+    const buffer = terminal.buffer.active;
+    const old = buffer.getLine(0)!;
+    expect(old.getCell(0)?.getFgColor()).toBe(0xaa1010);
+    expect(old.getCell(1)?.getFgColor()).toBe(0x223344);
+    terminal["core"]!.setTheme({ foreground: "#556677", background: "#667788", red: "#bb2020" });
+    const themed = buffer.getLine(0)!;
+    expect(themed.getCell(0)?.getFgColor()).toBe(0xbb2020);
+    expect(themed.getCell(1)?.getFgColor()).toBe(0x556677);
+
+    await write("\x1b]4;1;rgb:10/20/30\x07\x1b]10;rgb:40/50/60\x07");
+    const overridden = buffer.getLine(0)!;
+    expect(overridden.getCell(0)?.getFgColor()).toBe(0x102030);
+    expect(overridden.getCell(1)?.getFgColor()).toBe(0x405060);
+    expect(vt.getColors().foreground).toEqual({ r: 0x22, g: 0x33, b: 0x44 });
+    expect(old.getCell(0)?.getFgColor()).toBe(0xaa1010);
+    expect(themed.getCell(1)?.getFgColor()).toBe(0x556677);
+    await write("\x1b[?5h");
+    const reversed = buffer.getLine(0)!;
+    expect(reversed.getCell(0)?.getFgColor()).toBe(0x102030);
+    expect(reversed.getCell(1)?.getFgColor()).toBe(0x667788);
+    expect(reversed.getCell(1)?.getBgColor()).toBe(0x405060);
+  } finally {
+    terminal.dispose();
+  }
+});

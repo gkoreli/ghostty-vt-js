@@ -1,5 +1,8 @@
 import { beforeAll, expect, test } from "bun:test";
-import { loadEngine, type Engine, type HeadlessTerminal } from "../src/headless/index.ts";
+import { loadEngine, type Engine } from "../src/headless/index.ts";
+import { HeadlessTerminal } from "../src/headless/terminal.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
+import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
 import type { TerminalServerFrame } from "../src/protocol/index.ts";
 
@@ -218,4 +221,56 @@ test("an exit inside a listener prevents queued shell marks from reopening the c
       expect(history.running).toBeUndefined();
     } finally { t.dispose(); }
   }
+});
+
+test("inspecting and evicting cached history leaves the next reflow, write, cursor and replies unchanged", async () => {
+  const { exports: ex } = await instantiateEmulator();
+  let failHistoryRead = false;
+  const ghostty = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_grid_ref_cell(...args) {
+      if (failHistoryRead) throw new Error("history reader failed");
+      return ex.ghostty_grid_ref_cell(...args);
+    },
+  } });
+  const seed = Array.from({ length: 1_024 }, (_, y) => `row ${y}\r\n`).join("");
+  const burst = Array.from({ length: 4_096 }, (_, y) => `later ${y}\r\n`).join("");
+  function run(reader: "absent" | "present" | "released" | "failed") {
+    const t = new HeadlessTerminal(ghostty, { columns: 120, rows: 32, scrollback: 1_000 });
+    const replies: string[] = [];
+    try {
+      t.onReply(bytes => replies.push(decoder.decode(bytes)));
+      t.write(seed + "\x1b[?2048h");
+      if (reader !== "absent") {
+        const first = t.vt.getScrollbackLine(0);
+        for (let y = 1; y < 96; y++) expect(t.vt.getScrollbackBufferRow(y)).toBeDefined();
+        expect(t.vt.getScrollbackLine(0)).not.toBe(first);
+        expect(t.vt["_renderState"]).toBeUndefined();
+      }
+      t.resize(120, 24);
+      t.write(burst);
+      if (reader !== "absent") {
+        const row = t.vt.getScrollbackBufferRow(0)!;
+        const text = row.cells.map(cell => String.fromCodePoint(cell.codepoint || 32)).join("").trimEnd();
+        expect(text).toStartWith("later ");
+      }
+      if (reader === "released") t.vt.releaseCachedRows();
+      if (reader === "failed") {
+        failHistoryRead = true;
+        try {
+          expect(() => t.vt.getScrollbackBufferRow(1)).toThrow("history reader failed");
+        } finally {
+          failHistoryRead = false;
+        }
+        expect(t.vt.getScrollbackBufferRow(1)).toBeDefined();
+      }
+      t.resize(60, 24);
+      t.write(query + "!" + query);
+      return [t.vt.outputCursor(), t.screen({ scrollback: 32 }), t.format({ scrollback: 32 }), replies];
+    } finally {
+      t.dispose();
+    }
+  }
+  const control = run("absent");
+  for (const reader of ["present", "released", "failed"] as const) expect(run(reader)).toEqual(control);
 });
