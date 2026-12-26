@@ -12,7 +12,7 @@
  * field's C names, checked by the compiler against the release's own manifest, so a misspelt field is a type error.
  */
 
-import { LAYOUTS, SIZES } from "./abi.ts";
+import { FIELD_OFFSETS, SIZES } from "./abi.ts";
 
 // =============================================================================
 // Primitive reads
@@ -88,14 +88,15 @@ export function readRgb(memory: WebAssembly.Memory, ptr: number): RgbBytes {
 }
 
 /** A struct or union the module's manifest describes. */
-export type StructName = keyof typeof LAYOUTS;
+export type StructName = keyof typeof FIELD_OFFSETS;
 
 /** A field of one of them, by its C name. */
-export type FieldName<S extends StructName> = keyof (typeof LAYOUTS)[S]["fields"] & string;
+export type FieldName<S extends StructName> = keyof (typeof FIELD_OFFSETS)[S] & string;
 
 /** A field's byte offset inside its struct (`offsetof` in C). */
 export function offsetOf<S extends StructName>(struct: S, field: FieldName<S>): number {
-  return (LAYOUTS[struct].fields as Record<string, { offset: number }>)[field]!.offset;
+  const fields: Readonly<Record<string, number>> = FIELD_OFFSETS[struct];
+  return fields[field]!;
 }
 
 /** A type's byte size (`sizeof` in C): any struct, union, enum, alias, packed struct or handle the manifest describes. */

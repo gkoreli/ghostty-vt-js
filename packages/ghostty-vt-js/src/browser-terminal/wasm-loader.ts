@@ -35,7 +35,7 @@ export type { WasmEmulatorInstance } from "../wasm/compile.ts";
  * server can point its static route at:
  *   `node_modules/@gkoreli/ghostty-vt-js/wasm/ghostty-vt.wasm`
  */
-const browser = new ModuleCache();
+let browser: ModuleCache | undefined;
 let wasmUrlOverride: string | URL | null = null;
 const DEFAULT_WASM_URL = "/ghostty-vt.wasm";
 
@@ -60,7 +60,7 @@ export function setGhosttyWasmUrl(url: string | URL | null): void {
  */
 export async function loadGhosttyWasm(): Promise<WasmEmulatorInstance> {
   const url = String(wasmUrlOverride ?? DEFAULT_WASM_URL);
-  return browser.instantiate(url, () => fetchAndCompile(url));
+  return (browser ??= new ModuleCache()).instantiate(url, () => fetchAndCompile(url));
 }
 
 async function fetchAndCompile(url: string): Promise<WebAssembly.Module> {

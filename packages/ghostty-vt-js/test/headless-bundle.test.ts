@@ -51,10 +51,20 @@ test("a bundle of the headless terminal has nothing of the browser's and builds 
   expect(inputs).toContain("headless/terminal.ts");
   expect(inputs.filter((path) => !/^(?:domain|wasm|engine|headless|bundle-entry)\b/.test(path))).toEqual([]);
   expect(code).not.toMatch(/\bdocument\b|\bwindow\b|requestAnimationFrame|getContext/);
+  expect(code).not.toContain('GhosttyColorRgb:{kind:"struct"');
 });
 
 test("a program that takes one value from it does not carry the terminal", async () => {
   const { inputs } = await bundle(`import { cellsOf } from "./headless/index.ts"; console.log(cellsOf);`);
+  expect(inputs.filter((path) => /^(?:wasm|engine|headless)\b/.test(path))).toEqual([]);
+});
+
+test.each([
+  ["browser-terminal", "setGhosttyWasmUrl"],
+  ["canvas", "setGhosttyWasmUrl"],
+  ["browser-terminal", "EventEmitter"],
+])("%s's %s imports without the engine or WASM loader", async (entry, value) => {
+  const { inputs } = await bundle(`import { ${value} } from "./${entry}/index.ts"; console.log(${value});`);
   expect(inputs.filter((path) => /^(?:wasm|engine|headless)\b/.test(path))).toEqual([]);
 });
 
