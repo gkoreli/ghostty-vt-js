@@ -9,12 +9,25 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
-## [Unreleased]
+## [1.16.0] - 2026-12-26
+
+[Wait for a program](../../docs/getting-started.md#wait-for-a-program) and retain a bounded tail of
+rendered command output, even when the next command clears the screen. This release also fixes mouse
+gestures across panes and isolates observers and viewers. It uses the same signed libghostty-vt 1.1.0
+module as 1.15.0.
+
+### Upgrading from 1.15.0
+
+- Add `program-status` and `notification` to exhaustive TypeScript switches over `TerminalEvent`.
+  Existing listeners can receive both events. The application controls whether to show notifications.
+- Command output capture stays off by default. Direct reads of `output.reason` still work. Its type now
+  includes other reasons and `undefined` for text. Check `output.kind` before reading `text` or `complete`.
+- Treat shared screen lines and terminal events as immutable. Copy values before editing them.
 
 ### Added
 
 - Headless `TerminalEvent` includes `program-status` (OSC 7501) and `notification` (OSC 9 and 777).
-  Update exhaustive switches. Browser terminals expose `onProgramStatus` and `onNotification`.
+  Browser terminals expose `onProgramStatus` and `onNotification`.
 - `trackCommands` accepts `maxOutputLength` to retain rendered OSC 133 output at command end.
   Capture defaults to off. Check `output.kind` and `complete` before relying on the text.
 - Session hosts accept `onClientError(client, error)` to report a synchronous transport failure after delivery.

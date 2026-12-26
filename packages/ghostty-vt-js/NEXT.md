@@ -10,7 +10,8 @@ and [Chromium run](https://github.com/gkoreli/ghostty-vt-js/actions/runs/5193991
 [libterminal #41](https://github.com/openclaw/libterminal/issues/41#issuecomment-8091423300).
 Those results cover 1.15.0 only.
 
-**Implemented since that release.** [ADR-043](../../docs/adr/043-observing-programs-and-commands.md)
+**[1.16.0](CHANGELOG.md#1160---2026-12-26).** [ADR-031.2](../../docs/adr/031.2-mouse-gestures.md) covers
+mouse gestures across panes. [ADR-043](../../docs/adr/043-observing-programs-and-commands.md)
 covers program reports, command evidence and waits. [ADR-044](../../docs/adr/044-observation-independence.md)
 covers reference ownership, independent readers, query replies, process exit and search reconciliation.
 See the [capability map](../../docs/capabilities.md) and [tenets](../../docs/architecture.md#observation-independence).
@@ -19,9 +20,8 @@ Use the [changelog](CHANGELOG.md) to check what a package version contains.
 ### Check before release
 
 1. Verify [CI](../../.github/workflows/ci.yml) on the exact candidate. Run `mise run check` and
-   `bun run pack:dry-run` from the repository root. The initial local run could not bind a port for
-   the WebSocket and module-loading tests or launch Chromium. Require results from an environment
-   that supports both. Run `bun scripts/check-scrollback.mjs` (includes Canvas and WebGL2 search),
+   `bun run pack:dry-run` from the repository root. Use an environment with loopback sockets and
+   Chromium for `bun scripts/check-scrollback.mjs` (includes Canvas and WebGL2 search),
    `bun scripts/check-sessions.mjs` and `bun scripts/check-appearance.mjs`. Confirm the new API
    examples against a packed install before recommending them to consumers.
 2. Keep [the differential matrix](test/observation-contract.test.ts) and

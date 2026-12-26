@@ -14,6 +14,19 @@ const mark = (s: string) => "\x1b]133;" + s + "\x07";
 const run = (output: string) => mark("A") + "$ " + mark("B") + "test\r\n" + mark("C") + output + mark("D;1");
 const captured = (text: string, complete = true) => ({ kind: "text", text, complete } as const);
 
+test("1.15 callers can read output.reason directly with and without capture", () => {
+  for (const capture of [false, true]) {
+    const t = engine.createTerminal();
+    try {
+      const history = t.trackCommands(capture ? options : { sessionId: "ci", epoch: "one", capacity: 3 });
+      t.write(run("result"));
+      const output = history.last()!.output;
+      expect(output.reason).toBe(capture ? undefined : "not-captured");
+      expect("reason" in output).toBe(!capture);
+    } finally { t.dispose(); }
+  }
+});
+
 for (const [shell, stream] of Object.entries(traces)) {
   test(`interactive ${shell} reports the same results in bulk and byte by byte`, async () => {
     const bytes = new TextEncoder().encode(stream);

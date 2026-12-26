@@ -1,8 +1,11 @@
 import type { ScreenCell, ScreenRange } from './screen-range.ts';
 
-/** Rendered evidence at command end. It is not a transcript of PTY bytes. */
+/**
+ * Rendered evidence at command end. The text variant omits reason, so callers that read
+ * output.reason before capture existed can still check it directly. Narrow by kind for text.
+ */
 export type CommandOutput =
-  | { readonly kind: 'text'; readonly text: string; readonly complete: boolean }
+  | { readonly kind: 'text'; readonly text: string; readonly complete: boolean; readonly reason?: never }
   | { readonly kind: 'unavailable'; readonly reason: 'not-captured' | 'redrawn' | 'interrupted' | 'capture-failed' };
 
 /** Keep the tail, without leaving half a surrogate pair or exceeding the requested limit. */

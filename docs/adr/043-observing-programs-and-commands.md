@@ -1,6 +1,6 @@
 # ADR-043 Observing programs and commands
 
-**Implemented, unreleased.** This implements the first two proposals in
+**Implemented in [1.16.0](../../packages/ghostty-vt-js/CHANGELOG.md#1160---2026-12-26).** This implements the first two proposals in
 [ADR-038.1](038.1-what-people-build-around-it.md) and keeps the identity and retention rules of
 [ADR-037](037-terminal-documents-and-xterm-migration.md).
 

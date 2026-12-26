@@ -1,6 +1,6 @@
 # ADR-044 · Observing a terminal must never change its behavior
 
-**Implemented in the SDK, unreleased.** Extends [ADR-037](037-terminal-documents-and-xterm-migration.md#tenets)
+**Implemented in [1.16.0](../../packages/ghostty-vt-js/CHANGELOG.md#1160---2026-12-26).** Extends [ADR-037](037-terminal-documents-and-xterm-migration.md#tenets)
 and [ADR-043](043-observing-programs-and-commands.md). The [platform tenets](../architecture.md#observation-independence)
 apply to every reader, including a renderer, an agent, a search, a recorder and a session viewer.
 
