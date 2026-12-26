@@ -33,6 +33,7 @@ export function observeModules(trace) {
       ghostty_render_state_update: "captures",
       ghostty_render_state_row_cells_select: "selections",
       ghostty_render_state_row_cells_get: "cellReads",
+      ghostty_render_state_row_cells_get_multi: "cellReads",
     })) {
       const fn = raw[name];
       const call = (...inputs) => {

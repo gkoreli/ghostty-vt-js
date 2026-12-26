@@ -96,13 +96,19 @@ export class RowCells {
   }
 }
 
-/** Scratch the reader keeps for its whole life: the cells view, the row-cells handle slot and the per-cell values. */
+// Read the cells view and bind the handle before selecting a cell. The
+// per-cell colors can then reuse those eight bytes. Similarly, consume the
+// style count before the grapheme reader writes its header. The two tables
+// live for the reader's lifetime and contain offsets, never borrowed views.
 const VIEW = 0;
-const CELLS_SLOT = 8;
-const FOREGROUND = 12;
-const BACKGROUND = 16;
-const STYLE = 20;
-const GRAPHEMES = STYLE + GhosttyStyleLayout.size;
+const CELLS_SLOT = VIEW;
+const FOREGROUND = VIEW;
+const BACKGROUND = FOREGROUND + 4;
+const STYLE = BACKGROUND + 4;
+const KEYS = STYLE + GhosttyStyleLayout.size;
+const VALUES = KEYS + 3 * 4;
+const GRAPHEMES = VALUES + 3 * 4;
+const WRITTEN = GRAPHEMES;
 
 /** Reads the row a render-state row iterator is on into a {@link RowCells}. */
 export class RowCellsReader {
@@ -135,6 +141,15 @@ export class RowCellsReader {
     this.scratch = allocZeroedBytes(exports, this.scratchSize);
     this.graphemes = new GraphemeBuffer(exports, this.scratch + GRAPHEMES);
     try {
+      const table = new DataView(exports.memory.buffer, this.scratch, this.scratchSize);
+      for (const [i, [key, at]] of [
+        [RowCellsData.STYLE, STYLE],
+        [RowCellsData.FG_COLOR, FOREGROUND],
+        [RowCellsData.BG_COLOR, BACKGROUND],
+      ].entries()) {
+        table.setUint32(KEYS + i * 4, key, true);
+        table.setUint32(VALUES + i * 4, this.scratch + at, true);
+      }
       this.rowCells = createHandle(exports, "ghostty_render_state_row_cells_new", slot => exports.ghostty_render_state_row_cells_new(0, slot));
     } catch (error) {
       freeBytes(exports, this.scratch, this.scratchSize);
@@ -262,25 +277,34 @@ export class RowCellsReader {
   /** The selected cell's resolved colors (`FG_COLOR`, `BG_COLOR`: `GHOSTTY_NO_VALUE` for none) and, if styled, flags. */
   private readColors(x: number, styled: boolean, into: RowCells): void {
     const ex = this.exports;
-    const foreground = styled
-      ? ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.FG_COLOR, this.scratch + FOREGROUND)
-      : GhosttyResult.NO_VALUE;
-    const background = ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.BG_COLOR, this.scratch + BACKGROUND);
+    let written = 0;
     let flags = 0;
     if (styled) {
-      // GhosttyStyle is a frozen 16-byte struct with no size field: zeroing it is all it needs.
+      const result = ex.ghostty_render_state_row_cells_get_multi(
+        this.rowCells, 3, this.scratch + KEYS, this.scratch + VALUES, this.scratch + WRITTEN,
+      );
       this.refreshViews();
-      this.bytes.fill(0, this.scratch + STYLE, this.scratch + STYLE + GhosttyStyleLayout.size);
-      if (ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.STYLE, this.scratch + STYLE) === GhosttyResult.SUCCESS) {
-        this.refreshViews();
-        flags = readStyleFlagsFromView(this.data, this.scratch + STYLE);
+      written = this.data.getUint32(this.scratch + WRITTEN, true);
+      if (result !== GhosttyResult.NO_VALUE || (written !== 1 && written !== 2)) {
+        check("ghostty_render_state_row_cells_get_multi", result);
+        if (written !== 3) throw new Error("Incomplete cell style");
       }
+      flags = readStyleFlagsFromView(this.data, this.scratch + STYLE);
     }
-    this.refreshViews();
-    into.foregrounds[x] = foreground === GhosttyResult.SUCCESS ? packRgb(this.bytes, this.scratch + FOREGROUND) : 0;
-    into.backgrounds[x] = background === GhosttyResult.SUCCESS ? packRgb(this.bytes, this.scratch + BACKGROUND) : 0;
-    into.ownColors[x] = (foreground === GhosttyResult.SUCCESS ? OWN_FOREGROUND : 0) | (background === GhosttyResult.SUCCESS ? OWN_BACKGROUND : 0);
-    into.styles[x] = background === GhosttyResult.SUCCESS ? flags | CellFlags.EXPLICIT_BACKGROUND : flags;
+    // get_multi stops at the first absent field. If foreground was absent,
+    // background is still unknown. An erased palette cell needs only this read.
+    const foreground = written >= 2;
+    let background = written === 3;
+    if (!foreground) {
+      const result = ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.BG_COLOR, this.scratch + BACKGROUND);
+      if (result !== GhosttyResult.NO_VALUE) check("ghostty_render_state_row_cells_get(BG_COLOR)", result);
+      background = result === GhosttyResult.SUCCESS;
+      this.refreshViews();
+    }
+    into.foregrounds[x] = foreground ? packRgb(this.bytes, this.scratch + FOREGROUND) : 0;
+    into.backgrounds[x] = background ? packRgb(this.bytes, this.scratch + BACKGROUND) : 0;
+    into.ownColors[x] = (foreground ? OWN_FOREGROUND : 0) | (background ? OWN_BACKGROUND : 0);
+    into.styles[x] = background ? flags | CellFlags.EXPLICIT_BACKGROUND : flags;
   }
 
   private refreshViews(): void {

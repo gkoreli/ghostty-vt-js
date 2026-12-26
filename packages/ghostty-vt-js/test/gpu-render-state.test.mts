@@ -272,6 +272,7 @@ test('typed frame reads rebind WASM views after linear-memory growth mid-row', a
   const instance = await instantiateModule(module);
   let growths = 0;
   const originalCellRead = instance.exports.ghostty_render_state_row_cells_get;
+  const originalBatch = instance.exports.ghostty_render_state_row_cells_get_multi;
   const originalSelect = instance.exports.ghostty_render_state_row_cells_select;
   const exports = {
     ...instance.exports,
@@ -279,6 +280,12 @@ test('typed frame reads rebind WASM views after linear-memory growth mid-row', a
     // still decoded from the row's raw view. A select alone (a cell whose style the row already read) grows it too.
     ghostty_render_state_row_cells_get(...args: Parameters<typeof originalCellRead>) {
       const result = originalCellRead(...args);
+      instance.exports.memory.grow(1);
+      growths++;
+      return result;
+    },
+    ghostty_render_state_row_cells_get_multi(...args: Parameters<typeof originalBatch>) {
+      const result = originalBatch(...args);
       instance.exports.memory.grow(1);
       growths++;
       return result;
@@ -295,15 +302,17 @@ test('typed frame reads rebind WASM views after linear-memory growth mid-row', a
   const state = new RenderState({ exports });
   const frame = new GpuFrame();
 
-  terminal.write('\x1b[31mBB\x1b[0mC');
+  terminal.write('\x1b[31mBB\x1b[0mC\x1b[44mD');
   state.updateInto(terminal.handle, frame);
 
-  assert.ok(growths >= 3, 'test forced linear-memory growth during per-cell reads');
+  assert.ok(growths >= 5, 'the selections, style batches and fallback color read all grew memory');
   assert.equal(frame.codepoints[0], 'B'.codePointAt(0));
   assert.equal(frame.codepoints[1], 'B'.codePointAt(0));
   assert.notEqual(frame.foregrounds[0], frame.defaultForeground, 'the styled cell read across the growth has its color');
   assert.equal(frame.foregrounds[1], frame.foregrounds[0], 'the second cell of the style has the same color');
   assert.equal(frame.codepoints[2], 'C'.codePointAt(0), 'the cell after the growth is read through new views');
+  assert.equal(frame.foregrounds[3], frame.defaultForeground);
+  assert.notEqual(frame.backgrounds[3], frame.defaultBackground);
 
   state.dispose();
   terminal.dispose();
@@ -353,6 +362,55 @@ test('the GPU frame and the Canvas rows read every cell at its column (wide, gra
   assert.notEqual(canvasRow[12].bg, null);
 
   terminal.dispose();
+});
+
+test('one style batch resolves a foreground and optional background without leaking absent colors', async () => {
+  const { exports: ex } = await makeGhostty();
+  let batches = 0, singles = 0;
+  const term = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_render_state_row_cells_get_multi(...args) {
+      batches++;
+      return ex.ghostty_render_state_row_cells_get_multi(...args);
+    },
+    ghostty_render_state_row_cells_get(...args) {
+      singles++;
+      return ex.ghostty_render_state_row_cells_get(...args);
+    },
+  } }).createTerminal({ cols: 12, rows: 1 });
+  try {
+    term.write('\x1b[1;38;2;1;2;3;48;2;4;5;6mAA\x1b[49mBB\x1b[39mCC\x1b[48;2;7;8;9mDD');
+    term.beginFrame();
+    const row = term.renderState.getRow(0)!;
+    assert.equal(batches, 4);
+    assert.equal(singles, 2, 'a missing foreground stops the batch before background');
+    assert.deepEqual(row.slice(0,8).map(cell => [cell.fg?.r,cell.bg?.r]), [
+      [1,4], [1,4], [1,undefined], [1,undefined],
+      [undefined,undefined], [undefined,undefined], [undefined,7], [undefined,7],
+    ]);
+    assert.ok(row.slice(0,8).every(cell => cell.flags & CellFlags.BOLD));
+    term.endFrame();
+  } finally { term.dispose(); }
+});
+
+test('incomplete style metadata never reuses a previous color and the next frame can retry', async () => {
+  const { exports: ex } = await makeGhostty();
+  let fail = true;
+  const term = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_render_state_row_cells_get_multi(handle, count, keys, values, written) {
+      return ex.ghostty_render_state_row_cells_get_multi(handle, fail ? 1 : count, keys, values, written);
+    },
+  } }).createTerminal({ cols: 4, rows: 1 });
+  const frame = new GpuFrame();
+  try {
+    term.write('\x1b[38;2;1;2;3mA');
+    assert.throws(() => term.renderState.updateInto(term.handle, frame), /Incomplete cell style/);
+    fail = false;
+    term.renderState.updateInto(term.handle, frame);
+    assert.equal(frame.foregrounds[0], 0xff030201);
+    assert.equal(frame.backgrounds[0], frame.defaultBackground);
+  } finally { term.dispose(); }
 });
 
 test('erased areas read true color from packed cells and resolve a palette fill once per row', async () => {
