@@ -115,6 +115,8 @@ export class RenderState {
   /** @internal */
   readonly handle: number;
   private _disposed = false;
+  /** A release since the last frame, followed by a new hold if the completed screen is captured. */
+  private pending?: "released" | "captured";
 
   /** Dirty kind from the last `update()`. */
   dirty: RenderStateDirty = RenderStateDirty.FULL;
@@ -443,8 +445,9 @@ export class RenderState {
     return result;
   }
 
-  /** @internal Drop decoded copies. Buffer readers can still decode the same snapshot until the next update. */
+  /** @internal Drop decoded copies and any pending frame when updating or suspending the display. */
   releaseCachedRows(): void {
+    this.pending = undefined;
     this.iteratorY = this.decodedY = -1;
     this.rowCache.length = 0;
     this.wrapCache.length = 0;
@@ -570,7 +573,31 @@ export class RenderState {
     // Buffer is reused next frame; do NOT free it here.
   }
 
+  /** @internal Called during parsing. Ghostty's rendering guide permits exactly this snapshot
+   * at the start of a hold. Leave decoding, drawing and dirty acknowledgement to the renderer. */
+  onRenderHold(terminalHandle: number, held: boolean): void {
+    if (!held) {
+      // A live frame can still take the latest state. Dirty rows accumulate until clearDirty().
+      this.pending = "released";
+    } else if (this.pending === "released") {
+      // The next byte can erase the completed screen. Keep just the latest one.
+      this.capture(terminalHandle);
+      this.pending = "captured";
+    }
+  }
+
+  /** @internal A completed frame is ready even though the next update is still open. */
+  get hasHeldFrame(): boolean { return this.pending === "captured"; }
+
   private snapshot(terminalHandle: number): void {
+    if (this.hasHeldFrame) {
+      this.releaseCachedRows();
+      return;
+    }
+    this.capture(terminalHandle);
+  }
+
+  private capture(terminalHandle: number): void {
     this.assertAlive();
     this.releaseCachedRows();
     checkResult(

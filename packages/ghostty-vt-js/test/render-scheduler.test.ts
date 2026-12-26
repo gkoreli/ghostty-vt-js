@@ -31,7 +31,7 @@ async function scene(run: (t: Terminal, tick: (ms: number) => void, requests: ()
   }
 }
 
-function write(t: Terminal, data: string) {
+function write(t: Terminal, data: string | Uint8Array) {
   return new Promise<void>(done => t.write(data, done));
 }
 
@@ -69,7 +69,7 @@ test('mode 2026 holds the snapshot, releases on write and gives each hold a fres
     await write(t, release + hold + 'b');
     tick(150);
     tick(299);
-    expect(trace).toEqual(['parsed', 'parsed']);
+    expect(trace).toEqual(['parsed', 'parsed', 'a']);
     tick(300);
     expect(trace.at(-1)).toBe('ab');
     const before = requests();
@@ -77,10 +77,80 @@ test('mode 2026 holds the snapshot, releases on write and gives each hold a fres
     expect(requests()).toBe(before);
     await write(t, release + hold + 'c');
     tick(350);
-    expect(trace.at(-1)).toBe('parsed');
+    expect(trace.at(-1)).toBe('ab');
     await write(t, 'd' + release);
     tick(366);
     expect(trace.at(-1)).toBe('abcd');
+  }));
+
+test('continuous synchronized redraws present each completed update and keep the next one hidden', () =>
+  scene(async (t, tick) => {
+    const hold = '\x1b[?2026h', release = '\x1b[?2026l';
+    const drawn: string[] = [], replies: string[] = [];
+    t.onRender(() => drawn.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    t.onData(data => replies.push(data));
+    await write(t, hold + 'pending');
+    tick(0);
+    const expected: string[] = [];
+    for (let i = 1; i <= 20; i++) {
+      const label = 'frame' + String(i).padStart(2, '0');
+      const chunk = '\r' + label + release + hold + '\rpending\x1b[6n';
+      await write(t, i % 2 ? chunk : new TextEncoder().encode(chunk));
+      expect(replies.at(-1)).toBe('\x1b[1;8R');
+      expect(replies.length).toBe(i);
+      expect(drawn).toEqual(expected);
+      tick(16 * i);
+      expected.push(label);
+      expect(drawn).toEqual(expected);
+    }
+    await write(t, release);
+    tick(336);
+    expect(drawn).toEqual([...expected, 'pending']);
+  }));
+
+test('split mode sequences and bursts keep only the latest complete screen, including earlier dirty rows', () =>
+  scene(async (t, tick) => {
+    const drawn: string[][] = [];
+    t.onRender(() => drawn.push([0, 1].map(y => t.buffer.active.getLine(y)!.translateToString(true))));
+    await write(t, '\x1b[?2026hfirst\x1b[?20');
+    tick(0);
+    await write(t, '26l\x1b[?25;2026h\r\nsecond\x1b[?2026l');
+    await write(t, '\x1b[?2026h\x1b[2J');
+    tick(16);
+    tick(32);
+    expect(drawn).toEqual([['first', 'second']]);
+    await write(t, '\x1b[?2026l');
+    tick(48);
+    expect(drawn.at(-1)).toEqual(['', '']);
+  }));
+
+test('a later release, resize, reset or suspended display supersedes an unpainted capture', () =>
+  scene(async (t, tick) => {
+    const hold = '\x1b[?2026h', release = '\x1b[?2026l';
+    const capture = () => write(t, hold + '\rold' + release + hold + '\rnew');
+    const line = () => t.buffer.active.getLine(0)!.translateToString(true);
+    await capture();
+    await write(t, release);
+    tick(0);
+    expect(line()).toBe('new');
+    await capture();
+    t.applyGeometry({ cols: 81, rows: 24 });
+    tick(16);
+    expect(line()).toBe('new');
+    await capture();
+    t.reset();
+    tick(32);
+    expect(line()).toBe('');
+    await capture();
+    const renderer = t.renderer;
+    t.renderer = undefined;
+    t.wasmTerm!.releaseCachedRows();
+    tick(48);
+    await write(t, release + '\rlatest');
+    t.renderer = renderer;
+    t['requestRender']();
+    tick(64);
+    expect(line()).toBe('latest');
   }));
 
 test('render invalidations during paint survive, skipped paints emit no damage, disposal cancels request zero', async () => {

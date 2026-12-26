@@ -1051,8 +1051,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
         this.clearSearch();
         this.synchronizedOutputHoldStartMs = undefined;
       },
-      // A release and a new hold can occur within one write. Give the new hold its own deadline.
-      renderHold: () => { this.synchronizedOutputHoldStartMs = undefined; },
+      renderHold: held => {
+        this.synchronizedOutputHoldStartMs = undefined;
+        if (!this.renderer) return;
+        const vt = this.wasmTerm!;
+        vt.renderState.onRenderHold(vt.handle, held);
+      },
     });
     core.onReply((bytes) => {
       if (!options.deferQueries) this.emitPty(ptyString(bytes), 'reply');
@@ -1743,7 +1747,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.wasmTerm!.getMode(VtModes.SYNC_OUTPUT), this.synchronizedOutputHoldStartMs, nowMs,
     );
     this.synchronizedOutputHoldStartMs = hold.holdStartMs;
-    if (hold.action === 'skip') return this.requestRender();
+    if (hold.action === 'skip') {
+      this.requestRender();
+      if (!this.wasmTerm!.renderState.hasHeldFrame) return;
+    }
     this.paint(false);
   };
 

@@ -93,7 +93,7 @@ export interface HeadlessTerminalHooks {
   /** The engine terminal is about to be freed: let go of what points into it. */
   release?(): void;
   /** Synchronized output (mode 2026) began or ended. Runs while the terminal parses. */
-  renderHold?(): void;
+  renderHold?(held: boolean): void;
 }
 
 const FORMATS = {
@@ -546,7 +546,14 @@ export class HeadlessTerminal {
         this.report({ type: "shell-step", step });
         if (ended) this.report({ type: "command", command: ended });
       },
-      onRenderHold: () => this.hooks.renderHold?.(),
+      onRenderHold: (held) => {
+        try {
+          this.hooks.renderHold?.(held);
+        } catch (error) {
+          // A failed render-state capture must not unwind the parser or lose the rest of this write.
+          this.outbox.push(() => { throw error; });
+        }
+      },
       reportSize: () => ({ columns: vt.cols, rows: vt.rows, cellWidth: this.cell.width, cellHeight: this.cell.height }),
       reportColorScheme: () => (this.theme ? themeScheme(this.theme) : null),
       // DA1 says there is a clipboard (52) while a write can be granted, and is the engine's own otherwise.

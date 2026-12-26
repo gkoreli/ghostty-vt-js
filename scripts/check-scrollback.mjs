@@ -169,9 +169,26 @@ try {
     term.scrollToBottom();
     await frames(3);
     const back = sample();
+
+    // A transport can deliver the end of one synchronized update and the beginning
+    // of the next together. Check the text submitted by each backend, not just parse callbacks.
+    const hold = "\x1b[?2026h", release = "\x1b[?2026l";
+    const completed = [];
+    await write("\x1b[?1049h\x1b[2J\x1b[H" + hold + "pending");
+    await frames(2);
+    const listener = term.onRender(() => {
+      completed.push(term.buffer.active.getLine(0).translateToString(true));
+    });
+    for (let i = 0; i < 20; i++) {
+      await write("\rframe" + String(i).padStart(2, "0") + release + hold + "\rpending");
+      await frames(2);
+    }
+    await write(release);
+    await frames(2);
+    listener.dispose();
     term.dispose();
     window.requestAnimationFrame = raf;
-    return { idleLive, scroll, idleHistory, selection, text, output, live, offset, back };
+    return { idleLive, scroll, idleHistory, selection, text, output, live, offset, back, completed };
   }, renderer);
   for (const renderer of ["canvas", "gpu"]) {
     const result = await exercise(renderer);
@@ -187,6 +204,7 @@ try {
     assert.equal(result.text, "test");
     assert.equal(result.offset, 1);
     assert.match(result.live, /^updated/);
+    assert.deepEqual(result.completed, [...Array.from({ length: 20 }, (_, i) => "frame" + String(i).padStart(2, "0")), "pending"]);
   }
 
   // An inactive pane still parses output and answers the PTY without a paint surface.

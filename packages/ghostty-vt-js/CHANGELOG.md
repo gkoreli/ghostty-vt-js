@@ -9,6 +9,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [Unreleased]
+
+### Fixed
+
+- Canvas and WebGL2 now show completed frames when a program ends one synchronized update and starts the
+  next before the browser paints. Continuous redraws could previously freeze the display until output stopped.
+
 ## [1.14.0] - 2026-12-23
 
 ### Changed defaults

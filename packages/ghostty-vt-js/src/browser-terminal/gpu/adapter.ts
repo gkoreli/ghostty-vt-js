@@ -151,6 +151,8 @@ export class GpuRenderer implements ITerminalRenderer {
     this.lastScrollbackLength = scrollbackLength;
 
     if (scrolledRows > 0) {
+      // The held snapshot is of the live screen. A history view needs the requested rows instead.
+      if (renderState.hasHeldFrame) renderState.releaseCachedRows();
       terminal.scrollViewportRow(Math.max(0, scrollbackLength - scrolledRows));
     }
     try {
