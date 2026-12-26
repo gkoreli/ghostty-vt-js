@@ -5,32 +5,18 @@
 // The retained and paced workloads differ only by between-batch scrollback readback.
 // The phase workload schedules writes in timer tasks and reports their actual arrival offsets.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { published } from "./benchmark-packages.mjs";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
-const hash = (bytes, algorithm = "sha256", encoding = "hex") =>
-  createHash(algorithm).update(bytes).digest(encoding);
+const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const scratch = mkdtempSync(join(tmpdir(), "vt-cadence-"));
 const rounds = Number(process.env.CADENCE_ROUNDS ?? 3);
 const trace = process.env.CADENCE_TRACE === "1";
-const print = data => console.log(JSON.stringify(data));
-
-async function published(name, version, integrity) {
-  const basename = name.split("/").at(-1);
-  const url = "https://registry.npmjs.org/" + name + "/-/" + basename + "-" + version + ".tgz";
-  const response = await fetch(url);
-  assert(response.ok, `${url}: ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  assert.equal("sha512-" + hash(bytes, "sha512", "base64"), integrity);
-  const dest = join(scratch, basename);
-  mkdirSync(dest);
-  execFileSync("tar", ["-xzf", "-", "--strip-components=1", "-C", dest], { input: bytes });
-  return dest;
-}
+const print = (data) => console.log(JSON.stringify(data));
 
 async function artifact(id, dir, expectedName, expectedVersion) {
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
@@ -64,7 +50,15 @@ async function measure({ coder, workload, trace }) {
     setGhosttyWasmUrl(wasmUrl);
     await init();
   }
-  const term = new Terminal({ ghostty, cols: 80, rows: 20, cursorBlink: false, scrollback: 100 });
+  const term = new Terminal({
+    ghostty,
+    cols: 80,
+    rows: 20,
+    cursorBlink: false,
+    scrollback: 100,
+    fontFamily: "monospace",
+    fontSize: 14,
+  });
   term.open(document.querySelector("#terminal"));
   const canvas = document.querySelector("canvas");
   const ctx = canvas.getContext("2d");
@@ -72,12 +66,12 @@ async function measure({ coder, workload, trace }) {
   const x = Math.floor(box ? box.gridOriginX + box.gridCssWidth * 0.8 : canvas.width * 0.8);
   const y = Math.floor(box ? box.gridOriginY + box.gridCssHeight * 0.975 : canvas.height * 0.975);
   const requestFrame = window.requestAnimationFrame.bind(window);
-  const raf = () => new Promise(resolve => requestFrame(resolve));
+  const raf = () => new Promise((resolve) => requestFrame(resolve));
   const channel = new MessageChannel();
   let after;
   channel.port1.onmessage = () => after();
   function afterFrame() {
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       after = resolve;
       channel.port2.postMessage(null);
     });
@@ -85,6 +79,7 @@ async function measure({ coder, workload, trace }) {
   const encoder = new TextEncoder();
   const retained = [""];
   const blocks = [];
+  const retainedDepths = [];
   const rows = "status transfer complete for queued terminal output";
   const phases = [0, 4, 8, 12, 14, 15, 16, 17];
   const samples = [];
@@ -95,13 +90,17 @@ async function measure({ coder, workload, trace }) {
     const drain = term.writeBuffer.drain.bind(term.writeBuffer);
     term.writeBuffer.drain = () => {
       record("drainStart");
-      try { drain(); } finally { record("drainEnd"); }
+      try {
+        drain();
+      } finally {
+        record("drainEnd");
+      }
     };
   }
   if (trace) {
-    window.requestAnimationFrame = callback => {
+    window.requestAnimationFrame = (callback) => {
       record("frameRequested");
-      return requestFrame(timestamp => {
+      return requestFrame((timestamp) => {
         record("renderRaf", timestamp);
         callback(timestamp);
       });
@@ -109,25 +108,30 @@ async function measure({ coder, workload, trace }) {
     const draw = term.renderer.render.bind(term.renderer);
     term.renderer.render = (...args) => {
       record("drawStart");
-      try { return draw(...args); } finally { record("drawEnd"); }
+      try {
+        return draw(...args);
+      } finally {
+        record("drawEnd");
+      }
     };
   }
   const write = (input, callback) => term.write(encoder.encode(input), callback);
-  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const marker = (red, label) => `\x1b[48;2;${red};32;48m${label}\x1b[K\x1b[0m`;
   function seen(red) {
     const pixel = ctx.getImageData(x, y, 1, 1).data;
     return pixel[0] === red && pixel[1] === 32 && pixel[2] === 48;
   }
-  async function sample(chunks, red, phase) {
+  async function sample(chunks, red, label, phase) {
     const reference = phase === undefined ? null : await raf();
     if (phase !== undefined) await delay(phase);
     events = trace ? [] : undefined;
-    let reply;
-    const subscription = term.onData(data => {
-      if (/^\x1b\[\d+;\d+R$/.test(data)) {
+    let reply, cursor;
+    const subscription = term.onData((data) => {
+      if (data.startsWith("\x1b[") && /^\d+;\d+R$/.test(data.slice(2))) {
         if (reply !== undefined) throw Error("Duplicate cursor reply");
         reply = performance.now();
+        cursor = data;
         record("reply");
       }
     });
@@ -151,21 +155,28 @@ async function measure({ coder, workload, trace }) {
           afterRafFrame = frame;
         }
       }
-      if (performance.now() - start > 5000)
-        throw Error("Canvas marker timeout");
+      if (performance.now() - start > 5000) throw Error("Canvas marker timeout");
     }
     subscription.dispose();
     if (reply === undefined) throw Error("Missing cursor reply");
+    if (cursor !== `\x1b[20;${label.length + 1}R`) throw Error("Unexpected cursor reply " + JSON.stringify(cursor));
     return {
-      phase, arrivalMs: reference === null ? undefined : elapsed(start, reference),
-      replyMs: elapsed(reply, start), rafPixelMs: elapsed(rafPixel, start),
-      afterRafPixelMs: elapsed(afterRafPixel, start), rafFrame, afterRafFrame,
-      events: events?.map(([name, time, frameTime]) => frameTime === undefined
-        ? [name, elapsed(time, start)] : [name, elapsed(time, start), elapsed(frameTime, start)]),
+      phase,
+      arrivalMs: reference === null ? undefined : elapsed(start, reference),
+      replyMs: elapsed(reply, start),
+      rafPixelMs: elapsed(rafPixel, start),
+      afterRafPixelMs: elapsed(afterRafPixel, start),
+      rafFrame,
+      afterRafFrame,
+      events: events?.map(([name, time, frameTime]) =>
+        frameTime === undefined
+          ? [name, elapsed(time, start)]
+          : [name, elapsed(time, start), elapsed(frameTime, start)],
+      ),
     };
   }
   try {
-    await new Promise(resolve => write("\x1b[?25l", resolve));
+    await new Promise((resolve) => write("\x1b[?25l", resolve));
     await raf();
     await raf();
     for (let batch = 0; batch <= 32; batch++) {
@@ -178,10 +189,11 @@ async function measure({ coder, workload, trace }) {
       const query = encoder.encode("\x1b[6n");
       if (batch) blocks.push(chunk);
       const phase = workload === "phase" ? phases[batch % phases.length] : undefined;
-      const result = await sample([chunk, query], red, phase);
+      const result = await sample([chunk, query], red, label, phase);
       if (batch) samples.push(result);
       if (workload === "retained") {
         const buf = term.buffer.active;
+        retainedDepths.push(buf.length);
         if (buf.length < 120 || buf.length > 4096) throw Error("Unexpected retained depth: " + buf.length);
         for (let row = 0; row < buf.length; row++) {
           if (buf.getLine(row)?.translateToString(true) !== retained.at(row - buf.length))
@@ -189,18 +201,54 @@ async function measure({ coder, workload, trace }) {
         }
       }
     }
-    const burst = [];
-    for (let batch = 0; batch <= 5; batch++) {
-      const red = batch % 2 ? 32 : 96;
-      const label = "BURST_" + batch;
-      const tail = encoder.encode("\r\n" + marker(red, label) + "\x1b[6n");
-      const result = await sample([...blocks, tail], red);
-      const { active } = term.buffer;
-      if (active.getLine(active.length - 1)?.translateToString(true) !== label)
-        throw Error("Burst marker missing");
-      if (batch) burst.push(result);
+    // Keep the original plain burst behind each phase experiment. Three more
+    // workloads follow the paced stream, all with the same marker and cursor query.
+    const cases = { plain: blocks };
+    if (workload === "paced") {
+      const chunked = (line) =>
+        Array.from({ length: 32 }, (_, block) =>
+          encoder.encode(Array.from({ length: 512 }, (_, i) => "\r\n" + line(block * 512 + i)).join("")),
+        );
+      cases.styled = chunked((i) => `\x1b[1;3${i % 8}mWARN\x1b[0m ${i} ` + "\x1b[32mpass\x1b[0m ".repeat(5));
+      cases.unicode = chunked((i) => `${i} 漢字テキスト 你好世界 日本語の端末`);
+      cases.redraw = Array.from({ length: 32 }, (_, block) =>
+        encoder.encode(
+          Array.from(
+            { length: 16 },
+            (_, frame) =>
+              "\x1b[?2026h" +
+              Array.from(
+                { length: 20 },
+                (_, y) => `\x1b[${y + 1};1H\x1b[3${y % 8}mframe ${16 * block + frame} row ${y}\x1b[0m\x1b[K`,
+              ).join("") +
+              "\x1b[?2026l",
+          ).join(""),
+        ),
+      );
     }
-    return { samples, burst, bytesPerBurst: blocks.reduce((total, chunk) => total + chunk.length, 0) };
+    const bursts = {};
+    for (const [name, chunks] of Object.entries(cases)) {
+      const rows = [];
+      let screen;
+      for (let batch = 0; batch <= 5; batch++) {
+        const red = batch % 2 ? 32 : 96;
+        const label = "BURST_" + batch;
+        const tail = encoder.encode("\r\n" + marker(red, label) + "\x1b[6n");
+        const result = await sample([...chunks, tail], red, label);
+        const { active } = term.buffer;
+        const current = Array.from({ length: 20 }, (_, i) =>
+          active.getLine(active.length - 20 + i)?.translateToString(true),
+        );
+        if (current[19] !== label) throw Error("Burst marker missing");
+        current.pop();
+        if (batch && JSON.stringify(current) !== JSON.stringify(screen))
+          throw Error("Burst content changed across iterations");
+        screen = current;
+        if (batch) rows.push(result);
+      }
+      bursts[name] = { samples: rows, screen, bytes: chunks.reduce((total, chunk) => total + chunk.length, 0) };
+    }
+    return { samples, bursts, retainedDepths };
   } finally {
     term.dispose();
     if (trace) window.requestAnimationFrame = requestFrame;
@@ -211,10 +259,8 @@ async function measure({ coder, workload, trace }) {
 
 async function main() {
   assert(Number.isSafeInteger(rounds) && rounds > 0);
-  const coder = await published("ghostty-web", "0.4.0",
-    "sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg==");
-  const vt = await published("@gkoreli/ghostty-vt-js", "1.16.0",
-    "sha512-Wy0Vm7TwsJelx5ftUS71Pu+xjhimKnXLL2URZgzCSOdxwKT96KEvC3ElZ3uJyYfjQXNolrYrkIiynQMUwnX+PA==");
+  const coder = await published(scratch, "coder");
+  const vt = await published(scratch, "vt");
   const sets = [
     await artifact("coder", coder, "ghostty-web", "0.4.0"),
     await artifact("vt", vt, "@gkoreli/ghostty-vt-js", "1.16.0"),
@@ -222,7 +268,28 @@ async function main() {
   for (const [i, dir] of process.argv.slice(2).entries())
     sets.push(await artifact("local" + (i + 1), resolve(dir), "@gkoreli/ghostty-vt-js"));
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
-  print({ chromium: browser.version(), os: process.platform, arch: process.arch, bun: Bun.version, trace });
+  const expected = new Map();
+  const device = await browser.newPage();
+  const gpu = await device.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const debug = gl?.getExtension("WEBGL_debug_renderer_info");
+    return debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "unknown";
+  });
+  await device.close();
+  print({
+    chromium: browser.version(),
+    os: process.platform,
+    arch: process.arch,
+    cpu: cpus()[0].model,
+    gpu,
+    bun: Bun.version,
+    trace,
+    cols: 80,
+    rows: 20,
+    scrollback: 100,
+    dpr: 1,
+    font: "14px monospace",
+  });
   try {
     for (let round = 0; round < rounds; round++) {
       const order = [...sets.slice(round % sets.length), ...sets.slice(0, round % sets.length)];
@@ -231,21 +298,34 @@ async function main() {
           const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
           try {
             const errors = [];
-            page.on("pageerror", error => errors.push(error.message));
-            await page.route("https://cadence.test/*", route => {
+            page.on("pageerror", (error) => errors.push(error.message));
+            await page.route("https://cadence.test/*", (route) => {
               switch (new URL(route.request().url()).pathname) {
-                case "/": return route.fulfill({ contentType: "text/html",
-                  body: '<!doctype html><style>body,#terminal{width:800px;height:320px;margin:0}</style><div id="terminal"></div>' });
-                case "/term.js": return route.fulfill({ contentType: "text/javascript", body: set.js });
+                case "/":
+                  return route.fulfill({
+                    contentType: "text/html",
+                    body: '<!doctype html><style>body,#terminal{width:800px;height:320px;margin:0}</style><div id="terminal"></div>',
+                  });
+                case "/term.js":
+                  return route.fulfill({ contentType: "text/javascript", body: set.js });
                 case "/__vite-browser-external-2447137e.js":
                   return route.fulfill({ contentType: "text/javascript", body: set.shim });
-                case "/term.wasm": return route.fulfill({ contentType: "application/wasm", body: set.wasm });
-                default: return route.abort();
+                case "/term.wasm":
+                  return route.fulfill({ contentType: "application/wasm", body: set.wasm });
+                default:
+                  return route.abort();
               }
             });
             await page.goto("https://cadence.test/");
             const result = await page.evaluate(measure, { coder: set.coder, workload, trace });
             assert.deepEqual(errors, []);
+            for (const [name, burst] of Object.entries(result.bursts)) {
+              assert(burst.screen.every((line) => typeof line === "string" && line.trim().length));
+              const digest = hash(JSON.stringify(burst.screen));
+              if (expected.has(name)) assert.equal(digest, expected.get(name), `${set.id}: ${name} visible rows`);
+              expected.set(name, digest);
+              burst.screen = digest;
+            }
             print({ id: set.id, round, workload, ...result });
           } finally {
             await page.close();
