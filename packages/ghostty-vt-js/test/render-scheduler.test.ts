@@ -114,6 +114,32 @@ test('mode 2026 holds the snapshot, releases on write and gives each hold a fres
     expect(trace.at(-1)).toBe('abcd');
   }));
 
+test('a prefix before the first hold is visible without revealing the rest of the same write', () =>
+  scene(async (t, tick) => {
+    const shown: string[] = [];
+    t.onRender(() => shown.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    await write(t, 'ready\x1b[?2026hworking');
+    tick(0);
+    tick(10);
+    expect(shown).toEqual(['ready']);
+    await write(t, '\x1b[?2026l');
+    tick(20);
+    expect(shown).toEqual(['ready', 'readyworking']);
+  }));
+
+test('a first hold preserves an earlier cursor change even when all rows are clean', () =>
+  scene(async (t, tick) => {
+    const shown: number[] = [];
+    t.onRender(() => shown.push(t.wasmTerm!.getCursor().x));
+    await write(t, '\x1b[4G\x1b[?2026h\x1b[7G');
+    tick(0);
+    tick(40);
+    expect(shown).toEqual([3]);
+    await write(t, '\x1b[?2026l');
+    tick(50);
+    expect(shown).toEqual([3, 6]);
+  }));
+
 test('a split column switch restores the host width before the queued callback, reply and paint', () =>
   scene(async (t, tick) => {
     const trace: string[] = [];

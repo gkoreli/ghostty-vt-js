@@ -1861,7 +1861,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const state = this.wasmTerm!.renderState;
     if (hold.action === 'skip') {
       this.requestRender();
-      if (this.viewportY >= 1 || !state.hasHeldFrame) return;
+      if (this.viewportY >= 1 || !state.prepareHeldFrame()) return;
     } else if (this.viewportY >= 1 && state.hasHeldFrame) {
       // On timeout a captured viewport can overlap rows that have since
       // entered history. Both backends must start from the same live update.

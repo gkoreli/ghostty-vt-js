@@ -234,11 +234,12 @@ try {
       const hold = "\x1b[?2026h",
         release = "\x1b[?2026l";
       const completed = [];
-      await write("\x1b[?1049h\x1b[2J\x1b[H" + hold + "pending");
-      await frames(2);
       const listener = term.onRender(() => {
         completed.push(term.buffer.active.getLine(0).translateToString(true));
       });
+      // The very first hold can have a visible prefix in the same chunk.
+      await write("\x1b[?1049h\x1b[2J\x1b[Hprefix!" + hold + "\rpending");
+      await frames(2);
       for (let i = 0; i < 20; i++) {
         await write("\rframe" + String(i).padStart(2, "0") + release + hold + "\rpending");
         await frames(2);
@@ -266,6 +267,7 @@ try {
     assert.equal(result.offset, 1);
     assert.match(result.live, /^updated/);
     assert.deepEqual(result.completed, [
+      "prefix!",
       ...Array.from({ length: 20 }, (_, i) => "frame" + String(i).padStart(2, "0")),
       "pending",
     ]);

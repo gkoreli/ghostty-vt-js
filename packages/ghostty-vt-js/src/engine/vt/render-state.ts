@@ -67,9 +67,9 @@ export interface RenderFrameWriter {
  * next `update()` call.
  */
 export class RenderState extends ScreenState {
-  /** A mode transition since the last live snapshot. The next start can
-   * supersede a release, including one Ghostty did not report. */
-  private pending?: "boundary" | "captured";
+  /** A release supersedes the previous snapshot. The next hold preserves that
+   * completed update. Only a first hold can start on an already clean frame. */
+  private held?: "released" | "first" | "captured" | "prepared";
 
   /** Object rows requested during this frame. Never mutate a row a reader might still hold. */
   private readonly rowCache: RenderCell[][] = [];
@@ -93,7 +93,7 @@ export class RenderState extends ScreenState {
 
   /** In addition to the shared header, capture Canvas damage only once per displayed row. */
   override update(terminalHandle: number, paint = false): RenderStateDirty {
-    super.update(terminalHandle, paint);
+    this.readFrame(terminalHandle, paint);
     this._soaDirtyRows = undefined;
     if (this.dirty === RenderStateDirty.PARTIAL) {
       if (this.canvasDirtyRows.length !== this.frame.rows) this.canvasDirtyRows = new Uint8Array(this.frame.rows);
@@ -116,7 +116,7 @@ export class RenderState extends ScreenState {
    * render-state update.
    */
   updateInto(terminalHandle: number, target: RenderFrameWriter): RenderStateDirty {
-    super.update(terminalHandle, true);
+    this.readFrame(terminalHandle, true);
     const resized = target.ensureSize(this.frame.columns, this.frame.rows);
     // A different frame (even one already sized) may have missed updates, as
     // may this one if a Canvas frame consumed the damage in between.
@@ -240,9 +240,7 @@ export class RenderState extends ScreenState {
 
   /** @internal Drop decoded copies and any pending frame when updating or suspending the display. */
   override releaseCachedRows(): void {
-    // Dropping a picture cannot consume a transition. A resize can invalidate
-    // the old grid while the next synchronized update is still in progress.
-    if (this.pending === "captured") this.pending = "boundary";
+    this.held = undefined;
     this.iteratorY = this.decodedY = -1;
     this.rowCache.length = 0;
     this.wrapCache.length = 0;
@@ -264,27 +262,45 @@ export class RenderState extends ScreenState {
   /** @internal Called during parsing. Ghostty's rendering guide permits exactly this snapshot
    * at the start of a hold. Leave decoding, drawing and dirty acknowledgement to the renderer. */
   onRenderHold(terminalHandle: number, held: boolean): void {
-    if (held && this.pending) {
-      // Ghostty reports transitions only. Two starts without a release mean
-      // an intervening DECCOLM silently ended the previous hold.
-      // The next byte can erase the completed screen. Keep just the latest one.
-      super.capture(terminalHandle);
-      this.pending = "captured";
-    } else {
-      this.pending = "boundary";
+    if (!held) {
+      this.held = "released";
+      return;
     }
+    // Even the first hold can follow completed text in this same write.
+    // A second start can supersede a hold that DECCOLM silently ended.
+    const first = this.held === undefined;
+    super.capture(terminalHandle);
+    this.held = first ? "first" : "captured";
   }
 
   /** @internal A completed frame is ready even though the next update is still open. */
-  override get hasHeldFrame(): boolean { return this.pending === "captured"; }
+  override get hasHeldFrame(): boolean { return this.held !== undefined && this.held !== "released"; }
 
-  protected override capture(terminalHandle: number): void {
-    if (this.hasHeldFrame) {
-      this.releaseCachedRows();
+  /** A clean first hold needs no paint. Cursor motion and appearance can
+   * change without dirtying a row, so compare those fields as well. */
+  prepareHeldFrame(): boolean {
+    if (this.held !== "first") return this.hasHeldFrame;
+    const { columns, rows, cursor, foreground, background, cursorColor } = this.frame;
+    this.dirty = this.frame.read(this.handle, true);
+    const next = this.frame.cursor;
+    if (this.dirty === RenderStateDirty.NONE && columns === this.frame.columns && rows === this.frame.rows &&
+        foreground === this.frame.foreground && background === this.frame.background && cursorColor === this.frame.cursorColor &&
+        cursor.x === next.x && cursor.y === next.y && cursor.hasValue === next.hasValue &&
+        cursor.visible === next.visible && cursor.blinking === next.blinking && cursor.visualStyle === next.visualStyle) {
+      this.held = undefined;
+      return false;
+    }
+    this.held = "prepared";
+    return true;
+  }
+
+  private readFrame(terminalHandle: number, paint: boolean): void {
+    if (!this.hasHeldFrame) {
+      super.update(terminalHandle, paint);
       return;
     }
-    super.capture(terminalHandle);
-    this.pending = undefined;
+    if (this.held !== "prepared") this.dirty = this.frame.read(this.handle, paint);
+    this.releaseCachedRows();
   }
 
   /** A top-to-bottom paint walks the iterator once. A backward lookup rebinds it. */
