@@ -52,6 +52,7 @@ import { QueryReplies } from "./queries.ts";
 import { decideSize, type SizePolicy } from "./size.ts";
 import { Viewers, type Viewer } from "./viewers.ts";
 
+export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
@@ -227,6 +228,9 @@ export class TerminalSessionHost {
     this.mirror.setTheme(theme);
     this.flushReplies();
   }
+
+  /** The mirror's native storage, independent of the viewers and transport. */
+  memoryUsage() { return this.mirror.memoryUsage(); }
 
   /** Change how much history the mirror can send on future joins and recovery. Viewers keep their own limits. */
   setMirrorScrollbackBytes(bytes: number): void {

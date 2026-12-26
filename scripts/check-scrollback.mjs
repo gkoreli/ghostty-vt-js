@@ -120,6 +120,8 @@ try {
       for (let i = 0; i < n; i++) await new Promise(tick);
     };
     await write(Array.from({ length: 1000 }, (_, i) => `\x1b[32mtest ${i}\x1b[0m   pass\r\n`).join(""));
+    const usage = term.memoryUsage();
+    if (!usage.primary.pages || usage.totalBytes !== usage.primary.residentBytes) throw Error("Unexpected native page counters");
     // Opening ends with a paint of its own: ResizeObserver's first report, the layout it defers by a frame, and the
     // paint after that, which runs behind this clock's callback in frame three. A quick first write exposes it.
     await frames(4);

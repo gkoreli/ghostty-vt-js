@@ -2,7 +2,6 @@
 // Each terminal has its own WASM instance. Read page counters only after output stops.
 import assert from "node:assert/strict";
 import release from "../packages/ghostty-vt-js/wasm/release.json" with { type: "json" };
-import { terminalMemory } from "../packages/ghostty-vt-js/scripts/bench-footprint.ts";
 import { loadEngine } from "../packages/ghostty-vt-js/src/headless/index.ts";
 
 const engine = await loadEngine();
@@ -14,7 +13,7 @@ const measurements = [];
 
 function sample(t) {
   const { exports } = t.vt._ghostty;
-  const { pages, reservedBytes, residentBytes } = terminalMemory(exports, t.vt.handle).primary;
+  const { pages, reservedBytes, residentBytes } = t.memoryUsage().primary;
   return { history: t.vt.scrollbackRows(), pages, reservedBytes, residentBytes, wasmCapacity: exports.memory.buffer.byteLength };
 }
 

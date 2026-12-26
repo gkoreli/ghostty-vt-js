@@ -4,10 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
-import { GhosttyTerminalData, type GhosttyExports } from "../src/wasm/abi.ts";
-import { withMemory } from "../src/wasm/conventions.ts";
-import { offsetOf, readU8, readU64, sizeOf, writeU32, type FieldName } from "../src/wasm/memory.ts";
-import { check } from "../src/wasm/result.ts";
+import { readTerminalMemory } from "../src/wasm/terminal-memory.ts";
 import release from "../wasm/release.json" with { type: "json" };
 
 function sizes(bytes: Uint8Array) {
@@ -47,30 +44,6 @@ async function bundle(suffix: "" | "/canvas" | "/xterm") {
 const grid = { cols: 120, rows: 32, maxScrollback: 1000 };
 const lines = 2048;
 
-/** terminal.h: MEMORY_USAGE scans all pages. Sample only between phases, outside the write loop. */
-export function terminalMemory(ex: GhosttyExports, handle: number) {
-  const struct = "GhosttyTerminalMemoryUsage";
-  const size = sizeOf(struct);
-  return withMemory(ex, size, ptr => {
-    writeU32(ex.memory, ptr + offsetOf(struct, "size"), size);
-    check("ghostty_terminal_get(MEMORY_USAGE)", ex.ghostty_terminal_get(handle, GhosttyTerminalData.MEMORY_USAGE, ptr));
-    const count = (field: FieldName<typeof struct>) => Number(readU64(ex.memory, ptr + offsetOf(struct, field)));
-    const screen = (name: "primary" | "alternate") => ({
-      pages: count(`${name}_pages`),
-      residentBytes: count(`${name}_resident_bytes`),
-      reservedBytes: count(`${name}_virtual_bytes`),
-      compressedPages: count(`${name}_compressed_pages`),
-      compressedBytes: count(`${name}_compressed_bytes`),
-      imageBytes: count(`${name}_image_bytes`),
-    });
-    return {
-      compressionSupported: readU8(ex.memory, ptr + offsetOf(struct, "compression_supported")) !== 0,
-      primary: screen("primary"),
-      alternate: screen("alternate"),
-    };
-  });
-}
-
 async function memory(count: number) {
   const { Ghostty } = await import("../src/engine/ghostty.ts");
   const { WriteBuffer } = await import("../src/browser-terminal/write-buffer.ts");
@@ -91,7 +64,7 @@ async function memory(count: number) {
   function samplePanes() {
     const processSample = sample();
     // Every pane gets identical input. Verify each one before reporting a common value.
-    const [perTerminal, ...others] = panes.map(({ terminal }) => terminalMemory(engine.exports, terminal.handle));
+    const [perTerminal, ...others] = panes.map(({ terminal }) => readTerminalMemory(engine.exports, terminal.handle));
     for (const other of others) assert.deepEqual(other, perTerminal);
     return { ...processSample, perTerminal };
   }

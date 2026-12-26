@@ -112,6 +112,19 @@ still retain history. Check `terminal.buffer.active.baseY` or `headless.screen()
 depth. WebAssembly can reuse freed space while its allocated capacity stays the same.
 See the [measurements at two widths](performance.md#scrollback-memory).
 
+Call `terminal.memoryUsage()` on a headless terminal, an open browser terminal or a session host
+to sample the engine pages and images that belong to that terminal. In a browser, wait for the
+write callback to include queued output. Each read scans the pages, so sample between bursts.
+
+```ts
+const { totalBytes, primary, alternate } = terminal.memoryUsage();
+console.log(totalBytes, primary.pages, alternate.pages);
+```
+
+`totalBytes` adds resident pages and images on both screens. Compressed bytes already count
+toward resident pages. Reserved pages can include spare capacity. JavaScript, drawing surfaces,
+allocator overhead and the rest of the process are outside this figure.
+
 - Headless terminals accept the same options. Call `headless.setScrollbackBytes(bytes)` to change the budget.
   A reset or snapshot restore keeps the receiving terminal's current budget. Decoding a snapshot can
   temporarily allocate its full history. `replay({ maxBytes })` controls the serialized replay separately.

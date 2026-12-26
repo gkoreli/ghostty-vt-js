@@ -18,6 +18,7 @@ const readers: Record<string, Reader> = {
   tail: { select: t => t.setSelection({ start: point(0, 1), end: point(7, 2), rectangle: false }) },
   search: { read: t => t.search("a") },
   scroll: { read(t) { t.scroll("top"); t.scroll(1); t.scroll("bottom"); } },
+  memory: { read(t) { t.memoryUsage(); } },
   snapshots: { read(t) { t.screen(); t.replay(); t.snapshot(); } },
 };
 

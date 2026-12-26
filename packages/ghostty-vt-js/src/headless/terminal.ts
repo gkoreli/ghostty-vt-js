@@ -11,6 +11,7 @@ import type { TerminalEvent } from "../domain/events.ts";
 import type { MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
 import { alternateScrollKeys, checkWheelTravel } from "../domain/wheel.ts";
 import { sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
+import { readTerminalMemory } from "../wasm/terminal-memory.ts";
 import { TerminalSearch } from "../wasm/search.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { NO_COMMAND, nextCommand, type CommandState } from "../domain/shell.ts";
@@ -333,6 +334,11 @@ export class HeadlessTerminal {
         },
       });
     });
+  }
+
+  /** Sample both screens' native storage. Scans every page, so call between workloads. */
+  memoryUsage() {
+    return this.call(vt => readTerminalMemory(this.ghostty.exports, vt.handle));
   }
 
   /** The colors it draws with now. */

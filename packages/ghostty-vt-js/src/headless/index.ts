@@ -5,6 +5,7 @@
  * come out of them. It needs no DOM, no Node and no renderer, and imports none.
  */
 
+export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
 export { createHeadlessTerminal, Engine, loadEngine, type EngineSource } from "./engine.ts";
 export type {
   CellPixels,

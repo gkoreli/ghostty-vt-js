@@ -313,6 +313,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
   readonly onNotification = this.notificationEmitter.event;
   get programs(): readonly ProgramStatus[] { return this.core?.programs ?? []; }
 
+  /** Native storage of the last parsed output. Sample after a write callback to include queued output. */
+  memoryUsage() {
+    this.assertOpen();
+    return this.core!.memoryUsage();
+  }
+
   /** Local command history for the current observation epoch, if tracking is enabled. */
   get commands(): CommandHistory | undefined {
     return this.core?.commands;

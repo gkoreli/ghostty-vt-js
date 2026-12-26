@@ -3,6 +3,7 @@ import { BrowserTerminal } from '../browser-terminal/terminal.ts';
 import { CanvasRenderer } from '../browser-terminal/renderer.ts';
 import type { ITerminalOptions as NativeOptions } from '../browser-terminal/interfaces.ts';
 
+export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
 export { init, setGhosttyWasmUrl } from '../browser-terminal/init.ts';
 export type { CommandHistory, CommandId, CommandIndexOptions, CommandOutput, IndexedCommand, RunningCommand } from '../domain/command-index.ts';
 export type { NotificationRequest, ProgramStatus } from '../domain/program.ts';
