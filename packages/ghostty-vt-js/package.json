@@ -64,7 +64,8 @@
     "pack:dry-run": "bun pm pack --dry-run"
   },
   "files": [
-    "dist",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
     "wasm",
     "README.md",
     "LICENSE",

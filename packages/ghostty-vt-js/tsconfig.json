@@ -6,6 +6,9 @@
     "lib": ["ES2024", "DOM"],
     "types": ["node"],
     "composite": false,
+    // The npm package ships JavaScript and declarations without their TypeScript sources.
+    "sourceMap": false,
+    "declarationMap": false,
     "jsx": "react-jsx"
   },
   "include": ["src"]
