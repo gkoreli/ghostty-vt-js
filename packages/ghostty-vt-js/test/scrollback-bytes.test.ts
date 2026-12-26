@@ -12,10 +12,10 @@ const MiB = 1024 * 1024;
 const output = Array.from({ length: 8000 }, (_, i) => "record " + i + "\r\n").join("");
 
 // Read back the actual size_t. A wrap to zero and an accidental SIZE_MAX both change retention.
-function budget(t: HeadlessTerminal): number {
+function budget(t: HeadlessTerminal, option: number = GhosttyTerminalData.SCROLLBACK_MAX_BYTES): number {
   const { exports } = t.vt._ghostty;
   return withMemory(exports, 4, (p) => {
-    const result = exports.ghostty_terminal_get(t.vt.handle, GhosttyTerminalData.SCROLLBACK_MAX_BYTES, p);
+    const result = exports.ghostty_terminal_get(t.vt.handle, option, p);
     if (result === GhosttyResult.NO_VALUE) return Infinity;
     expect(result).toBe(GhosttyResult.SUCCESS);
     return readU32(exports.memory, p);
@@ -42,6 +42,46 @@ test("both limits reach Ghostty, and either one can bind first", () => {
   expect(depth(1000, 4 * MiB)).toBe(depth(1000));
   expect(depth(0, MiB)).toBe(0);
   expect(depth(10000, 0)).toBe(0);
+});
+
+test("a receiver keeps its row target and byte budget independent through reflow and live trims", () => {
+  const source = engine.createTerminal({ columns: 160, rows: 20, scrollback: 10_000 });
+  const t = engine.createTerminal({ columns: 80, rows: 20, scrollback: 100, scrollbackBytes: 0 });
+  const rowLimit = () => budget(t, GhosttyTerminalData.SCROLLBACK_MAX_LINES);
+  try {
+    const original = rowLimit();
+    expect(original).toBeGreaterThan(100);
+    expect(original).toBeLessThan(1000);
+    source.write(output);
+    t.setScrollbackBytes(4 * MiB);
+    t.restore(source.snapshot());
+    expect(t.columns).toBe(80);
+    expect(rowLimit()).toBe(original);
+    expect(budget(t)).toBe(4 * MiB);
+    expect(t.format()).toContain("record 7999");
+    t.setScrollbackBytes(0);
+    t.resize(40, 20);
+    expect(rowLimit()).toBeGreaterThan(original);
+    expect(budget(t)).toBe(0);
+    t.write(output);
+    expect(t.screen().history).toBe(0);
+    t.setScrollbackBytes(4 * MiB);
+    t.resize(80, 20);
+    expect(rowLimit()).toBe(original);
+    expect(budget(t)).toBe(4 * MiB);
+    for (let i = 0; i < 33; i++) {
+      t.write("record\r\n".repeat(513));
+      const depth = t.screen().history;
+      expect(depth).toBeGreaterThanOrEqual(100);
+      expect(depth).toBeLessThanOrEqual(original);
+    }
+    t.reset();
+    expect(rowLimit()).toBe(original);
+    expect(budget(t)).toBe(4 * MiB);
+  } finally {
+    source.dispose();
+    t.dispose();
+  }
 });
 
 test("invalid budgets cannot wrap, disable retention or lift it", async () => {

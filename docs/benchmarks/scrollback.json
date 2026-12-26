@@ -10,18 +10,18 @@
       "scrollback": 10000,
       "scrollbackBytes": "unlimited",
       "afterOutput": {
-        "history": 9685,
-        "pages": 17,
-        "reservedBytes": 6684672,
-        "residentBytes": 6684672,
-        "wasmCapacity": 8192000
+        "history": 10258,
+        "pages": 18,
+        "reservedBytes": 7077888,
+        "residentBytes": 7077888,
+        "wasmCapacity": 8585216
       },
       "afterLiveTrimTo1MiB": {
         "history": 1090,
         "pages": 2,
         "reservedBytes": 786432,
         "residentBytes": 786432,
-        "wasmCapacity": 8192000
+        "wasmCapacity": 8585216
       }
     },
     {
@@ -65,11 +65,11 @@
       "scrollback": 1000,
       "scrollbackBytes": 4194304,
       "afterOutput": {
-        "history": 517,
-        "pages": 1,
-        "reservedBytes": 393216,
-        "residentBytes": 393216,
-        "wasmCapacity": 1900544
+        "history": 1663,
+        "pages": 3,
+        "reservedBytes": 1179648,
+        "residentBytes": 1179648,
+        "wasmCapacity": 2293760
       }
     },
     {
@@ -89,18 +89,18 @@
       "scrollback": 10000,
       "scrollbackBytes": "unlimited",
       "afterOutput": {
-        "history": 9898,
-        "pages": 43,
-        "reservedBytes": 16908288,
-        "residentBytes": 16908288,
-        "wasmCapacity": 18481152
+        "history": 10129,
+        "pages": 44,
+        "reservedBytes": 17301504,
+        "residentBytes": 17301504,
+        "wasmCapacity": 18874368
       },
       "afterLiveTrimTo1MiB": {
         "history": 427,
         "pages": 2,
         "reservedBytes": 786432,
         "residentBytes": 786432,
-        "wasmCapacity": 18481152
+        "wasmCapacity": 18874368
       }
     },
     {
@@ -144,11 +144,11 @@
       "scrollback": 1000,
       "scrollbackBytes": 4194304,
       "afterOutput": {
-        "history": 889,
-        "pages": 4,
-        "reservedBytes": 1572864,
-        "residentBytes": 1572864,
-        "wasmCapacity": 3080192
+        "history": 1120,
+        "pages": 5,
+        "reservedBytes": 1966080,
+        "residentBytes": 1966080,
+        "wasmCapacity": 3473408
       }
     },
     {

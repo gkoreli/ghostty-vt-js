@@ -106,7 +106,8 @@ accepts an integer from 0 through 4,294,967,294 or `Infinity` (the default). The
 wins. **Zero on either option disables history.** Lowering the budget can permanently discard rows.
 The browser applies a change in order with writes. Raising it preserves only what remains.
 
-Ghostty prunes whole pages and always makes room for the active screen. A small positive budget can
+Ghostty prunes whole pages and always makes room for the active screen. The SDK allows extra
+rows for one eviction at the current width. A byte budget can still cut history below the row target. A small positive budget can
 still retain history. Check `terminal.buffer.active.baseY` or `headless.screen().history` for the actual
 depth. WebAssembly can reuse freed space while its allocated capacity stays the same.
 See the [measurements at two widths](performance.md#scrollback-memory).

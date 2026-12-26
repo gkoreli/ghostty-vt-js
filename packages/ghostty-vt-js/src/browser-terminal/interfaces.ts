@@ -54,7 +54,7 @@ export interface ITerminalOptions {
   theme?: ITheme;
   /** Native page budget alongside scrollback. Live in write order. Infinity (default) lifts it, 0 discards history. */
   scrollbackBytes?: number;
-  scrollback?: number; // Physical row target. Whole-page eviction can retain fewer or more. 0 disables history. Default 10000.
+  scrollback?: number; // Physical row target. Includes room for whole-page eviction. Actual depth varies. 0 disables history. Default 10000.
   fontSize?: number; // Default: 15
   fontFamily?: string; // Default: 'monospace'
   allowTransparency?: boolean; // xterm.js's. Not needed: a transparent background is enough.

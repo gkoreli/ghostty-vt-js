@@ -35,6 +35,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Fixed
 
+- Small scrollback targets now leave room for Ghostty to evict a whole page during sustained output.
+  The reserve follows the terminal width. Zero still disables history.
+
 - Canvas and WebGL2 now show completed frames when a program ends one synchronized update and starts the
   next before the browser paints. Continuous redraws could previously freeze the display until output stopped.
 

@@ -208,6 +208,9 @@ clamps to the oldest surviving row. Following live output needs no tracked refer
 
 The `scrollback` option is a target in physical rows. Zero disables history. A positive target is approximate because
 Ghostty [prunes complete pages](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/include/ghostty/vt/terminal.h#L2349-L2373).
+The SDK adds room for one page at the current width so a page eviction during sustained output
+does not eat into a small history target. The reserve changes on resize and after snapshot restore.
+It can retain extra rows, especially on narrow terminals. A binding byte budget, reflow, explicit clears and resets can reduce history.
 One write can append a row and evict hundreds. Use `buffer.active.baseY` for the actual history depth and
 `buffer.active.viewportY` for the first visible row, both counted from the oldest row. They coincide at the live
 screen. `terminal.viewportY` measures the distance in the opposite direction and can be fractional.
@@ -224,15 +227,15 @@ retained history rows and primary grid allocation, including the active screen. 
 
 | Row target | Byte budget | 80 columns, rows | 80 columns, KiB | 200 columns, rows | 200 columns, KiB |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10,000 | Unlimited | 9,685 | 6,528 | 9,898 | 16,512 |
+| 10,000 | Unlimited | 10,258 | 6,912 | 10,129 | 16,896 |
 | 10,000 | 4 MiB | 5,674 | 3,840 | 2,275 | 3,840 |
-| 1,000 | 4 MiB | 517 | 384 | 889 | 1,536 |
+| 1,000 | 4 MiB | 1,663 | 1,152 | 1,120 | 1,920 |
 | 10,000 | 1 MiB | 1,090 | 768 | 427 | 768 |
 | 10,000 | 1 byte | 1,090 | 768 | 427 | 768 |
 | 10,000 | 0 | 0 | 384 | 0 | 384 |
 
-At 200 columns, trimming the unlimited case to 1 MiB removed 41 of 43 pages immediately. WASM capacity
-stayed at 18,481,152 bytes. Starting with that budget kept capacity at 1,900,544 bytes on the same input.
+At 200 columns, trimming the unlimited case to 1 MiB removed 42 of 44 pages immediately. WASM capacity
+stayed at 18,874,368 bytes. Starting with that budget kept capacity at 1,900,544 bytes on the same input.
 Set [the budget](getting-started.md#limit-scrollback-memory) before output begins to limit growth.
 The engine reports grid pages separately from input buffers, JavaScript, renderer resources and other allocations.
 

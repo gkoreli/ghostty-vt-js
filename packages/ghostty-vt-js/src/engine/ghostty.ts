@@ -42,7 +42,7 @@ import {
 } from "../wasm/abi.ts";
 import { createHandle, getScalar, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
-import { newTerminal, TerminalInput, type TerminalConfig } from "../wasm/terminal.ts";
+import { keepScrollback, newTerminal, setHistoryLimit, setScrollbackBytes, TerminalInput, type ScrollbackConfig, type TerminalConfig } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
 import { ptyString } from "./encoding.ts";
@@ -198,6 +198,8 @@ export class Terminal {
   /** @internal */
   readonly handle: number;
   private _disposed = false;
+  // A browser can stage a different row target for reset. Only the running grid's target applies here.
+  private historyTarget = 0;
 
   /** Cached cols/rows. Re-read from the terminal after `resize()`. */
   private _cols: number;
@@ -231,6 +233,7 @@ export class Terminal {
 
     assertGrid(opts.cols, opts.rows);
     this.handle = newTerminal(ghostty.exports, opts);
+    this.historyTarget = opts.maxScrollback ?? 0;
   }
 
   /**
@@ -244,6 +247,20 @@ export class Terminal {
     // The size of its cells is not known here, so the first resize always reaches the engine.
     probe._cellWidthPx = probe._cellHeightPx = NaN;
     return probe;
+  }
+
+  /** A decoded snapshot brings the sender's limits. Replace both before reflow. */
+  configureScrollback(config: ScrollbackConfig): void {
+    this.assertAlive();
+    keepScrollback(this.ghostty.exports, this.handle, { ...config, cols: this._cols });
+    this.historyTarget = config.maxScrollback ?? 0;
+    this.invalidateScrollbackCache();
+  }
+
+  setScrollbackBytes(bytes: number): void {
+    this.assertAlive();
+    setScrollbackBytes(this.ghostty.exports, this.handle, { maxScrollback: this.historyTarget, maxScrollbackBytes: bytes });
+    this.invalidateScrollbackCache();
   }
 
   /** Viewport width in cells. Reflects the most recent constructor/resize call. */
@@ -289,11 +306,15 @@ export class Terminal {
       // cached rows carry the old width — drop the memo.
       this.invalidateScrollbackCache();
     }
+    // Give narrower rows room before reflow. Only trim after widening. Leave the byte budget alone.
+    const target = { cols, maxScrollback: this.historyTarget };
+    if (cols < this._cols) setHistoryLimit(this.ghostty.exports, this.handle, target);
+    checkResult("ghostty_terminal_resize", this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height));
+    if (cols > this._cols) setHistoryLimit(this.ghostty.exports, this.handle, target);
     this._cols = cols;
     this._rows = rows;
     this._cellWidthPx = cellPixels.width;
     this._cellHeightPx = cellPixels.height;
-    checkResult("ghostty_terminal_resize", this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height));
   }
 
   /**

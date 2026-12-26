@@ -75,11 +75,14 @@ export const DEFAULT_GRAPHEME_WIDTH_METHOD: GraphemeWidthMethod = "unicode";
 /** `SIZE_MAX` on wasm32, where `size_t` is 32 bits: "Pass SIZE_MAX for no byte limit" (`terminal.h`). */
 const NO_BYTE_LIMIT = 0xffff_ffff;
 
-export interface TerminalConfig {
-  cols: number;
-  rows: number;
+export interface ScrollbackConfig {
   maxScrollback?: number;
   maxScrollbackBytes?: number;
+}
+
+export interface TerminalConfig extends ScrollbackConfig {
+  cols: number;
+  rows: number;
   graphemeWidthMethod?: GraphemeWidthMethod;
 }
 
@@ -92,10 +95,10 @@ export interface TerminalConfig {
  * @throws {GhosttyError} If the terminal cannot be created or an option is refused.
  */
 export function newTerminal(exports: GhosttyExports, options: TerminalConfig): number {
-  const { cols, rows, maxScrollback = 0, maxScrollbackBytes, graphemeWidthMethod = DEFAULT_GRAPHEME_WIDTH_METHOD } = options;
+  const { cols, rows, graphemeWidthMethod = DEFAULT_GRAPHEME_WIDTH_METHOD } = options;
   const terminal = createHandle(exports, "ghostty_terminal_new", (slot) => exports.ghostty_terminal_new(0, slot, cols, rows));
   try {
-    keepScrollback(exports, terminal, maxScrollback, maxScrollbackBytes);
+    keepScrollback(exports, terminal, options);
     measureText(exports, terminal, graphemeWidthMethod);
     return terminal;
   } catch (error) {
@@ -129,19 +132,36 @@ export function setModeDefault(exports: GhosttyExports, terminal: number, mode: 
  *
  * @throws {GhosttyError} If an option is refused.
  */
-export function keepScrollback(exports: GhosttyExports, terminal: number, scrollbackLines: number, bytes = Infinity): void {
-  const lines = Math.max(0, Math.floor(scrollbackLines));
-  setScrollbackBytes(exports, terminal, lines, bytes);
-  if (lines > 0) {
-    setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", lines, (pointer) =>
-      exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
-  }
+export function keepScrollback(exports: GhosttyExports, terminal: number, config: ScrollbackConfig & { cols: number }): void {
+  setScrollbackBytes(exports, terminal, config);
+  setHistoryLimit(exports, terminal, config);
 }
 
-/** Update only the byte budget. A zero row target always wins, including after the budget is lifted. */
-export function setScrollbackBytes(exports: GhosttyExports, terminal: number, lines: number, bytes: number): void {
-  validateScrollbackBytes(bytes);
-  const limit = lines >= 1 ? (bytes === Infinity ? NO_BYTE_LIMIT : bytes) : 0;
+/** Only change the byte budget. A disabled row target wins even after a live budget increase. */
+export function setScrollbackBytes(exports: GhosttyExports, terminal: number, config: ScrollbackConfig): void {
+  const { maxScrollback = 0, maxScrollbackBytes = Infinity } = config;
+  validateScrollbackBytes(maxScrollbackBytes);
+  const limit = maxScrollback >= 1 ? Math.min(maxScrollbackBytes, NO_BYTE_LIMIT) : 0;
   setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_BYTES)", "u32", limit, (pointer) =>
     exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_BYTES, pointer));
+}
+
+/**
+ * Ghostty evicts a whole page once the row limit is exceeded. Allow one eviction
+ * without raising the independent byte budget. This is a limit, not an allocation.
+ *
+ * vt-1.1.0 page.zig (std_capacity, Capacity.fitRows) charges one u64 per row
+ * plus one per cell. Bound the 215 × 215 grid with 64 bytes for cell alignment
+ * and one WASM page for rounding. Styles and graphemes can only reduce capacity.
+ * PageList.initialCapacity falls back to the standard height for very wide grids.
+ */
+export function setHistoryLimit(exports: GhosttyExports, terminal: number, config: Pick<TerminalConfig, "cols" | "maxScrollback">): void {
+  const { cols, maxScrollback = 0 } = config;
+  if (!(maxScrollback >= 1)) return; // Byte limit zero disables history.
+  const gridWords = 215 * (215 + 1);
+  const words = gridWords + (64 + 65_536) / 8;
+  const pageRows = cols >= gridWords ? 215 : Math.floor(words / (cols + 1));
+  const limit = Math.min(0xffff_ffff, Math.floor(maxScrollback) + pageRows - 1);
+  setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", limit, (pointer) =>
+    exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
 }

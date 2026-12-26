@@ -44,13 +44,18 @@ test("the active buffer exposes the actual live origin and viewport in oldest-fi
 test("reading follows the same row through a page eviction, then clamps when that row is evicted", async () => {
   const { terminal, reading, row, append, write } = await logTerminal();
   try {
-    await append(1031); // 1,000 history rows, 31 numbers on screen and the cursor's blank line
+    await append(1031);
     terminal.scrollToLine(terminal.getScrollbackLength() - 12);
     const before = reading();
     assert.equal(before, "988");
-    await append(1); // Same output pushes a row into history and prunes an older page.
+    let added = 0;
+    while (terminal.getScrollbackLength() >= 1000 + added && added < 1000) {
+      await append(32);
+      added += 32;
+    }
+    assert.ok(terminal.getScrollbackLength() < 1000 + added, "observed a page eviction");
     assert.equal(reading(), before);
-    assert.equal(terminal.viewportY, 13);
+    assert.equal(terminal.viewportY, 12 + added);
     await append(32);
     assert.equal(reading(), before);
     await append(4096);

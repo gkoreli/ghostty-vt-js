@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Ghostty } from "../src/engine/ghostty.ts";
+import { Engine } from "../src/headless/index.ts";
 import { GhosttyTerminalData } from "../src/wasm/abi.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 import { getScalar, withMemory } from "../src/wasm/conventions.ts";
@@ -49,9 +50,8 @@ test("a 2,000-line limit prunes 10,000 lines to about 2,000, at page granularity
   const terminal = newTerminal(exports, { cols: 80, rows: 24, maxScrollback: 2_000 });
   for (let i = 0; i < 10; i++) write(terminal, lines(1000, i * 1000));
   const kept = scrollbackRows(terminal);
-  // libghostty-vt prunes whole pages ("only prunes lines up to a page-granularity", terminal.h), so what is kept lands
-  // near the limit, not on it: 1,955 at 80 columns on 1.0.2.
-  assert.ok(kept > 1_800 && kept < 3_000, `a 2,000-line limit keeps about 2,000 lines, kept ${kept}`);
+  // The line limit leaves room for the next complete page eviction.
+  assert.ok(kept >= 2_000 && kept < 3_000, `a 2,000-line limit keeps about 2,000 lines, kept ${kept}`);
   exports.ghostty_terminal_free(terminal);
 });
 
@@ -72,3 +72,47 @@ test("the browser terminal's default scrollback keeps 10,000 lines at 200 column
 });
 
 
+test("a short history survives repeated page evictions, including after width changes", () => {
+  const t = Ghostty.fromInstance(instance).createTerminal({ cols: 80, rows: 20, maxScrollback: 100 });
+  try {
+    for (const cols of [80, 240, 40, 120]) {
+      t.resize(cols, 20);
+      t.write("\x1b[3J\x1b[2J\x1b[H");
+      let min = Infinity, max = 0;
+      for (let i = 0; i < 33; i++) {
+        t.write(lines(513, i * 513));
+        const depth = t.scrollbackRows();
+        min = Math.min(min, depth);
+        max = Math.max(max, depth);
+        const cells = t.getScrollbackLine(depth - 1)!;
+        const last = String.fromCodePoint(...cells.map(c => c.codepoint));
+        assert.ok(last.startsWith(`line ${(i + 1) * 513 - 20} `), last);
+      }
+      assert.ok(min >= 100, `${cols} columns retained as few as ${min} rows`);
+      assert.ok(max < 100 + 60_000 / cols, `${cols} columns retained up to ${max} rows`);
+    }
+  } finally { t.dispose(); }
+});
+
+test("snapshot adoption and reset use the receiver's history target, including zero", () => {
+  const engine = new Engine(readFileSync(join(import.meta.dir, "../wasm/ghostty-vt.wasm")));
+  const source = engine.createTerminal({ columns: 160, rows: 20, scrollback: 10_000 });
+  source.write(lines(2000));
+  const snapshot = source.snapshot();
+  source.dispose();
+  for (const scrollback of [100, 0]) {
+    const t = engine.createTerminal({ columns: 80, rows: 20, scrollback });
+    try {
+      t.restore(snapshot);
+      for (const reset of [false, true]) {
+        if (reset) t.reset();
+        for (let i = 0; i < 12; i++) {
+          t.write(lines(513, i * 513));
+          const depth = t.screen().history;
+          if (scrollback === 0) assert.equal(depth, 0);
+          else assert.ok(depth >= 100 && depth < 1000, `unexpected history depth ${depth}`);
+        }
+      }
+    } finally { t.dispose(); }
+  }
+});
