@@ -45,7 +45,7 @@ function ligaturesOf(option: boolean | readonly string[] | undefined): LigatureS
   return ligatureSequences(option);
 }
 import type { Command, ShellStep } from '../domain/shell.ts';
-import { distanceFromLive, viewportTop } from '../domain/scrollback.ts';
+import { distanceFromLive, validateScrollbackBytes, viewportTop } from '../domain/scrollback.ts';
 import { trackRow } from '../wasm/tracked-row.ts';
 import { cursorAtPrompt, promptJump } from '../wasm/prompts.ts';
 import { selectOutput } from '../wasm/selection.ts';
@@ -123,6 +123,7 @@ const DEFAULT_OPTIONS = {
   cursorStyle: 'block',
   theme: {},
   scrollback: 10_000,
+  scrollbackBytes: Infinity,
   fontSize: 15,
   fontFamily: DEFAULT_FONT_FAMILY,
   allowTransparency: false,
@@ -380,11 +381,14 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const { ghostty: _instance, ...given } = options;
     const baseOptions = { ...DEFAULT_OPTIONS, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
 
+    validateScrollbackBytes(baseOptions.scrollbackBytes);
+
     // Wrap in Proxy to intercept runtime changes (xterm.js compatibility)
     (this.options as any) = new Proxy(baseOptions, {
       set: (target: any, prop: string, given: any) => {
         const oldValue = target[prop];
         const value = given ?? (DEFAULT_OPTIONS as Record<string, unknown>)[prop];
+        if (prop === 'scrollbackBytes') validateScrollbackBytes(value);
         target[prop] = value;
 
         // Apply runtime changes if terminal is open
@@ -415,6 +419,18 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (newValue === oldValue) return;
 
     switch (key) {
+      case 'scrollbackBytes': {
+        const apply = () => {
+          const change = () => this.core!.setScrollbackBytes(newValue);
+          if (this.scroller.scrolledUp) this.preserveReadingPosition(change);
+          else change();
+          this.historyChanged();
+        };
+        if (this.writeBuffer.idle) apply();
+        else this.writeBuffer.write(apply);
+        break;
+      }
+
       case 'convertEol': {
         const apply = () => this.core!.setConvertEol(!!newValue);
         if (this.writeBuffer.idle) apply();
@@ -1034,6 +1050,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       rows: this.rows,
       convertEol: options.convertEol,
       get scrollback() { return options.scrollback; },
+      scrollbackBytes: options.scrollbackBytes,
       get graphemeWidthMethod() { return options.graphemeWidthMethod; },
       theme: options.theme,
       get titleReport() { return options.titleReport; },
@@ -1096,14 +1113,19 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const core = this.core!;
     if (this.scroller.scrolledUp) this.preserveReadingPosition(() => core.write(data));
     else core.write(data);
-    this.linkDetector?.invalidateCache();
-    this.findBar?.invalidate();
     this.parsedSinceFrame = true;
-    this.requestRender();
+    this.historyChanged();
 
     // Per-chunk callbacks are fired by the WriteBuffer after this returns —
     // "parsed" is the contract (xterm.js semantics), not "painted". Rendering
     // happens on the next animation frame via the render loop's dirty tracking.
+  }
+
+  /** Both output and a budget change can evict rows without moving the cursor. */
+  private historyChanged(): void {
+    this.linkDetector?.invalidateCache();
+    this.findBar?.invalidate();
+    this.requestRender();
   }
 
   /**

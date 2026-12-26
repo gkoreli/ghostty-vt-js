@@ -19,6 +19,7 @@
 | [032](032-input-widths-reattach-by-ghosttys-rules.md) | Accepted | Keyboard, wheel, IME, widths, reattach and many terminals by Ghostty's rules |
 | [033](033-headless-terminal-primitives.md) | Accepted in part | Headless terminals as primitives, with a domain model, for agents, servers and the browser |
 | [033.1](033.1-terminal-as-a-value-north-star.md) | Proposed | North star: the terminal session as a value that lives anywhere |
+| [033.2](033.2-scrollback-byte-budget.md) | Accepted | Use native page budgets alongside scrollback row targets |
 | [034](034-touch-by-the-platforms-gestures.md) | Accepted | Touch by the platforms' gestures, on the terminal's rules |
 | [035](035-shell-integration-from-the-engines-prompt-marks.md) | Accepted | Shell integration from the engine's prompt marks |
 | [036](036-ligatures-by-joined-runs.md) | Accepted | Ligatures by joined runs, shaped by the browser |

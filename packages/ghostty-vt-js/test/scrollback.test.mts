@@ -39,7 +39,7 @@ function scrollbackRows(terminal: number): number {
 }
 
 test("before the row target is reached, history can span several pages", () => {
-  const terminal = newTerminal(exports, 80, 24, 10_000);
+  const terminal = newTerminal(exports, { cols: 80, rows: 24, maxScrollback: 10_000 });
   for (let i = 0; i < 10; i++) write(terminal, lines(1000, i * 1000));
   // 10,000 lines and the cursor's empty one: all but the 24 on the screen are history.
   assert.equal(scrollbackRows(terminal), 10_000 + 1 - 24, "every line scrolled off is kept");
@@ -47,17 +47,16 @@ test("before the row target is reached, history can span several pages", () => {
 });
 
 test("a 2,000-line limit prunes 10,000 lines to about 2,000, at page granularity", () => {
-  const terminal = newTerminal(exports, 80, 24, 2_000);
+  const terminal = newTerminal(exports, { cols: 80, rows: 24, maxScrollback: 2_000 });
   for (let i = 0; i < 10; i++) write(terminal, lines(1000, i * 1000));
   const kept = scrollbackRows(terminal);
-  // libghostty-vt prunes whole pages ("only prunes lines up to a page-granularity", terminal.h), so what is kept lands
-  // near the limit, not on it: 1,955 at 80 columns on 1.0.2.
-  assert.ok(kept > 1_800 && kept < 3_000, `a 2,000-line limit keeps about 2,000 lines, kept ${kept}`);
+  // The line limit leaves room for the next complete page eviction.
+  assert.ok(kept >= 2_000 && kept < 3_000, `a 2,000-line limit keeps about 2,000 lines, kept ${kept}`);
   exports.ghostty_terminal_free(terminal);
 });
 
 test("0 lines of scrollback keep none", () => {
-  const terminal = newTerminal(exports, 80, 24, 0);
+  const terminal = newTerminal(exports, { cols: 80, rows: 24, maxScrollback: 0 });
   write(terminal, lines(500));
   assert.equal(scrollbackRows(terminal), 0, "0 disables scrollback, as TerminalScreenConfig.maxScrollbackLines says");
   exports.ghostty_terminal_free(terminal);

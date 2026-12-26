@@ -19,6 +19,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - Headless `search(needle)` returns distinct screen ranges, newest first. The [engine's page-boundary
   limitations](../../docs/upstream/libghostty-vt-1.1.0/README.md#search) still apply.
 
+- `scrollbackBytes` sets an optional native page budget alongside the browser and headless row target.
+  Change it live with `terminal.options.scrollbackBytes` or `headless.setScrollbackBytes(bytes)`.
+  Session hosts have `mirrorScrollbackBytes` and `setMirrorScrollbackBytes(bytes)`. The screen emulator
+  accepts `maxScrollbackBytes`. Zero discards history. Existing defaults stay the same.
 - Headless `encode({ type: "wheel", x, y, rows, columns })` follows the program's mouse and alternate-scroll
   modes. Include `wheel` in exhaustive switches over `TerminalInput`.
 - Sessions preserve legacy mouse bytes with the optional `PtyHandle.writeBytes`. Text-only hosts report an
