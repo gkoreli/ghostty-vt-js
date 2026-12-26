@@ -9,11 +9,12 @@ test("a burst moves no more queue slots than it retires, even across yields", ()
   jest.useFakeTimers();
   const parsed: number[] = [];
   const completed: number[] = [];
+  let clock = 0;
   const queue = new WriteBuffer<number>(i => {
     parsed.push(i);
     // Yield first with most of the burst pending, then with a short tail.
-    if (i === 99 || i === 799) jest.setSystemTime(Date.now() + 20);
-  });
+    if (i === 99 || i === 799) clock += 20;
+  }, () => clock);
   try {
     for (let i = 0; i < 1000; i++) queue.write(i, () => completed.push(i));
     jest.runOnlyPendingTimers();
@@ -32,6 +33,27 @@ test("a burst moves no more queue slots than it retires, even across yields", ()
     expect(parsed).toEqual(Array.from({ length: 1001 }, (_, i) => i));
     expect(completed).toEqual(parsed);
     expect(queue.idle).toBe(true);
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});
+
+test("a fractional slice uses elapsed time and yields at its exact deadline", () => {
+  jest.useFakeTimers();
+  let now = 0.875;
+  const parsed: number[] = [];
+  const queue = new WriteBuffer<number>(i => {
+    parsed.push(i);
+    now += i === 1 ? 11.25 : 0.75;
+  }, () => now);
+  try {
+    for (const n of [1, 2, 3]) queue.write(n);
+    jest.runOnlyPendingTimers();
+    expect(parsed).toEqual([1, 2]);
+    expect(queue.pending).toBe(1);
+    jest.runAllTimers();
+    expect(parsed).toEqual([1, 2, 3]);
   } finally {
     queue.dispose();
     jest.useRealTimers();
@@ -250,11 +272,12 @@ test("a hidden page drains by messages, which its browser does not hold back as 
   let started = 0;
   globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => { started++; return timers(...args); }) as typeof setTimeout;
   const parsed: number[] = [];
+  let clock = 0;
   const queue = new WriteBuffer<number>((i) => {
     parsed.push(i);
     // Longer than a slice, so every chunk takes a turn of its own.
-    for (const until = Date.now() + 13; Date.now() < until;);
-  });
+    clock += 13;
+  }, () => clock);
   const drained = (i: number) => new Promise<void>((resolve) => queue.write(i, resolve));
   try {
     queue.write(0);

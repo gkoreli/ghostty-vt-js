@@ -60,6 +60,7 @@ const WRITE_TIMEOUT_MS = 12;
 
 /** Minimum consumed prefix worth compacting when yielding. */
 const CLEAR_THRESHOLD = 50;
+const elapsedTime = () => performance.now();
 
 /** What the buffer orders: VT bytes or text by default, or whatever its action takes, such as a snapshot to restore. */
 export class WriteBuffer<WriteData = string | Uint8Array> {
@@ -80,9 +81,11 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
    *   the drain loop — never from a caller's stack.
    */
   private readonly action: (data: WriteData) => void;
+  private readonly now: () => number;
 
-  constructor(action: (data: WriteData) => void) {
+  constructor(action: (data: WriteData) => void, now = elapsedTime) {
     this.action = action;
+    this.now = now;
   }
 
   /** An action can be on the stack even with nothing pending. Its slot stays until the action and callback return. */
@@ -158,7 +161,9 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
   }
 
   private parse(): void {
-    const start = Date.now();
+    // A clock adjustment must not extend a drain. Date.now() can also cross
+    // an integer millisecond boundary just before the slice really expires.
+    const deadline = this.now() + WRITE_TIMEOUT_MS;
     while (this.offset < this.queue.length) {
       const data = this.queue[this.offset]!;
       const callback = this.callbacks[this.offset];
@@ -170,7 +175,7 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
       this.action(data);
       callback?.();
 
-      if (this.disposed || Date.now() - start >= WRITE_TIMEOUT_MS) return;
+      if (this.disposed || this.now() >= deadline) return;
     }
   }
 
