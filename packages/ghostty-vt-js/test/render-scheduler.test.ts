@@ -128,6 +128,21 @@ test('a silent synchronized-output reset cannot present a stale or wrong-width h
     expect(t.buffer.active.getLine(0)?.translateToString(true)).toBe('donepartial');
   }));
 
+test('painting one captured update leaves the next hold active across a silent column reset', () =>
+  scene(async (t, tick) => {
+    const hold = '\x1b[?2026h', release = '\x1b[?2026l';
+    const shown = () => t.buffer.active.getLine(0)?.translateToString(true);
+    await write(t, '\x1b[?40h' + hold + 'old' + release + hold + 'working');
+    tick(0);
+    expect(shown()).toBe('old');
+    await write(t, '\x1b[?3ldone' + hold + 'partial');
+    tick(10);
+    expect(shown()).toBe('done');
+    await write(t, release);
+    tick(20);
+    expect(shown()).toBe('donepartial');
+  }));
+
 test('continuous synchronized redraws present each completed update and keep the next one hidden', () =>
   scene(async (t, tick) => {
     const hold = '\x1b[?2026h', release = '\x1b[?2026l';

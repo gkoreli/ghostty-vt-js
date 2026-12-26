@@ -281,6 +281,9 @@ export class RenderState extends ScreenState {
   protected override capture(terminalHandle: number): void {
     if (this.hasHeldFrame) {
       this.releaseCachedRows();
+      // This consumes the completed frame. The program is still drawing
+      // the next one, so another start would imply a silent release.
+      this.pending = "holding";
       return;
     }
     super.capture(terminalHandle);
