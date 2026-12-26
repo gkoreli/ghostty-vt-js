@@ -5,6 +5,12 @@ export function validateScrollbackBytes(bytes: number): void {
   }
 }
 
+/** Resolve a history request against the rows preceding this view. Infinity means all available rows. */
+export function historyDepth(request: number, available: number): number {
+  if (typeof request !== "number" || Number.isNaN(request)) throw new RangeError("Invalid scrollback depth");
+  return Math.min(available, Math.max(0, Math.floor(request)));
+}
+
 /** Physical buffer rows start at the oldest retained row. Only the renderer measures up from the live screen. */
 export function viewportTop(retained: number, distance: number): number {
   return Math.max(0, retained - Math.max(0, Math.floor(distance)));

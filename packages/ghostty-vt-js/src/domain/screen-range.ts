@@ -12,6 +12,11 @@ export interface ScreenCell {
   readonly y: number;
 }
 
+/** Coordinates that can name a cell. Only the terminal can say if that cell still exists. */
+export function isCellCoordinate(x: number, y: number): boolean {
+  return Number.isInteger(x) && x >= 0 && x <= 0xffff && Number.isInteger(y) && y >= 0 && y <= 0xffff_ffff;
+}
+
 /** A range of cells, both ends included, `start` before `end` in reading order. */
 export interface ScreenRange {
   readonly start: ScreenCell;

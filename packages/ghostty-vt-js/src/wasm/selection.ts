@@ -24,7 +24,8 @@ import {
   type GhosttyExports,
 } from "./abi.ts";
 import { createHandle, type ScratchBuffer, withMemory } from "./conventions.ts";
-import { offsetOf, readU16, readU32, readU8, sizeOf, writeU16, writeU32, writeU8 } from "./memory.ts";
+import { readCoordinate, writePoint } from "./point.ts";
+import { offsetOf, readU32, readU8, sizeOf, writeU32, writeU8 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenCell, ScreenRange } from "../domain/screen-range.ts";
 
@@ -35,11 +36,7 @@ const SELECTION_SIZE = sizeOf("GhosttySelection");
 /** Write the grid reference of `cell` at `refPointer`; false when the cell is not on the screen. */
 function writeRef(exports: GhosttyExports, terminal: number, cell: ScreenCell, refPointer: number): boolean {
   return withMemory(exports, sizeOf("GhosttyPoint"), (point) => {
-    const memory = exports.memory;
-    const coordinate = point + offsetOf("GhosttyPoint", "value");
-    writeU32(memory, point + offsetOf("GhosttyPoint", "tag"), GhosttyPointTag.SCREEN);
-    writeU16(memory, coordinate + offsetOf("GhosttyPointCoordinate", "x"), cell.x);
-    writeU32(memory, coordinate + offsetOf("GhosttyPointCoordinate", "y"), cell.y);
+    if (!writePoint(exports.memory, point, GhosttyPointTag.SCREEN, cell)) return false;
     return exports.ghostty_terminal_grid_ref(terminal, point, refPointer) === GhosttyResult.SUCCESS;
   });
 }
@@ -47,7 +44,7 @@ function writeRef(exports: GhosttyExports, terminal: number, cell: ScreenCell, r
 /** The screen cell of the grid reference at `refPointer`, or null when it no longer resolves. */
 export function readCell(exports: GhosttyExports, terminal: number, refPointer: number, out: number): ScreenCell | null {
   if (exports.ghostty_terminal_point_from_grid_ref(terminal, refPointer, GhosttyPointTag.SCREEN, out) !== GhosttyResult.SUCCESS) return null;
-  return { x: readU16(exports.memory, out + offsetOf("GhosttyPointCoordinate", "x")), y: readU32(exports.memory, out + offsetOf("GhosttyPointCoordinate", "y")) };
+  return readCoordinate(exports.memory, out);
 }
 
 /** Read the `GhosttySelection` at `pointer`, its ends put in reading order by the engine. */

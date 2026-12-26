@@ -6,6 +6,7 @@ import { CommandTracker } from "../engine/vt/command-tracker.ts";
 import type { CommandHistory, CommandIndexOptions } from "../domain/command-index.ts";
 import type { ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.ts";
 import { hexColor, type TerminalColors } from "../domain/color.ts";
+import { historyDepth } from "../domain/scrollback.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import { EventEmitter, type IEvent } from "../domain/event-emitter.ts";
 import type { TerminalEvent } from "../domain/events.ts";
@@ -269,7 +270,7 @@ export class HeadlessTerminal {
     return this.call((vt) => {
       const { exports } = this.ghostty;
       const view = viewportTop(exports, vt.handle);
-      const above = Math.min(view, Math.max(0, Math.floor(scrollback)), 0xffff);
+      const above = historyDepth(scrollback, Math.min(view, 0xffff));
       const top = view - above;
       const reader = (this.linesReader ??= new ScreenLinesReader(exports));
       const linkAt = (x: number, line: number) => this.linkAt(vt, x, top + line);
@@ -344,7 +345,7 @@ export class HeadlessTerminal {
         // As escape sequences the palette would replace the reader's.
         extras: format === "html" && palette ? GHOSTTY_FORMATTER_EXTRA_PALETTE : 0,
         range: range ?? {
-          start: { x: 0, y: Math.max(0, view - Math.max(0, Math.floor(scrollback))) },
+          start: { x: 0, y: view - historyDepth(scrollback, view) },
           end: { x: vt.cols - 1, y: view + vt.rows - 1 },
           rectangle: false,
         },

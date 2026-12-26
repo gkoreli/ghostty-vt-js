@@ -57,7 +57,7 @@ behavior (addons, events, API shape).
 | Clipboard read | `terminal.h` (`GhosttyTerminalOption.CLIPBOARD_READ`) | `c-vt-effects` | OSC 52 `?`, OSC 5522 | ❌ unwired: a read hands the program what the person copied, so it needs its own consent design |
 | Scrollback limits | `terminal.h` (`GhosttyTerminalOption.SCROLLBACK_MAX_LINES`, `_MAX_BYTES`) | — | — | ✅ [Row target and optional byte budget](adr/033.2-scrollback-byte-budget.md) on creation, live byte changes and restore. The row limit allows for one page eviction at the current width. A byte budget can bind first. Zero disables history. Read `SCROLLBACK_ROWS` for actual depth |
 | Build info | `build_info.h` | — | — | ✅ `ghostty_version()` checked at load against the bindings' major version (`src/wasm/compile.ts`) |
-| Grid traversal | `grid_ref.h`, `grid_ref_tracked.h` | `c-vt-grid-traverse`, `c-vt-grid-ref-tracked` | — | ✅ `GridRef` wired; `TerminalAnchors` checks history, command and selection references before a change in width or height. The erased-continuation guard runs independently of readers (ADR-044) |
+| Grid traversal | `grid_ref.h`, `grid_ref_tracked.h` | `c-vt-grid-traverse`, `c-vt-grid-ref-tracked` | — | ✅ `GridRef`, selections and tracked points share a checked coordinate conversion before writing integer fields. Out-of-range JS values cannot wrap to a different cell. `TerminalAnchors` checks history, command and selection references before a change in width or height. The erased-continuation guard runs independently of readers (ADR-044) |
 | OSC/SGR standalone parsers | `osc.h`, `sgr.h` | `wasm-sgr`, `c-vt-sgr` | ctlseqs §OSC | not needed (internal to stream) |
 
 ## Effects that produce a value

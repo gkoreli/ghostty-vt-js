@@ -30,8 +30,10 @@
 
 import type { ColorScheme } from "../domain/color.ts";
 import { reflow } from "./vt/reflow.ts";
+import { isCellCoordinate } from "../domain/screen-range.ts";
 import { isTerminalSize } from "../domain/size.ts";
-import { allocZeroedBytes } from "../wasm/alloc.ts";
+import { writePoint } from "../wasm/point.ts";
+import { allocZeroedBytes, freeBytes } from "../wasm/alloc.ts";
 import {
   GHOSTTY_MODE_REVERSE_COLORS,
   GhosttyColorScheme,
@@ -987,7 +989,7 @@ export class Terminal {
       cache.set(offset, cached);
       return cached;
     }
-    if (!Number.isInteger(offset) || offset < 0 || offset > 0xffffffff) return null;
+    if (!isCellCoordinate(0, offset)) return null;
     const ex = this.ghostty.exports;
     this.historyFields ??= cellFields(ex);
     const colors = this.cachedHistoryColors ??=
@@ -1060,23 +1062,21 @@ export class GridRef {
   static fromPoint(terminal: Terminal, point: Point): GridRef | null {
     const exports = terminal._ghostty.exports;
 
-    // GhosttyGridRef has no size field since 1.0 ("drop the size field from GridRef and Selection").
-    const refSize = sizeOf("GhosttyGridRef");
-    const refPtr = allocZeroedBytes(exports, refSize);
-    const result = withMemory(exports, sizeOf("GhosttyPoint"), (pointPtr) => {
-      const view = new DataView(exports.memory.buffer);
-      view.setUint32(pointPtr + offsetOf("GhosttyPoint", "tag"), point.tag, true);
-      // GhosttyPointCoordinate is the union member every tag uses, at the value offset.
-      const valueOff = offsetOf("GhosttyPoint", "value");
-      view.setUint16(pointPtr + valueOff + offsetOf("GhosttyPointCoordinate", "x"), point.x, true);
-      view.setUint32(pointPtr + valueOff + offsetOf("GhosttyPointCoordinate", "y"), point.y, true);
-      return exports.ghostty_terminal_grid_ref(terminal.handle, pointPtr, refPtr);
-    });
-    if (result !== GhosttyResult.SUCCESS) {
-      exports.ghostty_wasm_free(refPtr, refSize);
-      return null;
+    // One allocation. The eight-byte reference precedes the aligned point.
+    const size = sizeOf("GhosttyGridRef") + sizeOf("GhosttyPoint");
+    const ptr = allocZeroedBytes(exports, size);
+    const input = ptr + sizeOf("GhosttyGridRef");
+    let owned = false;
+    try {
+      if (!writePoint(exports.memory, input, point.tag, point)) return null;
+      const result = exports.ghostty_terminal_grid_ref(terminal.handle, input, ptr);
+      if (result !== GhosttyResult.SUCCESS) return null;
+      const ref = new GridRef(terminal._ghostty, ptr, size);
+      owned = true;
+      return ref;
+    } finally {
+      if (!owned) freeBytes(exports, ptr, size);
     }
-    return new GridRef(terminal._ghostty, refPtr, refSize);
   }
 
   /**
