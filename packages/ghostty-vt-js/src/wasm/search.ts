@@ -6,17 +6,29 @@
  * Matching is byte-exact, except ASCII letters, which compare case-insensitively.
  */
 
-import { GhosttyResult, GhosttySearchData, GhosttySearchOption, GhosttySearchScroll, GhosttySearchStatus, type GhosttyExports } from "./abi.ts";
+import {
+  GhosttyGridRefLayout,
+  GhosttyPointCoordinateLayout,
+  GhosttySearchStatusLayout,
+  GhosttySelectionBufferLayout,
+  GhosttySelectionLayout,
+  GhosttyResult,
+  GhosttySearchData,
+  GhosttySearchOption,
+  GhosttySearchScroll,
+  GhosttySearchStatus,
+  type GhosttyExports,
+} from "./abi.ts";
 import { createHandle, ScratchBuffer, withMemory } from "./conventions.ts";
-import { offsetOf, readU32, sizeOf, writeU32 } from "./memory.ts";
+import { readU32, writeU32 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { readCell } from "./selection.ts";
 
 import { SearchIndex, type SearchDirection, type SearchState } from "../domain/search.ts";
 
-const BUFFER = sizeOf("GhosttySelectionBuffer");
-const STRIDE = sizeOf("GhosttySelection");
+const BUFFER = GhosttySelectionBufferLayout.size;
+const STRIDE = GhosttySelectionLayout.size;
 const HEADER = 20 + BUFFER * 2;
 const DEFAULT_MATCHES = 8;
 
@@ -92,9 +104,9 @@ export class TerminalSearch {
       const matches = this.scratch.with(HEADER + (full + viewport) * STRIDE, p => {
         const all = p + 20, visible = all + BUFFER;
         const init = (buf: number, ptr: number, cap: number) => {
-          writeU32(memory, buf + offsetOf("GhosttySelectionBuffer", "ptr"), ptr);
-          writeU32(memory, buf + offsetOf("GhosttySelectionBuffer", "cap"), cap);
-          writeU32(memory, buf + offsetOf("GhosttySelectionBuffer", "len"), 0);
+          writeU32(memory, buf + GhosttySelectionBufferLayout.offset.ptr, ptr);
+          writeU32(memory, buf + GhosttySelectionBufferLayout.offset.cap, cap);
+          writeU32(memory, buf + GhosttySelectionBufferLayout.offset.len, 0);
         };
         init(all, p + HEADER, full);
         init(visible, p + HEADER + full * STRIDE, viewport);
@@ -102,7 +114,7 @@ export class TerminalSearch {
         // never copies the entire history just to discover that the viewport needs space.
         new Uint32Array(memory.buffer, p, 5).set([GhosttySearchData.VIEWPORT_MATCHES, GhosttySearchData.MATCHES, visible, all, 0]);
         const result = ex.ghostty_search_get_multi(this.handle, 2, p, p + 8, p + 16);
-        const count = (buf: number) => readU32(memory, buf + offsetOf("GhosttySelectionBuffer", "len"));
+        const count = (buf: number) => readU32(memory, buf + GhosttySelectionBufferLayout.offset.len);
         const a = count(all), b = count(visible);
         if (result === GhosttyResult.OUT_OF_SPACE && (a > full || b > viewport)) {
           full = Math.max(full, a);
@@ -112,7 +124,7 @@ export class TerminalSearch {
         check("ghostty_search_get_multi", result);
         if (a > full || b > viewport) throw new RangeError("Ghostty returned more matches than allocated");
         const index = new SearchIndex();
-        this.range.with(sizeOf("GhosttyPointCoordinate"), out => {
+        this.range.with(GhosttyPointCoordinateLayout.size, out => {
           this.collect(index, p + HEADER, a, out);
           this.collect(index, p + HEADER + full * STRIDE, b, out);
         });
@@ -126,8 +138,8 @@ export class TerminalSearch {
    * on another page. Page identities are valid only during this synchronous read. */
   private collect(index: SearchIndex, ptr: number, count: number, out: number, top = 0, bottom = Infinity): void {
     const ex = this.exports;
-    const first = offsetOf("GhosttySelection", "start"), last = offsetOf("GhosttySelection", "end");
-    const node = offsetOf("GhosttyGridRef", "node"), y = offsetOf("GhosttyGridRef", "y"), x = offsetOf("GhosttyGridRef", "x");
+    const first = GhosttySelectionLayout.offset.start, last = GhosttySelectionLayout.offset.end;
+    const node = GhosttyGridRefLayout.offset.node, y = GhosttyGridRefLayout.offset.y, x = GhosttyGridRefLayout.offset.x;
     let view = new DataView(ex.memory.buffer);
     let page = -1, row = -1, screen = -1;
     for (let i = 0; i < count; i++, ptr += STRIDE) {
@@ -159,7 +171,7 @@ export class TerminalSearch {
   /** Give history at least one tick. The clock bounds a series of native calls, never an individual call. */
   advance(deadline: number): boolean {
     const ex = this.exports;
-    return this.scratch.with(sizeOf("GhosttySearchStatus"), out => {
+    return this.scratch.with(GhosttySearchStatusLayout.size, out => {
       do {
         check("ghostty_search_tick", ex.ghostty_search_tick(this.handle, out));
         const status = readU32(ex.memory, out);
@@ -177,19 +189,19 @@ export class TerminalSearch {
   /** Viewport pages can extend past either edge of the displayed grid. */
   viewportMatches(top: number, rows: number): readonly ScreenRange[] {
     const ex = this.exports;
-    const field = "GhosttySelectionBuffer";
+    const field = GhosttySelectionBufferLayout;
     return this.scratch.with(BUFFER, buffer => {
       const get = () => ex.ghostty_search_get(this.handle, GhosttySearchData.VIEWPORT_MATCHES, buffer);
       const result = get();
       if (result !== GhosttyResult.OUT_OF_SPACE) check("ghostty_search_get(matches)", result);
-      const count = readU32(ex.memory, buffer + offsetOf(field, "len"));
+      const count = readU32(ex.memory, buffer + field.offset.len);
       if (!count) return [];
       return withMemory(ex, count * STRIDE, ptr => {
-        writeU32(ex.memory, buffer + offsetOf(field, "ptr"), ptr);
-        writeU32(ex.memory, buffer + offsetOf(field, "cap"), count);
+        writeU32(ex.memory, buffer + field.offset.ptr, ptr);
+        writeU32(ex.memory, buffer + field.offset.cap, count);
         check("ghostty_search_get(matches)", get());
         const index = new SearchIndex();
-        this.range.with(sizeOf("GhosttyPointCoordinate"), out => this.collect(index, ptr, count, out, top, top + rows));
+        this.range.with(GhosttyPointCoordinateLayout.size, out => this.collect(index, ptr, count, out, top, top + rows));
         return index.finish().ranges();
       });
     });

@@ -1,6 +1,11 @@
-import { GhosttyRenderStateData as Key, GhosttyResult, type GhosttyExports } from "../../wasm/abi.ts";
+import {
+  GhosttyColorRgbLayout,
+  GhosttyRenderStateCursorLayout,
+  GhosttyRenderStateData as Key,
+  GhosttyResult,
+  type GhosttyExports,
+} from "../../wasm/abi.ts";
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
-import { offsetOf, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { CursorVisualStyle, type RenderStateCursor, type RenderStateDirty } from "../types.ts";
 import { packRgb } from "./row-cells.ts";
@@ -8,11 +13,11 @@ import { WRAP_BYTES } from "./row-wrap.ts";
 
 // One stable set of output pointers for the lifetime of a render state. Align each
 // output to its C type. The cursor is a sized struct, laid out by the pinned ABI.
-const CURSOR = "GhosttyRenderStateCursor";
+const CURSOR = GhosttyRenderStateCursorLayout;
 const COLS = 0, ROWS = 2, DIRTY = 4, POSITION = 8;
-const FOREGROUND = POSITION + sizeOf(CURSOR);
-const BACKGROUND = FOREGROUND + sizeOf("GhosttyColorRgb");
-const CURSOR_COLOR = BACKGROUND + sizeOf("GhosttyColorRgb");
+const FOREGROUND = POSITION + CURSOR.size;
+const BACKGROUND = FOREGROUND + GhosttyColorRgbLayout.size;
+const CURSOR_COLOR = BACKGROUND + GhosttyColorRgbLayout.size;
 const REQUIRED = [
   [Key.COLS, COLS], [Key.ROWS, ROWS], [Key.DIRTY, DIRTY], [Key.CURSOR, POSITION],
 ] as const;
@@ -21,7 +26,7 @@ const FIELDS = [
   // get_multi stops at the first missing value. Only the final color is optional.
   [Key.COLOR_CURSOR, CURSOR_COLOR],
 ] as const;
-const KEYS = (CURSOR_COLOR + sizeOf("GhosttyColorRgb") + 3) & ~3;
+const KEYS = (CURSOR_COLOR + GhosttyColorRgbLayout.size + 3) & ~3;
 const VALUES = KEYS + FIELDS.length * 4;
 const WRITTEN = VALUES + FIELDS.length * 4;
 const WORK = (WRITTEN + 4 + 7) & ~7;
@@ -47,7 +52,7 @@ export class FrameMetadata {
     this.base = allocZeroedBytes(ex, SIZE);
     this.work = this.base + WORK;
     const view = new DataView(ex.memory.buffer, this.base, SIZE);
-    view.setUint32(POSITION + offsetOf(CURSOR, "size"), sizeOf(CURSOR), true);
+    view.setUint32(POSITION + CURSOR.offset.size, CURSOR.size, true);
     FIELDS.forEach(([key, at], i) => {
       view.setUint32(KEYS + i * 4, key, true);
       view.setUint32(VALUES + i * 4, this.base + at, true);
@@ -67,15 +72,15 @@ export class FrameMetadata {
     }
     this.columns = view.getUint16(COLS, true);
     this.rows = view.getUint16(ROWS, true);
-    const hasValue = !!view.getUint8(POSITION + offsetOf(CURSOR, "viewport_has_value"));
+    const hasValue = !!view.getUint8(POSITION + CURSOR.offset.viewport_has_value);
     // The engine leaves x and y undefined offscreen, including after a visible frame.
     this.cursor = {
       hasValue,
-      x: hasValue ? view.getUint16(POSITION + offsetOf(CURSOR, "viewport_x"), true) : 0,
-      y: hasValue ? view.getUint16(POSITION + offsetOf(CURSOR, "viewport_y"), true) : 0,
-      visible: !!view.getUint8(POSITION + offsetOf(CURSOR, "visible")),
-      blinking: !!view.getUint8(POSITION + offsetOf(CURSOR, "blinking")),
-      visualStyle: view.getUint32(POSITION + offsetOf(CURSOR, "visual_style"), true) as CursorVisualStyle,
+      x: hasValue ? view.getUint16(POSITION + CURSOR.offset.viewport_x, true) : 0,
+      y: hasValue ? view.getUint16(POSITION + CURSOR.offset.viewport_y, true) : 0,
+      visible: !!view.getUint8(POSITION + CURSOR.offset.visible),
+      blinking: !!view.getUint8(POSITION + CURSOR.offset.blinking),
+      visualStyle: view.getUint32(POSITION + CURSOR.offset.visual_style, true) as CursorVisualStyle,
     };
     if (colors) {
       const bytes = new Uint8Array(view.buffer, base, SIZE);

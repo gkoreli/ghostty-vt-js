@@ -15,6 +15,8 @@
  */
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
+  GhosttyCellsViewLayout,
+  GhosttyStyleLayout,
   GhosttyCellContentTag as CellContentTag,
   GhosttyCellWide as CellWide,
   GhosttyRenderStateRowCellsData as RowCellsData,
@@ -25,7 +27,6 @@ import {
 import { GRAPHEME_BYTES, GraphemeBuffer } from "../../wasm/graphemes.ts";
 import { createHandle } from "../../wasm/conventions.ts";
 import { cellFields, readBits, type CellFields } from "../../wasm/manifest.ts";
-import { offsetOf, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { readStyleFlagsFromView } from "./style.ts";
 
@@ -110,7 +111,7 @@ const CELLS_SLOT = 8;
 const FOREGROUND = 12;
 const BACKGROUND = 16;
 const STYLE = 20;
-const GRAPHEMES = STYLE + sizeOf("GhosttyStyle");
+const GRAPHEMES = STYLE + GhosttyStyleLayout.size;
 
 /** Reads the row a render-state row iterator is on into a {@link RowCells}. */
 export class RowCellsReader {
@@ -163,8 +164,8 @@ export class RowCellsReader {
     const view = this.scratch + VIEW;
     check("ghostty_render_state_row_get(CELLS_RAW)", ex.ghostty_render_state_row_get(rowIterator, RowData.CELLS_RAW, view));
     this.refreshViews();
-    const cells = this.data.getUint32(view + offsetOf("GhosttyCellsView", "ptr"), true);
-    const count = Math.min(this.data.getUint32(view + offsetOf("GhosttyCellsView", "len"), true), columns);
+    const cells = this.data.getUint32(view + GhosttyCellsViewLayout.offset.ptr, true);
+    const count = Math.min(this.data.getUint32(view + GhosttyCellsViewLayout.offset.len, true), columns);
 
     let iteratorBound = false;
     for (let x = 0; x < count; x++) {
@@ -253,7 +254,7 @@ export class RowCellsReader {
     if (styled) {
       // GhosttyStyle is a frozen 16-byte struct with no size field: zeroing it is all it needs.
       this.refreshViews();
-      this.bytes.fill(0, this.scratch + STYLE, this.scratch + STYLE + sizeOf("GhosttyStyle"));
+      this.bytes.fill(0, this.scratch + STYLE, this.scratch + STYLE + GhosttyStyleLayout.size);
       if (ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.STYLE, this.scratch + STYLE) === GhosttyResult.SUCCESS) {
         this.refreshViews();
         flags = readStyleFlagsFromView(this.data, this.scratch + STYLE);

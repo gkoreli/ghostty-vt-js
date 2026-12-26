@@ -3,8 +3,8 @@
  * engine parses OSC 9;4 (`src/terminal/osc/parsers/osc9.zig`) and gives a state, and -1 when the program gave no value.
  */
 
-import { GhosttyTerminalProgressState } from "../../wasm/abi.ts";
-import { offsetOf, readU8, readU32 } from "../../wasm/memory.ts";
+import { GhosttyTerminalProgressReportLayout, GhosttyTerminalProgressState } from "../../wasm/abi.ts";
+import { readU8, readU32 } from "../../wasm/memory.ts";
 import type { ProgressState, TerminalProgress } from "../../domain/progress.ts";
 
 const stateNames = new Map<number, ProgressState>(
@@ -13,8 +13,8 @@ const stateNames = new Map<number, ProgressState>(
 
 /** Read the `GhosttyTerminalProgressReport` at `pointer`; null for a state this module doesn't know. */
 export function readProgressReport(memory: WebAssembly.Memory, pointer: number): TerminalProgress | null {
-  const state = stateNames.get(readU32(memory, pointer + offsetOf("GhosttyTerminalProgressReport", "state")));
+  const state = stateNames.get(readU32(memory, pointer + GhosttyTerminalProgressReportLayout.offset.state));
   if (!state) return null;
-  const progress = (readU8(memory, pointer + offsetOf("GhosttyTerminalProgressReport", "progress")) << 24) >> 24;
+  const progress = (readU8(memory, pointer + GhosttyTerminalProgressReportLayout.offset.progress) << 24) >> 24;
   return { state, value: progress < 0 ? null : progress };
 }

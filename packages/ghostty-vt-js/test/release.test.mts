@@ -69,7 +69,8 @@ test("src/wasm/abi.ts agrees with the module's manifest: every type, layout, siz
   const generated = abi as unknown as Record<string, unknown>;
   const layouts = abi.LAYOUTS as Record<string, { kind: string; size: number; align: number; fields: Record<string, { offset: number; size: number }> }>;
   for (const [name, type] of Object.entries(manifest.types)) {
-    assert.equal((abi.SIZES as Record<string, number>)[name], type.size, `SIZES.${name}`);
+    const runtime = generated[`${name}Layout`] as { size: number; offset?: Record<string, number> };
+    assert.equal(runtime.size, type.size, `${name}'s runtime size`);
     if (type.kind === "enum") {
       const expected = Object.fromEntries(Object.entries(type.values ?? {}).filter(([key]) => !key.endsWith("MAX_VALUE")));
       assert.deepEqual({ ...(generated[name] as object) }, expected, `${name}'s enumerators`);
@@ -80,7 +81,7 @@ test("src/wasm/abi.ts agrees with the module's manifest: every type, layout, siz
       assert.equal(layout.size, type.size, `${name}'s size`);
       assert.equal(layout.align, type.align, `${name}'s alignment`);
       const expectedOffsets = Object.fromEntries(Object.entries(type.fields ?? {}).map(([field, at]) => [field, at.offset]));
-      assert.deepEqual((abi.FIELD_OFFSETS as Record<string, Record<string, number>>)[name], expectedOffsets, `${name}'s runtime offsets`);
+      assert.deepEqual(runtime.offset, expectedOffsets, `${name}'s runtime offsets`);
       for (const [field, at] of Object.entries(type.fields ?? {})) {
         assert.equal(layout.fields[field]?.offset, at.offset, `${name}.${field}'s offset`);
         assert.equal(layout.fields[field]?.size, at.size, `${name}.${field}'s size`);

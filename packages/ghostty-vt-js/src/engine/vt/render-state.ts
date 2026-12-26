@@ -19,6 +19,8 @@
 
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import {
+  GhosttyRenderStateColorsLayout,
+  GhosttyRenderStateOverscanLayout,
   GhosttyRenderStateData as RenderStateData,
   GhosttyRenderStateOption,
   GhosttyRenderStateRowData,
@@ -27,7 +29,7 @@ import {
 import { FrameMetadata } from "./frame-metadata.ts";
 import { rowWrap, type RowWrap } from "./row-wrap.ts";
 import { createHandle, withMemory } from "../../wasm/conventions.ts";
-import { offsetOf, readRgb, readU8, readU16, readU64, sizeOf, writeU16, writeU32 } from "../../wasm/memory.ts";
+import { readRgb, readU8, readU16, readU64, writeU16, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import {
   GhosttyResult,
@@ -70,7 +72,7 @@ export interface RenderFrameWriter {
 
 /**
  * Minimal Ghostty-shaped dependency for {@link RenderState}: the module's exports. Struct layouts are the generated
- * ABI's (`offsetOf`, `sizeOf`), so nothing else is needed. The full `Ghostty` class satisfies this shape.
+ * ABI's named layouts, so nothing else is needed. The full `Ghostty` class satisfies this shape.
  */
 export interface RenderStateDeps {
   readonly exports: GhosttyExports;
@@ -231,8 +233,8 @@ export class RenderState {
   setOverscan(above: number): void {
     this.assertAlive();
     const ex = this.deps.exports;
-    withMemory(ex, sizeOf("GhosttyRenderStateOverscan"), (overscan) => {
-      writeU16(ex.memory, overscan + offsetOf("GhosttyRenderStateOverscan", "above"), Math.min(above, 0xffff));
+    withMemory(ex, GhosttyRenderStateOverscanLayout.size, (overscan) => {
+      writeU16(ex.memory, overscan + GhosttyRenderStateOverscanLayout.offset.above, Math.min(above, 0xffff));
       check("ghostty_render_state_set(OVERSCAN)", ex.ghostty_render_state_set(this.handle, GhosttyRenderStateOption.OVERSCAN, overscan));
     });
   }
@@ -370,7 +372,7 @@ export class RenderState {
     // Reuse one struct buffer across frames (audit B9). Size is constant for
     // the lifetime of the WASM module so this can never need re-sizing.
     if (!this._colorsBuf) {
-      const size = sizeOf("GhosttyRenderStateColors");
+      const size = GhosttyRenderStateColorsLayout.size;
       this._colorsBuf = { ptr: allocZeroedBytes(this.deps.exports, size), size };
     }
     const { ptr, size } = this._colorsBuf;
@@ -378,11 +380,11 @@ export class RenderState {
     this.deps.exports.ghostty_sized_init(ptr, size);
     const result = this.deps.exports.ghostty_render_state_get(this.handle, RenderStateData.COLORS, ptr);
     if (result === GhosttyResult.SUCCESS) {
-      const bgOff = offsetOf("GhosttyRenderStateColors", "background");
-      const fgOff = offsetOf("GhosttyRenderStateColors", "foreground");
-      const cursorOff = offsetOf("GhosttyRenderStateColors", "cursor");
-      const cursorHasOff = offsetOf("GhosttyRenderStateColors", "cursor_has_value");
-      const paletteOff = offsetOf("GhosttyRenderStateColors", "palette");
+      const bgOff = GhosttyRenderStateColorsLayout.offset.background;
+      const fgOff = GhosttyRenderStateColorsLayout.offset.foreground;
+      const cursorOff = GhosttyRenderStateColorsLayout.offset.cursor;
+      const cursorHasOff = GhosttyRenderStateColorsLayout.offset.cursor_has_value;
+      const paletteOff = GhosttyRenderStateColorsLayout.offset.palette;
       const palette: RGB[] = [];
       for (let i = 0; i < 256; i++) {
         palette.push(readRgb(memory, ptr + paletteOff + i * 3));

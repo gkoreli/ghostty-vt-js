@@ -294,18 +294,15 @@ for (const { name, type } of aggregates) {
 }
 out("} as const;");
 out();
-out("/** Byte offsets for runtime field access. Keep the full layout descriptions independently tree-shakable. */");
-out("export const FIELD_OFFSETS = {");
-for (const { name, type } of aggregates) {
-  const fields = Object.entries(type.fields).map(([field, layout]) => `${field}: ${layout.offset}`);
-  out(`  ${name}: { ${fields.join(", ")} },`);
+out("// Import each layout by name so a read of one field never retains the whole manifest.");
+for (const [name, type] of types) {
+  if (type.kind === "struct" || type.kind === "union") {
+    const fields = Object.entries(type.fields).map(([field, layout]) => `${field}: ${layout.offset}`);
+    out(`export const ${name}Layout = { size: ${type.size}, offset: { ${fields.join(", ")} } } as const;`);
+  } else {
+    out(`export const ${name}Layout = { size: ${type.size} } as const;`);
+  }
 }
-out("} as const;");
-out();
-out("/** The byte size of every type the manifest describes, structs, enums, aliases, packed structs and handles alike. */");
-out("export const SIZES = {");
-for (const [name, type] of types) out(`  ${name}: ${type.size},`);
-out("} as const;");
 out();
 out("// ─── Callbacks ───────────────────────────────────────────────────────────────");
 out();

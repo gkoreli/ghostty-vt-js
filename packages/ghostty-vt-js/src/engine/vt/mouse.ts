@@ -47,6 +47,8 @@
  */
 
 import {
+  GhosttyMouseEncoderSizeLayout,
+  GhosttyMousePositionLayout,
   GhosttyMouseAction,
   GhosttyMouseButton,
   GhosttyMouseEncoderOption,
@@ -55,7 +57,6 @@ import {
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { createHandle, readOutput, ScratchBuffer, setScalar } from "../../wasm/conventions.ts";
-import { offsetOf, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { checkWheelTravel, wheelRoute, type WheelRoute } from "../../domain/wheel.ts";
 import type { Terminal } from "../ghostty.ts";
@@ -149,14 +150,14 @@ export class MouseEncoder {
   setSize(size: MouseEncoderSize): void {
     this.assertAlive();
     const ex = this.exports;
-    const byteSize = sizeOf("GhosttyMouseEncoderSize");
+    const byteSize = GhosttyMouseEncoderSizeLayout.size;
     this.scratch.with(byteSize, (ptr) => {
       ex.ghostty_sized_init(ptr, byteSize);
       const view = new DataView(ex.memory.buffer);
-      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "screen_width"), size.screenWidth, true);
-      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "screen_height"), size.screenHeight, true);
-      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "cell_width"), size.cellWidth, true);
-      view.setUint32(ptr + offsetOf("GhosttyMouseEncoderSize", "cell_height"), size.cellHeight, true);
+      view.setUint32(ptr + GhosttyMouseEncoderSizeLayout.offset.screen_width, size.screenWidth, true);
+      view.setUint32(ptr + GhosttyMouseEncoderSizeLayout.offset.screen_height, size.screenHeight, true);
+      view.setUint32(ptr + GhosttyMouseEncoderSizeLayout.offset.cell_width, size.cellWidth, true);
+      view.setUint32(ptr + GhosttyMouseEncoderSizeLayout.offset.cell_height, size.cellHeight, true);
       check("ghostty_mouse_encoder_set", ex.ghostty_mouse_encoder_set(this.handle, MouseEncoderOption.SIZE, ptr));
     });
   }
@@ -193,10 +194,10 @@ export class MouseEncoder {
     check("ghostty_mouse_event_set_mods", ex.ghostty_mouse_event_set_mods(evt, event.mods));
 
     // GhosttyMousePosition ({ f32 x, f32 y }) is passed by pointer on wasm32: an aggregate by value (abi.ts).
-    this.scratch.with(sizeOf("GhosttyMousePosition"), (posPtr) => {
+    this.scratch.with(GhosttyMousePositionLayout.size, (posPtr) => {
       const view = new DataView(ex.memory.buffer);
-      view.setFloat32(posPtr + offsetOf("GhosttyMousePosition", "x"), event.x, true);
-      view.setFloat32(posPtr + offsetOf("GhosttyMousePosition", "y"), event.y, true);
+      view.setFloat32(posPtr + GhosttyMousePositionLayout.offset.x, event.x, true);
+      view.setFloat32(posPtr + GhosttyMousePositionLayout.offset.y, event.y, true);
       check("ghostty_mouse_event_set_position", ex.ghostty_mouse_event_set_position(evt, posPtr));
     });
 

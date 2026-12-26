@@ -8,11 +8,9 @@
  * from `memory.buffer` at use time. Caching them across WASM calls is unsafe —
  * `WebAssembly.Memory.grow()` invalidates all existing views on the buffer.
  *
- * Struct layouts come from the generated ABI module ({@link ./abi}): `offsetOf` and `sizeOf` take a struct's and a
- * field's C names, checked by the compiler against the release's own manifest, so a misspelt field is a type error.
+ * Each binding imports the named layout it uses from the generated ABI module.
  */
-
-import { FIELD_OFFSETS, SIZES } from "./abi.ts";
+import { GhosttyStringLayout } from "./abi.ts";
 
 // =============================================================================
 // Primitive reads
@@ -87,27 +85,10 @@ export function readRgb(memory: WebAssembly.Memory, ptr: number): RgbBytes {
   return { r: bytes[ptr], g: bytes[ptr + 1], b: bytes[ptr + 2] };
 }
 
-/** A struct or union the module's manifest describes. */
-export type StructName = keyof typeof FIELD_OFFSETS;
-
-/** A field of one of them, by its C name. */
-export type FieldName<S extends StructName> = keyof (typeof FIELD_OFFSETS)[S] & string;
-
-/** A field's byte offset inside its struct (`offsetof` in C). */
-export function offsetOf<S extends StructName>(struct: S, field: FieldName<S>): number {
-  const fields: Readonly<Record<string, number>> = FIELD_OFFSETS[struct];
-  return fields[field]!;
-}
-
-/** A type's byte size (`sizeof` in C): any struct, union, enum, alias, packed struct or handle the manifest describes. */
-export function sizeOf(type: keyof typeof SIZES): number {
-  return SIZES[type];
-}
-
 /** Copy a borrowed length-delimited GhosttyString while its owner is still valid. */
 export function readString(memory: WebAssembly.Memory, pointer: number): string {
-  const data = readU32(memory, pointer + offsetOf("GhosttyString", "ptr"));
-  const length = readU32(memory, pointer + offsetOf("GhosttyString", "len"));
+  const data = readU32(memory, pointer + GhosttyStringLayout.offset.ptr);
+  const length = readU32(memory, pointer + GhosttyStringLayout.offset.len);
   return length && data ? new TextDecoder().decode(new Uint8Array(memory.buffer, data, length)) : "";
 }
 

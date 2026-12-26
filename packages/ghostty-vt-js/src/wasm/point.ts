@@ -1,11 +1,10 @@
 import { isCellCoordinate, type ScreenCell } from "../domain/screen-range.ts";
-import type { GhosttyPointTag } from "./abi.ts";
-import { offsetOf } from "./memory.ts";
+import { GhosttyPointCoordinateLayout, GhosttyPointLayout, type GhosttyPointTag } from "./abi.ts";
 
-const TAG = offsetOf("GhosttyPoint", "tag");
-const VALUE = offsetOf("GhosttyPoint", "value");
-const X = offsetOf("GhosttyPointCoordinate", "x");
-const Y = offsetOf("GhosttyPointCoordinate", "y");
+const TAG = GhosttyPointLayout.offset.tag;
+const VALUE = GhosttyPointLayout.offset.value;
+const X = GhosttyPointCoordinateLayout.offset.x;
+const Y = GhosttyPointCoordinateLayout.offset.y;
 
 /** All four point tags carry the same coordinate. Never let a narrowing write select another cell. */
 export function writePoint(memory: WebAssembly.Memory, at: number, tag: GhosttyPointTag, { x, y }: ScreenCell): boolean {

@@ -10,10 +10,19 @@
  * written as text.
  */
 
-import { GhosttyClipboardLocation, GhosttyPasteSource, GhosttyResult, type GhosttyExports } from "./abi.ts";
+import {
+  GhosttyMimeReaderLayout,
+  GhosttyPasteLayout,
+  GhosttyStringLayout,
+  GhosttyWriterLayout,
+  GhosttyClipboardLocation,
+  GhosttyPasteSource,
+  GhosttyResult,
+  type GhosttyExports,
+} from "./abi.ts";
 import { withMemory } from "./conventions.ts";
 import { fnTableFor } from "./fn-table.ts";
-import { offsetOf, readU32, readU8, sizeOf, writeU32, writeU8 } from "./memory.ts";
+import { readU32, readU8, writeU32, writeU8 } from "./memory.ts";
 import { check } from "./result.ts";
 
 /** What a paste did: wrote the text, found nothing to write, or refused text that could inject commands. */
@@ -43,8 +52,8 @@ function readerFor(exports: GhosttyExports): { readonly index: number; text: Uin
     state.index = fnTableFor(exports).installCallback("GhosttyMimeReaderFn", (_userdata, _mime, writerPointer) => {
       const memory = exports.memory;
       const writer = writerPointer as number;
-      const write = table.get(readU32(memory, writer + offsetOf("GhosttyWriter", "write"))) as (userdata: number, data: number, length: number) => number;
-      const userdata = readU32(memory, writer + offsetOf("GhosttyWriter", "userdata"));
+      const write = table.get(readU32(memory, writer + GhosttyWriterLayout.offset.write)) as (userdata: number, data: number, length: number) => number;
+      const userdata = readU32(memory, writer + GhosttyWriterLayout.offset.userdata);
       const text = state.text;
       return withMemory(exports, text.length, (data) => {
         new Uint8Array(exports.memory.buffer, data, text.length).set(text);
@@ -63,8 +72,8 @@ export function pasteText(exports: GhosttyExports, terminal: number, request: Pa
   if (text.length === 0) return "empty";
   const reader = readerFor(exports);
   reader.text = text;
-  const pasteSize = sizeOf("GhosttyPaste");
-  const stringSize = sizeOf("GhosttyString");
+  const pasteSize = GhosttyPasteLayout.size;
+  const stringSize = GhosttyStringLayout.size;
   try {
     return withMemory(exports, pasteSize + stringSize + MIME.length + 1, (paste) => {
       const memory = exports.memory;
@@ -72,15 +81,15 @@ export function pasteText(exports: GhosttyExports, terminal: number, request: Pa
       const mimeBytes = mime + stringSize;
       const pasted = mimeBytes + MIME.length;
       new Uint8Array(memory.buffer, mimeBytes, MIME.length).set(MIME);
-      writeU32(memory, mime + offsetOf("GhosttyString", "ptr"), mimeBytes);
-      writeU32(memory, mime + offsetOf("GhosttyString", "len"), MIME.length);
-      writeU32(memory, paste + offsetOf("GhosttyPaste", "size"), pasteSize);
-      writeU32(memory, paste + offsetOf("GhosttyPaste", "location"), GhosttyClipboardLocation.STANDARD);
-      writeU32(memory, paste + offsetOf("GhosttyPaste", "source"), request.source === "clipboard" ? GhosttyPasteSource.CLIPBOARD : GhosttyPasteSource.TEXT);
-      writeU32(memory, paste + offsetOf("GhosttyPaste", "mimes"), mime);
-      writeU32(memory, paste + offsetOf("GhosttyPaste", "mimes_len"), 1);
-      writeU32(memory, paste + offsetOf("GhosttyPaste", "reader") + offsetOf("GhosttyMimeReader", "read"), reader.index);
-      writeU8(memory, paste + offsetOf("GhosttyPaste", "allow_unsafe"), request.allowUnsafe ? 1 : 0);
+      writeU32(memory, mime + GhosttyStringLayout.offset.ptr, mimeBytes);
+      writeU32(memory, mime + GhosttyStringLayout.offset.len, MIME.length);
+      writeU32(memory, paste + GhosttyPasteLayout.offset.size, pasteSize);
+      writeU32(memory, paste + GhosttyPasteLayout.offset.location, GhosttyClipboardLocation.STANDARD);
+      writeU32(memory, paste + GhosttyPasteLayout.offset.source, request.source === "clipboard" ? GhosttyPasteSource.CLIPBOARD : GhosttyPasteSource.TEXT);
+      writeU32(memory, paste + GhosttyPasteLayout.offset.mimes, mime);
+      writeU32(memory, paste + GhosttyPasteLayout.offset.mimes_len, 1);
+      writeU32(memory, paste + GhosttyPasteLayout.offset.reader + GhosttyMimeReaderLayout.offset.read, reader.index);
+      writeU8(memory, paste + GhosttyPasteLayout.offset.allow_unsafe, request.allowUnsafe ? 1 : 0);
       const result = exports.ghostty_terminal_paste(terminal, paste, pasted);
       if (result === GhosttyResult.REJECTED) return "refused";
       check("ghostty_terminal_paste", result);

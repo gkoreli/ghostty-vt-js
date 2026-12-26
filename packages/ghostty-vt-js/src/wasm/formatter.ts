@@ -5,9 +5,16 @@
  * "Copying it out").
  */
 
-import { GHOSTTY_FORMATTER_EXTRA_PALETTE, GhosttyResult, GhosttyFormatterFormat, GhosttyFormatterOption, type GhosttyExports } from "./abi.ts";
+import {
+  GhosttySelectionLayout,
+  GHOSTTY_FORMATTER_EXTRA_PALETTE,
+  GhosttyResult,
+  GhosttyFormatterFormat,
+  GhosttyFormatterOption,
+  type GhosttyExports,
+} from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
-import { readU32, sizeOf } from "./memory.ts";
+import { readU32 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { writeTo } from "./writer.ts";
@@ -70,7 +77,7 @@ function withFormatter<T>(exports: GhosttyExports, terminal: number, request: Fo
     const range = request.range;
     if (range) {
       // The formatter copies the selection; the copy holds until the terminal next changes, after this call.
-      const selected = withMemory(exports, sizeOf("GhosttySelection"), (pointer) => {
+      const selected = withMemory(exports, GhosttySelectionLayout.size, (pointer) => {
         if (!writeRange(exports, terminal, range, pointer)) return false;
         check("ghostty_formatter_set", exports.ghostty_formatter_set(formatter, GhosttyFormatterOption.SELECTION, pointer));
         return true;

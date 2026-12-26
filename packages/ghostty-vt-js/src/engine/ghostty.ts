@@ -35,6 +35,12 @@ import { isTerminalSize } from "../domain/size.ts";
 import { writePoint } from "../wasm/point.ts";
 import { allocZeroedBytes, freeBytes } from "../wasm/alloc.ts";
 import {
+  GhosttyGridRefLayout,
+  GhosttyPointLayout,
+  GhosttyStringLayout,
+  GhosttyStyleLayout,
+  GhosttyTerminalModeConfigLayout,
+  GhosttyTerminalScrollViewportLayout,
   GHOSTTY_MODE_REVERSE_COLORS,
   GhosttyColorScheme,
   GhosttyFocusEvent,
@@ -45,7 +51,7 @@ import {
   type GhosttyExports,
 } from "../wasm/abi.ts";
 import { createHandle, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
-import { offsetOf, readString, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
+import { readString, readU8, readU16, readU32, readU64 } from "../wasm/memory.ts";
 import { keepScrollback, newTerminal, setHistoryLimit, setScrollbackBytes, TerminalInput, type ScrollbackConfig, type TerminalConfig } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
@@ -428,9 +434,9 @@ export class Terminal {
 
   /** Run `fn` with a filled `GhosttyTerminalModeConfig` in WASM memory. */
   private withModeConfig<T>(mode: VtMode, value: boolean, fn: (ptr: number, valueOffset: number) => T): T {
-    const modeOffset = offsetOf("GhosttyTerminalModeConfig", "mode");
-    const valueOffset = offsetOf("GhosttyTerminalModeConfig", "value");
-    return this.work.with(sizeOf("GhosttyTerminalModeConfig"), (ptr) => {
+    const modeOffset = GhosttyTerminalModeConfigLayout.offset.mode;
+    const valueOffset = GhosttyTerminalModeConfigLayout.offset.value;
+    return this.work.with(GhosttyTerminalModeConfigLayout.size, (ptr) => {
       const view = new DataView(this.ghostty.exports.memory.buffer);
       view.setUint16(ptr + modeOffset, mode, true);
       view.setUint8(ptr + valueOffset, value ? 1 : 0);
@@ -492,7 +498,7 @@ export class Terminal {
   private getString(kind: number): string {
     this.assertAlive();
     const ex = this.ghostty.exports;
-    return this.work.with(sizeOf("GhosttyString"), (outPtr) => {
+    return this.work.with(GhosttyStringLayout.size, (outPtr) => {
       checkResult("ghostty_terminal_get", ex.ghostty_terminal_get(this.handle, kind, outPtr));
       return readString(ex.memory, outPtr);
     });
@@ -587,10 +593,10 @@ export class Terminal {
   /** Fill a `GhosttyTerminalScrollViewport` (passed by pointer on wasm32) and scroll. */
   private writeScrollViewport(tag: number, writeValue: (view: DataView, valuePtr: number) => void): void {
     const ex = this.ghostty.exports;
-    this.work.with(sizeOf("GhosttyTerminalScrollViewport"), (ptr) => {
+    this.work.with(GhosttyTerminalScrollViewportLayout.size, (ptr) => {
       const view = new DataView(ex.memory.buffer);
-      view.setUint32(ptr + offsetOf("GhosttyTerminalScrollViewport", "tag"), tag, true);
-      writeValue(view, ptr + offsetOf("GhosttyTerminalScrollViewport", "value"));
+      view.setUint32(ptr + GhosttyTerminalScrollViewportLayout.offset.tag, tag, true);
+      writeValue(view, ptr + GhosttyTerminalScrollViewportLayout.offset.value);
       checkResult("ghostty_terminal_scroll_viewport", ex.ghostty_terminal_scroll_viewport(this.handle, ptr));
     });
   }
@@ -1088,9 +1094,9 @@ export class GridRef {
     const exports = terminal._ghostty.exports;
 
     // One allocation. The eight-byte reference precedes the aligned point.
-    const size = sizeOf("GhosttyGridRef") + sizeOf("GhosttyPoint");
+    const size = GhosttyGridRefLayout.size + GhosttyPointLayout.size;
     const ptr = allocZeroedBytes(exports, size);
-    const input = ptr + sizeOf("GhosttyGridRef");
+    const input = ptr + GhosttyGridRefLayout.size;
     let owned = false;
     try {
       if (!writePoint(exports.memory, input, point.tag, point)) return null;
@@ -1159,7 +1165,7 @@ export class GridRef {
     this.assertAlive();
     const ex = this.ghostty.exports;
     // GhosttyStyle is a frozen 16-byte struct since 1.0, with no size field.
-    return withMemory(ex, sizeOf("GhosttyStyle"), (ptr) => (ex.ghostty_grid_ref_style(this.ptr, ptr) === GhosttyResult.SUCCESS ? readStyle(ex.memory, ptr) : null));
+    return withMemory(ex, GhosttyStyleLayout.size, (ptr) => (ex.ghostty_grid_ref_style(this.ptr, ptr) === GhosttyResult.SUCCESS ? readStyle(ex.memory, ptr) : null));
   }
 
   /**
@@ -1286,7 +1292,7 @@ export class KeyEncoder {
         return encode();
       } finally {
         // key/event.h borrows the text. Clear the reference before returning or freeing its storage.
-        new Uint8Array(ex.memory.buffer, ptr, sizeOf("GhosttyString")).fill(0);
+        new Uint8Array(ex.memory.buffer, ptr, GhosttyStringLayout.size).fill(0);
         checkResult("ghostty_key_event_set_utf8", ex.ghostty_key_event_set_utf8(evt, ptr));
       }
     });

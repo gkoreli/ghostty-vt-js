@@ -5,8 +5,8 @@
  * during the call, so this copies them out (vt/effects.ts rule 4).
  */
 
-import { GhosttySemanticPromptKind, GhosttySemanticPromptPromptKind } from "../../wasm/abi.ts";
-import { offsetOf, readI32, readString, readU8, readU32, type FieldName } from "../../wasm/memory.ts";
+import { GhosttyTerminalSemanticPromptLayout, GhosttySemanticPromptKind, GhosttySemanticPromptPromptKind } from "../../wasm/abi.ts";
+import { readI32, readString, readU8, readU32 } from "../../wasm/memory.ts";
 import type { PromptKind, ShellStep } from "../../domain/shell.ts";
 
 const promptKinds = new Map<number, PromptKind>(
@@ -15,7 +15,7 @@ const promptKinds = new Map<number, PromptKind>(
 
 /** Read the `GhosttyTerminalSemanticPrompt` at `pointer`; null for a kind this module doesn't know. */
 export function readShellStep(memory: WebAssembly.Memory, pointer: number): ShellStep | null {
-  const field = (name: FieldName<"GhosttyTerminalSemanticPrompt">) => pointer + offsetOf("GhosttyTerminalSemanticPrompt", name);
+  const field = (name: keyof typeof GhosttyTerminalSemanticPromptLayout.offset) => pointer + GhosttyTerminalSemanticPromptLayout.offset[name];
   switch (readU32(memory, field("kind"))) {
     case GhosttySemanticPromptKind.PROMPT_START:
       return { kind: "prompt", prompt: promptKinds.get(readU32(memory, field("prompt_kind"))) ?? "primary" };

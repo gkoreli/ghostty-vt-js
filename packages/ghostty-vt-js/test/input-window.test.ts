@@ -1,10 +1,10 @@
+import { GhosttyTerminalWriteStopLayout } from "../src/wasm/abi.ts";
 import { expect, test } from "bun:test";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { HeadlessTerminal } from "../src/headless/terminal.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 import { allocateBytes, allocZeroedBytes } from "../src/wasm/alloc.ts";
 import { TerminalInput } from "../src/wasm/terminal.ts";
-import { sizeOf } from "../src/wasm/memory.ts";
 
 const windowSize = 64 * 1024;
 const encoder = new TextEncoder();
@@ -64,7 +64,7 @@ test("a clipboard decision can transfer the input without losing the write notif
 
 test("a staged OSC boundary is still one activity and captures before a same-write redraw", async () => {
   const ghostty = Ghostty.fromInstance(await instantiateEmulator());
-  const capacity = windowSize - sizeOf("GhosttyTerminalWriteStop");
+  const capacity = windowSize - GhosttyTerminalWriteStopLayout.size;
   const mark = "\x1b]133;C\x1b\\";
   const rest = "answer 漢字\r\n\x1b]133;D;0\x07\x1b[2J\x1b[Hdone\x1b[6n\x1b[3;";
   for (let split = 0; split <= mark.length; split++) {

@@ -3,10 +3,10 @@ import { CommandOutputTail } from "../src/domain/command-output.ts";
 import { loadEngine } from "../src/headless/index.ts";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { HeadlessTerminal } from "../src/headless/terminal.ts";
-import { GhosttyResult, GhosttyTerminalOption, LIBRARY_VERSION } from "../src/wasm/abi.ts";
+import { GhosttyWriterLayout, GhosttyResult, GhosttyTerminalOption, LIBRARY_VERSION } from "../src/wasm/abi.ts";
 import { instantiateModule } from "../src/wasm/compile.ts";
 import { readOutput, withMemory } from "../src/wasm/conventions.ts";
-import { offsetOf, readU32 } from "../src/wasm/memory.ts";
+import { readU32 } from "../src/wasm/memory.ts";
 import { decodeSnapshot } from "../src/wasm/snapshot.ts";
 import { writeTo } from "../src/wasm/writer.ts";
 
@@ -38,7 +38,7 @@ test("streamed snapshots match fixed buffers byte for byte and resume a split ch
 test("a writer refuses a failed sink, releases it, then serves a healthy caller even after growth", async () => {
   const { exports: ex } = await instantiateModule((await loadEngine()).module);
   const produce = (writer: number) => {
-    const slot = readU32(ex.memory, writer + offsetOf("GhosttyWriter", "write"));
+    const slot = readU32(ex.memory, writer + GhosttyWriterLayout.offset.write);
     const write = ex.__indirect_function_table.get(slot) as (user: number, ptr: number, len: number) => number;
     ex.memory.grow(1);
     const value = ex.ghostty_version();
@@ -156,7 +156,7 @@ test("UTF-8 formatting survives an arbitrary split, even inside a grapheme", asy
   const t = new HeadlessTerminal(Ghostty.fromInstance({ exports: {
     ...ex,
     ghostty_formatter_format(_, writer) {
-      const slot = readU32(ex.memory, writer + offsetOf("GhosttyWriter", "write"));
+      const slot = readU32(ex.memory, writer + GhosttyWriterLayout.offset.write);
       const write = ex.__indirect_function_table.get(slot) as (user: number, ptr: number, len: number) => number;
       return withMemory(ex, 1, ptr => {
         for (const byte of bytes) {

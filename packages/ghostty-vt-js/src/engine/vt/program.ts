@@ -1,13 +1,18 @@
 import type { NotificationRequest, ProgramStatus } from "../../domain/program.ts";
-import { GhosttyProgramStatusKind, GhosttyProgramStatusState } from "../../wasm/abi.ts";
-import { offsetOf, readString, readU32, type FieldName } from "../../wasm/memory.ts";
+import {
+  GhosttyTerminalDesktopNotificationLayout,
+  GhosttyTerminalProgramStatusLayout,
+  GhosttyProgramStatusKind,
+  GhosttyProgramStatusState,
+} from "../../wasm/abi.ts";
+import { readString, readU32 } from "../../wasm/memory.ts";
 
 const states = new Map<number, ProgramStatus["state"]>(Object.entries(GhosttyProgramStatusState).map(([key, n]) => [n, key.toLowerCase() as ProgramStatus["state"]]));
 const kinds = new Map<number, ProgramStatus["kind"]>(Object.entries(GhosttyProgramStatusKind).map(([key, n]) => [n, key.toLowerCase() as ProgramStatus["kind"]]));
 
 /** Ghostty has already validated and decoded the report. All seven fields are borrowed. */
 export function readProgramStatus(memory: WebAssembly.Memory, pointer: number): ProgramStatus | null {
-  const field = (name: FieldName<"GhosttyTerminalProgramStatus">) => pointer + offsetOf("GhosttyTerminalProgramStatus", name);
+  const field = (name: keyof typeof GhosttyTerminalProgramStatusLayout.offset) => pointer + GhosttyTerminalProgramStatusLayout.offset[name];
   const state = states.get(readU32(memory, field("state")));
   const kind = kinds.get(readU32(memory, field("kind")));
   if (!state || !kind) return null;
@@ -21,7 +26,7 @@ export function readProgramStatus(memory: WebAssembly.Memory, pointer: number): 
 
 export function readNotification(memory: WebAssembly.Memory, pointer: number): NotificationRequest {
   return Object.freeze({
-    title: readString(memory, pointer + offsetOf("GhosttyTerminalDesktopNotification", "title")),
-    body: readString(memory, pointer + offsetOf("GhosttyTerminalDesktopNotification", "body")),
+    title: readString(memory, pointer + GhosttyTerminalDesktopNotificationLayout.offset.title),
+    body: readString(memory, pointer + GhosttyTerminalDesktopNotificationLayout.offset.body),
   });
 }

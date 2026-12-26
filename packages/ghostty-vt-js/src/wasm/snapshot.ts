@@ -5,12 +5,18 @@
  * restored only by the engine version that made it ({@link engineVersion}).
  */
 
-import { GhosttyBuildInfo, GhosttyResult, GhosttySnapshotDecoderData, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
+import {
+  GhosttyStringLayout,
+  GhosttyBuildInfo,
+  GhosttyResult,
+  GhosttySnapshotDecoderData,
+  GhosttyTerminalOption,
+  type GhosttyExports,
+} from "./abi.ts";
 import { joinBytes } from "../domain/bytes.ts";
 import { withAllocation } from "./alloc.ts";
 import { writeTo } from "./writer.ts";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "./conventions.ts";
-import { offsetOf, sizeOf } from "./memory.ts";
 import { check, GhosttyError } from "./result.ts";
 
 /**
@@ -89,11 +95,11 @@ export function decodeSnapshot(exports: GhosttyExports, bytes: Uint8Array): { re
 
 /** The libghostty-vt version this module is (`GHOSTTY_BUILD_INFO_VERSION_STRING`), such as `1.0.2`. */
 export function engineVersion(exports: GhosttyExports): string {
-  return withMemory(exports, sizeOf("GhosttyString"), (string) => {
+  return withMemory(exports, GhosttyStringLayout.size, (string) => {
     check("ghostty_build_info(VERSION_STRING)", exports.ghostty_build_info(GhosttyBuildInfo.VERSION_STRING, string));
     const view = new DataView(exports.memory.buffer);
-    const pointer = view.getUint32(string + offsetOf("GhosttyString", "ptr"), true);
-    const length = view.getUint32(string + offsetOf("GhosttyString", "len"), true);
+    const pointer = view.getUint32(string + GhosttyStringLayout.offset.ptr, true);
+    const length = view.getUint32(string + GhosttyStringLayout.offset.len, true);
     return new TextDecoder().decode(new Uint8Array(exports.memory.buffer, pointer, length));
   });
 }

@@ -16,9 +16,8 @@
  * @internal This module is not part of the public API.
  */
 
-import { GhosttyResult, type GhosttyExports } from "./abi.ts";
+import { GhosttyStringLayout, GhosttyResult, type GhosttyExports } from "./abi.ts";
 import { allocateBytes, withAllocation } from "./alloc.ts";
-import { offsetOf, sizeOf } from "./memory.ts";
 import { check, GhosttyError } from "./result.ts";
 
 /** A scalar's C type, as a keyed getter or setter takes it. */
@@ -127,15 +126,15 @@ export class ScratchBuffer {
 
   /** Pass a non-owning GhosttyString by pointer on wasm32. Release any native borrow before returning. */
   withString<T>(text: string, fn: (pointer: number) => T): T {
-    const header = sizeOf("GhosttyString");
+    const header = GhosttyStringLayout.size;
     // Three bytes per UTF-16 unit covers even lone surrogates.
     const capacity = text.length * 3;
     return this.with(header + capacity, (ptr) => {
       const bytes = new Uint8Array(this.exports.memory.buffer, ptr + header, capacity);
       const length = encoder.encodeInto(text, bytes).written;
       const view = new DataView(this.exports.memory.buffer);
-      view.setUint32(ptr + offsetOf("GhosttyString", "ptr"), ptr + header, true);
-      view.setUint32(ptr + offsetOf("GhosttyString", "len"), length, true);
+      view.setUint32(ptr + GhosttyStringLayout.offset.ptr, ptr + header, true);
+      view.setUint32(ptr + GhosttyStringLayout.offset.len, length, true);
       return fn(ptr);
     });
   }

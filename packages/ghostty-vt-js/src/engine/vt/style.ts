@@ -6,10 +6,12 @@
  * Since libghostty-vt 1.0 a style is a frozen 16-byte struct: three colors, then one `uint16_t` of flags whose bits are
  * the `GHOSTTY_STYLE_FLAG_*` macros, with the underline kind in the bits `GHOSTTY_STYLE_UNDERLINE_MASK` selects. A
  * color is a one-byte tag and a three-byte value (a palette index or an RGB triple). Offsets come from the release's
- * manifest (`offsetOf`).
+ * manifest.
  */
 
 import {
+  GhosttyStyleColorLayout,
+  GhosttyStyleLayout,
   GHOSTTY_STYLE_FLAG_BLINK,
   GHOSTTY_STYLE_FLAG_BOLD,
   GHOSTTY_STYLE_FLAG_FAINT,
@@ -21,12 +23,12 @@ import {
   GHOSTTY_STYLE_UNDERLINE_MASK,
   GHOSTTY_STYLE_UNDERLINE_SHIFT,
 } from "../../wasm/abi.ts";
-import { offsetOf, readRgb } from "../../wasm/memory.ts";
+import { readRgb } from "../../wasm/memory.ts";
 import { CellFlags, type Style, StyleColorTag } from "../types.ts";
 
-const FLAGS = offsetOf("GhosttyStyle", "flags");
-const COLOR_TAG = offsetOf("GhosttyStyleColor", "tag");
-const COLOR_VALUE = offsetOf("GhosttyStyleColor", "value");
+const FLAGS = GhosttyStyleLayout.offset.flags;
+const COLOR_TAG = GhosttyStyleColorLayout.offset.tag;
+const COLOR_VALUE = GhosttyStyleColorLayout.offset.value;
 
 /** The underline kind in a style's flags: a `GhosttySgrUnderline` value, 0 for none. */
 function underlineOf(flags: number): number {
@@ -57,9 +59,9 @@ export function readStyleFlagsFromView(view: DataView, basePtr: number): number 
 export function readStyle(memory: WebAssembly.Memory, basePtr: number): Style {
   const flags = new DataView(memory.buffer).getUint16(basePtr + FLAGS, true);
   return {
-    fgColor: readStyleColor(memory, basePtr + offsetOf("GhosttyStyle", "fg_color")),
-    bgColor: readStyleColor(memory, basePtr + offsetOf("GhosttyStyle", "bg_color")),
-    underlineColor: readStyleColor(memory, basePtr + offsetOf("GhosttyStyle", "underline_color")),
+    fgColor: readStyleColor(memory, basePtr + GhosttyStyleLayout.offset.fg_color),
+    bgColor: readStyleColor(memory, basePtr + GhosttyStyleLayout.offset.bg_color),
+    underlineColor: readStyleColor(memory, basePtr + GhosttyStyleLayout.offset.underline_color),
     bold: (flags & GHOSTTY_STYLE_FLAG_BOLD) !== 0,
     italic: (flags & GHOSTTY_STYLE_FLAG_ITALIC) !== 0,
     faint: (flags & GHOSTTY_STYLE_FLAG_FAINT) !== 0,

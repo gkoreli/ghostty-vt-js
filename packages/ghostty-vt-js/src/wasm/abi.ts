@@ -2302,299 +2302,224 @@ export const LAYOUTS = {
   GhosttyWriter: { kind: "struct", size: 8, align: 4, fields: { write: { offset: 0, size: 4, type: "function *" }, userdata: { offset: 4, size: 4, type: "opaque *" } } },
 } as const;
 
-/** Byte offsets for runtime field access. Keep the full layout descriptions independently tree-shakable. */
-export const FIELD_OFFSETS = {
-  GhosttyAllocator: { ctx: 0, vtable: 4 },
-  GhosttyAllocatorVtable: { alloc: 0, resize: 4, remap: 8, free: 12, reserved: 16 },
-  GhosttyBuffer: { ptr: 0, cap: 4, len: 8 },
-  GhosttyCellsView: { ptr: 0, len: 4 },
-  GhosttyClipboardContent: { mime: 0, data: 8 },
-  GhosttyClipboardRead: { location: 0, mimes: 4, mimes_len: 8, list: 12, name: 16, granted: 24, can_remember: 25, ctx: 28, reply: 32 },
-  GhosttyClipboardReadReply: { size: 0, result: 4, contents: 8, contents_len: 12, available: 16, available_len: 20, remember: 24 },
-  GhosttyClipboardWrite: { location: 0, contents: 4, contents_len: 8, name: 12, granted: 20, can_remember: 21, ctx: 24, reply: 28 },
-  GhosttyClipboardWriteReply: { size: 0, result: 4, remember: 8 },
-  GhosttyCodepointBuffer: { ptr: 0, cap: 4, len: 8 },
-  GhosttyCodepoints: { ptr: 0, len: 4 },
-  GhosttyColorPaletteMask: { bits: 0 },
-  GhosttyColorRgb: { r: 0, g: 1, b: 2 },
-  GhosttyColorX11Entry: { name: 0, color: 4 },
-  GhosttyDeviceAttributes: { primary: 0, secondary: 136, tertiary: 144 },
-  GhosttyDeviceAttributesPrimary: { conformance_level: 0, features: 2, num_features: 132 },
-  GhosttyDeviceAttributesSecondary: { device_type: 0, firmware_version: 2, rom_cartridge: 4 },
-  GhosttyDeviceAttributesTertiary: { unit_id: 0 },
-  GhosttyGridRef: { node: 0, x: 4, y: 6 },
-  GhosttyKeyEventWin32: { virtual_key: 0, scan_code: 2, extended: 4, has_unicode_char: 5, unicode_char: 6 },
-  GhosttyKittyGraphicsPlacementRenderInfo: { size: 0, pixel_width: 4, pixel_height: 8, grid_cols: 12, grid_rows: 16, viewport_col: 20, viewport_row: 24, viewport_visible: 28, source_x: 32, source_y: 36, source_width: 40, source_height: 44 },
-  GhosttyMimeReader: { read: 0, userdata: 4 },
-  GhosttyMouseEncoderSize: { size: 0, screen_width: 4, screen_height: 8, cell_width: 12, cell_height: 16, padding_top: 20, padding_bottom: 24, padding_right: 28, padding_left: 32 },
-  GhosttyMousePosition: { x: 0, y: 4 },
-  GhosttyPaste: { size: 0, location: 4, source: 8, mimes: 12, mimes_len: 16, reader: 20, allow_unsafe: 28 },
-  GhosttyPoint: { tag: 0, value: 8 },
-  GhosttyPointCoordinate: { x: 0, y: 4 },
-  GhosttyPointValue: { coordinate: 0, _padding: 0 },
-  GhosttyReader: { read: 0, userdata: 4 },
-  GhosttyRenderStateColors: { size: 0, background: 4, foreground: 7, cursor: 10, cursor_has_value: 13, palette: 14 },
-  GhosttyRenderStateCursor: { size: 0, viewport_has_value: 4, viewport_x: 6, viewport_y: 8, wide_tail: 10, visible: 11, blinking: 12, password_input: 13, visual_style: 16 },
-  GhosttyRenderStateOverscan: { above: 0, below: 2 },
-  GhosttyRenderStateRowId: { bits: 0 },
-  GhosttyRenderStateRowSelection: { size: 0, start_x: 4, end_x: 6 },
-  GhosttySelection: { start: 0, end: 8, rectangle: 16 },
-  GhosttySelectionBuffer: { ptr: 0, cap: 4, len: 8 },
-  GhosttySelectionGestureBehaviors: { single_click: 0, double_click: 4, triple_click: 8 },
-  GhosttySelectionGestureGeometry: { columns: 0, cell_width: 4, padding_left: 8, screen_height: 12 },
-  GhosttySgrAttribute: { tag: 0, value: 8 },
-  GhosttySgrAttributeValue: { unknown: 0, underline: 0, underline_color: 0, underline_color_256: 0, direct_color_fg: 0, direct_color_bg: 0, bg_8: 0, fg_8: 0, bright_bg_8: 0, bright_fg_8: 0, bg_256: 0, fg_256: 0, _padding: 0 },
-  GhosttySgrUnknown: { full_ptr: 0, full_len: 4, partial_ptr: 8, partial_len: 12 },
-  GhosttySizeReportSize: { rows: 0, columns: 2, cell_width: 4, cell_height: 8 },
-  GhosttyString: { ptr: 0, len: 4 },
-  GhosttyStyle: { fg_color: 0, bg_color: 4, underline_color: 8, flags: 12, reserved: 14 },
-  GhosttyStyleColor: { tag: 0, value: 1 },
-  GhosttyStyleColorValue: { palette: 0, rgb: 0 },
-  GhosttySurfacePosition: { x: 0, y: 8 },
-  GhosttySysImage: { width: 0, height: 4, data: 8, data_len: 12 },
-  GhosttyTerminalDesktopNotification: { title: 0, body: 8 },
-  GhosttyTerminalMemoryUsage: { size: 0, compression_supported: 4, primary_pages: 8, primary_virtual_bytes: 16, primary_resident_bytes: 24, primary_compressed_pages: 32, primary_compressed_bytes: 40, primary_image_bytes: 48, alternate_pages: 56, alternate_virtual_bytes: 64, alternate_resident_bytes: 72, alternate_compressed_pages: 80, alternate_compressed_bytes: 88, alternate_image_bytes: 96 },
-  GhosttyTerminalModeConfig: { mode: 0, value: 2 },
-  GhosttyTerminalProgramStatus: { state: 0, kind: 4, progress: 8, id: 12, app: 20, title: 28, message: 36 },
-  GhosttyTerminalProgressReport: { state: 0, progress: 4 },
-  GhosttyTerminalResizeWindow: { tag: 0, value: 8 },
-  GhosttyTerminalResizeWindowGrid: { rows: 0, columns: 2 },
-  GhosttyTerminalResizeWindowValue: { grid: 0, _padding: 0 },
-  GhosttyTerminalScrollbar: { total: 0, offset: 8, len: 16 },
-  GhosttyTerminalScrollViewport: { tag: 0, value: 8 },
-  GhosttyTerminalScrollViewportValue: { delta: 0, row: 0, delta_prompt: 0, _padding: 0 },
-  GhosttyTerminalSelectLineOptions: { size: 0, ref: 4, whitespace: 12, whitespace_len: 16, semantic_prompt_boundary: 20 },
-  GhosttyTerminalSelectWordBetweenOptions: { size: 0, start: 4, end: 12, boundary_codepoints: 20, boundary_codepoints_len: 24 },
-  GhosttyTerminalSelectWordOptions: { size: 0, ref: 4, boundary_codepoints: 12, boundary_codepoints_len: 16 },
-  GhosttyTerminalSemanticPrompt: { kind: 0, prompt_kind: 4, has_exit_code: 8, exit_code: 12, command: 16, error: 24 },
-  GhosttyTerminalUnknownOscSequence: { truncated: 0, content: 4, terminator: 12 },
-  GhosttyTerminalUnknownSequence: { tag: 0, value: 8 },
-  GhosttyTerminalUnknownSequenceValue: { apc: 0, osc: 0, _padding: 0 },
-  GhosttyTerminalUnknownStringSequence: { truncated: 0, content: 4 },
-  GhosttyTerminalWriteStop: { size: 0, consumed: 4, reached: 8, kind: 12, introducer: 16, end: 20, byte: 24 },
-  GhosttyWriter: { write: 0, userdata: 4 },
-} as const;
-
-/** The byte size of every type the manifest describes, structs, enums, aliases, packed structs and handles alike. */
-export const SIZES = {
-  GhosttyAllocator: 8,
-  GhosttyAllocatorAllocFn: 4,
-  GhosttyAllocatorFreeFn: 4,
-  GhosttyAllocatorRemapFn: 4,
-  GhosttyAllocatorResizeFn: 4,
-  GhosttyAllocatorVtable: 32,
-  GhosttyBuffer: 12,
-  GhosttyBuildInfo: 4,
-  GhosttyCell: 8,
-  GhosttyCellContentTag: 4,
-  GhosttyCellData: 4,
-  GhosttyCellSemanticContent: 4,
-  GhosttyCellsView: 8,
-  GhosttyCellWide: 4,
-  GhosttyClipboardContent: 16,
-  GhosttyClipboardLocation: 4,
-  GhosttyClipboardRead: 36,
-  GhosttyClipboardReadReply: 28,
-  GhosttyClipboardReadReplyFn: 4,
-  GhosttyClipboardReadResult: 4,
-  GhosttyClipboardWrite: 32,
-  GhosttyClipboardWriteReply: 12,
-  GhosttyClipboardWriteReplyFn: 4,
-  GhosttyClipboardWriteResult: 4,
-  GhosttyCodepointBuffer: 12,
-  GhosttyCodepoints: 8,
-  GhosttyColorPaletteIndex: 1,
-  GhosttyColorPaletteMask: 32,
-  GhosttyColorRgb: 3,
-  GhosttyColorScheme: 4,
-  GhosttyColorX11Entry: 8,
-  GhosttyCursorStyle: 4,
-  GhosttyDeviceAttributes: 148,
-  GhosttyDeviceAttributesPrimary: 136,
-  GhosttyDeviceAttributesSecondary: 6,
-  GhosttyDeviceAttributesTertiary: 4,
-  GhosttyFocusEvent: 4,
-  GhosttyFormatter: 4,
-  GhosttyFormatterExtras: 4,
-  GhosttyFormatterFormat: 4,
-  GhosttyFormatterOption: 4,
-  GhosttyGridRef: 8,
-  GhosttyImageLayer: 4,
-  GhosttyImageProtocol: 4,
-  GhosttyKey: 4,
-  GhosttyKeyAction: 4,
-  GhosttyKeyEncoder: 4,
-  GhosttyKeyEncoderOption: 4,
-  GhosttyKeyEvent: 4,
-  GhosttyKeyEventWin32: 8,
-  GhosttyKittyGraphics: 4,
-  GhosttyKittyGraphicsData: 4,
-  GhosttyKittyGraphicsImage: 4,
-  GhosttyKittyGraphicsImageData: 4,
-  GhosttyKittyGraphicsPlacementData: 4,
-  GhosttyKittyGraphicsPlacementIterator: 4,
-  GhosttyKittyGraphicsPlacementIteratorOption: 4,
-  GhosttyKittyGraphicsPlacementRenderInfo: 48,
-  GhosttyKittyImageCompression: 4,
-  GhosttyKittyImageFormat: 4,
-  GhosttyKittyKeyFlags: 1,
-  GhosttyMimeReader: 8,
-  GhosttyMimeReaderFn: 4,
-  GhosttyMode: 2,
-  GhosttyModeReportState: 4,
-  GhosttyMods: 2,
-  GhosttyMouseAction: 4,
-  GhosttyMouseButton: 4,
-  GhosttyMouseEncoder: 4,
-  GhosttyMouseEncoderOption: 4,
-  GhosttyMouseEncoderSize: 36,
-  GhosttyMouseEvent: 4,
-  GhosttyMouseFormat: 4,
-  GhosttyMousePosition: 8,
-  GhosttyMouseShape: 4,
-  GhosttyMouseTrackingMode: 4,
-  GhosttyOptimizeMode: 4,
-  GhosttyOptionAsAlt: 4,
-  GhosttyOscCommand: 4,
-  GhosttyOscCommandData: 4,
-  GhosttyOscCommandType: 4,
-  GhosttyOscOption: 4,
-  GhosttyOscParser: 4,
-  GhosttyOscTerminator: 4,
-  GhosttyPaste: 32,
-  GhosttyPasteSource: 4,
-  GhosttyPoint: 24,
-  GhosttyPointCoordinate: 8,
-  GhosttyPointTag: 4,
-  GhosttyPointValue: 16,
-  GhosttyProgramStatusKind: 4,
-  GhosttyProgramStatusState: 4,
-  GhosttyReader: 8,
-  GhosttyReaderFn: 4,
-  GhosttyRenderState: 4,
-  GhosttyRenderStateColors: 784,
-  GhosttyRenderStateCursor: 20,
-  GhosttyRenderStateData: 4,
-  GhosttyRenderStateDirty: 4,
-  GhosttyRenderStateImageData: 4,
-  GhosttyRenderStateImageIterator: 4,
-  GhosttyRenderStateKittyPlacementKind: 4,
-  GhosttyRenderStateOption: 4,
-  GhosttyRenderStateOverscan: 4,
-  GhosttyRenderStateRowCells: 4,
-  GhosttyRenderStateRowCellsData: 4,
-  GhosttyRenderStateRowData: 4,
-  GhosttyRenderStateRowId: 16,
-  GhosttyRenderStateRowIterator: 4,
-  GhosttyRenderStateRowOption: 4,
-  GhosttyRenderStateRowSelection: 8,
-  GhosttyResult: 4,
-  GhosttyRow: 8,
-  GhosttyRowData: 4,
-  GhosttyRowSemanticPrompt: 4,
-  GhosttySearch: 4,
-  GhosttySearchData: 4,
-  GhosttySearchOption: 4,
-  GhosttySearchScroll: 4,
-  GhosttySearchStatus: 4,
-  GhosttySelection: 20,
-  GhosttySelectionAdjust: 4,
-  GhosttySelectionBuffer: 12,
-  GhosttySelectionGesture: 4,
-  GhosttySelectionGestureAutoscroll: 4,
-  GhosttySelectionGestureBehavior: 4,
-  GhosttySelectionGestureBehaviors: 12,
-  GhosttySelectionGestureData: 4,
-  GhosttySelectionGestureEvent: 4,
-  GhosttySelectionGestureEventOption: 4,
-  GhosttySelectionGestureEventType: 4,
-  GhosttySelectionGestureGeometry: 16,
-  GhosttySelectionOrder: 4,
-  GhosttySemanticPromptKind: 4,
-  GhosttySemanticPromptPromptKind: 4,
-  GhosttySgrAttribute: 72,
-  GhosttySgrAttributeTag: 4,
-  GhosttySgrAttributeValue: 64,
-  GhosttySgrParser: 4,
-  GhosttySgrUnderline: 4,
-  GhosttySgrUnknown: 16,
-  GhosttySizeReportSize: 12,
-  GhosttySizeReportStyle: 4,
-  GhosttySnapshotDecoder: 4,
-  GhosttySnapshotDecoderData: 4,
-  GhosttySnapshotDecoderOption: 4,
-  GhosttySnapshotDecoderProgressKind: 4,
-  GhosttyString: 8,
-  GhosttyStyle: 16,
-  GhosttyStyleColor: 4,
-  GhosttyStyleColorTag: 4,
-  GhosttyStyleColorValue: 3,
-  GhosttyStyleFlags: 2,
-  GhosttyStyleId: 2,
-  GhosttySurfacePosition: 16,
-  GhosttySysDecodePngFn: 4,
-  GhosttySysImage: 16,
-  GhosttySysLogFn: 4,
-  GhosttySysLogLevel: 4,
-  GhosttySysOption: 4,
-  GhosttySysRandomSecureFn: 4,
-  GhosttyTerminal: 4,
-  GhosttyTerminalBellFn: 4,
-  GhosttyTerminalBoundary: 4,
-  GhosttyTerminalClipboardReadFn: 4,
-  GhosttyTerminalClipboardWriteFn: 4,
-  GhosttyTerminalColorSchemeFn: 4,
-  GhosttyTerminalCompressionMode: 4,
-  GhosttyTerminalCompressionResult: 4,
-  GhosttyTerminalData: 4,
-  GhosttyTerminalDesktopNotification: 16,
-  GhosttyTerminalDesktopNotificationFn: 4,
-  GhosttyTerminalDeviceAttributesFn: 4,
-  GhosttyTerminalEnquiryFn: 4,
-  GhosttyTerminalMemoryUsage: 104,
-  GhosttyTerminalModeConfig: 4,
-  GhosttyTerminalOption: 4,
-  GhosttyTerminalProgramStatus: 44,
-  GhosttyTerminalProgramStatusFn: 4,
-  GhosttyTerminalProgressReport: 8,
-  GhosttyTerminalProgressReportFn: 4,
-  GhosttyTerminalProgressState: 4,
-  GhosttyTerminalPwdChangedFn: 4,
-  GhosttyTerminalRenderHoldFn: 4,
-  GhosttyTerminalResetFn: 4,
-  GhosttyTerminalResizeWindow: 24,
-  GhosttyTerminalResizeWindowFn: 4,
-  GhosttyTerminalResizeWindowGrid: 4,
-  GhosttyTerminalResizeWindowTag: 4,
-  GhosttyTerminalResizeWindowValue: 16,
-  GhosttyTerminalScreen: 4,
-  GhosttyTerminalScrollbar: 24,
-  GhosttyTerminalScrollViewport: 24,
-  GhosttyTerminalScrollViewportTag: 4,
-  GhosttyTerminalScrollViewportValue: 16,
-  GhosttyTerminalSelectLineOptions: 24,
-  GhosttyTerminalSelectWordBetweenOptions: 28,
-  GhosttyTerminalSelectWordOptions: 20,
-  GhosttyTerminalSemanticPrompt: 32,
-  GhosttyTerminalSemanticPromptFn: 4,
-  GhosttyTerminalSizeFn: 4,
-  GhosttyTerminalStringEnd: 4,
-  GhosttyTerminalStringIntroducer: 4,
-  GhosttyTerminalStringKind: 4,
-  GhosttyTerminalTitleChangedFn: 4,
-  GhosttyTerminalUnknownOscSequence: 16,
-  GhosttyTerminalUnknownSequence: 136,
-  GhosttyTerminalUnknownSequenceFn: 4,
-  GhosttyTerminalUnknownSequenceTag: 4,
-  GhosttyTerminalUnknownSequenceValue: 128,
-  GhosttyTerminalUnknownStringSequence: 12,
-  GhosttyTerminalWritePtyFn: 4,
-  GhosttyTerminalWriteStop: 28,
-  GhosttyTerminalXtversionFn: 4,
-  GhosttyTrackedGridRef: 4,
-  GhosttyWriter: 8,
-  GhosttyWriterFn: 4,
-} as const;
+// Import each layout by name so a read of one field never retains the whole manifest.
+export const GhosttyAllocatorLayout = { size: 8, offset: { ctx: 0, vtable: 4 } } as const;
+export const GhosttyAllocatorAllocFnLayout = { size: 4 } as const;
+export const GhosttyAllocatorFreeFnLayout = { size: 4 } as const;
+export const GhosttyAllocatorRemapFnLayout = { size: 4 } as const;
+export const GhosttyAllocatorResizeFnLayout = { size: 4 } as const;
+export const GhosttyAllocatorVtableLayout = { size: 32, offset: { alloc: 0, resize: 4, remap: 8, free: 12, reserved: 16 } } as const;
+export const GhosttyBufferLayout = { size: 12, offset: { ptr: 0, cap: 4, len: 8 } } as const;
+export const GhosttyBuildInfoLayout = { size: 4 } as const;
+export const GhosttyCellLayout = { size: 8 } as const;
+export const GhosttyCellContentTagLayout = { size: 4 } as const;
+export const GhosttyCellDataLayout = { size: 4 } as const;
+export const GhosttyCellSemanticContentLayout = { size: 4 } as const;
+export const GhosttyCellsViewLayout = { size: 8, offset: { ptr: 0, len: 4 } } as const;
+export const GhosttyCellWideLayout = { size: 4 } as const;
+export const GhosttyClipboardContentLayout = { size: 16, offset: { mime: 0, data: 8 } } as const;
+export const GhosttyClipboardLocationLayout = { size: 4 } as const;
+export const GhosttyClipboardReadLayout = { size: 36, offset: { location: 0, mimes: 4, mimes_len: 8, list: 12, name: 16, granted: 24, can_remember: 25, ctx: 28, reply: 32 } } as const;
+export const GhosttyClipboardReadReplyLayout = { size: 28, offset: { size: 0, result: 4, contents: 8, contents_len: 12, available: 16, available_len: 20, remember: 24 } } as const;
+export const GhosttyClipboardReadReplyFnLayout = { size: 4 } as const;
+export const GhosttyClipboardReadResultLayout = { size: 4 } as const;
+export const GhosttyClipboardWriteLayout = { size: 32, offset: { location: 0, contents: 4, contents_len: 8, name: 12, granted: 20, can_remember: 21, ctx: 24, reply: 28 } } as const;
+export const GhosttyClipboardWriteReplyLayout = { size: 12, offset: { size: 0, result: 4, remember: 8 } } as const;
+export const GhosttyClipboardWriteReplyFnLayout = { size: 4 } as const;
+export const GhosttyClipboardWriteResultLayout = { size: 4 } as const;
+export const GhosttyCodepointBufferLayout = { size: 12, offset: { ptr: 0, cap: 4, len: 8 } } as const;
+export const GhosttyCodepointsLayout = { size: 8, offset: { ptr: 0, len: 4 } } as const;
+export const GhosttyColorPaletteIndexLayout = { size: 1 } as const;
+export const GhosttyColorPaletteMaskLayout = { size: 32, offset: { bits: 0 } } as const;
+export const GhosttyColorRgbLayout = { size: 3, offset: { r: 0, g: 1, b: 2 } } as const;
+export const GhosttyColorSchemeLayout = { size: 4 } as const;
+export const GhosttyColorX11EntryLayout = { size: 8, offset: { name: 0, color: 4 } } as const;
+export const GhosttyCursorStyleLayout = { size: 4 } as const;
+export const GhosttyDeviceAttributesLayout = { size: 148, offset: { primary: 0, secondary: 136, tertiary: 144 } } as const;
+export const GhosttyDeviceAttributesPrimaryLayout = { size: 136, offset: { conformance_level: 0, features: 2, num_features: 132 } } as const;
+export const GhosttyDeviceAttributesSecondaryLayout = { size: 6, offset: { device_type: 0, firmware_version: 2, rom_cartridge: 4 } } as const;
+export const GhosttyDeviceAttributesTertiaryLayout = { size: 4, offset: { unit_id: 0 } } as const;
+export const GhosttyFocusEventLayout = { size: 4 } as const;
+export const GhosttyFormatterLayout = { size: 4 } as const;
+export const GhosttyFormatterExtrasLayout = { size: 4 } as const;
+export const GhosttyFormatterFormatLayout = { size: 4 } as const;
+export const GhosttyFormatterOptionLayout = { size: 4 } as const;
+export const GhosttyGridRefLayout = { size: 8, offset: { node: 0, x: 4, y: 6 } } as const;
+export const GhosttyImageLayerLayout = { size: 4 } as const;
+export const GhosttyImageProtocolLayout = { size: 4 } as const;
+export const GhosttyKeyLayout = { size: 4 } as const;
+export const GhosttyKeyActionLayout = { size: 4 } as const;
+export const GhosttyKeyEncoderLayout = { size: 4 } as const;
+export const GhosttyKeyEncoderOptionLayout = { size: 4 } as const;
+export const GhosttyKeyEventLayout = { size: 4 } as const;
+export const GhosttyKeyEventWin32Layout = { size: 8, offset: { virtual_key: 0, scan_code: 2, extended: 4, has_unicode_char: 5, unicode_char: 6 } } as const;
+export const GhosttyKittyGraphicsLayout = { size: 4 } as const;
+export const GhosttyKittyGraphicsDataLayout = { size: 4 } as const;
+export const GhosttyKittyGraphicsImageLayout = { size: 4 } as const;
+export const GhosttyKittyGraphicsImageDataLayout = { size: 4 } as const;
+export const GhosttyKittyGraphicsPlacementDataLayout = { size: 4 } as const;
+export const GhosttyKittyGraphicsPlacementIteratorLayout = { size: 4 } as const;
+export const GhosttyKittyGraphicsPlacementIteratorOptionLayout = { size: 4 } as const;
+export const GhosttyKittyGraphicsPlacementRenderInfoLayout = { size: 48, offset: { size: 0, pixel_width: 4, pixel_height: 8, grid_cols: 12, grid_rows: 16, viewport_col: 20, viewport_row: 24, viewport_visible: 28, source_x: 32, source_y: 36, source_width: 40, source_height: 44 } } as const;
+export const GhosttyKittyImageCompressionLayout = { size: 4 } as const;
+export const GhosttyKittyImageFormatLayout = { size: 4 } as const;
+export const GhosttyKittyKeyFlagsLayout = { size: 1 } as const;
+export const GhosttyMimeReaderLayout = { size: 8, offset: { read: 0, userdata: 4 } } as const;
+export const GhosttyMimeReaderFnLayout = { size: 4 } as const;
+export const GhosttyModeLayout = { size: 2 } as const;
+export const GhosttyModeReportStateLayout = { size: 4 } as const;
+export const GhosttyModsLayout = { size: 2 } as const;
+export const GhosttyMouseActionLayout = { size: 4 } as const;
+export const GhosttyMouseButtonLayout = { size: 4 } as const;
+export const GhosttyMouseEncoderLayout = { size: 4 } as const;
+export const GhosttyMouseEncoderOptionLayout = { size: 4 } as const;
+export const GhosttyMouseEncoderSizeLayout = { size: 36, offset: { size: 0, screen_width: 4, screen_height: 8, cell_width: 12, cell_height: 16, padding_top: 20, padding_bottom: 24, padding_right: 28, padding_left: 32 } } as const;
+export const GhosttyMouseEventLayout = { size: 4 } as const;
+export const GhosttyMouseFormatLayout = { size: 4 } as const;
+export const GhosttyMousePositionLayout = { size: 8, offset: { x: 0, y: 4 } } as const;
+export const GhosttyMouseShapeLayout = { size: 4 } as const;
+export const GhosttyMouseTrackingModeLayout = { size: 4 } as const;
+export const GhosttyOptimizeModeLayout = { size: 4 } as const;
+export const GhosttyOptionAsAltLayout = { size: 4 } as const;
+export const GhosttyOscCommandLayout = { size: 4 } as const;
+export const GhosttyOscCommandDataLayout = { size: 4 } as const;
+export const GhosttyOscCommandTypeLayout = { size: 4 } as const;
+export const GhosttyOscOptionLayout = { size: 4 } as const;
+export const GhosttyOscParserLayout = { size: 4 } as const;
+export const GhosttyOscTerminatorLayout = { size: 4 } as const;
+export const GhosttyPasteLayout = { size: 32, offset: { size: 0, location: 4, source: 8, mimes: 12, mimes_len: 16, reader: 20, allow_unsafe: 28 } } as const;
+export const GhosttyPasteSourceLayout = { size: 4 } as const;
+export const GhosttyPointLayout = { size: 24, offset: { tag: 0, value: 8 } } as const;
+export const GhosttyPointCoordinateLayout = { size: 8, offset: { x: 0, y: 4 } } as const;
+export const GhosttyPointTagLayout = { size: 4 } as const;
+export const GhosttyPointValueLayout = { size: 16, offset: { coordinate: 0, _padding: 0 } } as const;
+export const GhosttyProgramStatusKindLayout = { size: 4 } as const;
+export const GhosttyProgramStatusStateLayout = { size: 4 } as const;
+export const GhosttyReaderLayout = { size: 8, offset: { read: 0, userdata: 4 } } as const;
+export const GhosttyReaderFnLayout = { size: 4 } as const;
+export const GhosttyRenderStateLayout = { size: 4 } as const;
+export const GhosttyRenderStateColorsLayout = { size: 784, offset: { size: 0, background: 4, foreground: 7, cursor: 10, cursor_has_value: 13, palette: 14 } } as const;
+export const GhosttyRenderStateCursorLayout = { size: 20, offset: { size: 0, viewport_has_value: 4, viewport_x: 6, viewport_y: 8, wide_tail: 10, visible: 11, blinking: 12, password_input: 13, visual_style: 16 } } as const;
+export const GhosttyRenderStateDataLayout = { size: 4 } as const;
+export const GhosttyRenderStateDirtyLayout = { size: 4 } as const;
+export const GhosttyRenderStateImageDataLayout = { size: 4 } as const;
+export const GhosttyRenderStateImageIteratorLayout = { size: 4 } as const;
+export const GhosttyRenderStateKittyPlacementKindLayout = { size: 4 } as const;
+export const GhosttyRenderStateOptionLayout = { size: 4 } as const;
+export const GhosttyRenderStateOverscanLayout = { size: 4, offset: { above: 0, below: 2 } } as const;
+export const GhosttyRenderStateRowCellsLayout = { size: 4 } as const;
+export const GhosttyRenderStateRowCellsDataLayout = { size: 4 } as const;
+export const GhosttyRenderStateRowDataLayout = { size: 4 } as const;
+export const GhosttyRenderStateRowIdLayout = { size: 16, offset: { bits: 0 } } as const;
+export const GhosttyRenderStateRowIteratorLayout = { size: 4 } as const;
+export const GhosttyRenderStateRowOptionLayout = { size: 4 } as const;
+export const GhosttyRenderStateRowSelectionLayout = { size: 8, offset: { size: 0, start_x: 4, end_x: 6 } } as const;
+export const GhosttyResultLayout = { size: 4 } as const;
+export const GhosttyRowLayout = { size: 8 } as const;
+export const GhosttyRowDataLayout = { size: 4 } as const;
+export const GhosttyRowSemanticPromptLayout = { size: 4 } as const;
+export const GhosttySearchLayout = { size: 4 } as const;
+export const GhosttySearchDataLayout = { size: 4 } as const;
+export const GhosttySearchOptionLayout = { size: 4 } as const;
+export const GhosttySearchScrollLayout = { size: 4 } as const;
+export const GhosttySearchStatusLayout = { size: 4 } as const;
+export const GhosttySelectionLayout = { size: 20, offset: { start: 0, end: 8, rectangle: 16 } } as const;
+export const GhosttySelectionAdjustLayout = { size: 4 } as const;
+export const GhosttySelectionBufferLayout = { size: 12, offset: { ptr: 0, cap: 4, len: 8 } } as const;
+export const GhosttySelectionGestureLayout = { size: 4 } as const;
+export const GhosttySelectionGestureAutoscrollLayout = { size: 4 } as const;
+export const GhosttySelectionGestureBehaviorLayout = { size: 4 } as const;
+export const GhosttySelectionGestureBehaviorsLayout = { size: 12, offset: { single_click: 0, double_click: 4, triple_click: 8 } } as const;
+export const GhosttySelectionGestureDataLayout = { size: 4 } as const;
+export const GhosttySelectionGestureEventLayout = { size: 4 } as const;
+export const GhosttySelectionGestureEventOptionLayout = { size: 4 } as const;
+export const GhosttySelectionGestureEventTypeLayout = { size: 4 } as const;
+export const GhosttySelectionGestureGeometryLayout = { size: 16, offset: { columns: 0, cell_width: 4, padding_left: 8, screen_height: 12 } } as const;
+export const GhosttySelectionOrderLayout = { size: 4 } as const;
+export const GhosttySemanticPromptKindLayout = { size: 4 } as const;
+export const GhosttySemanticPromptPromptKindLayout = { size: 4 } as const;
+export const GhosttySgrAttributeLayout = { size: 72, offset: { tag: 0, value: 8 } } as const;
+export const GhosttySgrAttributeTagLayout = { size: 4 } as const;
+export const GhosttySgrAttributeValueLayout = { size: 64, offset: { unknown: 0, underline: 0, underline_color: 0, underline_color_256: 0, direct_color_fg: 0, direct_color_bg: 0, bg_8: 0, fg_8: 0, bright_bg_8: 0, bright_fg_8: 0, bg_256: 0, fg_256: 0, _padding: 0 } } as const;
+export const GhosttySgrParserLayout = { size: 4 } as const;
+export const GhosttySgrUnderlineLayout = { size: 4 } as const;
+export const GhosttySgrUnknownLayout = { size: 16, offset: { full_ptr: 0, full_len: 4, partial_ptr: 8, partial_len: 12 } } as const;
+export const GhosttySizeReportSizeLayout = { size: 12, offset: { rows: 0, columns: 2, cell_width: 4, cell_height: 8 } } as const;
+export const GhosttySizeReportStyleLayout = { size: 4 } as const;
+export const GhosttySnapshotDecoderLayout = { size: 4 } as const;
+export const GhosttySnapshotDecoderDataLayout = { size: 4 } as const;
+export const GhosttySnapshotDecoderOptionLayout = { size: 4 } as const;
+export const GhosttySnapshotDecoderProgressKindLayout = { size: 4 } as const;
+export const GhosttyStringLayout = { size: 8, offset: { ptr: 0, len: 4 } } as const;
+export const GhosttyStyleLayout = { size: 16, offset: { fg_color: 0, bg_color: 4, underline_color: 8, flags: 12, reserved: 14 } } as const;
+export const GhosttyStyleColorLayout = { size: 4, offset: { tag: 0, value: 1 } } as const;
+export const GhosttyStyleColorTagLayout = { size: 4 } as const;
+export const GhosttyStyleColorValueLayout = { size: 3, offset: { palette: 0, rgb: 0 } } as const;
+export const GhosttyStyleFlagsLayout = { size: 2 } as const;
+export const GhosttyStyleIdLayout = { size: 2 } as const;
+export const GhosttySurfacePositionLayout = { size: 16, offset: { x: 0, y: 8 } } as const;
+export const GhosttySysDecodePngFnLayout = { size: 4 } as const;
+export const GhosttySysImageLayout = { size: 16, offset: { width: 0, height: 4, data: 8, data_len: 12 } } as const;
+export const GhosttySysLogFnLayout = { size: 4 } as const;
+export const GhosttySysLogLevelLayout = { size: 4 } as const;
+export const GhosttySysOptionLayout = { size: 4 } as const;
+export const GhosttySysRandomSecureFnLayout = { size: 4 } as const;
+export const GhosttyTerminalLayout = { size: 4 } as const;
+export const GhosttyTerminalBellFnLayout = { size: 4 } as const;
+export const GhosttyTerminalBoundaryLayout = { size: 4 } as const;
+export const GhosttyTerminalClipboardReadFnLayout = { size: 4 } as const;
+export const GhosttyTerminalClipboardWriteFnLayout = { size: 4 } as const;
+export const GhosttyTerminalColorSchemeFnLayout = { size: 4 } as const;
+export const GhosttyTerminalCompressionModeLayout = { size: 4 } as const;
+export const GhosttyTerminalCompressionResultLayout = { size: 4 } as const;
+export const GhosttyTerminalDataLayout = { size: 4 } as const;
+export const GhosttyTerminalDesktopNotificationLayout = { size: 16, offset: { title: 0, body: 8 } } as const;
+export const GhosttyTerminalDesktopNotificationFnLayout = { size: 4 } as const;
+export const GhosttyTerminalDeviceAttributesFnLayout = { size: 4 } as const;
+export const GhosttyTerminalEnquiryFnLayout = { size: 4 } as const;
+export const GhosttyTerminalMemoryUsageLayout = { size: 104, offset: { size: 0, compression_supported: 4, primary_pages: 8, primary_virtual_bytes: 16, primary_resident_bytes: 24, primary_compressed_pages: 32, primary_compressed_bytes: 40, primary_image_bytes: 48, alternate_pages: 56, alternate_virtual_bytes: 64, alternate_resident_bytes: 72, alternate_compressed_pages: 80, alternate_compressed_bytes: 88, alternate_image_bytes: 96 } } as const;
+export const GhosttyTerminalModeConfigLayout = { size: 4, offset: { mode: 0, value: 2 } } as const;
+export const GhosttyTerminalOptionLayout = { size: 4 } as const;
+export const GhosttyTerminalProgramStatusLayout = { size: 44, offset: { state: 0, kind: 4, progress: 8, id: 12, app: 20, title: 28, message: 36 } } as const;
+export const GhosttyTerminalProgramStatusFnLayout = { size: 4 } as const;
+export const GhosttyTerminalProgressReportLayout = { size: 8, offset: { state: 0, progress: 4 } } as const;
+export const GhosttyTerminalProgressReportFnLayout = { size: 4 } as const;
+export const GhosttyTerminalProgressStateLayout = { size: 4 } as const;
+export const GhosttyTerminalPwdChangedFnLayout = { size: 4 } as const;
+export const GhosttyTerminalRenderHoldFnLayout = { size: 4 } as const;
+export const GhosttyTerminalResetFnLayout = { size: 4 } as const;
+export const GhosttyTerminalResizeWindowLayout = { size: 24, offset: { tag: 0, value: 8 } } as const;
+export const GhosttyTerminalResizeWindowFnLayout = { size: 4 } as const;
+export const GhosttyTerminalResizeWindowGridLayout = { size: 4, offset: { rows: 0, columns: 2 } } as const;
+export const GhosttyTerminalResizeWindowTagLayout = { size: 4 } as const;
+export const GhosttyTerminalResizeWindowValueLayout = { size: 16, offset: { grid: 0, _padding: 0 } } as const;
+export const GhosttyTerminalScreenLayout = { size: 4 } as const;
+export const GhosttyTerminalScrollbarLayout = { size: 24, offset: { total: 0, offset: 8, len: 16 } } as const;
+export const GhosttyTerminalScrollViewportLayout = { size: 24, offset: { tag: 0, value: 8 } } as const;
+export const GhosttyTerminalScrollViewportTagLayout = { size: 4 } as const;
+export const GhosttyTerminalScrollViewportValueLayout = { size: 16, offset: { delta: 0, row: 0, delta_prompt: 0, _padding: 0 } } as const;
+export const GhosttyTerminalSelectLineOptionsLayout = { size: 24, offset: { size: 0, ref: 4, whitespace: 12, whitespace_len: 16, semantic_prompt_boundary: 20 } } as const;
+export const GhosttyTerminalSelectWordBetweenOptionsLayout = { size: 28, offset: { size: 0, start: 4, end: 12, boundary_codepoints: 20, boundary_codepoints_len: 24 } } as const;
+export const GhosttyTerminalSelectWordOptionsLayout = { size: 20, offset: { size: 0, ref: 4, boundary_codepoints: 12, boundary_codepoints_len: 16 } } as const;
+export const GhosttyTerminalSemanticPromptLayout = { size: 32, offset: { kind: 0, prompt_kind: 4, has_exit_code: 8, exit_code: 12, command: 16, error: 24 } } as const;
+export const GhosttyTerminalSemanticPromptFnLayout = { size: 4 } as const;
+export const GhosttyTerminalSizeFnLayout = { size: 4 } as const;
+export const GhosttyTerminalStringEndLayout = { size: 4 } as const;
+export const GhosttyTerminalStringIntroducerLayout = { size: 4 } as const;
+export const GhosttyTerminalStringKindLayout = { size: 4 } as const;
+export const GhosttyTerminalTitleChangedFnLayout = { size: 4 } as const;
+export const GhosttyTerminalUnknownOscSequenceLayout = { size: 16, offset: { truncated: 0, content: 4, terminator: 12 } } as const;
+export const GhosttyTerminalUnknownSequenceLayout = { size: 136, offset: { tag: 0, value: 8 } } as const;
+export const GhosttyTerminalUnknownSequenceFnLayout = { size: 4 } as const;
+export const GhosttyTerminalUnknownSequenceTagLayout = { size: 4 } as const;
+export const GhosttyTerminalUnknownSequenceValueLayout = { size: 128, offset: { apc: 0, osc: 0, _padding: 0 } } as const;
+export const GhosttyTerminalUnknownStringSequenceLayout = { size: 12, offset: { truncated: 0, content: 4 } } as const;
+export const GhosttyTerminalWritePtyFnLayout = { size: 4 } as const;
+export const GhosttyTerminalWriteStopLayout = { size: 28, offset: { size: 0, consumed: 4, reached: 8, kind: 12, introducer: 16, end: 20, byte: 24 } } as const;
+export const GhosttyTerminalXtversionFnLayout = { size: 4 } as const;
+export const GhosttyTrackedGridRefLayout = { size: 4 } as const;
+export const GhosttyWriterLayout = { size: 8, offset: { write: 0, userdata: 4 } } as const;
+export const GhosttyWriterFnLayout = { size: 4 } as const;
 
 // ─── Callbacks ───────────────────────────────────────────────────────────────
 

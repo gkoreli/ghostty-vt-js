@@ -11,6 +11,8 @@
  * index, so a reader with its own theme can apply it.
  */
 import {
+  GhosttyCellsViewLayout,
+  GhosttyStyleLayout,
   GhosttyCellContentTag as ContentTag,
   GhosttyCellSemanticContent as SemanticContent,
   GhosttyRenderStateData,
@@ -24,7 +26,7 @@ import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import { GRAPHEME_BYTES, GraphemeBuffer } from "../../wasm/graphemes.ts";
 import { createHandle } from "../../wasm/conventions.ts";
 import { cellFields, readBits, type BitField } from "../../wasm/manifest.ts";
-import { offsetOf, readU16, readU32, readU64, readU8, sizeOf, writeU32 } from "../../wasm/memory.ts";
+import { readU16, readU32, readU64, readU8, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { hexColor } from "../../domain/color.ts";
 import { LineBuilder, PLAIN, type CellAttributes, type ScreenLine, type TextColor, type TextStyle, type Underline } from "../../domain/screen.ts";
@@ -39,7 +41,7 @@ const VIEW = 0;
 const VALUE = 8;
 const SLOT = 16;
 const STYLE = 24;
-const BATCH = STYLE + sizeOf("GhosttyStyle");
+const BATCH = STYLE + GhosttyStyleLayout.size;
 /** A row's value and its cells, in one call: the keys, where each value goes, and how many were written. */
 const ROW_KEYS = [[RowData.RAW, VALUE], [RowData.CELLS_RAW, VIEW]] as const;
 const BATCH_VALUES = BATCH + ROW_KEYS.length * 4;
@@ -179,8 +181,8 @@ export class ScreenLinesReader {
     check("ghostty_row_get(WRAP)", ex.ghostty_row_get(readU64(ex.memory, scratch + VALUE), GhosttyRowData.WRAP, scratch + VALUE));
     const wraps = readU8(ex.memory, scratch + VALUE) !== 0;
     // Each cell is a 64-bit value, so it is aligned: two words, the low one first.
-    const cells = readU32(ex.memory, scratch + VIEW + offsetOf("GhosttyCellsView", "ptr")) / 4;
-    const count = readU32(ex.memory, scratch + VIEW + offsetOf("GhosttyCellsView", "len"));
+    const cells = readU32(ex.memory, scratch + VIEW + GhosttyCellsViewLayout.offset.ptr) / 4;
+    const count = readU32(ex.memory, scratch + VIEW + GhosttyCellsViewLayout.offset.len);
 
     // A style id is a page's, and a row is on one page.
     let styles: Map<number, CellAttributes> | undefined;
@@ -297,7 +299,7 @@ export class ScreenLinesReader {
     const { memory, ghostty_render_state_row_cells_get } = this.exports;
     const at = this.scratch + STYLE;
     check("ghostty_render_state_row_cells_get(STYLE)", ghostty_render_state_row_cells_get(this.cells, CellsData.STYLE, at));
-    const view = new DataView(memory.buffer, at, sizeOf("GhosttyStyle"));
+    const view = new DataView(memory.buffer, at, GhosttyStyleLayout.size);
     const bytes = [view.getUint32(0, true), view.getUint32(4, true), view.getUint32(8, true), view.getUint32(12, true)];
     let hash = 0;
     for (const word of bytes) hash = Math.imul(hash ^ word, 0x9e3779b1);

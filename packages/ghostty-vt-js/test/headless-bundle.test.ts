@@ -46,6 +46,14 @@ async function bundle(source: string): Promise<{ inputs: string[]; code: string 
   return { inputs, code };
 }
 
+test("one coordinate reader can shed unrelated ABI types and layouts", async () => {
+  const { code } = await bundle('export { readCoordinate } from "./wasm/point.ts";');
+  // A small allowance for minifier changes. The combined size/offset tables alone cost over 10 kB.
+  expect(code.length).toBeLessThan(512);
+  expect(code).not.toContain("GhosttyTerminalMemoryUsage");
+  expect(code).not.toContain("viewport_has_value");
+});
+
 test("a bundle of the headless terminal has nothing of the browser's and builds for one", async () => {
   const { inputs, code } = await bundle(`import { createHeadlessTerminal } from "./headless/index.ts"; console.log(await createHeadlessTerminal());`);
   expect(inputs).toContain("headless/terminal.ts");

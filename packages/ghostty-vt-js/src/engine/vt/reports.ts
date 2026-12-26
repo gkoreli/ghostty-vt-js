@@ -7,8 +7,15 @@
  * from the cell pixels `ghostty_terminal_resize` gave it (`terminal.h`).
  */
 
-import { GHOSTTY_DA_CONFORMANCE_VT220, GHOSTTY_DA_DEVICE_TYPE_VT220 } from "../../wasm/abi.ts";
-import { offsetOf, writeU16, writeU32 } from "../../wasm/memory.ts";
+import {
+  GhosttyDeviceAttributesLayout,
+  GhosttyDeviceAttributesPrimaryLayout,
+  GhosttyDeviceAttributesSecondaryLayout,
+  GhosttySizeReportSizeLayout,
+  GHOSTTY_DA_CONFORMANCE_VT220,
+  GHOSTTY_DA_DEVICE_TYPE_VT220,
+} from "../../wasm/abi.ts";
+import { writeU16, writeU32 } from "../../wasm/memory.ts";
 
 /** A terminal's size as a report gives it (`GhosttySizeReportSize`, `size_report.h`): the grid, and one cell in pixels. */
 export interface TerminalSizeReport {
@@ -22,10 +29,10 @@ export interface TerminalSizeReport {
 
 /** Fill a `GhosttySizeReportSize` at `pointer`. */
 export function writeSizeReportSize(memory: WebAssembly.Memory, pointer: number, size: TerminalSizeReport): void {
-  writeU16(memory, pointer + offsetOf("GhosttySizeReportSize", "rows"), size.rows);
-  writeU16(memory, pointer + offsetOf("GhosttySizeReportSize", "columns"), size.columns);
-  writeU32(memory, pointer + offsetOf("GhosttySizeReportSize", "cell_width"), size.cellWidth);
-  writeU32(memory, pointer + offsetOf("GhosttySizeReportSize", "cell_height"), size.cellHeight);
+  writeU16(memory, pointer + GhosttySizeReportSizeLayout.offset.rows, size.rows);
+  writeU16(memory, pointer + GhosttySizeReportSizeLayout.offset.columns, size.columns);
+  writeU32(memory, pointer + GhosttySizeReportSizeLayout.offset.cell_width, size.cellWidth);
+  writeU32(memory, pointer + GhosttySizeReportSizeLayout.offset.cell_height, size.cellHeight);
 }
 
 /**
@@ -33,11 +40,11 @@ export function writeSizeReportSize(memory: WebAssembly.Memory, pointer: number,
  * DA1 answers `CSI ? 62 ; <features> c`, DA2 `CSI > 1 ; 0 ; 0 c` and DA3 unit 0, the engine's defaults but for the features.
  */
 export function writeDeviceAttributes(memory: WebAssembly.Memory, pointer: number, features: readonly number[]): void {
-  const primary = pointer + offsetOf("GhosttyDeviceAttributes", "primary");
-  writeU16(memory, primary + offsetOf("GhosttyDeviceAttributesPrimary", "conformance_level"), GHOSTTY_DA_CONFORMANCE_VT220);
-  const list = primary + offsetOf("GhosttyDeviceAttributesPrimary", "features");
+  const primary = pointer + GhosttyDeviceAttributesLayout.offset.primary;
+  writeU16(memory, primary + GhosttyDeviceAttributesPrimaryLayout.offset.conformance_level, GHOSTTY_DA_CONFORMANCE_VT220);
+  const list = primary + GhosttyDeviceAttributesPrimaryLayout.offset.features;
   features.forEach((feature, i) => writeU16(memory, list + i * 2, feature));
-  writeU32(memory, primary + offsetOf("GhosttyDeviceAttributesPrimary", "num_features"), features.length);
-  const secondary = pointer + offsetOf("GhosttyDeviceAttributes", "secondary");
-  writeU16(memory, secondary + offsetOf("GhosttyDeviceAttributesSecondary", "device_type"), GHOSTTY_DA_DEVICE_TYPE_VT220);
+  writeU32(memory, primary + GhosttyDeviceAttributesPrimaryLayout.offset.num_features, features.length);
+  const secondary = pointer + GhosttyDeviceAttributesLayout.offset.secondary;
+  writeU16(memory, secondary + GhosttyDeviceAttributesSecondaryLayout.offset.device_type, GHOSTTY_DA_DEVICE_TYPE_VT220);
 }

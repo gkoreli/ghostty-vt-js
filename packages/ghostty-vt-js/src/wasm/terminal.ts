@@ -4,9 +4,17 @@
  * The headless screen and the browser share terminal construction, scrollback policy, text measurement
  * and the transfer of VT output into WebAssembly.
  */
-import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyResult, GhosttyTerminalBoundary, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
+import {
+  GhosttyTerminalModeConfigLayout,
+  GhosttyTerminalWriteStopLayout,
+  GHOSTTY_MODE_GRAPHEME_CLUSTER,
+  GhosttyResult,
+  GhosttyTerminalBoundary,
+  GhosttyTerminalOption,
+  type GhosttyExports,
+} from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
-import { offsetOf, readU32, sizeOf, writeU32, writeU16, writeU8 } from "./memory.ts";
+import { readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
 import { allocateBytes, withAllocation } from "./alloc.ts";
 import { check } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
@@ -16,7 +24,7 @@ const INPUT_BYTES = 4096;
 // Large writes share one temporary window for the duration of the call. The engine tracks
 // unfinished VT sequences and UTF-8 between windows just as it does between PTY reads.
 const WINDOW_BYTES = 64 * 1024;
-const STOP_BYTES = sizeOf("GhosttyTerminalWriteStop");
+const STOP_BYTES = GhosttyTerminalWriteStopLayout.size;
 
 /**
  * Scratch space owned by one terminal. Ordinary writes make one call. Only command capture
@@ -86,12 +94,12 @@ export class TerminalInput {
     if (!afterOsc) return ex.ghostty_terminal_vt_write(terminal, ptr, length);
     const stop = ptr - STOP_BYTES;
     new Uint8Array(ex.memory.buffer, stop, STOP_BYTES).fill(0);
-    writeU32(ex.memory, stop + offsetOf("GhosttyTerminalWriteStop", "size"), STOP_BYTES);
+    writeU32(ex.memory, stop + GhosttyTerminalWriteStopLayout.offset.size, STOP_BYTES);
     while (length) {
       const result = ex.ghostty_terminal_vt_write_until(terminal, ptr, length, GhosttyTerminalBoundary.OSC_END, stop);
       if (result === GhosttyResult.NO_VALUE) return; // Consumed the rest without an OSC end.
       check("ghostty_terminal_vt_write_until", result);
-      const consumed = readU32(ex.memory, stop + offsetOf("GhosttyTerminalWriteStop", "consumed"));
+      const consumed = readU32(ex.memory, stop + GhosttyTerminalWriteStopLayout.offset.consumed);
       if (!consumed || consumed > length) throw new Error("Invalid Ghostty write boundary");
       ptr += consumed;
       length -= consumed;
@@ -160,9 +168,9 @@ export function measureText(exports: GhosttyExports, terminal: number, widths: G
 
 /** Set both the current mode and the value a full reset restores (terminal.h, OPT_MODE_DEFAULT). */
 export function setModeDefault(exports: GhosttyExports, terminal: number, mode: number, enabled: boolean): void {
-  withMemory(exports, sizeOf("GhosttyTerminalModeConfig"), (config) => {
-    writeU16(exports.memory, config + offsetOf("GhosttyTerminalModeConfig", "mode"), mode);
-    writeU8(exports.memory, config + offsetOf("GhosttyTerminalModeConfig", "value"), enabled ? 1 : 0);
+  withMemory(exports, GhosttyTerminalModeConfigLayout.size, (config) => {
+    writeU16(exports.memory, config + GhosttyTerminalModeConfigLayout.offset.mode, mode);
+    writeU8(exports.memory, config + GhosttyTerminalModeConfigLayout.offset.value, enabled ? 1 : 0);
     check("ghostty_terminal_set(OPT_MODE_DEFAULT)", exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.MODE_DEFAULT, config));
   });
 }

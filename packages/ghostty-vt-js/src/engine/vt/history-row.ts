@@ -1,5 +1,12 @@
 /** Random access outside the render snapshot. Never scroll the viewport to answer a buffer read. */
 import {
+  GhosttyCellLayout,
+  GhosttyColorRgbLayout,
+  GhosttyGridRefLayout,
+  GhosttyPointCoordinateLayout,
+  GhosttyPointLayout,
+  GhosttyRowLayout,
+  GhosttyStyleLayout,
   GhosttyCellContentTag as Tag,
   GhosttyResult,
   GhosttyTerminalData as TerminalData,
@@ -7,20 +14,20 @@ import {
 } from "../../wasm/abi.ts";
 import type { ScratchBuffer } from "../../wasm/conventions.ts";
 import { type CellFields, readBits } from "../../wasm/manifest.ts";
-import { offsetOf, readU32, sizeOf } from "../../wasm/memory.ts";
+import { readU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
 import { rowWrap, WRAP_BYTES, type RowWrap } from "./row-wrap.ts";
 import { cellWidth } from "./row-cells.ts";
 import { readStyle, resolveStyleColor } from "./style.ts";
 
-const REF = sizeOf("GhosttyPoint");
-const CELL = REF + sizeOf("GhosttyGridRef");
-const STYLE = CELL + sizeOf("GhosttyCell");
-const EXTRA = STYLE + sizeOf("GhosttyStyle");
-const POINT_TAG = offsetOf("GhosttyPoint", "tag");
-const X = offsetOf("GhosttyPoint", "value") + offsetOf("GhosttyPointCoordinate", "x");
-const Y = offsetOf("GhosttyPoint", "value") + offsetOf("GhosttyPointCoordinate", "y");
+const REF = GhosttyPointLayout.size;
+const CELL = REF + GhosttyGridRefLayout.size;
+const STYLE = CELL + GhosttyCellLayout.size;
+const EXTRA = STYLE + GhosttyStyleLayout.size;
+const POINT_TAG = GhosttyPointLayout.offset.tag;
+const X = GhosttyPointLayout.offset.value + GhosttyPointCoordinateLayout.offset.x;
+const Y = GhosttyPointLayout.offset.value + GhosttyPointCoordinateLayout.offset.y;
 
 function historyPoint(view: DataView, point: number, offset: number) {
   view.setUint32(point + POINT_TAG, PointTag.HISTORY, true);
@@ -28,7 +35,7 @@ function historyPoint(view: DataView, point: number, offset: number) {
 }
 
 export type HistoryColors = Pick<RenderStateColors, "foreground" | "background" | "palette">;
-const RGB_SIZE = sizeOf("GhosttyColorRgb");
+const RGB_SIZE = GhosttyColorRgbLayout.size;
 const PALETTE_COLORS = 256;
 const PALETTE_SIZE = PALETTE_COLORS * RGB_SIZE;
 /** A full palette and two defaults are the largest history scratch request. */
@@ -54,7 +61,7 @@ export function historyColors(ex: GhosttyExports, terminal: number, reverse: boo
 
 /** Fetch wrap flags only for buffer inspection, as opaque row metadata from screen.h. */
 export function historyRowWrap(ex: GhosttyExports, terminal: number, offset: number, scratch: ScratchBuffer): RowWrap {
-  const work = CELL + sizeOf("GhosttyRow");
+  const work = CELL + GhosttyRowLayout.size;
   return scratch.with(work + WRAP_BYTES, point => {
     const memory = ex.memory;
     historyPoint(new DataView(memory.buffer), point, offset);

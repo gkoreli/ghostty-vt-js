@@ -96,7 +96,7 @@ export type PointTag = GhosttyPointTag;
  *
  * Mirrors `GhosttyPoint` (tagged union) from `point.h`. The `value` carries
  * x/y coordinates; the C `_padding` slot is implicit because we always
- * allocate the full struct size, `sizeOf("GhosttyPoint")` from the generated ABI.
+ * allocate the full struct size, `GhosttyPointLayout.size` from the generated ABI.
  */
 export interface Point {
   tag: PointTag;

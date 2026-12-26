@@ -11,6 +11,13 @@
  */
 
 import {
+  GhosttyGridRefLayout,
+  GhosttyPointCoordinateLayout,
+  GhosttyPointLayout,
+  GhosttySelectionGestureBehaviorsLayout,
+  GhosttySelectionGestureGeometryLayout,
+  GhosttySelectionLayout,
+  GhosttySurfacePositionLayout,
   GhosttyPointTag,
   GhosttyResult,
   GhosttySelectionGestureAutoscroll,
@@ -25,17 +32,17 @@ import {
 } from "./abi.ts";
 import { createHandle, type ScratchBuffer, withMemory } from "./conventions.ts";
 import { readCoordinate, writePoint } from "./point.ts";
-import { offsetOf, readU32, readU8, sizeOf, writeU32, writeU8 } from "./memory.ts";
+import { readU32, readU8, writeU32, writeU8 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenCell, ScreenRange } from "../domain/screen-range.ts";
 
 // ─── GhosttySelection ⇄ ScreenRange ─────────────────────────────────────────
 
-const SELECTION_SIZE = sizeOf("GhosttySelection");
+const SELECTION_SIZE = GhosttySelectionLayout.size;
 
 /** Write the grid reference of `cell` at `refPointer`; false when the cell is not on the screen. */
 function writeRef(exports: GhosttyExports, terminal: number, cell: ScreenCell, refPointer: number): boolean {
-  return withMemory(exports, sizeOf("GhosttyPoint"), (point) => {
+  return withMemory(exports, GhosttyPointLayout.size, (point) => {
     if (!writePoint(exports.memory, point, GhosttyPointTag.SCREEN, cell)) return false;
     return exports.ghostty_terminal_grid_ref(terminal, point, refPointer) === GhosttyResult.SUCCESS;
   });
@@ -50,22 +57,22 @@ export function readCell(exports: GhosttyExports, terminal: number, refPointer: 
 /** Read the `GhosttySelection` at `pointer`, its ends put in reading order by the engine. */
 export function readRange(exports: GhosttyExports, terminal: number, pointer: number, scratch?: ScratchBuffer): ScreenRange | null {
   // Copy each coordinate into JS before reusing the same output slot for the other end.
-  const size = SELECTION_SIZE + sizeOf("GhosttyPointCoordinate");
+  const size = SELECTION_SIZE + GhosttyPointCoordinateLayout.size;
   const read = (ordered: number) => {
     if (exports.ghostty_terminal_selection_ordered(terminal, pointer, GhosttySelectionOrder.FORWARD, ordered) !== GhosttyResult.SUCCESS) return null;
-    const start = readCell(exports, terminal, ordered + offsetOf("GhosttySelection", "start"), ordered + SELECTION_SIZE);
-    const end = readCell(exports, terminal, ordered + offsetOf("GhosttySelection", "end"), ordered + SELECTION_SIZE);
+    const start = readCell(exports, terminal, ordered + GhosttySelectionLayout.offset.start, ordered + SELECTION_SIZE);
+    const end = readCell(exports, terminal, ordered + GhosttySelectionLayout.offset.end, ordered + SELECTION_SIZE);
     if (!start || !end) return null;
-    return { start, end, rectangle: readU8(exports.memory, ordered + offsetOf("GhosttySelection", "rectangle")) !== 0 };
+    return { start, end, rectangle: readU8(exports.memory, ordered + GhosttySelectionLayout.offset.rectangle) !== 0 };
   };
   return scratch ? scratch.with(size, read) : withMemory(exports, size, read);
 }
 
 /** Write `range` as a `GhosttySelection` at `pointer`; false when an end is not on the screen. */
 export function writeRange(exports: GhosttyExports, terminal: number, range: ScreenRange, pointer: number): boolean {
-  if (!writeRef(exports, terminal, range.start, pointer + offsetOf("GhosttySelection", "start"))) return false;
-  if (!writeRef(exports, terminal, range.end, pointer + offsetOf("GhosttySelection", "end"))) return false;
-  writeU8(exports.memory, pointer + offsetOf("GhosttySelection", "rectangle"), range.rectangle ? 1 : 0);
+  if (!writeRef(exports, terminal, range.start, pointer + GhosttySelectionLayout.offset.start)) return false;
+  if (!writeRef(exports, terminal, range.end, pointer + GhosttySelectionLayout.offset.end)) return false;
+  writeU8(exports.memory, pointer + GhosttySelectionLayout.offset.rectangle, range.rectangle ? 1 : 0);
   return true;
 }
 
@@ -106,7 +113,7 @@ export function setTerminalSelection(exports: GhosttyExports, terminal: number, 
  * OSC 133 marks), or null when the cell is no command's output (ADR-035 decision 3).
  */
 export function selectOutput(exports: GhosttyExports, terminal: number, cell: ScreenCell): ScreenRange | null {
-  return withMemory(exports, sizeOf("GhosttyGridRef"), (ref) => {
+  return withMemory(exports, GhosttyGridRefLayout.size, (ref) => {
     if (!writeRef(exports, terminal, cell, ref)) return null;
     return produceRange(exports, terminal, "ghostty_terminal_select_output", (out) => exports.ghostty_terminal_select_output(terminal, ref, out));
   });
@@ -182,11 +189,11 @@ export class SelectionGesture {
   press(terminal: number, cell: ScreenCell, at: SurfacePoint, timeNs: bigint, repeat: RepeatClicks, single: GestureBehavior = 'cell'): ScreenRange | null {
     const event = this.events.press;
     this.setPosition(event, at);
-    this.setScalar(event, EventOption.BEHAVIORS, sizeOf("GhosttySelectionGestureBehaviors"), (p) => {
+    this.setScalar(event, EventOption.BEHAVIORS, GhosttySelectionGestureBehaviorsLayout.size, (p) => {
       const memory = this.exports.memory;
-      writeU32(memory, p + offsetOf("GhosttySelectionGestureBehaviors", "single_click"), GhosttySelectionGestureBehavior[single.toUpperCase() as Uppercase<GestureBehavior>]);
-      writeU32(memory, p + offsetOf("GhosttySelectionGestureBehaviors", "double_click"), GhosttySelectionGestureBehavior.WORD);
-      writeU32(memory, p + offsetOf("GhosttySelectionGestureBehaviors", "triple_click"), GhosttySelectionGestureBehavior.LINE);
+      writeU32(memory, p + GhosttySelectionGestureBehaviorsLayout.offset.single_click, GhosttySelectionGestureBehavior[single.toUpperCase() as Uppercase<GestureBehavior>]);
+      writeU32(memory, p + GhosttySelectionGestureBehaviorsLayout.offset.double_click, GhosttySelectionGestureBehavior.WORD);
+      writeU32(memory, p + GhosttySelectionGestureBehaviorsLayout.offset.triple_click, GhosttySelectionGestureBehavior.LINE);
     });
     this.setScalar(event, EventOption.TIME_NS, 8, (p) => new DataView(this.exports.memory.buffer).setBigUint64(p, timeNs, true));
     this.setScalar(event, EventOption.REPEAT_INTERVAL_NS, 8, (p) => new DataView(this.exports.memory.buffer).setBigUint64(p, repeat.intervalNs, true));
@@ -198,12 +205,12 @@ export class SelectionGesture {
   drag(terminal: number, cell: ScreenCell, at: SurfacePoint, geometry: SurfaceGeometry, rectangle: boolean): ScreenRange | null {
     const event = this.events.drag;
     this.setPosition(event, at);
-    this.setScalar(event, EventOption.GEOMETRY, sizeOf("GhosttySelectionGestureGeometry"), (p) => {
+    this.setScalar(event, EventOption.GEOMETRY, GhosttySelectionGestureGeometryLayout.size, (p) => {
       const memory = this.exports.memory;
-      writeU32(memory, p + offsetOf("GhosttySelectionGestureGeometry", "columns"), geometry.columns);
-      writeU32(memory, p + offsetOf("GhosttySelectionGestureGeometry", "cell_width"), geometry.cellWidth);
-      writeU32(memory, p + offsetOf("GhosttySelectionGestureGeometry", "padding_left"), 0);
-      writeU32(memory, p + offsetOf("GhosttySelectionGestureGeometry", "screen_height"), geometry.height);
+      writeU32(memory, p + GhosttySelectionGestureGeometryLayout.offset.columns, geometry.columns);
+      writeU32(memory, p + GhosttySelectionGestureGeometryLayout.offset.cell_width, geometry.cellWidth);
+      writeU32(memory, p + GhosttySelectionGestureGeometryLayout.offset.padding_left, 0);
+      writeU32(memory, p + GhosttySelectionGestureGeometryLayout.offset.screen_height, geometry.height);
     });
     this.setScalar(event, EventOption.RECTANGLE, 1, (p) => writeU8(this.exports.memory, p, rectangle ? 1 : 0));
     return this.apply(terminal, event, cell);
@@ -237,7 +244,7 @@ export class SelectionGesture {
 
   private apply(terminal: number, event: number, cell: ScreenCell | null): ScreenRange | null {
     const exports = this.exports;
-    return withMemory(exports, sizeOf("GhosttyGridRef"), (ref) => {
+    return withMemory(exports, GhosttyGridRefLayout.size, (ref) => {
       const onScreen = cell !== null && writeRef(exports, terminal, cell, ref);
       check("ghostty_selection_gesture_event_set", exports.ghostty_selection_gesture_event_set(event, EventOption.REF, onScreen ? ref : 0));
       return produceRange(exports, terminal, "ghostty_selection_gesture_event", (out) => exports.ghostty_selection_gesture_event(this.handle, terminal, event, out));
@@ -245,10 +252,10 @@ export class SelectionGesture {
   }
 
   private setPosition(event: number, at: SurfacePoint): void {
-    this.setScalar(event, EventOption.POSITION, sizeOf("GhosttySurfacePosition"), (p) => {
+    this.setScalar(event, EventOption.POSITION, GhosttySurfacePositionLayout.size, (p) => {
       const view = new DataView(this.exports.memory.buffer);
-      view.setFloat64(p + offsetOf("GhosttySurfacePosition", "x"), at.x, true);
-      view.setFloat64(p + offsetOf("GhosttySurfacePosition", "y"), at.y, true);
+      view.setFloat64(p + GhosttySurfacePositionLayout.offset.x, at.x, true);
+      view.setFloat64(p + GhosttySurfacePositionLayout.offset.y, at.y, true);
     });
   }
 

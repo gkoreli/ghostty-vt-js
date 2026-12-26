@@ -1,10 +1,10 @@
 /** Synchronous GhosttyWriter (io.h). A callback borrows bytes only until it returns.
  * Never call the terminal or user code from the sink, or expose a partial result on error.
  */
-import type { GhosttyExports } from "./abi.ts";
+import { GhosttyWriterLayout, type GhosttyExports } from "./abi.ts";
 import { withMemory } from "./conventions.ts";
 import { fnTableFor } from "./fn-table.ts";
-import { offsetOf, sizeOf, writeU32 } from "./memory.ts";
+import { writeU32 } from "./memory.ts";
 import { check } from "./result.ts";
 
 type Sink = (bytes: Uint8Array) => void;
@@ -39,8 +39,8 @@ function writerFor(ex: GhosttyExports): Writer {
 
 export function writeTo(ex: GhosttyExports, name: string, produce: (writer: number) => number, sink: Sink): void {
   const writer = writerFor(ex);
-  withMemory(ex, sizeOf("GhosttyWriter"), ptr => {
-    writeU32(ex.memory, ptr + offsetOf("GhosttyWriter", "write"), writer.index);
+  withMemory(ex, GhosttyWriterLayout.size, ptr => {
+    writeU32(ex.memory, ptr + GhosttyWriterLayout.offset.write, writer.index);
     const previous = writer.sink;
     writer.sink = sink;
     try {
