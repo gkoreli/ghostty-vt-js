@@ -215,6 +215,27 @@ Applications promising an exact number of log records need to keep those records
 
 The browser input path also accepts pixel wheel deltas, preserving trackpad precision. `smoothScrollDuration` controls the behavior; `0` selects instant scrolling.
 
+### Scrollback memory
+
+Run `bun scripts/bench-scrollback.mjs` to reproduce the [native page measurements](benchmarks/scrollback.json).
+Each fresh terminal received 12,000 short lines in batches of 500, with 24 rows on screen. The table shows
+retained history rows and primary grid allocation, including the active screen. The signed libghostty-vt
+1.1.0 module used 384 KiB per page here.
+
+| Row target | Byte budget | 80 columns, rows | 80 columns, KiB | 200 columns, rows | 200 columns, KiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | Unlimited | 9,685 | 6,528 | 9,898 | 16,512 |
+| 10,000 | 4 MiB | 5,674 | 3,840 | 2,275 | 3,840 |
+| 1,000 | 4 MiB | 517 | 384 | 889 | 1,536 |
+| 10,000 | 1 MiB | 1,090 | 768 | 427 | 768 |
+| 10,000 | 1 byte | 1,090 | 768 | 427 | 768 |
+| 10,000 | 0 | 0 | 384 | 0 | 384 |
+
+At 200 columns, trimming the unlimited case to 1 MiB removed 41 of 43 pages immediately. WASM capacity
+stayed at 18,481,152 bytes. Starting with that budget kept capacity at 1,900,544 bytes on the same input.
+Set [the budget](getting-started.md#limit-scrollback-memory) before output begins to limit growth.
+The engine reports grid pages separately from input buffers, JavaScript, renderer resources and other allocations.
+
 ### Wheel input to a program
 
 One event can cross several cells. For each moving axis, Ghostty encodes the first press and we repeat its

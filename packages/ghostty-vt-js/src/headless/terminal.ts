@@ -30,7 +30,7 @@ import { TerminalSearch } from "../wasm/search.ts";
 import { pasteText } from "../wasm/paste.ts";
 import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
 import { encodeSnapshot, trackContinuation } from "../wasm/snapshot.ts";
-import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText, setModeDefault, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText, setModeDefault, setScrollbackBytes, type GraphemeWidthMethod } from "../wasm/terminal.ts";
 
 /** One cell in device pixels. */
 export interface CellPixels {
@@ -45,6 +45,8 @@ export interface HeadlessTerminalOptions {
   readonly rows?: number;
   /** Rows of history to keep, about: the engine drops whole pages. Default 10,000; 0 keeps none. */
   readonly scrollback?: number;
+  /** Additional native page budget in bytes. Infinity (default) lifts it, 0 disables history. The screen always fits. */
+  readonly scrollbackBytes?: number;
   /** How text is measured, as Ghostty's `grapheme-width-method`. Default `unicode`. */
   readonly graphemeWidthMethod?: GraphemeWidthMethod;
   /** A line feed also returns to the first column, for output that never went through a tty. Default false. */
@@ -162,6 +164,9 @@ export class HeadlessTerminal {
   private theme: ITheme | undefined;
   private cell: CellPixels;
   private convertsEol: boolean;
+  private scrollbackBytes: number;
+  // The browser can stage a new row target for reset. Live byte changes use the running grid's target.
+  private scrollbackLines = 0;
   private title = "";
   private workingDirectory = "";
   private command: CommandState = NO_COMMAND;
@@ -181,6 +186,7 @@ export class HeadlessTerminal {
     this.onReply = this.replies.event;
     this.ghostty = ghostty;
     this.options = options;
+    this.scrollbackBytes = options.scrollbackBytes ?? Infinity;
     this.hooks = hooks;
     this.theme = options.theme;
     this.cell = options.cellPixels ?? { width: 0, height: 0 };
@@ -465,6 +471,19 @@ export class HeadlessTerminal {
     });
   }
 
+  /**
+   * Change the native page budget now and across resets and restores. Lowering it may permanently evict
+   * history. Zero discards all history. Infinity leaves the row target in charge.
+   */
+  setScrollbackBytes(bytes: number): void {
+    this.call((vt) => {
+      setScrollbackBytes(this.ghostty.exports, vt.handle, this.scrollbackLines, bytes);
+      this.scrollbackBytes = bytes;
+      vt.invalidateScrollbackCache();
+      this.lastLines = undefined;
+    });
+  }
+
   /** Start over for another stream: nothing of the last one stays, not even a sequence it left unfinished. */
   reset(): void {
     const { cols, rows } = this.vt;
@@ -508,7 +527,10 @@ export class HeadlessTerminal {
   private start(columns: number, rows: number): void {
     const { scrollback = 10_000, graphemeWidthMethod } = this.options;
     this.title = this.workingDirectory = "";
-    this.adopt(this.ghostty.createTerminal({ cols: columns, rows, maxScrollback: scrollback, graphemeWidthMethod }), false);
+    this.scrollbackLines = scrollback;
+    this.adopt(this.ghostty.createTerminal({
+      cols: columns, rows, maxScrollback: scrollback, maxScrollbackBytes: this.scrollbackBytes, graphemeWidthMethod,
+    }), false);
     // The size in pixels is not part of making a terminal.
     if (this.cell.width > 0 || this.cell.height > 0) this.call((vt) => vt.resize(columns, rows, this.cell));
   }
@@ -522,7 +544,8 @@ export class HeadlessTerminal {
     if (restored) {
       // A snapshot brings the limits and defaults of the terminal that made it. This one's replace them, but a mode
       // the program set stays as it is until the next reset.
-      keepScrollback(exports, vt.handle, this.options.scrollback ?? 10_000);
+      this.scrollbackLines = this.options.scrollback ?? 10_000;
+      keepScrollback(exports, vt.handle, this.scrollbackLines, this.scrollbackBytes);
       keepingMode(vt, VtModes.GRAPHEME_CLUSTER, () =>
         measureText(exports, vt.handle, this.options.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD));
       keepingMode(vt, GHOSTTY_MODE_LINEFEED, () => setModeDefault(exports, vt.handle, GHOSTTY_MODE_LINEFEED, this.convertsEol));

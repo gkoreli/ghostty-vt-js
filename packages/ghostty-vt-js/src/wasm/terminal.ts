@@ -8,6 +8,7 @@ import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyResult, GhosttyTerminalOption, ty
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
 import { offsetOf, sizeOf, writeU16, writeU8 } from "./memory.ts";
 import { check, GhosttyError } from "./result.ts";
+import { validateScrollbackBytes } from "../domain/scrollback.ts";
 
 const encoder = new TextEncoder();
 const INPUT_BYTES = 4096;
@@ -74,29 +75,28 @@ export const DEFAULT_GRAPHEME_WIDTH_METHOD: GraphemeWidthMethod = "unicode";
 /** `SIZE_MAX` on wasm32, where `size_t` is 32 bits: "Pass SIZE_MAX for no byte limit" (`terminal.h`). */
 const NO_BYTE_LIMIT = 0xffff_ffff;
 
+export interface TerminalConfig {
+  cols: number;
+  rows: number;
+  maxScrollback?: number;
+  maxScrollbackBytes?: number;
+  graphemeWidthMethod?: GraphemeWidthMethod;
+}
+
 /**
- * Create a terminal of `columns` × `rows` with a `scrollbackLines` physical row target. Zero disables history.
+ * Create the grid and apply both scrollback limits. The first reached wins (terminal.h).
+ * A positive row target lifts the native 10,000-byte default unless the caller supplies a budget.
+ * Zero disables history. The engine evicts whole pages, so a write may add one row and remove
+ * hundreds. Read SCROLLBACK_ROWS for actual depth. A change in depth cannot locate an old row.
  *
- * libghostty-vt has two scrollback limits, and "the first-reached limit is used first" (`terminal.h`,
- * `GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES`). Its byte limit defaults to 10,000 bytes, a single page in practice,
- * which ended an 80-column terminal's history at about 800 lines whatever line limit was set. So a line count lifts the
- * byte limit. Zero disables scrollback. A positive target is an estimate. The engine evicts whole pages, so a write
- * may add one row and remove hundreds. Read SCROLLBACK_ROWS for current depth. Never infer positions or the number
- * of rows appended from a change in depth.
- *
- * @throws {GhosttyError} If the terminal cannot be created or an option is refused; no terminal is left behind.
+ * @throws {GhosttyError} If the terminal cannot be created or an option is refused.
  */
-export function newTerminal(
-  exports: GhosttyExports,
-  columns: number,
-  rows: number,
-  scrollbackLines: number,
-  widths: GraphemeWidthMethod = DEFAULT_GRAPHEME_WIDTH_METHOD,
-): number {
-  const terminal = createHandle(exports, "ghostty_terminal_new", (slot) => exports.ghostty_terminal_new(0, slot, columns, rows));
+export function newTerminal(exports: GhosttyExports, options: TerminalConfig): number {
+  const { cols, rows, maxScrollback = 0, maxScrollbackBytes, graphemeWidthMethod = DEFAULT_GRAPHEME_WIDTH_METHOD } = options;
+  const terminal = createHandle(exports, "ghostty_terminal_new", (slot) => exports.ghostty_terminal_new(0, slot, cols, rows));
   try {
-    keepScrollback(exports, terminal, scrollbackLines);
-    measureText(exports, terminal, widths);
+    keepScrollback(exports, terminal, maxScrollback, maxScrollbackBytes);
+    measureText(exports, terminal, graphemeWidthMethod);
     return terminal;
   } catch (error) {
     exports.ghostty_terminal_free(terminal);
@@ -129,12 +129,19 @@ export function setModeDefault(exports: GhosttyExports, terminal: number, mode: 
  *
  * @throws {GhosttyError} If an option is refused.
  */
-export function keepScrollback(exports: GhosttyExports, terminal: number, scrollbackLines: number): void {
+export function keepScrollback(exports: GhosttyExports, terminal: number, scrollbackLines: number, bytes = Infinity): void {
   const lines = Math.max(0, Math.floor(scrollbackLines));
-  setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_BYTES)", "u32", lines > 0 ? NO_BYTE_LIMIT : 0, (pointer) =>
-    exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_BYTES, pointer));
+  setScrollbackBytes(exports, terminal, lines, bytes);
   if (lines > 0) {
     setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", lines, (pointer) =>
       exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
   }
+}
+
+/** Update only the byte budget. A zero row target always wins, including after the budget is lifted. */
+export function setScrollbackBytes(exports: GhosttyExports, terminal: number, lines: number, bytes: number): void {
+  validateScrollbackBytes(bytes);
+  const limit = lines >= 1 ? (bytes === Infinity ? NO_BYTE_LIMIT : bytes) : 0;
+  setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_BYTES)", "u32", limit, (pointer) =>
+    exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_BYTES, pointer));
 }

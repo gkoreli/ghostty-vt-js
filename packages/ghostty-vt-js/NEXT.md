@@ -18,7 +18,7 @@ Where work stopped after 1.8.1. Each item points at its section below or its rec
    Search without a browser is implemented (ADR-031.1). Waiting for a condition (`until`) remains open.
 3. **A screen-reader mode** (Beyond, below): an ADR first.
 4. **Small fixes** (Beyond, below): the `'webgpu'` backend name; `IBuffer.viewportY` and `baseY`; Shift+click
-   extends the selection; a byte cap for scrollback; desktop notifications (OSC 9 and
+   extends the selection; desktop notifications (OSC 9 and
    OSC 777) behind a consent callback.
 
 ## 1. Terminal queries — done (2026-12-03)
@@ -128,6 +128,11 @@ maintained release process.
   update reviews the header diff and release notes (docs/adr/029). The weekly release watch
   (`.github/workflows/libghostty-vt-release.yml`) opens an issue when a newer one is out.
 
+## Scrollback byte budget — done (2026-12-26)
+
+`scrollbackBytes` and `mirrorScrollbackBytes` use Ghostty's page limits alongside the existing row targets.
+[ADR-033.2](../../docs/adr/033.2-scrollback-byte-budget.md) records the measurements and live eviction rules.
+
 ## Newly available upstream, unwired
 
 From the 2026-07-29 bump:
@@ -135,9 +140,6 @@ From the 2026-07-29 bump:
 - `GhosttyTerminalOption.DESKTOP_NOTIFICATION` — OSC 9 / OSC 777. Needs a browser
   Notification-permission consent gate; same class of decision as OSC 52
   clipboard.
-- `GhosttyTerminalOption.SCROLLBACK_MAX_BYTES` as an option of its own beside the line count:
-  a byte cap is the more honest bound for memory. Today a line count lifts the byte limit so the
-  lines decide (`src/wasm/terminal.ts`).
 
 From libghostty-vt 1.0 (`release-notes.md`): `ghostty_terminal_paste()`, `ghostty_search_*` and the selection gesture
 are wired (docs/adr/031).

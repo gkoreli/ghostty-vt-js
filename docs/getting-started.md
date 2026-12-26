@@ -89,6 +89,36 @@ or `findPrevious(needle)`. Choose colors with the theme's `searchBackground`, `s
 match. Try the [playground](https://gkoreli.github.io/ghostty-vt-js/playground.html) with Enter, Shift+Enter and Escape.
 See the [matching rules and engine limitations](#search-without-a-browser).
 
+### Limit scrollback memory
+
+A wide grid can take several times as much space as a narrow one for the same short log lines.
+Give each terminal a budget when you open it, especially if you keep many panes running.
+
+```ts
+const terminal = new Terminal({ scrollback: 10_000, scrollbackBytes: 4 * 1024 * 1024 });
+terminal.open(host);
+terminal.options.scrollbackBytes = 1024 * 1024; // Reduce history while the pane is idle.
+terminal.options.scrollbackBytes = Infinity;    // Keep the row target alone for future output.
+```
+
+`scrollback` counts physical rows. Browser and headless terminals default to 10,000. `scrollbackBytes`
+accepts an integer from 0 through 4,294,967,294 or `Infinity` (the default). The first limit reached
+wins. **Zero on either option disables history.** Lowering the budget can permanently discard rows.
+The browser applies a change in order with writes. Raising it preserves only what remains.
+
+Ghostty prunes whole pages and always makes room for the active screen. A small positive budget can
+still retain history. Check `terminal.buffer.active.baseY` or `headless.screen().history` for the actual
+depth. WebAssembly can reuse freed space while its allocated capacity stays the same.
+See the [measurements at two widths](performance.md#scrollback-memory).
+
+- Headless terminals accept the same options. Call `headless.setScrollbackBytes(bytes)` to change the budget.
+  A reset or snapshot restore keeps the receiving terminal's current budget. Decoding a snapshot can
+  temporarily allocate its full history. `replay({ maxBytes })` controls the serialized replay separately.
+- A session host keeps its own history for new viewers and recovery. Set `mirrorScrollback` (default 1,000 rows)
+  and `mirrorScrollbackBytes`, or call `host.setMirrorScrollbackBytes(bytes)`. Each viewer controls its local copy.
+- `createTerminalScreen` accepts `maxScrollbackBytes` alongside `maxScrollbackLines`. Give it a positive
+  line target to enable history. It defaults to zero.
+
 ### Keep a pane mounted while hidden
 
 Use `display: none` on the host or an ancestor, or collapse either host dimension to zero. The terminal
@@ -200,7 +230,7 @@ terminal once it is open and `undefined` before it goes. A bar beside a finished
 
 Serve WASM as described above. The component handles initialization, socket lifecycle, reconnect attempts, geometry proposals/decisions, and teardown. The `/ws` endpoint must implement the package's `TerminalClientFrame`/`TerminalServerFrame` protocol.
 
-A changed `options` prop goes to the open terminal: the theme, the font, the cursor. Nothing is attached again. `renderer`, `padding` and options of the engine, such as `scrollback`, count from the next terminal on.
+Changes to the theme, font, cursor and `scrollbackBytes` in the `options` prop reach the open terminal without another attach. Set `renderer`, `padding` and the `scrollback` row target when creating the terminal.
 
 If the connection drops, the component reconnects. What was typed meanwhile, or sent into the dead connection, reaches the program once and in order. It is not sent when it waited more than 30 seconds, or when the session it was meant for is gone. Then `onError` says so, after `onAttach`. If the server lost some output, the component connects again for the right screen, and `onClose` reports code 1006.
 
@@ -220,7 +250,7 @@ Pass each frame on as it is. A server that merges or leaves out frames must remo
 
 You don't need to count bytes, watch `bufferedAmount` or drop output yourself. A viewer says how far its terminal is. One that is more than 2 seconds or about 1 MB behind gets no more output, and once it has caught up with what was already on its way, it gets the screen as it is then. So a flood of output can't fill the server's memory, Ctrl+C shows its effect at once, and no viewer waits for a slower one.
 
-What it skipped is missing from its history, except for what the host keeps: `mirrorScrollback` rows, 1,000 by default. Two options change this:
+The viewer recovers only the [history the host keeps](#limit-scrollback-memory). Two options control whether a viewer skips output.
 
 - `maxLagMs` is how late a viewer may be. `Infinity` sends everything to everyone, however long it takes.
 - A `pty` with `pause()` and `resume()`, such as node-pty's, makes the program wait while every viewer has enough to do. With one viewer that keeps responding, nothing is skipped. One slow viewer among others doesn't hold up the program.

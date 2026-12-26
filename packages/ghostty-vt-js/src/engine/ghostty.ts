@@ -42,7 +42,7 @@ import {
 } from "../wasm/abi.ts";
 import { createHandle, getScalar, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
-import { DEFAULT_GRAPHEME_WIDTH_METHOD, newTerminal, TerminalInput, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+import { newTerminal, TerminalInput, type TerminalConfig } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
 import { ptyString } from "./encoding.ts";
@@ -116,13 +116,8 @@ export class Ghostty {
    *
    * Wraps `ghostty_terminal_new(allocator, &handle, options)` from `terminal.h`.
    */
-  createTerminal(opts: { cols: number; rows: number; maxScrollback?: number; graphemeWidthMethod?: GraphemeWidthMethod } = { cols: 80, rows: 24 }): Terminal {
-    return new Terminal(this, {
-      cols: opts.cols,
-      rows: opts.rows,
-      maxScrollback: opts.maxScrollback ?? 0,
-      graphemeWidthMethod: opts.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD,
-    });
+  createTerminal(opts: TerminalConfig = { cols: 80, rows: 24 }): Terminal {
+    return new Terminal(this, opts);
   }
 
   /**
@@ -222,7 +217,7 @@ export class Terminal {
   private historyFields?: CellFields;
   private readonly input: TerminalInput;
 
-  constructor(ghostty: Ghostty, opts: { cols: number; rows: number; maxScrollback: number; graphemeWidthMethod?: GraphemeWidthMethod }, adoptHandle?: number) {
+  constructor(ghostty: Ghostty, opts: TerminalConfig, adoptHandle?: number) {
     this.ghostty = ghostty;
     this._cols = opts.cols;
     this._rows = opts.rows;
@@ -235,8 +230,7 @@ export class Terminal {
     }
 
     assertGrid(opts.cols, opts.rows);
-    // ghostty_terminal_new with the scrollback in lines, the same rule as the headless emulator's (wasm/terminal.ts).
-    this.handle = newTerminal(ghostty.exports, opts.cols, opts.rows, opts.maxScrollback, opts.graphemeWidthMethod);
+    this.handle = newTerminal(ghostty.exports, opts);
   }
 
   /**
@@ -330,8 +324,7 @@ export class Terminal {
   write(data: string | Uint8Array): void {
     this.assertAlive();
     if (data.length === 0) return;
-    // Writes are the ONLY mutation of scrollback (push + eviction shifting
-    // offsets), so this is the one place the row memo must be dropped.
+    // Appending and evicting rows can both shift cached offsets.
     this.invalidateScrollbackCache();
     this.input.write(this.handle, data);
   }

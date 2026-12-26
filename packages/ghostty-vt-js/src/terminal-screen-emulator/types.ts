@@ -147,6 +147,9 @@ export interface TerminalScreenConfig {
    */
   maxScrollbackLines?: number;
 
+  /** Additional native page budget. Requires positive maxScrollbackLines. Infinity by default, 0 keeps no history. */
+  maxScrollbackBytes?: number;
+
   /**
    * How text is measured, as Ghostty's `grapheme-width-method`: `unicode` by grapheme cluster (mode 2027, an emoji
    * ZWJ sequence takes two cells), `legacy` by codepoint. Use the browser terminal's `graphemeWidthMethod`, so a

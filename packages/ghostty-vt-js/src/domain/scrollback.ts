@@ -1,3 +1,10 @@
+/** Reserve wasm32 SIZE_MAX for the explicit unlimited choice. Never narrow an invalid budget to zero. */
+export function validateScrollbackBytes(bytes: number): void {
+  if (bytes !== Infinity && (!Number.isInteger(bytes) || bytes < 0 || bytes >= 0xffff_ffff)) {
+    throw new RangeError("scrollbackBytes must be an integer from 0 through 4294967294 or Infinity");
+  }
+}
+
 /** Physical buffer rows start at the oldest retained row. Only the renderer measures up from the live screen. */
 export function viewportTop(retained: number, distance: number): number {
   return Math.max(0, retained - Math.max(0, Math.floor(distance)));

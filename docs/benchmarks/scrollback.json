@@ -1,0 +1,167 @@
+{
+  "engine": "vt-1.1.0",
+  "rows": 24,
+  "writes": 24,
+  "recordsPerWrite": 500,
+  "record": "test hello world \r\n",
+  "measurements": [
+    {
+      "columns": 80,
+      "scrollback": 10000,
+      "scrollbackBytes": "unlimited",
+      "afterOutput": {
+        "history": 9685,
+        "pages": 17,
+        "reservedBytes": 6684672,
+        "residentBytes": 6684672,
+        "wasmCapacity": 8192000
+      },
+      "afterLiveTrimTo1MiB": {
+        "history": 1090,
+        "pages": 2,
+        "reservedBytes": 786432,
+        "residentBytes": 786432,
+        "wasmCapacity": 8192000
+      }
+    },
+    {
+      "columns": 80,
+      "scrollback": 10000,
+      "scrollbackBytes": 1,
+      "afterOutput": {
+        "history": 1090,
+        "pages": 2,
+        "reservedBytes": 786432,
+        "residentBytes": 786432,
+        "wasmCapacity": 1900544
+      }
+    },
+    {
+      "columns": 80,
+      "scrollback": 10000,
+      "scrollbackBytes": 1048576,
+      "afterOutput": {
+        "history": 1090,
+        "pages": 2,
+        "reservedBytes": 786432,
+        "residentBytes": 786432,
+        "wasmCapacity": 1900544
+      }
+    },
+    {
+      "columns": 80,
+      "scrollback": 10000,
+      "scrollbackBytes": 4194304,
+      "afterOutput": {
+        "history": 5674,
+        "pages": 10,
+        "reservedBytes": 3932160,
+        "residentBytes": 3932160,
+        "wasmCapacity": 5046272
+      }
+    },
+    {
+      "columns": 80,
+      "scrollback": 1000,
+      "scrollbackBytes": 4194304,
+      "afterOutput": {
+        "history": 517,
+        "pages": 1,
+        "reservedBytes": 393216,
+        "residentBytes": 393216,
+        "wasmCapacity": 1900544
+      }
+    },
+    {
+      "columns": 80,
+      "scrollback": 10000,
+      "scrollbackBytes": 0,
+      "afterOutput": {
+        "history": 0,
+        "pages": 1,
+        "reservedBytes": 393216,
+        "residentBytes": 393216,
+        "wasmCapacity": 1507328
+      }
+    },
+    {
+      "columns": 200,
+      "scrollback": 10000,
+      "scrollbackBytes": "unlimited",
+      "afterOutput": {
+        "history": 9898,
+        "pages": 43,
+        "reservedBytes": 16908288,
+        "residentBytes": 16908288,
+        "wasmCapacity": 18481152
+      },
+      "afterLiveTrimTo1MiB": {
+        "history": 427,
+        "pages": 2,
+        "reservedBytes": 786432,
+        "residentBytes": 786432,
+        "wasmCapacity": 18481152
+      }
+    },
+    {
+      "columns": 200,
+      "scrollback": 10000,
+      "scrollbackBytes": 1,
+      "afterOutput": {
+        "history": 427,
+        "pages": 2,
+        "reservedBytes": 786432,
+        "residentBytes": 786432,
+        "wasmCapacity": 1900544
+      }
+    },
+    {
+      "columns": 200,
+      "scrollback": 10000,
+      "scrollbackBytes": 1048576,
+      "afterOutput": {
+        "history": 427,
+        "pages": 2,
+        "reservedBytes": 786432,
+        "residentBytes": 786432,
+        "wasmCapacity": 1900544
+      }
+    },
+    {
+      "columns": 200,
+      "scrollback": 10000,
+      "scrollbackBytes": 4194304,
+      "afterOutput": {
+        "history": 2275,
+        "pages": 10,
+        "reservedBytes": 3932160,
+        "residentBytes": 3932160,
+        "wasmCapacity": 5046272
+      }
+    },
+    {
+      "columns": 200,
+      "scrollback": 1000,
+      "scrollbackBytes": 4194304,
+      "afterOutput": {
+        "history": 889,
+        "pages": 4,
+        "reservedBytes": 1572864,
+        "residentBytes": 1572864,
+        "wasmCapacity": 3080192
+      }
+    },
+    {
+      "columns": 200,
+      "scrollback": 10000,
+      "scrollbackBytes": 0,
+      "afterOutput": {
+        "history": 0,
+        "pages": 1,
+        "reservedBytes": 393216,
+        "residentBytes": 393216,
+        "wasmCapacity": 1507328
+      }
+    }
+  ]
+}
