@@ -1102,7 +1102,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
         this.synchronizedOutputHoldStartMs = undefined;
       },
       renderHold: held => {
-        this.synchronizedOutputHoldStartMs = undefined;
+        // A capture holds the live viewport only. In history, keep one deadline
+        // across consecutive holds until we can paint the whole view together.
+        if (this.viewportY < 1) this.synchronizedOutputHoldStartMs = undefined;
         if (!this.renderer) return;
         const vt = this.wasmTerm!;
         vt.renderState.onRenderHold(vt.handle, held);
@@ -1828,9 +1830,14 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.wasmTerm!.getMode(VtModes.SYNC_OUTPUT), this.synchronizedOutputHoldStartMs, nowMs,
     );
     this.synchronizedOutputHoldStartMs = hold.holdStartMs;
+    const state = this.wasmTerm!.renderState;
     if (hold.action === 'skip') {
       this.requestRender();
-      if (!this.wasmTerm!.renderState.hasHeldFrame) return;
+      if (this.viewportY >= 1 || !state.hasHeldFrame) return;
+    } else if (this.viewportY >= 1 && state.hasHeldFrame) {
+      // On timeout a captured viewport can overlap rows that have since
+      // entered history. Both backends must start from the same live update.
+      state.releaseCachedRows();
     }
     this.paint(false);
   };

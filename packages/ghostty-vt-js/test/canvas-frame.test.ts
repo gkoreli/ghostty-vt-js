@@ -38,6 +38,70 @@ function canvasFrame() {
   return { renderer, glyphs, fonts, strokes };
 }
 
+test("a custom renderable can still supply clusters for a separate history provider", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2, scrollback: 10 });
+  const { renderer, glyphs } = canvasFrame();
+  try {
+    await new Promise<void>((done) => t.write("a\u0301\r\nb\r\nc", done));
+    const vt = t.wasmTerm!;
+    renderer.render(
+      {
+        beginFrame() {
+          vt.beginFrame();
+        },
+        clearDirty() {
+          vt.endFrame();
+        },
+        getDimensions: () => vt.getDimensions(),
+        getLine: (y) => vt.getLine(y),
+        getGraphemeString: (y, x) => vt.getScrollbackGraphemeString(y, x),
+        getCursor: () => vt.getCursor(),
+        isRowDirty: (y) => vt.isRowDirty(y),
+      },
+      true,
+      1,
+      t,
+      0,
+    );
+    expect(glyphs.map(([text]) => text)).toEqual(["a\u0301", "b"]);
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
+
+test("a block cursor draws its original cell once more without decoding that row again", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2 });
+  const { renderer, glyphs } = canvasFrame();
+  try {
+    const vt = t.wasmTerm!;
+    const requested: number[] = [];
+    const get = vt.getPaintLine.bind(vt);
+    vt.getPaintLine = (y, into) => {
+      requested.push(y);
+      return get(y, into);
+    };
+    const write = (data: string) => new Promise<void>((done) => t.write(data, done));
+    await write("a\u0301\r\nB\x1b[H");
+    renderer.render(vt, true, 0, t, 0);
+    expect(glyphs.map(([s]) => s)).toEqual(["a\u0301", "B", "a\u0301"]);
+    expect(requested).toEqual([0, 1]);
+    requested.length = glyphs.length = 0;
+    expect(renderer.render(vt, false, 0, t, 0)).toBeUndefined();
+    expect(requested).toEqual([]);
+    await write("\x1b[?25l");
+    renderer.render(vt, false, 0, t, 0);
+    expect(glyphs.map(([s]) => s)).toEqual(["a\u0301", "B"]);
+    glyphs.length = 0;
+    await write("\x1b[?25h");
+    renderer.render(vt, false, 0, t, 0);
+    expect(glyphs.map(([s]) => s)).toEqual(["a\u0301", "B", "a\u0301"]);
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
+
 test("Canvas paints history and live graphemes from the rows under the pointer", async () => {
   const t = await headlessTerminal({ cols: 8, rows: 2, scrollback: 50 });
   const { renderer, glyphs } = canvasFrame();

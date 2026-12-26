@@ -176,7 +176,7 @@ export class CanvasRenderer implements ITerminalRenderer {
   // Cursor blinking state
   private cursorVisible: boolean = true;
   private cursorBlinkInterval?: number;
-  private lastCursorPosition: { x: number; y: number } = { x: 0, y: 0 };
+  private lastCursorPosition = { x: 0, y: 0, visible: false };
 
   // Viewport tracking (for scrolling)
   private lastViewportY: number = 0;
@@ -330,6 +330,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     const cursor = buffer.getCursor();
     const dims = buffer.getDimensions();
     this.joinCursor = viewportY === 0 && cursor.visible ? cursor : null;
+    const showCursor = this.joinCursor !== null && this.cursorVisible;
     if (this.ligaturesChanged) {
       forceAll = true;
       this.ligaturesChanged = false;
@@ -379,7 +380,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // decoding a row twice and keeps selection, overflow and reported damage consistent.
     const cursorMoved =
       cursor.x !== this.lastCursorPosition.x || cursor.y !== this.lastCursorPosition.y;
-    const repaintCursor = cursorMoved || this.cursorBlink;
+    const repaintCursor = cursorMoved || showCursor !== this.lastCursorPosition.visible;
 
     // The engine's selection, once per frame. Displayed row y is screen row frameTopRow + y, on both branches of
     // the row fetch below. When the selection changed, the rows it covers now and covered last frame are redrawn.
@@ -391,7 +392,7 @@ export class CanvasRenderer implements ITerminalRenderer {
       : buffer.getPaintLine ? buffer.getPaintLine(y - back, this.paintCells) : buffer.getLine(y - back);
     // Older renderables supply their own graphemes. Native painted cells already carry the whole cluster.
     const clusterAt = (y: number, x: number) => y < back
-      ? buffer.getScrollbackGraphemeString?.(frameTopRow + y, x)
+      ? buffer.getScrollbackGraphemeString?.(frameTopRow + y, x) ?? buffer.getGraphemeString?.(y, x)
       : buffer.getGraphemeString?.(y - back, x);
     this.paintedFont = undefined;
     const selectionRows = new Set<number>();
@@ -483,7 +484,8 @@ export class CanvasRenderer implements ITerminalRenderer {
       }
     }
 
-    // Render each line
+    // The next row can overwrite these cells. Preserve just the glyph to clip under a block cursor.
+    let cursorCell: GhosttyCell | undefined;
     for (let y = 0; y < dims.rows; y++) {
       if (!rowsToRender.has(y)) {
         continue;
@@ -493,19 +495,16 @@ export class CanvasRenderer implements ITerminalRenderer {
       if (line) {
         this.selectedColumns = rangeColumns(selection, frameTopRow + y, dims.cols);
         this.renderLine(line, y, dims.cols, clusterAt);
+        if (showCursor && this.cursorStyle === 'block' && y === cursor.y && line[cursor.x]) {
+          cursorCell = { ...line[cursor.x] };
+        }
         start = Math.min(start, y);
         end = y;
       }
     }
 
-    // Selection highlighting is now integrated into renderCellBackground/renderCellText
-    // No separate overlay pass needed - this fixes z-order issues with complex glyphs
-
-    // Link underlines are drawn during cell rendering (see renderCell)
-
-    // Render cursor (only if we're at the bottom, not scrolled)
-    if (viewportY === 0 && cursor.visible && this.cursorVisible) {
-      this.renderCursor(cursor.x, cursor.y, lineAt, clusterAt);
+    if (showCursor && rowsToRender.has(cursor.y)) {
+      this.renderCursor(cursor.x, cursor.y, cursorCell, clusterAt);
       start = Math.min(start, cursor.y);
       end = Math.max(end, cursor.y);
     }
@@ -517,7 +516,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.surfaceCleared = false;
 
     // Update last cursor position
-    this.lastCursorPosition = { x: cursor.x, y: cursor.y };
+    this.lastCursorPosition = { x: cursor.x, y: cursor.y, visible: showCursor };
 
     // Frame contract: `endFrame()` clears global + per-row dirty flags. Even
     // after a full redraw — without this the next snapshot would still report
@@ -760,7 +759,7 @@ export class CanvasRenderer implements ITerminalRenderer {
   /**
    * Render cursor
    */
-  private renderCursor(x: number, y: number, lineAt: (y: number) => GhosttyCell[] | null, clusterAt: ClusterAt): void {
+  private renderCursor(x: number, y: number, cell: GhosttyCell | undefined, clusterAt: ClusterAt): void {
     const column = this.columns(x);
     const row = this.rows(y);
 
@@ -771,18 +770,15 @@ export class CanvasRenderer implements ITerminalRenderer {
         // Full cell block
         this.ctx.fillRect(column.start, row.start, column.size, row.size);
         // Re-draw character under cursor with cursorAccent color
-        {
-          const cell = lineAt(y)?.[x];
-          if (cell) {
-            this.ctx.save();
-            this.ctx.beginPath();
-            this.ctx.rect(column.start, row.start, column.size, row.size);
-            this.ctx.clip();
-            this.paintedFill = undefined;
-            const text = cell.grapheme_len > 0 ? cell.grapheme ?? clusterAt(y, x) : undefined;
-            this.renderCellText(cell, x, y, this.theme.cursorAccent, text);
-            this.ctx.restore();
-          }
+        if (cell) {
+          this.ctx.save();
+          this.ctx.beginPath();
+          this.ctx.rect(column.start, row.start, column.size, row.size);
+          this.ctx.clip();
+          this.paintedFill = undefined;
+          const text = cell.grapheme_len > 0 ? cell.grapheme ?? clusterAt(y, x) : undefined;
+          this.renderCellText(cell, x, y, this.theme.cursorAccent, text);
+          this.ctx.restore();
         }
         break;
 

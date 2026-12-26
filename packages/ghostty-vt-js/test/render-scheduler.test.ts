@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { Terminal } from '../src/browser-terminal/index.ts';
+import { Terminal, type ITerminalOptions } from '../src/browser-terminal/index.ts';
 import { headlessTerminal } from './headless-terminal.ts';
 
 // Use the shipped parser, effects, write queue and frame snapshot. Drive the display clock by hand.
-async function scene(run: (t: Terminal, tick: (ms: number) => void, requests: () => number) => Promise<void>) {
-  const t = await headlessTerminal();
+async function scene(run: (t: Terminal, tick: (ms: number) => void, requests: () => number) => Promise<void>, options: ITerminalOptions = {}) {
+  const t = await headlessTerminal(options);
   const originalRequest = globalThis.requestAnimationFrame;
   const originalCancel = globalThis.cancelAnimationFrame;
   let id = 0;
@@ -107,6 +107,40 @@ test('continuous synchronized redraws present each completed update and keep the
     tick(336);
     expect(drawn).toEqual([...expected, 'pending']);
   }));
+
+test('history never splices a captured viewport into a newer buffer and continuous holds cannot freeze scrolling', () =>
+  scene(async (t, tick) => {
+    t['scrollbar'].show = () => {};
+    const hold = '\x1b[?2026h', release = '\x1b[?2026l';
+    const drawn: string[] = [];
+    t.onRender(() => {
+      const buffer = t.buffer.active;
+      drawn.push([0, 1, 2].map(y => buffer.getLine(buffer.viewportY + y)!.translateToString(true)).join(','));
+    });
+    await write(t, 'a\r\nb\r\nc\r\nd');
+    t.scrollToTop();
+    tick(0);
+    expect(drawn).toEqual(['a,b,c']);
+    await write(t, hold + release + hold + '\r\ne');
+    tick(10);
+    // The visible part of the captured live screen begins with b. Live history now ends in b as well.
+    expect(drawn).toEqual(['a,b,c']);
+    await write(t, release);
+    tick(20);
+    expect(drawn).toEqual(['a,b,c', 'a,b,c']);
+    t.scrollLines(1);
+    await write(t, hold + release + hold + '\r\nf');
+    tick(30);
+    await write(t, release + hold);
+    tick(179);
+    expect(drawn).toHaveLength(2);
+    tick(180);
+    expect(drawn.at(-1)).toBe('b,c,d');
+    expect(t.wasmTerm!.renderState.hasHeldFrame).toBe(false);
+    await write(t, release);
+    tick(196);
+    expect(drawn.at(-1)).toBe('b,c,d');
+  }, { cols: 10, rows: 3, scrollback: 100 }));
 
 test('split mode sequences and bursts keep only the latest complete screen, including earlier dirty rows', () =>
   scene(async (t, tick) => {
