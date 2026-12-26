@@ -79,8 +79,19 @@ Ghostty's [I/O contract](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/in
 and [snapshot guide](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/dist/doxygen/pages/guides/snapshots.md)
 define synchronous borrowing. `GhosttyWriter` lets us encode a snapshot once and decode formatter
 chunks across UTF-8 boundaries. The clipboard and byte formatter can keep those bytes directly.
-A bounded command tail consumes the same stream. A callback failure rejects the operation,
-and no caller receives a partial snapshot.
+A callback failure rejects the operation, and no caller receives a partial snapshot.
+
+At command end, preserve the same attribution checks and native
+[semantic selection](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/terminal/Screen.zig#L3528-L3580).
+The last 4,096 UTF-16 units of a dense log may fit in a few rows. Start near the end of the
+attributed range, always including anything that a cursor move could have left below the cursor.
+For [unwrapped plain text](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/terminal/formatter.zig#L946-L997),
+earlier rows can prepend text or pending whitespace. They cannot change the last units once
+the suffix alone exceeds the budget. Require strict overflow. An exact fit can still be
+complete. For sparse output widen the read fourfold until it proves truncation or reaches the
+original start. The [differential test](../../packages/ghostty-vt-js/test/command-tail.test.ts)
+compares the result with formatting that entire range, including trailing line feeds and
+surrogate boundaries. The retained value stays bounded even when attribution needs a long scan.
 
 A size probe and a second encode repeat work. Allocating the whole output inside WebAssembly
 also raises its capacity. The writer trades those costs for copying each borrowed chunk into

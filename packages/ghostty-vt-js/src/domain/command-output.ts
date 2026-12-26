@@ -1,12 +1,12 @@
-import type { ScreenCell, ScreenRange } from './screen-range.ts';
+import type { ScreenCell, ScreenRange } from "./screen-range.ts";
 
 /**
  * Rendered evidence at command end. The text variant omits reason, so callers that read
  * output.reason before capture existed can still check it directly. Narrow by kind for text.
  */
 export type CommandOutput =
-  | { readonly kind: 'text'; readonly text: string; readonly complete: boolean; readonly reason?: never }
-  | { readonly kind: 'unavailable'; readonly reason: 'not-captured' | 'redrawn' | 'interrupted' | 'capture-failed' };
+  | { readonly kind: "text"; readonly text: string; readonly complete: boolean; readonly reason?: never }
+  | { readonly kind: "unavailable"; readonly reason: "not-captured" | "redrawn" | "interrupted" | "capture-failed" };
 
 /**
  * The formatter can emit a long history in chunks. Hold trailing line feeds as a
@@ -20,7 +20,32 @@ export class CommandOutputTail {
   private clipped = false;
 
   /** The command index has validated this positive UTF-16 length. */
-  constructor(limit: number) { this.limit = limit; }
+  constructor(limit: number) {
+    this.limit = limit;
+  }
+
+  /**
+   * Try the last rows first. A plain, unwrapped selection carries only pending
+   * blanks and line breaks forward across rows. Moving the start back can
+   * prepend text but cannot change a suffix that already exceeds the budget.
+   * For sparse output, expand geometrically up to the entire attributed range.
+   */
+  static read(
+    plan: OutputRange,
+    read: (range: ScreenRange, append: (text: string) => void) => boolean,
+  ): CommandOutputTail | undefined {
+    const { range, limit, tailRow, columns } = plan;
+    // Aim for twice the budget in cells. Always include the cursor row and
+    // anything below it, since a program can move back over its own output.
+    let rows = Math.max(2, Math.ceil((2 * limit) / columns));
+    for (;;) {
+      const sample = tailRow - range.start.y >= rows * 2 ? { ...range, start: { x: 0, y: tailRow - rows } } : range;
+      const tail = new CommandOutputTail(limit);
+      if (!read(sample, (chunk) => tail.append(chunk))) return;
+      if (sample === range || tail.clipped || tail.kept.length > limit) return tail;
+      rows *= 4;
+    }
+  }
 
   append(chunk: string): void {
     let end = chunk.length;
@@ -34,7 +59,9 @@ export class CommandOutputTail {
     this.newlines += chunk.length - end;
   }
 
-  get empty(): boolean { return !this.kept && !this.clipped; }
+  get empty(): boolean {
+    return !this.kept && !this.clipped;
+  }
 
   finish(complete: boolean): CommandOutput {
     if (this.kept.length > this.limit) this.compact();
@@ -57,29 +84,50 @@ export function outputArea(start: ScreenCell, columns: number, bottom: number): 
   return { start: { x: start.x, y: start.y }, end: { x: columns - 1, y: bottom }, rectangle: false };
 }
 
-type OutputPlan =
-  | { kind: 'redrawn' }
-  | { kind: 'range'; range: ScreenRange; complete: boolean };
+interface OutputRange {
+  readonly kind: "range";
+  readonly range: ScreenRange;
+  readonly complete: boolean;
+  readonly limit: number;
+  readonly columns: number;
+  /** A shorter read must still include this row and all subsequent rows. */
+  readonly tailRow: number;
+}
+
+type OutputPlan = { kind: "redrawn" } | OutputRange;
 
 /** Resolve two shell boundaries in screen coordinates, independent of the viewport and the renderer. */
 export function planOutput(
-  pin: ScreenCell | null, initialRow: number, cursor: ScreenCell & { wrap: boolean },
-  columns: number, rows: number, limit: number, selected: ScreenRange | null, bottom: number,
+  pin: ScreenCell | null,
+  initialRow: number,
+  cursor: ScreenCell & { wrap: boolean },
+  columns: number,
+  rows: number,
+  limit: number,
+  selected: ScreenRange | null,
+  bottom: number,
 ): OutputPlan {
   const start = pin ?? { x: 0, y: 0 };
-  if (cursor.y < start.y || (cursor.y === start.y && cursor.x < start.x)) return { kind: 'redrawn' };
+  if (cursor.y < start.y || (cursor.y === start.y && cursor.x < start.x)) return { kind: "redrawn" };
 
   // With no history a scrolled-out pin can clamp to row zero. Err on the side of incomplete.
   const complete = !!pin && !(pin.y === 0 && (initialRow > 0 || cursor.y === rows - 1));
   // The cursor is an insertion point. A CR or a cursor move can leave rendered output beyond it.
   // Trust a semantic extent only when it belongs to the tracked start, never the preceding command.
-  if (selected && (selected.start.y < start.y ||
-      (selected.start.y === start.y && selected.start.x < start.x))) return { kind: 'redrawn' };
+  if (selected && (selected.start.y < start.y || (selected.start.y === start.y && selected.start.x < start.x)))
+    return { kind: "redrawn" };
   // A semantic selection may skip leading blank lines. Include them from the actual boundary.
   // With C/D alone, read through the initially empty live area. Never infer an end from CR,
   // cursor-up or positioning. Bound history independently of the number of blank live rows.
   const end = selected?.end ?? { x: columns - 1, y: bottom };
   const first = Math.max(start.y, (selected ? end.y : cursor.y) - limit);
   const range = { start: first === start.y ? start : { x: 0, y: first }, end, rectangle: false };
-  return { kind: 'range', range, complete: complete && first === start.y };
+  return {
+    kind: "range",
+    range,
+    complete: complete && first === start.y,
+    limit,
+    columns,
+    tailRow: Math.min(cursor.y, end.y),
+  };
 }

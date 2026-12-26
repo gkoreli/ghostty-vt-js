@@ -14,6 +14,55 @@ const grid = { columns: 120, rows: 32 };
 const trials = 7;
 const median = (values) => values.toSorted((a, b) => a - b)[values.length >> 1];
 
+// Time only the OSC 133 D write that captures the rendered tail. Ghostty can
+// identify a semantic extent when the shell also marks its prompt and input.
+function capture(engine, { columns, rows, lines, repeats, limit, prompt }) {
+  const t = engine.createTerminal({ columns, rows, scrollback: 12000 });
+  const memory = t.vt._ghostty.exports.memory;
+  const marks = prompt ? "\x1b]133;A\x07$ \x1b]133;B\x07build\r\n" : "";
+  const start = "\x1b[H\x1b[2J\x1b[3J" + marks + "\x1b]133;C\x07";
+  const end = "\x1b]133;D;0\x07";
+  const line = "abcde".repeat(repeats) + "e\u0301漢😀";
+  const block = new TextEncoder().encode((line + "\r\n").repeat(lines));
+  const output = Array(lines).fill(line).join("\n");
+  const expected = output.slice(-limit).replace(/^[\udc00-\udfff]/, "");
+  const history = t.trackCommands({ sessionId: "bench", epoch: "1", capacity: 3, maxOutputLength: limit });
+  const ms = [],
+    capacityGrowth = [];
+  try {
+    for (let i = -2; i < trials; i++) {
+      t.write(start);
+      for (let at = 0; at < block.length; at += 32768) t.write(block.subarray(at, at + 32768));
+      const baseline = memory.buffer.byteLength;
+      const tick = performance.now();
+      t.write(end);
+      const duration = performance.now() - tick;
+      capacityGrowth.push(memory.buffer.byteLength - baseline);
+      if (i >= 0) ms.push(duration);
+      const command = history.last();
+      assert.equal(command.id.ordinal, i + 3);
+      assert.equal(command.exitCode, 0);
+      assert.deepEqual(command.output, { kind: "text", text: expected, complete: output.length <= limit });
+    }
+    assert.equal(history.get({ sessionId: "bench", epoch: "1", ordinal: 1 }), undefined);
+    return {
+      columns,
+      rows,
+      lines,
+      limit,
+      prompt,
+      bytes: block.length,
+      inputSha256: hash(block),
+      outputSha256: hash(expected),
+      ms,
+      median: median(ms),
+      capacityGrowth,
+    };
+  } finally {
+    t.dispose();
+  }
+}
+
 async function sample(dir) {
   const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   const { loadEngine, cellsOf } = await import(pathToFileURL(join(dir, manifest.exports["./headless"].import)));
@@ -138,12 +187,21 @@ async function sample(dir) {
   assert.equal(vt.getScrollbackLength(), history);
   assert.equal(vt.scrollbackRowCache.size, 0);
   vt.dispose();
+  const commands = [];
+  for (const spec of [
+    { columns: 120, rows: 32, lines: 10000, repeats: 18, limit: 4096 },
+    { columns: 512, rows: 32, lines: 10000, repeats: 80, limit: 4096 },
+    { columns: 8192, rows: 32, lines: 256, repeats: 1360, limit: 256 },
+  ]) {
+    for (const prompt of [false, true]) commands.push(capture(engine, { ...spec, prompt }));
+  }
   return {
     version: manifest.version,
     wasm: hash(readFileSync(join(dir, manifest.exports["./wasm"]))),
     checks,
     snapshotBytes: snapshot.byteLength,
     observations,
+    commands,
     wasmGrowthBytes: growth,
     restoreGrowthBytes,
     wrappers: { count: wrappers.length, idle, open, disposed },
@@ -167,6 +225,10 @@ if (process.argv[2] === "--sample") {
           assert.deepEqual(result.checks, rounds[0].checks);
           assert.equal(result.wasm, rounds[0].wasm);
           assert.equal(result.cache.history, rounds[0].cache.history);
+          for (const [i, observation] of result.commands.entries()) {
+            for (const field of ["columns", "rows", "lines", "limit", "prompt", "bytes", "inputSha256", "outputSha256"])
+              assert.equal(observation[field], rounds[0].commands[i][field]);
+          }
         }
         rounds.push(result);
       }

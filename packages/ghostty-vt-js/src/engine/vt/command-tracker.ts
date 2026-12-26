@@ -143,8 +143,8 @@ export class CommandTracker implements CommandHistory {
     // A clear can erase the prompt, then print past the old pin. Coordinates alone look valid.
     if (this.marked && pin && (pin.y || pin.x) && !shellAnchor(vt, pin)) return REDRAWN;
     // Some shells draw and erase an end-of-line marker by printing a row of spaces.
-    const tail = new CommandOutputTail(limit);
-    if (!readRangeText(exports, vt.handle, plan.range, chunk => tail.append(chunk))) return FAILED;
+    const tail = CommandOutputTail.read(plan, (range, append) => readRangeText(exports, vt.handle, range, append));
+    if (!tail) return FAILED;
     if (tail.empty && (!plan.complete || !pin || !followsInput(vt, pin.x, pin.y))) return REDRAWN;
     return tail.finish(plan.complete);
   }
