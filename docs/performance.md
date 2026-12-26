@@ -8,6 +8,22 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ## The numbers
 
+### Version 1.17.0 on an Apple M5
+
+[Explore the measurements](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Tables, raw samples, controls and commands](benchmarks/1.17.0.md)
+
+Using the packed headless API, an 8 MiB build log took 9.51 ms on Node 24.22.2 and 8.69 ms
+on Bun 1.5.0. The same bytes took 57.68 and 38.89 ms with `@xterm/headless` 6.0.0.
+With a color per word the Node gap narrowed to 45.30 versus 73.67 ms. All four corpora use
+the same [public write harness](../packages/ghostty-vt-js/scripts/bench-parse.ts).
+See the [release report](benchmarks/1.17.0.md) for agent reads, process and engine memory,
+tree shaking, session handoff and which Canvas workloads favored each package.
+
+Keep the older samples below as historical measurements. In particular, the older parser
+benchmarks used the low-level Ghostty terminal. They omitted the public headless effects
+and tracking of unfinished input. Comparing their elapsed times with 1.17.0 would mix two
+different operations.
+
 ### Version 1.12.0 on an Apple M5
 
 Each cell gives the median time in milliseconds to parse **8 MiB** and the range of three round medians. Lower is better. [The method is below](#parsing-against-xtermjss-engine). [Raw results](benchmarks/parse-1.12.0.json)
@@ -96,9 +112,9 @@ Each cell gives the median time in milliseconds to parse **8 MiB** and the range
 
 **What changed with the upgrade?** We also ran the same parser harness on [the previous source](https://github.com/gkoreli/ghostty-vt-js/commit/94fc69ec625cc261c98cd580982746d876253159) with libghostty-vt 1.0.2 ([raw baseline](benchmarks/parse-1.0.2.json)). Under Node, plain lines went from 25.7 to 25.1 ms, styled output from 81.6 to 87.4 ms, Unicode from 61.8 to 66.8 ms, and redraws from 60.1 to 61.7 ms. The two builds ran separately and the unchanged xterm.js timings varied too. These measurements support the comparison within each run. They do not establish a speedup from the engine upgrade.
 
-Run `bun scripts/bench-parse.ts` in `packages/ghostty-vt-js` with Node on PATH. Both runtimes execute the same TypeScript sources. Each engine receives the same UTF-8 corpus (8 MiB rounded up to a complete line or frame), in 64 KiB chunks, at 200×50 with 10,000 lines of scrollback. The timer covers the public write API from the first write through completion, including scheduling and the final write callback in xterm.js. It excludes startup and drawing.
+The historical harness ran the same TypeScript sources under both runtimes. Each engine receives the same UTF-8 corpus (8 MiB rounded up to a complete line or frame), in 64 KiB chunks, at 200×50 with 10,000 lines of scrollback. The historical timer covered the low-level Ghostty writes and xterm.js writes through their final callback, including scheduling. It excludes startup and drawing.
 
-Each of three rounds alternates which engine goes first. Each engine gets a fresh process per round, one warm-up per corpus and seven timed runs on fresh terminals. The table reports the median and range of round medians. [Raw results](benchmarks/parse.json) include individual wall times, nearest-rank p95 across the 21 runs, process CPU time per round and machine load.
+Each of three rounds alternated which engine goes first. Each engine gets a fresh process per round, one warm-up per corpus and seven timed runs on fresh terminals. The table reports the median and range of round medians. [Raw results](benchmarks/parse.json) include individual wall times, nearest-rank p95 across the 21 runs, process CPU time per round and machine load.
 
 The last run of every corpus in each round must agree on the full grapheme in every visible column, including the positions of wide-character spacers. This checks text and layout only. The Unicode corpus uses CJK and decomposed accents because the default width tables disagree on some emoji. Earlier Unicode timings used a different corpus.
 
@@ -323,9 +339,9 @@ The [showcase](../packages/ghostty-vt-js/demo/showcase.ts) opens with 10,000 sty
 
 Cadence depends on the browser, refresh rate, scheduling, and recording overhead. The workload is deliberately paced to be watchable, so lines per second would mostly report the demo's pacing. That is why the overlay shows actual volume rather than advertising throughput. At the end of the live demo, the terminal prints all four scene summaries. The counters below it switch to browser cadence and render CPU p95 over the entire run. Sampling stops before the report is drawn.
 
-[Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [README recording](media/README.md) preserves the original Mac capture and its per-scene timings. A [second demo](https://gkoreli.github.io/ghostty-vt-js/#sessions) covers session continuity.
+[Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [archived recording](media/README.md) preserves the original Mac capture and its per-scene timings. A [second demo](https://gkoreli.github.io/ghostty-vt-js/#sessions) covers session continuity.
 
-For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). For cross-library claims, follow the reproducible methodology there and publish the raw results. No competitive speed ranking has been established yet.
+For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). The [Canvas comparison](benchmarks/1.17.0.md#canvas-responsiveness) separates parser replies from pixel readback. Neither measures when a physical display scans out the frame.
 
 ## Measure browser downloads and engine memory
 
@@ -367,7 +383,11 @@ pane does, then reads them again before disposal. The checks count cells held by
 They also record Bun's whole JS heap after forced collection. This deliberately fills the cache and
 does not represent an untouched prompt.
 
-On Bun 1.4.5, macOS arm64, three runs went from 400,000 cached cells to zero on suspension and again
+Since 1.17.0 the display cache holds up to two viewports, 256 rows or 32,768 cells, whichever
+is smallest. The [packed comparison](benchmarks/1.17.0.md#memory) retained 16,000 decoded cells
+for this 200×40 fixture and all 2,161 rows remained available from Ghostty.
+
+Before that bound, on Bun 1.4.5, macOS arm64, three runs went from 400,000 cached cells to zero on suspension and again
 on disposal. Median heap use went from 64.1 MB after inspection to 15.5 MB after suspension. All 2,161
 retained history rows remained available on suspension and WASM capacity stayed at 5.5 MiB. A caller
 holding a line keeps that line alive. Reading the buffer while hidden can populate the cache again.
