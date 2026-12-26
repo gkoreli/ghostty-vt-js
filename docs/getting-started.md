@@ -66,6 +66,29 @@ The fixed entry accepts `renderer: "canvas"` or no renderer option. It excludes 
 from the dependency graph and shares initialization with the native root. Keep the root if you want
 automatic GPU selection or runtime renderer choices. Both entry points use the same signed WASM asset.
 
+### Search as you type
+
+```ts
+terminal.onSearchResults(({ total, index, complete }) => {
+  const count = index === null ? String(total) : `${index + 1} of ${total}`;
+  counter.textContent = complete ? count : count + "…";
+});
+field.addEventListener("input", () => terminal.search(field.value));
+older.addEventListener("click", () => terminal.findNext());
+newer.addEventListener("click", () => terminal.findPrevious());
+```
+
+`search(needle)` marks all visible occurrences and searches history in small steps while the display is active.
+The count can grow. `complete` means caught up with the latest output. New output updates the results.
+Navigation steps through the available matches, starting at the newest for `findNext()`. It leaves any text
+selection in place for copying. Use `clearSearch()` or an empty needle to remove the highlights.
+
+If you need to finish synchronously and select a match for copying, pass the needle to `findNext(needle)`
+or `findPrevious(needle)`. Choose colors with the theme's `searchBackground`, `searchForeground`,
+`searchSelectedBackground` and `searchSelectedForeground`. Text selection takes priority over the active
+match. Try the [playground](https://gkoreli.github.io/ghostty-vt-js/playground.html) with Enter, Shift+Enter and Escape.
+See the [matching rules and engine limitations](#search-without-a-browser).
+
 ### Keep a pane mounted while hidden
 
 Use `display: none` on the host or an ancestor, or collapse either host dimension to zero. The terminal
@@ -322,6 +345,24 @@ Every method is synchronous. Listeners run before the call that caused them retu
 - `cursor` has the position, `shape`, `blinking`, `visible` and `atPrompt`. It is `null` when the view is scrolled away from it.
 - `modes` says whether the program wants the mouse, focus changes and bracketed pastes.
 - `format({ format: "html" })` writes the same rows as HTML, `"text"` or `"ansi"`. `colors()` has the theme with the program's changes.
+
+### Search without a browser
+
+```ts
+const hits = terminal.search("error");
+const newest = hits[0];
+if (newest) console.log(terminal.format({ range: newest, unwrap: true }));
+```
+
+Headless search runs synchronously over the active screen and its history. It returns distinct `ScreenRange`
+values, newest first. Rows count from the oldest retained row and both ends are inclusive. Read the text
+before another write or resize changes what those coordinates mean. A common one-character query can
+return a large array.
+
+Both APIs use Ghostty's literal search. It joins soft wraps and ignores ASCII letter case. In libghostty-vt
+1.1.0 a match near a [storage page boundary](upstream/libghostty-vt-1.1.0/README.md#search) can be
+missed, counted twice or visited out of order. The viewport can highlight a word the full search missed.
+An empty result alone cannot establish that a program never printed a message.
 
 ### Send input
 

@@ -602,6 +602,7 @@ export class WebGl2RendererCore {
     const link = view.hoveredLinkRange;
     const next = [
       frame.defaultForeground, frame.defaultBackground, frame.selectionForeground, frame.selectionBackground,
+      frame.searchForeground, frame.searchBackground, frame.searchSelectedForeground, frame.searchSelectedBackground,
       frame.cursorColor, frame.cursorAccent, view.hoveredHyperlinkId,
       link?.startX ?? -1, link?.startY ?? -1, link?.endX ?? -1, link?.endY ?? -1,
     ];
@@ -840,6 +841,11 @@ export class WebGl2RendererCore {
       foreground = background;
       background = own;
     }
+    const hit = frame.search?.[Math.floor(index / frame.cols)]?.[index % frame.cols];
+    if (hit) {
+      foreground = hit === 2 ? frame.searchSelectedForeground : frame.searchForeground;
+      background = hit === 2 ? frame.searchSelectedBackground : frame.searchBackground;
+    }
     if (selected) {
       foreground = frame.selectionForeground;
       background = frame.selectionBackground;
@@ -858,7 +864,7 @@ export class WebGl2RendererCore {
     if ((style & GpuCellFlags.FAINT) !== 0) foreground = withAlpha(foreground, 128);
     out.foreground = foreground;
     out.background = background;
-    out.covered = selected || blockCursor;
+    out.covered = selected || blockCursor || !!hit;
     return out;
   }
 

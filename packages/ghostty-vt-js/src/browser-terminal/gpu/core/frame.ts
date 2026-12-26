@@ -74,6 +74,11 @@ export class GpuFrame {
   cursor: GpuCursor = { x: 0, y: 0, visible: false };
   /** The selection with its rows counted from the frame's first row (ADR-031). */
   selection: ScreenRange | null = null;
+  search?: readonly (Uint8Array | undefined)[];
+  searchForeground = 0;
+  searchBackground = 0;
+  searchSelectedForeground = 0;
+  searchSelectedBackground = 0;
   selectionForeground = packRgba(0, 0, 0);
   selectionBackground = packRgba(212, 212, 212);
   cursorAccent = packRgba(0, 0, 0);

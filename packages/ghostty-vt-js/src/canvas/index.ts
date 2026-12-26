@@ -5,7 +5,7 @@ import type { ITerminalOptions as NativeOptions } from '../browser-terminal/inte
 
 export { init, setGhosttyWasmUrl } from '../browser-terminal/init.ts';
 export type { PtyData } from '../browser-terminal/terminal.ts';
-export type { ITheme, IEvent, IDisposable } from '../browser-terminal/interfaces.ts';
+export type { ITheme, IEvent, IDisposable, SearchResults } from '../browser-terminal/interfaces.ts';
 
 export type ITerminalOptions = Omit<NativeOptions, 'renderer'> & { readonly renderer?: 'canvas' };
 

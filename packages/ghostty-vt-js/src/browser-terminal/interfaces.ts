@@ -193,6 +193,8 @@ export interface IBufferRange {
 
 /** Where a search stands: `total` matches, the selected one at `index` (0 the newest), null when none is selected. */
 export interface SearchResults {
+  /** True when history has caught up with the last output. New output can change it again. */
+  readonly complete: boolean;
   readonly index: number | null;
   readonly total: number;
 }

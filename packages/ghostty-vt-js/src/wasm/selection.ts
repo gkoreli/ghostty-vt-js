@@ -45,7 +45,7 @@ function writeRef(exports: GhosttyExports, terminal: number, cell: ScreenCell, r
 }
 
 /** The screen cell of the grid reference at `refPointer`, or null when it no longer resolves. */
-function readCell(exports: GhosttyExports, terminal: number, refPointer: number, out: number): ScreenCell | null {
+export function readCell(exports: GhosttyExports, terminal: number, refPointer: number, out: number): ScreenCell | null {
   if (exports.ghostty_terminal_point_from_grid_ref(terminal, refPointer, GhosttyPointTag.SCREEN, out) !== GhosttyResult.SUCCESS) return null;
   return { x: readU16(exports.memory, out + offsetOf("GhosttyPointCoordinate", "x")), y: readU32(exports.memory, out + offsetOf("GhosttyPointCoordinate", "y")) };
 }

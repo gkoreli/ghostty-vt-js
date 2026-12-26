@@ -29,6 +29,11 @@
       .window { border: 1px solid #344254; border-radius: 12px; overflow: hidden; background: #101722; }
       .bar { justify-content: space-between; padding: 11px 16px; background: #182231; border-bottom: 1px solid #293649; font: 12px monospace; color: #a6b5c9; }
       .lamp { color: #73e0c1; }
+      .find { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .find input { color: inherit; font: 14px system-ui; flex: 1 1 12em; min-width: 8em; background: #101722; border: 1px solid #42556b; border-radius: 6px; padding: 6px 9px; }
+      .find button { font-size: 16px; line-height: 1; padding: 7px 10px; }
+      .find output { font-variant-numeric: tabular-nums; min-width: 7ch; text-align: center; }
+      .find button:disabled { cursor: default; }
       #terminal { height: clamp(320px, 53vh, 570px); position: relative; overflow: hidden; padding: 12px; }
       .status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: #a6b5c9; font-size: 12px; padding: 12px 0; }
       #status { color: #73e0c1; }
@@ -54,7 +59,15 @@
         <label class="renderer">Renderer <select id="renderer"><option value="auto">Auto · prefer WebGL2</option><option value="canvas">Canvas 2D</option></select></label>
       </div>
       <div class="window">
-        <div class="bar"><span><span class="lamp" aria-hidden="true">●</span> browser playground</span><span id="backend">Loading WASM…</span></div>
+        <div class="bar">
+          <span id="backend" class="lamp">Loading WASM…</span>
+          <div class="find" role="search" aria-label="Terminal output">
+            <input id="find" type="search" placeholder="Find in terminal" aria-label="Find in terminal" autocomplete="off" spellcheck="false" disabled />
+            <output id="matches" for="find" aria-live="polite"></output>
+            <button id="older" aria-label="Older match" title="Older match (Enter)" disabled>↑</button>
+            <button id="newer" aria-label="Newer match" title="Newer match (Shift+Enter)" disabled>↓</button>
+          </div>
+        </div>
         <div id="terminal" aria-label="Interactive terminal. Type help for demo commands."></div>
       </div>
       <div class="status"><span id="status" role="status">Loading Ghostty…</span><span id="geometry"></span></div>

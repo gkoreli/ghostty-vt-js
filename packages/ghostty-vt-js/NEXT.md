@@ -15,10 +15,10 @@ Where work stopped after 1.8.1. Each item points at its section below or its rec
    device checks of section 4b are left to people who have the devices.
 2. **The headless module: done (2026-12-22, ADR-033 and its amendment).** `./headless` is in the package, and the
    browser terminal, the session host and the emulator run on it. What it leaves open is at the end of the amendment.
-   Next are waiting for a condition (`until`), then search without a browser.
+   Search without a browser is implemented (ADR-031.1). Waiting for a condition (`until`) remains open.
 3. **A screen-reader mode** (Beyond, below): an ADR first.
 4. **Small fixes** (Beyond, below): the `'webgpu'` backend name; `IBuffer.viewportY` and `baseY`; Shift+click
-   extends the selection; every search match highlighted; a byte cap for scrollback; desktop notifications (OSC 9 and
+   extends the selection; a byte cap for scrollback; desktop notifications (OSC 9 and
    OSC 777) behind a consent callback.
 
 ## 1. Terminal queries — done (2026-12-03)
@@ -146,9 +146,9 @@ are wired (docs/adr/031).
 
 - Paste, search and selection are the engine's (2026-12-04, docs/adr/031). What it leaves:
   - The engine's viewport as the one on screen, with render-state overscan rows for the sub-row offset of smooth
-    scrolling (ADR-031 decision 7). Then search can highlight every match on screen from
-    `GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES`, not only the selected one, and the engine's own autoscroll tick and search
-    scroll can be used.
+    scrolling (ADR-031 decision 7). The engine's own autoscroll tick and search scroll remain open.
+    Viewport highlighting now borrows the displayed viewport (ADR-031.1).
+  - Recheck the [page-boundary cases](../../docs/upstream/libghostty-vt-1.1.0/README.md#search) at the next engine update.
   - Shift+click extends the selection, as Ghostty does (`src/Surface.zig`, `mouseButtonCallback`: a Shift press with a
     selection, after the repeat interval, continues the last gesture as a drag). Never supported here.
   - Paste events (mode 5522) with clipboard reads: a clipboard read callback and `GHOSTTY_SYS_OPT_RANDOM_SECURE`.

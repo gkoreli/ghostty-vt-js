@@ -79,6 +79,7 @@ import { TerminalTouch } from './touch.ts';
 import { CompositionView } from './composition.ts';
 import { codepointWidth } from '../wasm/unicode.ts';
 import { pasteIsSafe } from '../wasm/paste.ts';
+import { BrowserSearch } from './search.ts';
 import { TerminalSearch, type SearchDirection } from '../wasm/search.ts';
 import type { ILink, ILinkProvider } from './links.ts';
 import { ptyString } from '../engine/encoding.ts';
@@ -212,7 +213,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   /** The input method's composition: the textarea at the cursor and the preedit over it (ADR-032 decision 3). */
   private composition?: CompositionView;
   /** The find bar's search, made on first use and freed before its engine terminal (wasm/search.ts). */
-  private search?: TerminalSearch;
+  private findBar?: BrowserSearch;
   /** Stops the focus watch that sends focus reports (DEC 1004). */
   private stopFocusWatch?: () => void;
   private canvas?: HTMLCanvasElement;
@@ -275,7 +276,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
    * {@link selectAll}, {@link selectLines}) don't fire it.
    */
   public readonly onSelectionEnd: IEvent<void> = this.selectionEndEmitter.event;
-  /** A search's count and selected index, after each {@link findNext}, {@link findPrevious} and {@link clearSearch}. */
+  /** Search progress, navigation and clearing. The count may grow until `complete`. */
   public readonly onSearchResults: IEvent<SearchResults> = this.searchResultsEmitter.event;
   public readonly onKey: IEvent<IKeyEvent> = this.keyEmitter.event;
   public readonly onTitleChange: IEvent<string> = this.titleChangeEmitter.event;
@@ -1096,6 +1097,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (this.scroller.scrolledUp) this.preserveReadingPosition(() => core.write(data));
     else core.write(data);
     this.linkDetector?.invalidateCache();
+    this.findBar?.invalidate();
     this.parsedSinceFrame = true;
     this.requestRender();
 
@@ -1260,6 +1262,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // Adopt the new grid in the geometry owner FIRST — the renderer reads the
       // canvas box from it. (Previously this method re-derived canvas.width
       // itself, without devicePixelRatio, fighting the renderer for ownership.)
+      this.findBar?.invalidate();
       this.geometry!.applyDecision({ cols, rows });
       this.renderer?.resize(cols, rows);
 
@@ -1458,43 +1461,55 @@ export abstract class BrowserTerminal implements ITerminalCore {
   // Search (the engine's: wasm/search.ts, ADR-031)
   // ==========================================================================
 
-  /**
-   * Find `needle` in the screen and scrollback and select the next match up into history, scrolled into view, as
-   * Ghostty's "next" goes. The same needle again steps on. ASCII letters match either case; an empty needle ends the
-   * search. `onSearchResults` reports the count and the index.
-   * @returns whether a match is selected
-   */
-  public findNext(needle: string): boolean {
+  /** Highlight matches as the person types. Search history over successive frames without changing
+   * the selection or scrolling. Use onSearchResults for progress and findNext()/findPrevious() to move. */
+  public search(needle: string): void {
+    this.assertOpen();
+    if (!needle) return this.clearSearch();
+    this.ensureSearch().start(needle);
+    this.requestRender();
+  }
+
+  /** With a needle, finish the search synchronously and select the match for copying as before.
+   * Without one, visit the next available match of the live search without changing the selection. */
+  public findNext(needle?: string): boolean {
     return this.find(needle, 'older');
   }
 
   /** As {@link findNext}, stepping back down toward the newest match. */
-  public findPrevious(needle: string): boolean {
+  public findPrevious(needle?: string): boolean {
     return this.find(needle, 'newer');
   }
 
-  /** End the search. The match it selected stays selected. */
+  /** End the search, leaving any text selection alone. */
   public clearSearch(): void {
-    if (!this.search) return;
-    this.search.free();
-    this.search = undefined;
-    this.searchResultsEmitter.fire({ index: null, total: 0 });
+    if (!this.findBar) return;
+    this.findBar.free();
+    this.findBar = undefined;
+    this.requestRender();
+    this.searchResultsEmitter.fire({ index: null, total: 0, complete: true });
   }
 
-  private find(needle: string, direction: SearchDirection): boolean {
+  private ensureSearch(): BrowserSearch {
+    return this.findBar ??= new BrowserSearch(new TerminalSearch(this.ghostty!.exports, this.wasmTerm!.handle));
+  }
+
+  private find(needle: string | undefined, direction: SearchDirection): boolean {
     this.assertOpen();
     if (needle === '') {
       this.clearSearch();
       return false;
     }
-    this.search ??= new TerminalSearch(this.ghostty!.exports, this.wasmTerm!.handle);
-    const { total, index, match } = this.search.find(needle, direction);
-    if (match) {
-      this.selection?.select(match);
-      this.showRow(match.start.y);
+    const bar = needle === undefined ? this.findBar : this.ensureSearch();
+    if (!bar) return false;
+    const state = bar.move(direction, needle);
+    if (state.match) {
+      if (needle !== undefined) this.selection?.select(state.match);
+      this.showRow(state.match.start.y);
     }
-    this.searchResultsEmitter.fire({ index, total });
-    return match !== null;
+    this.requestRender();
+    if (this.findBar === bar) this.searchResultsEmitter.fire(bar.report(state, true)!);
+    return state.match !== null;
   }
 
   /** Scroll as little as shows buffer row `row`. */
@@ -1740,8 +1755,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.notifyParsed();
     if (!this.isOpen || !this.renderer) return;
 
-    // Consult the engine before any snapshot consumes damage. Only a pending synchronized
-    // update needs another tick without a new invalidation, bounded by ADR-028.2's safety valve.
+    // Consult the engine before any snapshot consumes damage. A hold and an unfinished
+    // search each request their next tick only while they need it.
     const hold = decideSynchronizedOutputFrameHold(
       this.wasmTerm!.getMode(VtModes.SYNC_OUTPUT), this.synchronizedOutputHoldStartMs, nowMs,
     );
@@ -1761,7 +1776,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const start = timing ? performance.now() : 0;
     timing?.beforeRender?.();
     if (!this.isOpen || this.renderer !== renderer) return;
-    const drawn = renderer.render(this.wasmTerm!, force, this.viewportY, this, this.scrollbar.opacity);
+    const bar = this.findBar;
+    // A held snapshot can predate the live terminal. Do not feed a half-written update.
+    const live = bar && !this.wasmTerm!.renderState.hasHeldFrame ? bar : undefined;
+    const progress = live?.frame(this.wasmTerm!, this.topRow());
+    if (bar?.pending) this.requestRender();
+    const drawn = renderer.render(this.wasmTerm!, force, this.viewportY, this, this.scrollbar.opacity, live?.rows);
     timing?.onFrame({ backend: renderer.backend, cpuMs: performance.now() - start });
     if (!this.isOpen || this.renderer !== renderer) return;
     const cursor = this.wasmTerm!.getCursor();
@@ -1771,7 +1791,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.lastCursorY = cursor.y;
       this.cursorMoveEmitter.fire();
     }
-    if (drawn) this.renderEmitter.fire(drawn);
+    if (progress && this.findBar === bar) this.searchResultsEmitter.fire(progress);
+    if (drawn && this.isOpen) this.renderEmitter.fire(drawn);
   }
 
   /** Keep the cursor in view when the session's grid, which another viewer decided, is larger than this terminal's box. */
@@ -1820,8 +1841,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.touch = undefined;
     this.selection?.dispose();
     this.selection = undefined;
-    this.search?.free();
-    this.search = undefined;
+    this.findBar?.free();
+    this.findBar = undefined;
 
     // Dispose input handler
     if (this.inputHandler) {

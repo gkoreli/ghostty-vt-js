@@ -22,6 +22,7 @@ import type { TerminalRendererBackend } from './interfaces.ts';
 import type { GhosttyCell } from '../engine/types.ts';
 import type { ITheme } from '../domain/theme.ts';
 import type { FontMetrics, IRenderable, IScrollbackProvider } from './renderer.ts';
+import type { SearchRows } from './search.ts';
 import type { ScreenRange } from '../domain/screen-range.ts';
 import type { LigatureSequences } from '../domain/ligatures.ts';
 
@@ -44,6 +45,7 @@ export interface ITerminalRenderer {
     viewportY?: number,
     scrollbackProvider?: IScrollbackProvider,
     scrollbarOpacity?: number,
+    search?: SearchRows,
   ): RenderedRows | void;
 
   /** Adopt the geometry owner's current canvas box (surface + grid origin). */

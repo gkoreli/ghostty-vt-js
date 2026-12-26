@@ -23,6 +23,7 @@ import type { ITerminalRenderer, RenderedRows } from './renderer-interface.ts';
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
 import { scrollbarShape, type ScrollbarShape, type SurfaceSize } from '../domain/scrollbar.ts';
 import { ligatureRanges, NO_LIGATURES, type LigatureCell, type LigatureRange, type LigatureSequences } from '../domain/ligatures.ts';
+import type { SearchRows } from './search.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 import { CellFlags, type GhosttyCell } from '../engine/types.ts';
 import type { ILink } from './links.ts';
@@ -184,6 +185,7 @@ export class CanvasRenderer implements ITerminalRenderer {
 
   // The selection, read once per frame (ADR-031), and what this frame needs to place it.
   private selectionSource?: SelectionSource;
+  private search?: SearchRows;
   private frameSelection: ScreenRange | null = null;
   private lastSelection: ScreenRange | null = null;
   /** The screen row of the first displayed row: scrollback length minus the rows scrolled back. */
@@ -333,7 +335,8 @@ export class CanvasRenderer implements ITerminalRenderer {
     forceAll: boolean = false,
     viewportY: number = 0,
     scrollbackProvider?: IScrollbackProvider,
-    scrollbarOpacity: number = 1
+    scrollbarOpacity: number = 1,
+    search?: SearchRows,
   ): RenderedRows | void {
     // Store buffer reference for grapheme lookups in renderCell
     this.currentBuffer = buffer;
@@ -404,6 +407,10 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.frameTopRow = scrollbackLength - Math.floor(viewportY);
     this.frameColumns = dims.cols;
     const selectionRows = new Set<number>();
+    if (search !== this.search) {
+      for (let y = 0; y < dims.rows; y++) if (search?.[y] !== this.search?.[y]) selectionRows.add(y);
+      this.search = search;
+    }
     if (!sameRange(selection, this.lastSelection)) {
       for (const range of [selection, this.lastSelection]) {
         if (!range) continue;
@@ -708,6 +715,13 @@ export class CanvasRenderer implements ITerminalRenderer {
       return; // Selection background replaces cell background
     }
 
+    const hit = this.search?.[y]?.[x];
+    if (hit) {
+      this.ctx.fillStyle = hit === 2 ? this.theme.searchSelectedBackground : this.theme.searchBackground;
+      this.ctx.fillRect(column.start, row.start, column.size, row.size);
+      return;
+    }
+
     // Extract background color and handle inverse
     let bg_r = cell.bg_r,
       bg_g = cell.bg_g,
@@ -750,6 +764,8 @@ export class CanvasRenderer implements ITerminalRenderer {
       fill = colorOverride;
     } else if (this.isInSelection(x, y)) {
       fill = this.theme.selectionForeground;
+    } else if (this.search?.[y]?.[x]) {
+      fill = this.search[y]![x] === 2 ? this.theme.searchSelectedForeground : this.theme.searchForeground;
     } else {
       // When inverted, the foreground is the cell's background.
       const inverse = (cell.flags & CellFlags.INVERSE) !== 0;

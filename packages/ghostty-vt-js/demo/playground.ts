@@ -8,7 +8,11 @@ const blue = `${esc}38;2;130;178;255m`;
 const host = document.querySelector<HTMLElement>("#terminal")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const renderer = document.querySelector<HTMLSelectElement>("#renderer")!;
-const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
+const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-demo], #send"));
+const find = document.querySelector<HTMLInputElement>("#find")!;
+const matches = document.querySelector<HTMLOutputElement>("#matches")!;
+const older = document.querySelector<HTMLButtonElement>("#older")!;
+const newer = document.querySelector<HTMLButtonElement>("#newer")!;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let terminal: Terminal;
 let prompt: ReturnType<typeof createDemoPrompt>;
@@ -33,6 +37,8 @@ function fail(error: unknown): void {
 
 async function create(): Promise<void> {
   controls(true);
+  find.disabled = older.disabled = newer.disabled = true;
+  matches.value = find.value = "";
   terminal?.dispose();
   host.replaceChildren();
   terminal = new Terminal({
@@ -50,6 +56,12 @@ async function create(): Promise<void> {
     document.querySelector("#backend")!.textContent = terminal.renderer!.backend === "webgl2" ? "WebGL2 · Ghostty WASM" : "Canvas 2D · Ghostty WASM";
   });
   terminal.open(host);
+  terminal.onSearchResults(({ index, total, complete }) => {
+    older.disabled = newer.disabled = !total;
+    const count = index === null ? String(total) : `${index + 1} of ${total}`;
+    matches.value = find.value ? count + (complete ? "" : "…") : "";
+  });
+  find.disabled = false;
   terminal.applyGeometry(terminal.proposal);
   terminal.focus(); // the page is the terminal: type at once
   geometry();
@@ -66,6 +78,22 @@ async function main(): Promise<void> {
   setGhosttyWasmUrl(new URL("./ghostty-vt.wasm", document.baseURI));
   await init();
   await create();
+  find.addEventListener("input", () => terminal.search(find.value));
+  find.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.shiftKey) terminal.findPrevious();
+      else terminal.findNext();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      find.value = "";
+      terminal.clearSearch();
+      terminal.focus();
+    }
+  });
+  older.addEventListener("click", () => terminal.findNext());
+  newer.addEventListener("click", () => terminal.findPrevious());
   renderer.addEventListener("change", () => { void create().catch(fail); });
   document.querySelectorAll<HTMLButtonElement>("[data-demo]").forEach((button) => {
     button.addEventListener("click", () => { void prompt.run(button.dataset.demo!).then(() => terminal.focus()).catch(fail); });

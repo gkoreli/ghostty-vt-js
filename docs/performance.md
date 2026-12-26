@@ -240,6 +240,26 @@ in 30 writes. The check also covers interleaved typing, both axes, modifiers and
 
 These are implementation properties, not a measured claim that scrolling is smoother than every competing library.
 
+## Search while typing
+
+[Incremental search](getting-started.md#search-as-you-type) gives history a nominal 3 ms on each
+animation frame. A native call already in progress runs to completion. The browser reads the pages
+covering the visible grid separately, so it can mark matches before the history count settles.
+
+Run `bun scripts/bench-search.mjs` to time those operations in isolation. These are medians from five
+runs after one warmup on an Apple M5 with Bun 1.4.5 and the signed 1.1.0 module. Each run starts
+a fresh 120 × 32 terminal with 10,000 lines. [Samples](benchmarks/search.json)
+
+| Workload | History steps | Total history work | Longest step | Refresh at top of history | Read top highlights |
+|---|---:|---:|---:|---:|---:|
+| One hit per row | 2 | 5.72 ms | 3.15 ms | 0.19 ms | 0.25 ms |
+| 79 hits per row | 14 | 77.29 ms | 16.19 ms | 9.89 ms | 2.71 ms |
+
+The benchmark runs the steps back to back. A browser spreads them over frames, increasing time to the
+final count. A very common needle can still cost a frame. The Chromium check in `scripts/check-search.mjs`
+measures the time to return from the initial call separately from the time to a complete count and checks
+the pixels in both renderers. See [ADR-031.1](adr/031.1-incremental-search.md) for the engine limitations.
+
 ## Read the live showcase metrics
 
 The [showcase](../packages/ghostty-vt-js/demo/showcase.ts) opens with 10,000 styled lines, then demonstrates continuous wheel input, animated true color/Unicode, and synchronized alternate-screen redraws. Every displayed metric is sampled during the run:

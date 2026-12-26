@@ -294,7 +294,7 @@ Measured on an Apple silicon laptop with Bun 1.4.5, against the version before.
 
 - Decision 5 (`until` and conditions), `Watch` and `diff` of decision 7, and decision 8 (recordings).
 - Program status (OSC 7501) and notifications; events for output, a screen switch and a reset.
-- Search and selection without a browser. The browser terminal has both on the same engine classes.
+- Selection without a browser. Search now returns screen ranges ([ADR-031.1](031.1-incremental-search.md)).
 - Many terminals in one engine instance (judgment call 1), and a theme that changes while the terminal runs.
 - Stripping invisible formatting characters from titles (judgment call 5).
 

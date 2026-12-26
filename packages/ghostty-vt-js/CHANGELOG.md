@@ -13,6 +13,12 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- Browser `search(needle)` highlights visible matches on Canvas and WebGL2 while it scans history over
+  successive frames. `onSearchResults` reports `complete`. Call `findNext()` or `findPrevious()` to navigate
+  without changing the selection. Passing a needle keeps the existing synchronous behavior.
+- Headless `search(needle)` returns distinct screen ranges, newest first. The [engine's page-boundary
+  limitations](../../docs/upstream/libghostty-vt-1.1.0/README.md#search) still apply.
+
 - Headless `encode({ type: "wheel", x, y, rows, columns })` follows the program's mouse and alternate-scroll
   modes. Include `wheel` in exhaustive switches over `TerminalInput`.
 - Sessions preserve legacy mouse bytes with the optional `PtyHandle.writeBytes`. Text-only hosts report an

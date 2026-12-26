@@ -380,3 +380,32 @@ test("terminals of one engine know nothing of each other, and dispose is done on
   expect(lines(two)[0]).toBe("two");
   expect(() => one.screen()).toThrow(/disposed/);
 });
+
+test("search gives reusable screen ranges, newest first, without moving the view", () => {
+  const t = make({ columns: 12, rows: 4 });
+  try {
+    t.write("          Error\r\n" + "blank\r\n".repeat(10) + "ERROR error");
+    t.scroll("top");
+    const top = t.screen().top;
+    const hits = t.search("error");
+    expect(hits.map(range => t.format({ range, unwrap: true }))).toEqual(["error", "ERROR", "Error"]);
+    expect(t.screen().top).toBe(top);
+    expect(t.search("")).toEqual([]);
+    t.write("\x1b[?1049h\x1b[H東京");
+    expect(t.search("error")).toEqual([]);
+    expect(t.search("東京")).toHaveLength(1);
+    t.write("\x1b[?1049l");
+    expect(t.search("error")).toEqual(hits);
+  } finally { t.dispose(); }
+});
+
+test("search normalizes duplicated and misordered page-boundary ranges", () => {
+  const t = make({ columns: 120, rows: 32 });
+  try {
+    t.write("ordinary\r\n".repeat(382) + "error A\r\nerror B\r\n");
+    expect(t.search("error").map(hit => hit.start.y)).toEqual([383, 382]);
+    t.reset();
+    t.write("ordinary\r\n".repeat(382) + "error" + "x".repeat(116) + "\r\n" + "other\r\n".repeat(30));
+    expect(t.search("error").map(hit => hit.start.y)).toEqual([382]);
+  } finally { t.dispose(); }
+});

@@ -1,4 +1,5 @@
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.
+import { checkSearch } from "./check-search.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { wasmRoute } from "../packages/ghostty-vt-js/demo/wasm-response.ts";
@@ -191,6 +192,7 @@ try {
     return { idleLive, scroll, idleHistory, selection, text, output, live, offset, back, completed };
   }, renderer);
   for (const renderer of ["canvas", "gpu"]) {
+    await checkSearch(page, renderer);
     const result = await exercise(renderer);
     console.log("Chromium", browser.version(), renderer, result);
     assert.deepEqual(errors, []);

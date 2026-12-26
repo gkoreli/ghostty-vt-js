@@ -17,6 +17,10 @@ export interface ITheme {
   cursorAccent?: string;
   selectionBackground?: string;
   selectionForeground?: string;
+  searchForeground?: string;
+  searchBackground?: string;
+  searchSelectedForeground?: string;
+  searchSelectedBackground?: string;
 
   // ANSI colors (0-15)
   black?: string;
@@ -51,6 +55,10 @@ export const DEFAULT_THEME: Required<ITheme> = {
   // Using Ghostty's approach: selection bg = default fg, selection fg = default bg
   selectionBackground: '#d4d4d4',
   selectionForeground: '#000000',
+  searchForeground: '#000000',
+  searchBackground: '#ffe082',
+  searchSelectedForeground: '#000000',
+  searchSelectedBackground: '#f2a57e',
   black: '#000000',
   red: '#cd3131',
   green: '#0dbc79',

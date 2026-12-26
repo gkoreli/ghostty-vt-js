@@ -26,6 +26,7 @@ import {
   GhosttyFormatterFormat,
 } from "../wasm/abi.ts";
 import { formatTerminal } from "../wasm/formatter.ts";
+import { TerminalSearch } from "../wasm/search.ts";
 import { pasteText } from "../wasm/paste.ts";
 import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
 import { encodeSnapshot, trackContinuation } from "../wasm/snapshot.ts";
@@ -291,6 +292,17 @@ export class HeadlessTerminal {
           rectangle: false,
         },
       });
+    });
+  }
+
+  /** Search the active screen and its history synchronously. Newest first, in the coordinates of
+   * `format({ range })`. ASCII letters match either case. Neither the view nor the selection moves. */
+  search(needle: string): readonly ScreenRange[] {
+    return this.call(vt => {
+      if (!needle) return [];
+      const search = new TerminalSearch(this.ghostty.exports, vt.handle);
+      try { return search.all(needle); }
+      finally { search.free(); }
     });
   }
 

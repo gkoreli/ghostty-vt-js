@@ -20,6 +20,7 @@ import { themeOpacity } from '../../domain/theme.ts';
 import { rangeFrom, sameRange } from '../../domain/screen-range.ts';
 import { NO_LIGATURES, type LigatureSequences } from '../../domain/ligatures.ts';
 import type { SelectionSource } from '../renderer-interface.ts';
+import type { SearchRows } from '../search.ts';
 import type { RenderState } from '../../engine/vt/render-state.ts';
 import { GpuFrame, packRgba } from './core/frame.ts';
 import {
@@ -121,11 +122,13 @@ export class GpuRenderer implements ITerminalRenderer {
     viewportY: number = 0,
     scrollbackProvider?: IScrollbackProvider,
     scrollbarOpacity: number = 1,
+    search?: SearchRows,
   ): RenderedRows | void {
     const terminal = this.requireTerminal(buffer);
     const renderState = this.ensureRenderState(terminal);
     const scrollbackLength = scrollbackProvider?.getScrollbackLength() ?? 0;
     const scrolledRows = Math.floor(viewportY);
+    if (search !== this.frame.search) this.visualDirty = true;
 
     // The engine's selection, its rows counted from the frame's first row: screen row scrollback - scrolled rows.
     const selection = rangeFrom(this.selectionSource?.current() ?? null, scrollbackLength - scrolledRows);
@@ -161,6 +164,12 @@ export class GpuRenderer implements ITerminalRenderer {
       if (scrolledRows > 0) terminal.scrollViewportBottom();
     }
 
+    if (search !== this.frame.search) {
+      for (let y = 0; y < this.frame.rows; y++) {
+        if (search?.[y] !== this.frame.search?.[y]) this.frame.dirtyRows[y] = 1;
+      }
+      this.frame.search = search;
+    }
     let drawn: boolean;
     try {
       drawn = this.core.render(
@@ -246,6 +255,10 @@ export class GpuRenderer implements ITerminalRenderer {
     const theme = { ...DEFAULT_THEME, ...overrides };
     this.frame.selectionForeground = packed(theme.selectionForeground);
     this.frame.selectionBackground = packed(theme.selectionBackground);
+    this.frame.searchForeground = packed(theme.searchForeground);
+    this.frame.searchBackground = packed(theme.searchBackground);
+    this.frame.searchSelectedForeground = packed(theme.searchSelectedForeground);
+    this.frame.searchSelectedBackground = packed(theme.searchSelectedBackground);
     this.frame.cursorAccent = packed(theme.cursorAccent);
     this.frame.defaultForeground = opaque(packed(theme.foreground));
     this.frame.defaultBackground = opaque(packed(theme.background));

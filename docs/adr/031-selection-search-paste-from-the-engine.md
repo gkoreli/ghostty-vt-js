@@ -2,6 +2,8 @@
 
 **Status:** Accepted, 2026-12-04
 
+**Amended by [ADR-031.1](031.1-incremental-search.md)** for incremental search and viewport highlighting.
+
 ## Context
 
 libghostty-vt 1.0 does what the browser terminal did in JavaScript, and more:

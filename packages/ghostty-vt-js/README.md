@@ -75,7 +75,7 @@ This is a recording from September 2026, before version 1.9, and the GIF plays a
 
 - **Keyboard and mouse.** Ghostty encodes both by the program's modes, including the kitty keyboard protocol. Hold Shift to select text while a program has the mouse.
 - **Text.** Emoji and combined characters keep Ghostty's widths. Ligatures, input methods (IME) and Option as Meta on macOS work.
-- **Navigation.** Smooth wheel and trackpad scrolling, touch gestures, search and selection. With shell integration, jump between prompts.
+- **Navigation.** Smooth wheel and trackpad scrolling, touch gestures, [incremental search](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#search-as-you-type) and selection. With shell integration, jump between prompts.
 - **Looks.** Change the theme or font while it runs, let the page show through the background, and use web fonts without waiting for them. [How](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#change-how-it-looks-while-it-runs)
 - **Consent.** A program can't write to the clipboard, and a paste can't run commands by itself, unless your page allows it. The page can keep a strict `style-src 'self'` policy.
 
@@ -158,7 +158,7 @@ Checked on December 22, 2026.
 - **No inline images and no clipboard reads.** The images are missing from every WebAssembly build of Ghostty's engine.
 - **Touch is untested on real phones.** The gestures were built and checked in desktop Chromium.
 - **A viewer that is too slow misses output.** It skips to the current screen and the last 1,000 rows. What was printed in between is not in its history. [Two options](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#viewers-that-are-too-slow) send everything instead, or make the program wait.
-- **The headless terminal can't wait or search yet.** Waiting for text to appear, search and selection without a browser are [still open](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/adr/033-headless-terminal-primitives.md#amendment-2026-12-22-the-terminal-as-built).
+- **Search has [known limits at storage page boundaries](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/upstream/libghostty-vt-1.1.0/README.md#search).** [Headless search](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#search-without-a-browser) returns the ranges the engine found. A missing match can still be visible on screen.
 
 You need Node.js 22+ or Bun 1.4.2+ on a server, a browser with WebAssembly and Canvas on a page, and React 18+ for the React component. [Compatibility](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md#scope-and-compatibility)
 
