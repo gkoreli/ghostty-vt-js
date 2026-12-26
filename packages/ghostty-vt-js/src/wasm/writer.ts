@@ -1,6 +1,7 @@
 /** Synchronous GhosttyWriter (io.h). A callback borrows bytes only until it returns.
  * Never call the terminal or user code from the sink, or expose a partial result on error.
  */
+import { joinBytes } from "../domain/bytes.ts";
 import { GhosttyWriterLayout, type GhosttyExports } from "./abi.ts";
 import { withMemory } from "./conventions.ts";
 import { fnTableFor } from "./fn-table.ts";
@@ -35,6 +36,13 @@ function writerFor(ex: GhosttyExports): Writer {
     writers.set(table, state);
   }
   return writer;
+}
+
+/** A complete, transferable result. Copy each chunk before the producer reuses its storage. */
+export function writeBytes(ex: GhosttyExports, name: string, produce: (writer: number) => number): Uint8Array {
+  const parts: Uint8Array[] = [];
+  writeTo(ex, name, produce, bytes => parts.push(bytes.slice()));
+  return joinBytes(parts);
 }
 
 export function writeTo(ex: GhosttyExports, name: string, produce: (writer: number) => number, sink: Sink): void {

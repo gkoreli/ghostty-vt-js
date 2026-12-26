@@ -149,6 +149,35 @@ test("failed replacement frees the candidate and keeps the original terminal and
   } finally { t.dispose(); }
 });
 
+test("formatted byte views agree with strings across formats, partial ranges, Unicode and history", async () => {
+  const t = (await loadEngine()).createTerminal({ columns: 12, rows: 4, scrollback: 2000 });
+  const encoder = new TextEncoder();
+  try {
+    t.write("e\u0301 \x1b[1;31m漢字🧑🏼‍💻\x1b[0m   \r\n".repeat(500) + "last");
+    const full = t.formatBytes({ scrollback: Infinity });
+    expect(full.byteLength).toBeGreaterThan(4096);
+    const y = t.screen().top;
+    for (const format of ["text", "ansi", "html"] as const) {
+      for (const options of [
+        { format },
+        { format, scrollback: Infinity, unwrap: true, palette: false },
+        { format, trim: false, range: { start: { x: 0, y }, end: { x: 5, y: y + 1 }, rectangle: true } },
+        { format, range: { start: { x: 65536, y }, end: { x: 1, y }, rectangle: false } },
+      ]) {
+        const bytes = t.formatBytes(options);
+        expect(Buffer.from(bytes).equals(encoder.encode(t.format(options)))).toBe(true);
+        structuredClone(bytes, { transfer: [bytes.buffer] });
+      }
+    }
+    expect(Buffer.from(full).equals(encoder.encode(t.format({ scrollback: Infinity })))).toBe(true);
+    expect(() => t.formatBytes({ scrollback: NaN })).toThrow(RangeError);
+    t.write("!");
+    t.dispose();
+    expect(new TextDecoder().decode(full)).toEndWith("last");
+    expect(() => t.formatBytes()).toThrow(/disposed/);
+  } finally { t.dispose(); }
+});
+
 test("UTF-8 formatting survives an arbitrary split, even inside a grapheme", async () => {
   const { exports: ex } = await instantiateModule((await loadEngine()).module);
   const source = "😀漢字e\u0301\n";
@@ -167,7 +196,10 @@ test("UTF-8 formatting survives an arbitrary split, even inside a grapheme", asy
       });
     },
   } }));
-  try { expect(t.format()).toBe(source); } finally { t.dispose(); }
+  try {
+    expect(t.format()).toBe(source);
+    expect(t.formatBytes()).toEqual(bytes);
+  } finally { t.dispose(); }
 });
 
 test("streamed command tails agree with trimming the complete value at every scalar split", () => {

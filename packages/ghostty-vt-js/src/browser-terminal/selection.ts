@@ -17,7 +17,7 @@
 import type { ClipboardContent } from '../domain/clipboard.ts';
 import type { GhosttyExports } from '../wasm/abi.ts';
 import { sameRange, type ScreenCell, type ScreenRange } from '../domain/screen-range.ts';
-import { rangeHtml, rangeText } from '../wasm/formatter.ts';
+import { selectionContents, rangeText } from '../wasm/formatter.ts';
 import { SelectionGesture, selectAll, terminalSelection, type SurfaceGeometry, type SurfacePoint } from '../wasm/selection.ts';
 import { systemClipboard, writeToClipboard } from './clipboard.ts';
 import type { PointerSelection } from './pointer.ts';
@@ -199,11 +199,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     const terminal = this.host.terminal();
     const range = this.current();
     if (terminal === null || !range) return null;
-    const encode = (text: string) => new TextEncoder().encode(text);
-    return [
-      { mime: 'text/plain', data: encode(rangeText(this.host.exports, terminal, range)) },
-      { mime: 'text/html', data: encode(rangeHtml(this.host.exports, terminal, range)) },
-    ];
+    return selectionContents(this.host.exports, terminal, range);
   }
 
   private gestureFor(terminal: number): SelectionGesture {

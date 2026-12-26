@@ -22,6 +22,7 @@ const readers: Record<string, Reader> = {
   search: { read: t => t.search("a") },
   scroll: { read(t) { t.scroll("top"); t.scroll(1); t.scroll("bottom"); } },
   memory: { read(t) { t.memoryUsage(); } },
+  formatted: { read(t) { t.formatBytes({ scrollback: Infinity }); t.formatBytes({ format: "html" }); } },
   snapshots: { read(t) { t.screen(); t.replay(); t.snapshot(); } },
 };
 

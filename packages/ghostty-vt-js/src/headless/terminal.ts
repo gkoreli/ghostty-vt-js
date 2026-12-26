@@ -14,8 +14,9 @@ import {
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
   GhosttyCursorStyle,
   GhosttyFormatterFormat,
+  type GhosttyExports,
 } from "../wasm/abi.ts";
-import { formatTerminal } from "../wasm/formatter.ts";
+import { formatTerminal, formatTerminalBytes, type FormatRequest } from "../wasm/formatter.ts";
 import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
 import { encodeSnapshot } from "../wasm/snapshot.ts";
 import { HeadlessTerminalCore } from "./core.ts";
@@ -189,21 +190,36 @@ export class HeadlessTerminal extends HeadlessTerminalCore {
   }
 
   /** What the terminal shows, or one range of it, written out by Ghostty's formatter. */
-  format({ format = "text", scrollback = 0, range, unwrap = false, trim = true, palette = true }: FormatOptions = {}): string {
+  format(options: FormatOptions = {}): string {
+    return this.formatted(options, formatTerminal);
+  }
+
+  /** Like {@link format}, as owned UTF-8 bytes for a file, worker or transport. */
+  formatBytes(options: FormatOptions = {}): Uint8Array {
+    return this.formatted(options, formatTerminalBytes);
+  }
+
+  private formatted<T>(
+    { format = "text", scrollback = 0, range, unwrap = false, trim = true, palette = true }: FormatOptions,
+    read: (ex: GhosttyExports, handle: number, request: FormatRequest) => T,
+  ): T {
     return this.call((vt) => {
       const { exports } = this.ghostty;
-      const view = viewportTop(exports, vt.handle);
-      return formatTerminal(exports, vt.handle, {
+      if (!range) {
+        const view = viewportTop(exports, vt.handle);
+        range = {
+          start: { x: 0, y: view - historyDepth(scrollback, view) },
+          end: { x: vt.cols - 1, y: view + vt.rows - 1 },
+          rectangle: false,
+        };
+      }
+      return read(exports, vt.handle, {
         format: FORMATS[format],
         unwrap,
         trim,
         // As escape sequences the palette would replace the reader's.
         extras: format === "html" && palette ? GHOSTTY_FORMATTER_EXTRA_PALETTE : 0,
-        range: range ?? {
-          start: { x: 0, y: view - historyDepth(scrollback, view) },
-          end: { x: vt.cols - 1, y: view + vt.rows - 1 },
-          rectangle: false,
-        },
+        range,
       });
     });
   }

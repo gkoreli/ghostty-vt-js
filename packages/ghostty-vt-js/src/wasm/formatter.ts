@@ -17,7 +17,8 @@ import { createHandle, setScalar, withMemory } from "./conventions.ts";
 import { readU32 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
-import { writeTo } from "./writer.ts";
+import { writeBytes, writeTo } from "./writer.ts";
+import type { ClipboardContent } from "../domain/clipboard.ts";
 import { writeRange } from "./selection.ts";
 
 /** One format call: the `GHOSTTY_FORMATTER_OPT_*` values. */
@@ -39,6 +40,12 @@ export function formatTerminal(exports: GhosttyExports, terminal: number, reques
   let text = "";
   formatChunks(exports, terminal, request, chunk => { text += chunk; });
   return text;
+}
+
+/** Ghostty already emits UTF-8. Keep the bytes when a host will send or store them directly. */
+export function formatTerminalBytes(ex: GhosttyExports, terminal: number, request: FormatRequest): Uint8Array {
+  return withFormatter<Uint8Array | null>(ex, terminal, request, null, formatter =>
+    writeBytes(ex, "ghostty_formatter_format", writer => ex.ghostty_formatter_format(formatter, writer))) ?? new Uint8Array();
 }
 
 /** Decode while Ghostty still owns the bytes. A callback can end inside a UTF-8 character. */
@@ -103,10 +110,15 @@ export function rangeText(exports: GhosttyExports, terminal: number, range: Scre
 }
 
 /**
- * A range as HTML with its styles, for the text/html representation of a copy. Palette colors are CSS variables, so
+ * A range in both clipboard representations. Palette colors are CSS variables, so
  * the palette extra defines them in a `<style>` first: the HTML carries the terminal's colors wherever it is pasted,
  * as Ghostty's own copy passes its current palette to the formatter (`copySelectionToClipboards`, `src/Surface.zig`).
  */
-export function rangeHtml(exports: GhosttyExports, terminal: number, range: ScreenRange): string {
-  return formatTerminal(exports, terminal, { format: GhosttyFormatterFormat.HTML, unwrap: true, trim: true, extras: GHOSTTY_FORMATTER_EXTRA_PALETTE, range });
+export function selectionContents(exports: GhosttyExports, terminal: number, range: ScreenRange): ClipboardContent[] {
+  const bytes = (format: FormatRequest["format"], extras = 0) =>
+    formatTerminalBytes(exports, terminal, { format, unwrap: true, trim: true, extras, range });
+  return [
+    { mime: "text/plain", data: bytes(GhosttyFormatterFormat.PLAIN) },
+    { mime: "text/html", data: bytes(GhosttyFormatterFormat.HTML, GHOSTTY_FORMATTER_EXTRA_PALETTE) },
+  ];
 }

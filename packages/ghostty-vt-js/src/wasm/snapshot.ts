@@ -13,10 +13,9 @@ import {
   GhosttyTerminalOption,
   type GhosttyExports,
 } from "./abi.ts";
-import { joinBytes } from "../domain/bytes.ts";
 import { STAGING_BYTES, withAllocation } from "./alloc.ts";
 import { withReader } from "./reader.ts";
-import { writeTo } from "./writer.ts";
+import { writeBytes } from "./writer.ts";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "./conventions.ts";
 import { check, GhosttyError } from "./result.ts";
 
@@ -59,10 +58,7 @@ export function continuationOf(exports: GhosttyExports, terminal: number): Uint8
  * @throws {GhosttyError} With `GHOSTTY_INVALID_VALUE` when the parser is in the middle of input it did not keep.
  */
 export function encodeSnapshot(exports: GhosttyExports, terminal: number): Uint8Array {
-  const parts: Uint8Array[] = [];
-  writeTo(exports, "ghostty_snapshot_encode", writer => exports.ghostty_snapshot_encode(terminal, writer),
-    bytes => parts.push(bytes.slice()));
-  return joinBytes(parts);
+  return writeBytes(exports, "ghostty_snapshot_encode", writer => exports.ghostty_snapshot_encode(terminal, writer));
 }
 
 /**

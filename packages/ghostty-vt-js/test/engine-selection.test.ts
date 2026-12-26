@@ -12,7 +12,7 @@ import { ptyString } from "../src/engine/encoding.ts";
 import { mouseGoesToProgram } from "../src/browser-terminal/pointer.ts";
 import { installEffects } from "../src/engine/vt/effects.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
-import { rangeHtml, rangeText } from "../src/wasm/formatter.ts";
+import { selectionContents, rangeText } from "../src/wasm/formatter.ts";
 import { pasteIsSafe, pasteText, type PasteRequest } from "../src/wasm/paste.ts";
 import { TerminalSearch } from "../src/wasm/search.ts";
 import { rangeColumns, sameRange, type ScreenRange } from "../src/domain/screen-range.ts";
@@ -74,7 +74,10 @@ test("copy text is Ghostty's: soft wraps joined, trailing blanks dropped, wide c
   // Two more lines scroll the first row into history: "abcd" is screen row 3, "efgh" row 4.
   term.write("\r\nabcd\r\nefgh");
   expect(rangeText(ex, term.handle, range(1, 3, 2, 4, true))).toBe("bc\nfg");
-  const html = rangeHtml(ex, term.handle, range(0, 0, 3, 0));
+  const [plain, rich] = selectionContents(ex, term.handle, range(0, 0, 3, 0));
+  expect([plain.mime, rich.mime]).toEqual(["text/plain", "text/html"]);
+  expect(new TextDecoder().decode(plain.data)).toBe("漢字");
+  const html = new TextDecoder().decode(rich.data);
   expect([html.startsWith("<style>:root{--vt-palette-0: "), html.endsWith('<div style="display: inline;color: var(--vt-palette-1);">&#28450;&#23383;</div></div>')]).toEqual([true, true]);
   expect(selectAll(ex, term.handle)).toEqual(range(0, 0, 3, 4));
   term.free();
@@ -82,7 +85,7 @@ test("copy text is Ghostty's: soft wraps joined, trailing blanks dropped, wide c
 
 test("the HTML formatter neutralizes script links and percent-encodes UTF-8 in allowed links", () => {
   const term = terminal("\x1b]8;;javascript:example\x07bad\x1b]8;;\x07\x1b]8;;https://example.org/über\x07good\x1b]8;;\x07");
-  const html = rangeHtml(ghostty.exports, term.handle, range(0, 0, 6, 0));
+  const html = new TextDecoder().decode(selectionContents(ghostty.exports, term.handle, range(0, 0, 6, 0))[1].data);
   expect(html).toContain('<a href="#">bad</a>');
   expect(html).toContain('<a href="https://example.org/%C3%BCber">good</a>');
   term.free();

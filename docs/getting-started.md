@@ -462,7 +462,8 @@ complete result describes the rendered cells. Record PTY bytes separately if you
 - `screen({ scrollback: 200 })` puts up to 200 rows of history before the view. `top` says where the first line is among all the rows.
 - `cursor` has the position, `shape`, `blinking`, `visible` and `atPrompt`. It is `null` when the view is scrolled away from it.
 - `modes` says whether the program wants the mouse, focus changes and bracketed pastes.
-- `format({ format: "html" })` writes the same rows as HTML, `"text"` or `"ansi"`. `colors()` has the theme with the program's changes.
+- `format()` returns text. Choose `format({ format: "html" })` or `format({ format: "ansi" })` for styled output. `colors()` has the theme with the program's changes.
+- `formatBytes({ scrollback: 200 })` takes the same options and returns an owned UTF-8 `Uint8Array`. Send it to a worker or write it to a file directly. Use `snapshot()` when the recipient needs to continue parsing the same stream.
 
 ### Search without a browser
 
@@ -690,4 +691,3 @@ the `/xterm` subpath.
 The library directly integrates Ghostty's VT stream, render state, key/mouse encoders, paste, selection, search, modes, and selected effects. The browser integration does not yet expose every upstream capability: clipboard reads (OSC 52 `?`) remain unwired, clipboard writes need the page's consent (`allowClipboardWrite`), and a paste that could run commands needs it too (`allowUnsafePaste`). Kitty inline graphics is in no WebAssembly build of libghostty-vt, because it needs an operating system's clock (`features.md` in Ghostty's libghostty-vt documentation). There is no equivalent to xterm.js's screen-reader mode today.
 
 The API uses familiar `Terminal`, `write`, and `onData` concepts, but geometry is explicit and xterm.js addon compatibility is not guaranteed. Consult the [capability map](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/capabilities.md) and [comparison](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/comparison.md) before migrating an existing integration.
-
