@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Benchmarks — ghostty-vt-js</title>
+    <meta
+      name="description"
+      content="Recorded Ghostty VT.js benchmarks for headless writes, agent reads and browser downloads."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./benchmarks.css" />
+    <script type="module" src="./benchmarks.ts"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="wordmark" href="./" aria-label="ghostty-vt-js home">
+        <img src="./favicon.svg" width="36" height="36" alt="" />ghostty-vt-js
+      </a>
+      <nav aria-label="Project">
+        <a href="./playground.html">Playground</a>
+        <a href="https://github.com/gkoreli/ghostty-vt-js">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+    <main>
+      <div class="intro">
+        <p id="release" class="release" hidden></p>
+        <h1>Terminal benchmarks</h1>
+        <p class="lead">Compare headless writes, UTF-8 reads, downloads and Canvas response times.</p>
+        <a class="methods" href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.17.0.md">
+          Methods, browser timing, limitations and raw samples <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+      <p id="benchmark-status" role="status">Charts load when JavaScript is available.</p>
+      <div id="benchmark-panels" class="panels" hidden>
+        <section class="panel writes" aria-labelledby="write-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="write-title">Headless writes</h2>
+              <p>About 8 MiB of output per warm run, written through each public API in 64 KiB chunks.</p>
+            </div>
+            <div class="controls">
+              <label
+                >Runtime
+                <select id="write-runtime">
+                  <option value="Node">Node.js</option>
+                  <option value="Bun">Bun</option>
+                </select>
+              </label>
+              <label
+                >Statistic
+                <select id="write-statistic">
+                  <option value="median">Median</option>
+                  <option value="p95">95th percentile</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="chart-key">
+            <ul class="legend" id="write-legend" aria-label="Headless packages"></ul>
+            <p id="write-context" class="measure"></p>
+          </div>
+          <div id="write-chart" class="chart" aria-live="polite"></div>
+        </section>
+        <section class="panel" aria-labelledby="read-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="read-title">UTF-8 agent reads</h2>
+              <p id="read-context"></p>
+            </div>
+            <div class="controls">
+              <label
+                >Workload
+                <select id="read-workload"></select>
+              </label>
+            </div>
+          </div>
+          <p id="read-description" class="workload"></p>
+          <div class="chart-key">
+            <ul class="legend" id="read-legend" aria-label="Agent read packages"></ul>
+            <p class="measure">µs per read · lower is better</p>
+          </div>
+          <div id="read-chart" class="chart" aria-live="polite"></div>
+          <table class="memory">
+            <caption id="memory-title"></caption>
+            <thead>
+              <tr>
+                <th scope="col">Package</th>
+                <th scope="col">Resident</th>
+                <th scope="col">External</th>
+              </tr>
+            </thead>
+            <tbody id="memory"></tbody>
+          </table>
+          <p class="measure">Median increase after garbage collection, in MB. The two counters overlap.</p>
+        </section>
+        <section class="panel" aria-labelledby="download-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="download-title">Browser downloads</h2>
+              <p id="download-context"></p>
+            </div>
+            <div class="controls">
+              <label
+                >Transfer encoding
+                <select id="download-encoding">
+                  <option value="brotli">Brotli</option>
+                  <option value="gzip">gzip</option>
+                  <option value="raw">Uncompressed</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="chart-key">
+            <ul class="legend" aria-label="Download components">
+              <li><i class="swatch" data-tone="js" aria-hidden="true"></i>JavaScript</li>
+              <li><i class="swatch" data-tone="wasm" aria-hidden="true"></i>Separate WASM</li>
+              <li><i class="swatch" data-tone="css" aria-hidden="true"></i>CSS</li>
+            </ul>
+            <p class="measure">KiB transferred · lower is better</p>
+          </div>
+          <div id="download-chart" class="chart" aria-live="polite"></div>
+          <p class="workload">
+            Both VT.js builds can reuse a cached engine. The ghostty-web prerelease embeds the same engine. Version
+            0.4.0 embeds an older, smaller one.
+          </p>
+        </section>
+        <section class="panel writes" aria-labelledby="canvas-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="canvas-title">Canvas response times</h2>
+              <p>
+                Time from the first write to a cursor reply or a changed pixel read after animation callbacks. A display
+                may show the frame later.
+              </p>
+            </div>
+            <div class="controls">
+              <label>ghostty-web build<select id="canvas-build"></select></label>
+              <label
+                >Measure
+                <select id="canvas-measure">
+                  <option value="pixel">Pixel readback</option>
+                  <option value="reply">Cursor reply</option>
+                </select>
+              </label>
+              <label
+                >Statistic
+                <select id="canvas-statistic">
+                  <option value="median">Median</option>
+                  <option value="p95">95th percentile</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="chart-key">
+            <ul class="legend" id="canvas-legend" aria-label="Canvas packages"></ul>
+            <p class="measure" id="canvas-context"></p>
+          </div>
+          <div id="canvas-chart" class="chart" aria-live="polite"></div>
+          <p class="workload">
+            Each run checks the cursor reply and final visible text. The 100-row history target is approximate. Retained
+            rows differed across libraries.
+          </p>
+        </section>
+      </div>
+    </main>
+    <footer>
+      <span>Independent community project. Unaffiliated with Ghostty.</span>
+      <a href="./LICENSE">MIT</a>
+      <a href="./THIRD_PARTY_NOTICES.md">Notices</a>
+    </footer>
+  </body>
+</html>

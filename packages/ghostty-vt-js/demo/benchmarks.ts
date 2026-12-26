@@ -1,0 +1,223 @@
+type Statistic = "median" | "p95";
+type Encoding = "raw" | "gzip" | "brotli";
+type PackageTone = "vt" | "prior" | "xterm" | "coder";
+type CanvasMeasure = "reply" | "pixel";
+type AssetTone = "js" | "wasm" | "css";
+
+interface PackageLabel {
+  label: string;
+  tone: PackageTone;
+}
+
+export interface BenchmarkData {
+  release: string;
+  machine: string;
+  writes: {
+    packages: PackageLabel[];
+    runtimes: {
+      runtime: string;
+      workloads: { label: string; measurements: Record<Statistic, number>[] }[];
+    }[];
+  };
+  reads: {
+    runtime: string;
+    packages: PackageLabel[];
+    panes: number;
+    memory: { resident: number; external: number }[];
+    workloads: { label: string; description: string; measurements: number[] }[];
+  };
+  canvas: {
+    version: string;
+    browser: string;
+    sameEngine: boolean;
+    packages: PackageLabel[];
+    workloads: { label: string; measurements: Record<CanvasMeasure, Record<Statistic, number>>[] }[];
+  }[];
+  downloads: {
+    bun: string;
+    builds: { label: string; assets: { label: string; tone: AssetTone; bytes: Record<Encoding, number> }[] }[];
+  };
+}
+
+interface Bar {
+  label: string;
+  parts: { value: number; tone: PackageTone | AssetTone }[];
+  detail?: string;
+}
+
+const number = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+const format = (value: number, unit: string) => `${number.format(value)} ${unit}`;
+
+function element(tag: string, className: string, text?: string): HTMLElement {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function legend(id: string, labels: readonly PackageLabel[]): void {
+  const list = document.getElementById(id)!;
+  list.replaceChildren(
+    ...labels.map(({ label, tone }) => {
+      const item = document.createElement("li");
+      const swatch = element("i", "swatch");
+      swatch.dataset.tone = tone;
+      swatch.setAttribute("aria-hidden", "true");
+      item.append(swatch, label);
+      return item;
+    }),
+  );
+}
+
+function renderChart(
+  chart: HTMLElement,
+  groups: readonly { label?: string; bars: Bar[] }[],
+  display: (value: number) => string,
+): void {
+  const total = (bar: Bar) => bar.parts.reduce((sum, part) => sum + part.value, 0);
+  const maximum = Math.max(...groups.flatMap(({ bars }) => bars.map(total)));
+  chart.replaceChildren(
+    ...groups.map(({ label, bars }) => {
+      const group = element("div", "group");
+      if (label) group.append(element("h3", "", label));
+      const list = element("ul", "results");
+      for (const entry of bars) {
+        const row = element("li", "result");
+        const bar = element("span", "bar");
+        bar.setAttribute("aria-hidden", "true");
+        for (const { value, tone } of entry.parts) {
+          const segment = document.createElement("span");
+          segment.dataset.tone = tone;
+          segment.style.width = `${(100 * value) / maximum}%`;
+          bar.append(segment);
+        }
+        row.append(element("span", "name", entry.label), element("span", "value", display(total(entry))), bar);
+        if (entry.detail) row.append(element("span", "detail", entry.detail));
+        list.append(row);
+      }
+      group.append(list);
+      return group;
+    }),
+  );
+}
+
+const select = (id: string) => document.querySelector<HTMLSelectElement>(`#${id}`)!;
+
+function times(
+  chart: HTMLElement,
+  packages: PackageLabel[],
+  workloads: { label: string; measurements: Record<Statistic, number>[] }[],
+  stat: Statistic,
+): void {
+  renderChart(
+    chart,
+    workloads.map(({ label, measurements }) => ({
+      label,
+      bars: packages.map(({ label, tone }, i) => ({ label, parts: [{ value: measurements[i][stat], tone }] })),
+    })),
+    (value) => format(value, "ms"),
+  );
+}
+
+function show(data: BenchmarkData): void {
+  const release = document.getElementById("release")!;
+  release.textContent = `Ghostty VT.js ${data.release} · ${data.machine}`;
+  release.hidden = false;
+
+  const runtime = select("write-runtime");
+  const statistic = select("write-statistic");
+  const writeChart = document.getElementById("write-chart")!;
+  const writeContext = document.getElementById("write-context")!;
+  legend("write-legend", data.writes.packages);
+  function updateWrites() {
+    const run = data.writes.runtimes.find((run) => run.runtime.startsWith(`${runtime.value} `))!;
+    const stat = statistic.value as Statistic;
+    writeContext.textContent = `${run.runtime} · wall time in ms · lower is better`;
+    times(writeChart, data.writes.packages, run.workloads, stat);
+  }
+  runtime.addEventListener("change", updateWrites);
+  statistic.addEventListener("change", updateWrites);
+  updateWrites();
+
+  const workload = select("read-workload");
+  const readChart = document.getElementById("read-chart")!;
+  const readDescription = document.getElementById("read-description")!;
+  document.getElementById("read-context")!.textContent =
+    `${data.reads.runtime} · Median of round medians. Includes UTF-8 encoding. Writes are outside the timer.`;
+  legend("read-legend", data.reads.packages);
+  for (const { label } of data.reads.workloads) workload.add(new Option(label));
+  function updateReads() {
+    const { description, measurements } = data.reads.workloads[workload.selectedIndex];
+    readDescription.textContent = description;
+    const bars = data.reads.packages.map(({ label, tone }, i) => ({
+      label,
+      parts: [{ value: measurements[i], tone }],
+    }));
+    renderChart(readChart, [{ bars }], (value) => format(value, "µs"));
+  }
+  workload.addEventListener("change", updateReads);
+  updateReads();
+  document.getElementById("memory-title")!.textContent = `Memory with ${data.reads.panes} live terminals`;
+  const body = document.getElementById("memory")!;
+  for (const [i, { resident, external }] of data.reads.memory.entries()) {
+    const row = document.createElement("tr");
+    const name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = data.reads.packages[i].label;
+    row.append(
+      name,
+      element("td", "", number.format(resident / 1e6)),
+      element("td", "", number.format(external / 1e6)),
+    );
+    body.append(row);
+  }
+
+  const encoding = select("download-encoding");
+  const downloadChart = document.getElementById("download-chart")!;
+  document.getElementById("download-context")!.textContent =
+    `Minified browser ESM built with Bun ${data.downloads.bun}. Includes each file needed by the measured terminal import.`;
+  const kibibytes = (bytes: number) => format(bytes / 1024, "KiB");
+  function updateDownloads() {
+    const method = encoding.value as Encoding;
+    const bars = data.downloads.builds.map(({ label, assets }) => ({
+      label,
+      parts: assets.map(({ tone, bytes }) => ({ tone, value: bytes[method] })),
+      detail: assets.map(({ label, bytes }) => `${label} ${kibibytes(bytes[method])}`).join(" · "),
+    }));
+    renderChart(downloadChart, [{ bars }], kibibytes);
+  }
+  encoding.addEventListener("change", updateDownloads);
+  updateDownloads();
+
+  const build = select("canvas-build");
+  const measure = select("canvas-measure");
+  const canvasStat = select("canvas-statistic");
+  for (const run of data.canvas) build.add(new Option(run.sameEngine ? "Same engine (next)" : run.version));
+  function updateCanvas() {
+    const run = data.canvas[build.selectedIndex];
+    const metric = measure.value as CanvasMeasure;
+    const workloads = run.workloads.map(({ label, measurements }) => ({
+      label,
+      measurements: measurements.map((m) => m[metric]),
+    }));
+    legend("canvas-legend", run.packages);
+    document.getElementById("canvas-context")!.textContent =
+      `Chrome ${run.browser.split(".")[0]} · 80×20 · ghostty-web ${run.version} · lower is better`;
+    times(document.getElementById("canvas-chart")!, run.packages, workloads, canvasStat.value as Statistic);
+  }
+  for (const control of [build, measure, canvasStat]) control.addEventListener("change", updateCanvas);
+  updateCanvas();
+
+  document.getElementById("benchmark-panels")!.hidden = false;
+}
+
+const status = document.getElementById("benchmark-status")!;
+status.textContent = "Loading recorded results…";
+try {
+  const response = await fetch(new URL("./benchmarks.json", import.meta.url));
+  if (!response.ok) throw new Error("Benchmark data could not be loaded");
+  show((await response.json()) as BenchmarkData);
+  status.hidden = true;
+} catch {
+  status.textContent = "The charts could not load. The methods and raw samples are linked above.";
+}

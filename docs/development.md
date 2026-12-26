@@ -32,10 +32,11 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `bun scripts/check-sessions.mjs` | Break and slow the connection of a viewer in Chromium, with React and without, and check that typing and output survive and that the session fits whoever uses it. Same requirements as the last one. |
 | `bun scripts/check-appearance.mjs` | Read the pixels after a theme change, through a transparent background and with a late web font, with both renderers. Same requirements as the next one. |
 | `bun scripts/check-scrollback.mjs` | Check that idle Canvas and WebGL2 panes stop requesting frames and wake on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
+| `bun run check:benchmarks` | Recompute statistics and verify the [1.17.0 measurements](benchmarks/1.17.0.md#reproduce-the-results). Pass a results directory and an extracted package to check its identity too. |
 | `bun scripts/bench-path.mjs` | Measure what a person waits for in Chromium: a key press through a session host and back, streaming panes, a flood and its Ctrl+C, a first frame. `--package <dir>` measures another checkout. Take turns between two versions: load changes the numbers |
 | `mise run demo:record` | Record the renderer, four workloads and live performance counters. See [prerequisites](media/README.md) |
 | `mise run demo:record-session` | Record the session demo. See [prerequisites](media/README.md) |
-| `mise run pages:build` | Build the landing page, playground and renderer showcase into `dist/pages` |
+| `mise run pages:build` | Build the landing page, interactive benchmarks, playground and renderer showcase into `dist/pages` |
 | `mise run wasm:update` | Move to a libghostty-vt release: see [the upgrade steps](#upgrade-libghostty-vt) |
 | `bun scripts/update-wasm.ts --check` (in `packages/ghostty-vt-js`) | Compare `wasm/release.json` with the newest stable release. The weekly **libghostty-vt release watch** workflow runs it and opens an issue when a newer one is out |
 
@@ -87,5 +88,10 @@ CI also checks `src/wasm/abi.ts` against Ghostty's headers at the submodule's pi
 [Run the renderer](https://gkoreli.github.io/ghostty-vt-js/) or [disconnect and reconnect](https://gkoreli.github.io/ghostty-vt-js/#sessions) in the session demo. [See how the trace was captured](media/README.md).
 
 [Try the live GitHub Pages playground](https://gkoreli.github.io/ghostty-vt-js/playground.html), or open `/playground` on the local demo server. Its demo commands, ANSI editor, color samples, scrollback corpus, and alternate-screen dashboard run entirely in the browser. It does not connect to a PTY or execute shell commands.
+
+The [benchmark charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) use a compact summary of the
+checked-in records. Build Pages and run `bun scripts/check-benchmark-page.mjs` to test the controls, narrow
+layouts, file requests and missing-data message with Playwright. Run the [release harness](benchmarks/1.17.0.md#reproduce-the-results)
+separately when measuring a new version. Normal validation never runs performance trials.
 
 `mise run pages:build` bundles the browser entry points, copies the committed WASM and license notices, and writes `dist/pages`. All asset URLs are relative so the build works under the repository's Pages subpath. The `GitHub Pages` workflow deploys changes on `main`; repository Pages settings use **GitHub Actions** as the source. No Ghostty submodule checkout or WASM rebuild is required.

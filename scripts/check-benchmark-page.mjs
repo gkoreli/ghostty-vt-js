@@ -1,0 +1,102 @@
+// bun scripts/build-pages.ts && bun scripts/check-benchmark-page.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const root = "https://pages.test/ghostty-vt-js/";
+const pageFile = (name) => join("dist/pages", name);
+const data = JSON.parse(readFileSync(pageFile("benchmarks.json")));
+const format = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+try {
+  const page = await browser.newPage();
+  const errors = [];
+  const assets = new Set();
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    assert(url.startsWith(root), url);
+    const name = url.slice(root.length);
+    assert.match(name, /^(?:benchmarks\.(?:html|js|json|css)|favicon\.svg)$/);
+    assets.add(name);
+    return route.fulfill({ path: pageFile(name) });
+  });
+  const select = (id, value) => page.locator("#" + id).selectOption(value);
+  const values = async (chart, expected, unit) => {
+    const shown = await page.locator("#" + chart + "-chart .value").allTextContents();
+    assert.deepEqual(
+      shown,
+      expected.map((value) => format.format(value) + " " + unit),
+    );
+  };
+  await page.goto(root + "benchmarks.html");
+  await page.locator("#benchmark-panels").waitFor();
+  assert(assets.has("benchmarks.css") && assets.has("benchmarks.json"));
+  assert((await page.locator("#release").textContent()).includes(data.release));
+  assert.deepEqual(
+    await page.locator("#memory td").allTextContents(),
+    data.reads.memory.flatMap(({ resident, external }) => [resident, external].map((b) => format.format(b / 1e6))),
+  );
+
+  for (const width of [1440, 1000, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    assert.equal(await page.locator("select").count(), 7);
+    assert(
+      await page.locator(".bar").evaluateAll((bars) => bars.length > 0 && bars.every((bar) => bar.offsetWidth > 0)),
+    );
+    if (process.env.PAGE_SCREENSHOTS) {
+      await page.screenshot({
+        path: join(process.env.PAGE_SCREENSHOTS, "benchmarks-" + width + ".png"),
+        fullPage: true,
+      });
+    }
+  }
+  for (const run of data.writes.runtimes) {
+    await select("write-runtime", run.runtime.split(" ")[0]);
+    for (const stat of ["median", "p95"]) {
+      await select("write-statistic", stat);
+      await values(
+        "write",
+        run.workloads.flatMap((w) => w.measurements.map((m) => m[stat])),
+        "ms",
+      );
+    }
+  }
+  for (const work of data.reads.workloads) {
+    await select("read-workload", work.label);
+    await values("read", work.measurements, "µs");
+  }
+  for (const encoding of ["gzip", "brotli", "raw"]) {
+    await select("download-encoding", encoding);
+    await values(
+      "download",
+      data.downloads.builds.map((row) => row.assets.reduce((sum, part) => sum + part.bytes[encoding], 0) / 1024),
+      "KiB",
+    );
+  }
+  for (const [index, run] of data.canvas.entries()) {
+    await select("canvas-build", { index });
+    for (const measure of ["reply", "pixel"]) {
+      await select("canvas-measure", measure);
+      for (const stat of ["median", "p95"]) {
+        await select("canvas-statistic", stat);
+        await values(
+          "canvas",
+          run.workloads.flatMap((w) => w.measurements.map((m) => m[measure][stat])),
+          "ms",
+        );
+      }
+    }
+  }
+  await page.route("**/benchmarks.json", (route) => route.fulfill({ status: 404 }));
+  await page.reload();
+  await page.getByRole("status").filter({ hasText: "could not load" }).waitFor();
+  assert(await page.locator("#benchmark-panels").isHidden());
+  assert((await page.locator(".methods").getAttribute("href")).endsWith("/docs/benchmarks/" + data.release + ".md"));
+  assert.deepEqual(errors, []);
+  console.log("Verified benchmark charts, file requests, viewport widths, all selectors and unavailable data");
+} finally {
+  await browser.close();
+}

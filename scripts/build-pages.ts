@@ -1,11 +1,15 @@
+import assert from "node:assert/strict";
 import { mkdir, rm, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import type { BenchmarkData } from "../packages/ghostty-vt-js/demo/benchmarks.ts";
+import { summarizeCadence } from "./summarize-cadence.mjs";
 
 const output = resolve("dist/pages");
 const demo = "packages/ghostty-vt-js/demo";
+const benchmarkData = await benchmarks();
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
-const pages = ["landing", "playground", "showcase"];
+const pages = ["landing", "playground", "showcase", "benchmarks"];
 const build = await Bun.build({
   entrypoints: pages.map((page) => `${demo}/${page}.ts`),
   outdir: output,
@@ -20,8 +24,180 @@ for (const page of pages) {
     html.replace(`./${page}.ts`, `./${page}.js`),
   );
 }
-for (const file of ["landing.css", "favicon.svg"]) await copyFile(`${demo}/${file}`, `${output}/${file}`);
+for (const file of ["landing.css", "benchmarks.css", "favicon.svg"])
+  await copyFile(`${demo}/${file}`, `${output}/${file}`);
+await Bun.write(`${output}/benchmarks.json`, JSON.stringify(benchmarkData));
 await copyFile("packages/ghostty-vt-js/wasm/ghostty-vt.wasm", `${output}/ghostty-vt.wasm`);
 for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) await copyFile(file, `${output}/${file}`);
 await Bun.write(`${output}/.nojekyll`, "");
 console.log(`Built GitHub Pages in ${output}`);
+
+type Identity = { name: string; version: string };
+type Times = { median: number; p95: number };
+type Sizes = { raw: number; gzip: number; brotli: number };
+type Bundle = Identity & {
+  terminal: Sizes;
+  canvas?: Sizes;
+  wasm?: Sizes & { sha256: string };
+  css?: Sizes;
+};
+
+function samePackage(a: Identity, b: Identity): boolean {
+  return a.name === b.name && a.version === b.version;
+}
+
+function median(values: number[]): number {
+  assert(values.length > 0, "Expected benchmark rounds");
+  const sorted = values.toSorted((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** Project the recorded measurements into chart values. Never publish the full samples in the Pages payload. */
+async function benchmarks(): Promise<BenchmarkData> {
+  const dir = "docs/benchmarks/1.17.0";
+  const [parse, agent, bundles, artifact] = await Promise.all([
+    Bun.file(`${dir}/parse.json`).json() as Promise<{
+      machine: { cpu: string };
+      results: {
+        runtime: string;
+        summary: { output: string; ghostty: { wallMs: Times }; xterm: { wallMs: Times } }[];
+      }[];
+    }>,
+    Bun.file(`${dir}/agent.json`).json() as Promise<{
+      runtime: string;
+      lines: number;
+      panes: number;
+      rounds: (Identity & {
+        results: Record<string, { median: number }>;
+        memory: Record<"before" | "after", { rss: number; external: number }>;
+      })[];
+    }>,
+    Bun.file(`${dir}/bundles.json`).json() as Promise<{ bun: string; results: Bundle[] }>,
+    Bun.file(`${dir}/artifact.json`).json() as Promise<{ artifact: Identity & { wasm: { sha256: string } } }>,
+  ]);
+  const release = artifact.artifact;
+  function bundle(name: string, version: string): Bundle {
+    const result = bundles.results.find((entry) => samePackage(entry, { name, version }));
+    assert(result, `Missing browser bundle for ${name} ${version}`);
+    return result;
+  }
+  const vt = bundle(release.name, release.version);
+  const coder = bundle("ghostty-web", "0.4.0");
+  const next = bundle("ghostty-web", "0.4.0-next.66.gf027daf");
+  const xterm = bundle("@xterm/xterm", "6.0.0");
+  assert(vt.canvas && vt.wasm && xterm.css, "Missing a measured browser asset");
+  assert.equal(vt.wasm.sha256, release.wasm.sha256, "Bundle and package WASM differ");
+
+  const previous = { name: release.name, version: "1.16.0" };
+  const headless = { name: "@xterm/headless", version: "6.0.0" };
+  const vtLabel = `Ghostty VT.js ${vt.version}`;
+  const xtermLabel = `xterm.js ${headless.version}`;
+  const ghosttyPackage = { label: vtLabel, tone: "vt" } as const;
+  const xtermPackage = { label: xtermLabel, tone: "xterm" } as const;
+  const readPackages = [
+    ghosttyPackage,
+    { label: `Ghostty VT.js ${previous.version}`, tone: "prior" as const },
+    xtermPackage,
+  ];
+  const workloads = [
+    {
+      key: "unchanged",
+      label: "Unchanged viewport",
+      description: "Read the visible screen repeatedly with no intervening write.",
+    },
+    { key: "oneCell", label: "One changed cell", description: "Read the visible screen after one cell changes." },
+    {
+      key: "redraw",
+      label: "Redraw then screen read",
+      description: "Read screen rows after every line in the viewport changes.",
+    },
+    {
+      key: "redrawText",
+      label: "Redraw then formatted text",
+      description: "Read plain text after a full redraw using the formatter where available.",
+    },
+    {
+      key: "history",
+      label: "Full history",
+      description: `Read the full ${agent.lines.toLocaleString("en")} lines, including scrollback.`,
+    },
+  ];
+
+  const asset = (label: string, tone: "js" | "wasm" | "css", { raw, gzip, brotli }: Sizes) => ({
+    label,
+    tone,
+    bytes: { raw, gzip, brotli },
+  });
+  const wasm = asset("Separate WASM", "wasm", vt.wasm);
+  const readOrder = [release, previous, headless].map((pkg) => agent.rounds.filter((entry) => samePackage(entry, pkg)));
+  async function canvas(file: string, peer: Bundle) {
+    const source = await Bun.file(`${dir}/${file}.jsonl`).text();
+    const records = source
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const summary = summarizeCadence(records);
+    const sameEngine = records[0].wasm === release.wasm.sha256;
+    const packages = [
+      ghosttyPackage,
+      { label: sameEngine ? "ghostty-web next" : "ghostty-web 0.4.0", tone: "coder" as const },
+    ];
+    const workloads = [
+      ["plain", "Plain log"],
+      ["styled", "Styled log"],
+      ["unicode", "CJK text"],
+      ["redraw", "Synchronized redraws"],
+    ].map(([id, label]) => {
+      const measurements = [release, peer].map((pkg) => {
+        const row = summary.find((row) => samePackage(row, pkg) && row.workload === "burst " + id);
+        assert(row, "Missing " + pkg.name + " " + id + " sample");
+        return { reply: row.reply, pixel: row.afterCallbacks };
+      });
+      return { label, measurements };
+    });
+    return { version: peer.version, browser: records[3].chromium, sameEngine, packages, workloads };
+  }
+  return {
+    release: release.version,
+    machine: parse.machine.cpu,
+    writes: {
+      packages: [ghosttyPackage, xtermPackage],
+      runtimes: parse.results.map(({ runtime, summary }) => ({
+        runtime,
+        workloads: summary.map(({ output, ghostty, xterm }) => ({
+          label: output,
+          measurements: [ghostty, xterm].map(({ wallMs: { median, p95 } }) => ({ median, p95 })),
+        })),
+      })),
+    },
+    reads: {
+      runtime: `Node ${agent.runtime}`,
+      packages: readPackages,
+      workloads: workloads.map(({ key, label, description }) => ({
+        label,
+        description,
+        measurements: readOrder.map((rounds) => median(rounds.map((entry) => entry.results[key].median))),
+      })),
+      panes: agent.panes,
+      memory: readOrder.map((rounds) => {
+        const delta = (k: "rss" | "external") => median(rounds.map(({ memory }) => memory.after[k] - memory.before[k]));
+        return { resident: delta("rss"), external: delta("external") };
+      }),
+    },
+    canvas: await Promise.all([canvas("same-engine", next), canvas("cadence", coder)]),
+    downloads: {
+      bun: bundles.bun,
+      builds: [
+        { label: vtLabel, assets: [asset("JS", "js", vt.terminal), wasm] },
+        { label: `${vtLabel} Canvas`, assets: [asset("JS", "js", vt.canvas), wasm] },
+        { label: `Coder ghostty-web ${next.version}`, assets: [asset("JS with embedded WASM", "js", next.terminal)] },
+        { label: `Coder ghostty-web ${coder.version}`, assets: [asset("JS with embedded WASM", "js", coder.terminal)] },
+        {
+          label: `xterm.js ${xterm.version}`,
+          assets: [asset("JS", "js", xterm.terminal), asset("CSS", "css", xterm.css)],
+        },
+      ],
+    },
+  };
+}

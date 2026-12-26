@@ -6,6 +6,8 @@ on:
     paths:
       - "packages/ghostty-vt-js/**"
       - "scripts/build-pages.ts"
+      - "scripts/summarize-cadence.mjs"
+      - "docs/benchmarks/**"
       - ".github/workflows/pages.yml"
       - "bunfig.toml"
       - "package.json"
@@ -34,7 +36,7 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bun scripts/build-pages.ts
+      - run: bun run check:benchmarks && bun scripts/build-pages.ts
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist/pages
