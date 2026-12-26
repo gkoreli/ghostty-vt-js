@@ -1,7 +1,7 @@
 // Browser fixtures shared by the release cadence test and the paired comparison.
 const encoder = new TextEncoder();
 
-export async function openCanvas({ id, coder, scrollback = 100 }) {
+export async function openCanvas({ id, coder, scrollback = 100, theme }) {
   const { Terminal, Ghostty, init, setGhosttyWasmUrl } = await import(`./${id}/term.js`);
   const wasmUrl = new URL(`./${id}/term.wasm`, location.href).href;
   let ghostty;
@@ -16,6 +16,7 @@ export async function openCanvas({ id, coder, scrollback = 100 }) {
     rows: 20,
     cursorBlink: false,
     scrollback,
+    ...(theme ? { theme } : {}),
     fontFamily: "monospace",
     fontSize: 14,
   });

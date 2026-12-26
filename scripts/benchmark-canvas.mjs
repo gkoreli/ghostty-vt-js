@@ -27,10 +27,10 @@ export async function artifact(id, dir, expectedName, expectedVersion) {
 }
 
 const fixtures = readFileSync(new URL("./canvas-workloads.mjs", import.meta.url));
-export async function canvasPage(browser, sets, isolated = false) {
+export async function canvasPage(browser, sets, isolated = false, deviceScaleFactor = 1) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: Math.max(720, 320 * sets.length) },
-    deviceScaleFactor: 1,
+    deviceScaleFactor,
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
