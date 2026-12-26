@@ -355,6 +355,47 @@ test('the GPU frame and the Canvas rows read every cell at its column (wide, gra
   terminal.dispose();
 });
 
+test('erased areas read true color from packed cells and resolve a palette fill once per row', async () => {
+  const original = await makeGhostty();
+  const ex = original.exports;
+  let selects = 0, reads = 0;
+  const term = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_render_state_row_cells_select(...args) {
+      selects++;
+      return ex.ghostty_render_state_row_cells_select(...args);
+    },
+    ghostty_render_state_row_cells_get(...args) {
+      reads++;
+      return ex.ghostty_render_state_row_cells_get(...args);
+    },
+  } }).createTerminal({ cols: 80, rows: 1 });
+  const frame = new GpuFrame();
+  try {
+    const check = (rgb: number, calls: number) => {
+      selects = reads = 0;
+      term.renderState.updateInto(term.handle, frame);
+      assert.equal(selects, calls);
+      assert.equal(reads, calls);
+      for (let x = 0; x < 80; x++) {
+        assert.equal(frame.backgrounds[x], rgb);
+        assert.equal(frame.styles[x], CellFlags.EXPLICIT_BACKGROUND);
+      }
+      term.renderState.clearDirty();
+    };
+    term.write('\x1b[48;2;253;17;128m\x1b[2K');
+    check(0xff8011fd, 0);
+    term.write('\x1b]4;4;#123456\x07\x1b[44m\x1b[2K');
+    check(0xff563412, 1);
+    term.write('\x1b]4;4;#abcdef\x07\x1b[2K');
+    check(0xffefcdab, 1);
+    term.write('\x1b[0m\x1b[2K');
+    term.renderState.updateInto(term.handle, frame);
+    assert.ok(frame.backgrounds.every(value => value === frame.defaultBackground));
+    assert.ok(frame.styles.every(value => value === 0));
+  } finally { term.dispose(); }
+});
+
 test('an explicit background survives color resolution, erasure, and scrolling into history', async () => {
   const term = (await makeGhostty()).createTerminal({ cols: 8, rows: 2, maxScrollback: 100 });
   const frame = new GpuFrame();

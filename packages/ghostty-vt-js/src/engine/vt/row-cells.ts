@@ -8,7 +8,7 @@
  * to iterating cells one at a time" for "callers with expensive call boundaries (e.g. WebAssembly embedders)". A cell
  * whose raw value says it has the default style and a plain codepoint needs nothing more. Only the others are read
  * through the row-cells iterator: a styled cell's resolved colors and style flags (once per style in a row; style ids
- * are a page's, and a row is in one page), a background-only cell's color, and a cell's extra codepoints.
+ * are a page's, and a row is in one page), a palette fill, and a cell's extra codepoints.
  *
  * The raw value's bit positions are not frozen by the ABI, so they come from the loaded module's manifest
  * (`wasm/manifest.ts`), and every cell is placed by its column.
@@ -27,7 +27,7 @@ import { GRAPHEME_BYTES, GraphemeBuffer } from "../../wasm/graphemes.ts";
 import { createHandle } from "../../wasm/conventions.ts";
 import { cellFields, readBits, type CellFields } from "../../wasm/manifest.ts";
 import { check } from "../../wasm/result.ts";
-import { CellFlags, cellWidth, packRgb } from "../types.ts";
+import { CellFlags, cellWidth, opaqueRgb, packRgb } from "../types.ts";
 import { readStyleFlagsFromView } from "./style.ts";
 
 /** `ownColors` bit: the cell has a foreground color of its own; otherwise draw the default foreground. */
@@ -159,6 +159,7 @@ export class RowCellsReader {
     const count = Math.min(this.data.getUint32(view + GhosttyCellsViewLayout.offset.len, true), columns);
 
     let iteratorBound = false;
+    let paletteIndex = -1, paletteColor = 0;
     for (let x = 0; x < count; x++) {
       const at = cells + x * 8;
       const low = this.data.getUint32(at, true);
@@ -178,8 +179,24 @@ export class RowCellsReader {
       into.styles[x] = 0;
       if (styleId === 0 && tag === CellContentTag.CODEPOINT) continue;
 
-      // Select the cell only for what the raw value cannot answer: a background-only cell's color, a style this row
-      // has not read yet, and extra codepoints. A cell of a style already read copies it and makes no call.
+      // EL and ED can fill a whole row. For an unstyled blank the native
+      // getter uses the raw RGB directly or looks up the frame's palette
+      // (vt-1.1.0, src/terminal/c/render.zig). Keep a palette hit local
+      // to this row. OSC 4 can change the next snapshot's answer.
+      const palette = !styleId && tag === CellContentTag.BG_COLOR_PALETTE
+        ? readBits(low, high, this.fields.palette) : -1;
+      if ((!styleId && tag === CellContentTag.BG_COLOR_RGB) || (palette >= 0 && palette === paletteIndex)) {
+        into.ownColors[x] = OWN_BACKGROUND;
+        into.styles[x] = CellFlags.EXPLICIT_BACKGROUND;
+        into.backgrounds[x] = palette >= 0 ? paletteColor : opaqueRgb(
+          readBits(low, high, this.fields.red),
+          readBits(low, high, this.fields.green),
+          readBits(low, high, this.fields.blue),
+        );
+        continue;
+      }
+
+      // Only select a cell for values the packed row and this row's styles cannot answer.
       const grapheme = tag === CellContentTag.CODEPOINT_GRAPHEME;
       if (!text || grapheme || !this.styleSlots.has(styleId)) {
         if (!iteratorBound) {
@@ -190,7 +207,13 @@ export class RowCellsReader {
         }
         check("ghostty_render_state_row_cells_select", ex.ghostty_render_state_row_cells_select(this.rowCells, x));
       }
-      if (!text) this.readColors(x, styleId !== 0, into);
+      if (!text) {
+        this.readColors(x, styleId !== 0, into);
+        if (palette >= 0 && into.ownColors[x] === OWN_BACKGROUND) {
+          paletteIndex = palette;
+          paletteColor = into.backgrounds[x];
+        }
+      }
       else if (styleId !== 0) this.applyStyle(x, styleId, into);
       const length = grapheme ? this.graphemes.read(this.rowCells) : 0;
       // A call may have grown memory, which replaces the buffer the views read; the cells stay where they were.
@@ -239,7 +262,9 @@ export class RowCellsReader {
   /** The selected cell's resolved colors (`FG_COLOR`, `BG_COLOR`: `GHOSTTY_NO_VALUE` for none) and, if styled, flags. */
   private readColors(x: number, styled: boolean, into: RowCells): void {
     const ex = this.exports;
-    const foreground = ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.FG_COLOR, this.scratch + FOREGROUND);
+    const foreground = styled
+      ? ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.FG_COLOR, this.scratch + FOREGROUND)
+      : GhosttyResult.NO_VALUE;
     const background = ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.BG_COLOR, this.scratch + BACKGROUND);
     let flags = 0;
     if (styled) {

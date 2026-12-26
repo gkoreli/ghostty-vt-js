@@ -250,7 +250,11 @@ export function cellWidth(wide: number): 0 | 1 | 2 {
 
 /** A `GhosttyColorRgb` (3 bytes) as one number: R | G << 8 | B << 16 | 0xff << 24, the GPU frame's packing. */
 export function packRgb(bytes: Uint8Array, pointer: number): number {
-  return (bytes[pointer] | (bytes[pointer + 1] << 8) | (bytes[pointer + 2] << 16) | 0xff000000) >>> 0;
+  return opaqueRgb(bytes[pointer], bytes[pointer + 1], bytes[pointer + 2]);
+}
+
+export function opaqueRgb(r: number, g: number, b: number): number {
+  return (r | (g << 8) | (b << 16) | 0xff000000) >>> 0;
 }
 
 // =============================================================================
