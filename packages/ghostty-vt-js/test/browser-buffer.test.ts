@@ -165,6 +165,29 @@ test("writeln dispatches both byte and text input through the same write overrid
   } finally { t.dispose(); }
 });
 
+test("a queued byte snapshot survives transfer across multiple input windows and preserves callback order", async () => {
+  const t = await headlessTerminal({ cols: 24, rows: 2 });
+  const events: string[] = [];
+  try {
+    const bytes = new Uint8Array(2 * 65536 + 32);
+    const encoder = new TextEncoder();
+    bytes.set(encoder.encode("A\x1b[6n"));
+    bytes.set(encoder.encode("東"), 65527);
+    bytes.set(encoder.encode("B\x1b[6n"), 2 * 65536 + 1);
+    t.onData(data => {
+      events.push(data);
+      if (events.length === 1) t.write("D", () => events.push("nested"));
+    });
+    t.write(bytes, () => events.push("large"));
+    structuredClone(bytes, { transfer: [bytes.buffer] });
+    await new Promise<void>(done => t.write("C", () => { events.push("small"); done(); }));
+    await new Promise<void>(done => t.write("", done));
+    expect(events).toEqual(["\x1b[1;2R", "\x1b[1;5R", "large", "small", "nested"]);
+    t.renderer!.render(t.wasmTerm!, true, 0, t);
+    expect(t.buffer.active.getLine(0)!.translateToString(true)).toBe("A東BCD");
+  } finally { t.dispose(); }
+});
+
 test("the browser owns queued subarrays, lines and snapshots before a transport reuses or transfers them", async () => {
   const t = await headlessTerminal({ cols: 24, rows: 2 });
   const source = await createHeadlessTerminal({ columns: 24, rows: 2 });

@@ -2,7 +2,7 @@ import { expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Ghostty } from "../src/engine/ghostty.ts";
-import { WriteBuffer } from "../src/browser-terminal/write-buffer.ts";
+import { TerminalWriteBuffer, WriteBuffer } from "../src/browser-terminal/write-buffer.ts";
 import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
 
 test("a burst moves no more queue slots than it retires, even across yields", () => {
@@ -32,6 +32,67 @@ test("a burst moves no more queue slots than it retires, even across yields", ()
     expect(parsed).toEqual(Array.from({ length: 1001 }, (_, i) => i));
     expect(completed).toEqual(parsed);
     expect(queue.idle).toBe(true);
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});
+
+test("only retired chunks can back the next queued snapshot, even under reentry or failure", () => {
+  jest.useFakeTimers();
+  const seen: (number | string)[] = [];
+  const storage: ArrayBufferLike[] = [];
+  const data = new Uint8Array(8192);
+  const queue = new TerminalWriteBuffer(chunk => {
+    if (typeof chunk === "string") throw Error("expected bytes");
+    storage.push(chunk.buffer);
+    seen.push(chunk[0]!, chunk.at(-1)!, chunk.length);
+    if (chunk[0] === 1) {
+      queue.writeOutput(data.fill(3));
+      expect(chunk.every(value => value === 1)).toBe(true);
+    }
+    if (chunk[0] === 2) throw Error("listener");
+  });
+  try {
+    queue.writeOutput(data.fill(1));
+    queue.writeOutput(data.fill(2));
+    queue.write(() => seen.push("boundary"));
+    data.fill(0);
+    expect(() => jest.runOnlyPendingTimers()).toThrow("listener");
+    queue.writeOutput(data.fill(4).subarray(1, 8191));
+    structuredClone(data, { transfer: [data.buffer] });
+    jest.runAllTimers();
+    expect(seen).toEqual([1, 1, 8192, 2, 2, 8192, "boundary", 3, 3, 8192, 4, 4, 8190]);
+    expect(new Set(storage.slice(0, 3)).size).toBe(3);
+    expect(storage[3]).toBe(storage[1]);
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});
+
+test("the spare byte budget bounds reuse without capping the queue or padding short input", () => {
+  jest.useFakeTimers();
+  const storage = new Set<ArrayBufferLike>();
+  let reused = 0;
+  const queue = new TerminalWriteBuffer(chunk => {
+    if (typeof chunk === "string") throw Error("expected bytes");
+    if (storage.has(chunk.buffer)) reused++;
+    storage.add(chunk.buffer);
+    expect(chunk.buffer.byteLength).toBeLessThanOrEqual(2 * chunk.length);
+  });
+  try {
+    const chunk = new Uint8Array(65536);
+    for (let i = 0; i < 40; i++) queue.writeOutput(chunk);
+    jest.runAllTimers();
+    expect(storage.size).toBe(40);
+    for (let i = 0; i < 40; i++) queue.writeOutput(chunk);
+    jest.runAllTimers();
+    expect(reused).toBe(32);
+    queue.writeOutput(chunk.subarray(0, 4096));
+    queue.writeOutput(chunk.subarray(0, 3));
+    jest.runAllTimers();
+    expect(reused).toBe(32);
   } finally {
     queue.dispose();
     jest.useRealTimers();

@@ -1,6 +1,7 @@
 import { GhosttyTerminalData, GhosttyTerminalWriteStopLayout } from "../src/wasm/abi.ts";
 import { expect, test } from "bun:test";
 import { Ghostty } from "../src/engine/ghostty.ts";
+import { QueuedBytes } from "../src/domain/bytes.ts";
 import { HeadlessTerminal } from "../src/headless/terminal.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 import { allocateBytes, allocZeroedBytes } from "../src/wasm/alloc.ts";
@@ -8,6 +9,83 @@ import { TerminalInput } from "../src/wasm/terminal.ts";
 
 const windowSize = 64 * 1024;
 const encoder = new TextEncoder();
+
+test("the signed allocator fits a queued staging window in one WebAssembly page", async () => {
+  // Fresh instances prevent a previous allocation from satisfying this request.
+  // Re-evaluate the margin on an engine upgrade. It is a tuning choice, not part of the ABI.
+  for (const size of [65528, 65529, 65536]) {
+    const { exports: ex } = await instantiateEmulator();
+    const before = ex.memory.buffer.byteLength;
+    const ptr = allocateBytes(ex, size);
+    try {
+      expect(ex.memory.buffer.byteLength - before).toBe(size === 65528 ? windowSize : 2 * windowSize);
+    } finally { ex.ghostty_wasm_free(ptr, size); }
+  }
+});
+
+test("burst staging grows to fit and releases on return to the event loop, failure or disposal", async () => {
+  const { exports: ex } = await instantiateEmulator();
+  const live = new Map<number, number>();
+  const sizes: number[] = [];
+  let fail = false;
+  let transfers = 0;
+  const input = new TerminalInput({
+    ...ex,
+    ghostty_wasm_alloc(size) {
+      if (fail) return 0;
+      const ptr = ex.ghostty_wasm_alloc(size);
+      sizes.push(size);
+      live.set(ptr, size);
+      return ptr;
+    },
+    ghostty_wasm_free(ptr, size) {
+      expect(live.get(ptr)).toBe(size);
+      live.delete(ptr);
+      ex.ghostty_wasm_free(ptr, size);
+    },
+    ghostty_terminal_vt_write(_, ptr, length) {
+      expect(new Uint8Array(ex.memory.buffer, ptr, length).every(byte => byte === 65)).toBe(true);
+      if (++transfers === 1) ex.memory.grow(1);
+    },
+    ghostty_terminal_get(_, kind, ptr) {
+      expect(kind).toBe(GhosttyTerminalData.COLS);
+      new DataView(ex.memory.buffer).setUint16(ptr, 80, true);
+      return 0;
+    },
+  });
+  const write = (size: number) => input.write(1, new QueuedBytes(size).fill(65));
+  try {
+    for (let i = 0; i < 32; i++) expect(write(31000 + i)).toBe(80);
+    expect(sizes).toEqual([32760]);
+    expect(write(2 * windowSize + 3)).toBe(80);
+    expect(transfers).toBe(35);
+    expect(sizes).toEqual([32760, 65528]);
+    expect(live.size).toBe(1);
+    await Promise.resolve();
+    expect(live.size).toBe(0);
+    write(4100);
+    fail = true;
+    expect(() => write(16000)).toThrow(/OUT_OF_MEMORY/);
+    expect(live.size).toBe(0);
+    fail = false;
+    write(16000);
+    expect(live.size).toBe(1);
+    input.dispose();
+    await Promise.resolve();
+    expect(live.size).toBe(0);
+    expect(sizes).toEqual([32760, 65528, 8184, 16376]);
+  } finally { input.dispose(); }
+});
+
+test("the last UTF-8 window advances by UTF-16 input units even when the text fits by character count", async () => {
+  const t = new HeadlessTerminal(Ghostty.fromInstance(await instantiateEmulator()));
+  try {
+    const replies: string[] = [];
+    t.onReply(bytes => replies.push(new TextDecoder().decode(bytes)));
+    t.write("漢".repeat(24000) + "\x1b[H!\x1b[6n");
+    expect(replies).toEqual(["\x1b[1;2R"]);
+  } finally { t.dispose(); }
+});
 
 test("one bounded borrow stages a long write, even across growth and transferred input", async () => {
   const { exports: ex } = await instantiateEmulator();

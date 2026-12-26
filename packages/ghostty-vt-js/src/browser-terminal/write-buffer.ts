@@ -3,6 +3,8 @@
 // Re-implemented for browser-terminal: same queue/drain/time-slice semantics,
 // without xterm.js's service framework, sync-write escape hatch, or ACK flow control.
 
+import { QueuedBytes } from '../domain/bytes.ts';
+
 /**
  * WriteBuffer — the inbound half of browser-terminal's re-entrancy safety.
  *
@@ -189,5 +191,59 @@ export class WriteBuffer<WriteData = string | Uint8Array> {
       this.callbacks.length = 0;
       this.offset = 0;
     }
+  }
+}
+
+type Output = string | Uint8Array | (() => void);
+const MIN_REUSE = 4096;
+const MAX_REUSE = 64 * 1024;
+const SPARE_LIMIT = 2 * 1024 * 1024;
+
+/** Inbound bytes belong to the queue from write() through the end of parsing.
+ * Bursts can reuse storage after that point. The weak reference lets the runtime
+ * reclaim the entire spare list between tasks, even in a live but idle pane. */
+export class TerminalWriteBuffer extends WriteBuffer<Output> {
+  private spare?: WeakRef<{ views: QueuedBytes[]; bytes: number }>;
+
+  constructor(parse: (chunk: string | Uint8Array) => void) {
+    super(chunk => {
+      if (typeof chunk === 'function') return chunk();
+      try { parse(chunk); }
+      finally {
+        if (typeof chunk !== 'string') this.release(chunk);
+      }
+    });
+  }
+
+  writeOutput(data: string | Uint8Array, callback?: () => void): void {
+    super.write(typeof data === 'string' ? data : this.copy(data), callback);
+  }
+
+  private copy(data: Uint8Array): Uint8Array {
+    const size = data.length;
+    if (size < MIN_REUSE) return new Uint8Array(data);
+    const pool = size <= MAX_REUSE ? this.spare?.deref() : undefined;
+    const last = pool?.views.pop();
+    if (!pool || !last) return new QueuedBytes(data);
+    const capacity = last.buffer.byteLength;
+    pool.bytes -= capacity;
+    // Keep the pending queue proportional to the actual input, including after a large burst.
+    if (capacity < size || capacity > size * 2) return new QueuedBytes(data);
+    const chunk = last.length === size ? last : new QueuedBytes(last.buffer, 0, size);
+    chunk.set(data);
+    return chunk;
+  }
+
+  private release(chunk: Uint8Array): void {
+    if (chunk.length < MIN_REUSE || chunk.length > MAX_REUSE || !(chunk instanceof QueuedBytes)) return;
+    let pool = this.spare?.deref();
+    if (!pool) {
+      pool = { views: [], bytes: 0 };
+      this.spare = new WeakRef(pool);
+    }
+    const capacity = chunk.buffer.byteLength;
+    if (pool.bytes + capacity > SPARE_LIMIT) return;
+    pool.views.push(chunk);
+    pool.bytes += capacity;
   }
 }

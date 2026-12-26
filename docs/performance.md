@@ -213,6 +213,10 @@ time by Ghostty's time. Each process runs two warmups and nine measured trials i
 
 The [write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts) preserves FIFO ordering and yields between time slices. Output triggered during an engine callback is queued instead of recursively entering the parser. A slice can still exceed its target when a single chunk takes longer to parse; this is cooperative scheduling, not a hard latency bound or background-worker parsing. In a hidden page the queue goes on by messages instead of timers, which browsers hold back there, so a session in a background tab keeps up.
 
+The queue copies each byte view before returning. It reuses only private storage from a finished parse, including when a listener enqueues more output. Each queue keeps a [weak reference](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakRef) to at most 2 MiB of spare arrays between 4 and 64 KiB. A collection can drop all spares between tasks. Pending output stays strongly owned regardless of its size.
+
+Within a drain, queued byte chunks over 4 KiB can share a temporary [WebAssembly input window](../packages/ghostty-vt-js/src/wasm/terminal.ts). It grows on demand and is freed in a microtask or on disposal. The [signed allocator probe](../packages/ghostty-vt-js/test/input-window.test.ts) checks why the largest queued window is 65,528 bytes. In libghostty-vt 1.1.0 that request grows fresh linear memory by one 64 KiB page. A request for one more byte grows it by two. Freeing the window lets the allocator reuse storage. The instance's linear memory stays at its high-water mark.
+
 Ghostty's [render-state wrapper](../packages/ghostty-vt-js/src/engine/vt/render-state.ts) provides a shared snapshot for the renderer. The [frame scheduler](../packages/ghostty-vt-js/src/browser-terminal/terminal.ts) respects synchronized output (`DEC 2026`) so an application can finish a logical update before it appears. A [150 ms safety limit](../packages/ghostty-vt-js/src/browser-terminal/frame-hold.ts) releases a stuck hold.
 
 ## Make scrolling continuous

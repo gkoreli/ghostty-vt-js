@@ -98,7 +98,7 @@ import { decideClipboardWrite, systemClipboard } from './clipboard.ts';
 import { hasArea, watchHostSurface } from './host-surface.ts';
 import { ScrollbarOverlay } from './scrollbar-overlay.ts';
 import { ViewportScroller } from './viewport-scroller.ts';
-import { WriteBuffer } from './write-buffer.ts';
+import { TerminalWriteBuffer } from './write-buffer.ts';
 
 /**
  * What the hidden textarea tells an on-screen keyboard (ADR-034 decision 6): a terminal's input is no prose, so no
@@ -351,8 +351,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   // Inbound write queue — ALL data entering the parser goes through this, so a `write()` from an event handler
   // appends and lands after everything written before it. See write-buffer.ts for the full contract.
   // Resets, restores and geometry decisions take their place between the writes they affect (ADR-027).
-  private readonly writeBuffer = new WriteBuffer<string | Uint8Array | (() => void)>((data) =>
-    typeof data === 'function' ? data() : this.writeInternal(data));
+  private readonly writeBuffer = new TerminalWriteBuffer(data => this.writeInternal(data));
 
   /**
    * The geometry owner (the geometry-authority design) — sole source of cell metrics, the grid, and
@@ -882,7 +881,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   write(data: string | Uint8Array, callback?: () => void): void {
     this.assertOpen();
 
-    this.writeBuffer.write(typeof data === 'string' ? data : new Uint8Array(data), callback);
+    this.writeBuffer.writeOutput(data, callback);
   }
 
   /**

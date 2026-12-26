@@ -16,21 +16,28 @@ import {
 } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
 import { readU16, readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
-import { allocateBytes, withAllocation, STAGING_BYTES } from "./alloc.ts";
+import { allocateBytes, freeBytes, withAllocation, STAGING_BYTES } from "./alloc.ts";
 import { check } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
+import { QueuedBytes } from "../domain/bytes.ts";
 
 const encoder = new TextEncoder();
 const INPUT_BYTES = 4096;
 const STOP_BYTES = GhosttyTerminalWriteStopLayout.size;
+// In the signed vt-1.1.0 module 65,528 bytes fit one allocation page.
+// Requesting 65,529 takes two. This margin affects capacity only, never the
+// number of bytes consumed. See the allocation probe in test/input-window.test.ts.
+const WINDOW_MARGIN = 8;
 
 /**
- * Scratch space owned by one terminal. Ordinary writes make one call. Only command capture
+ * Scratch space owned by one terminal. Ordinary writes make one parser call. Only command capture
  * pauses at OSC ends, without delivering effects or returning to the application mid-write.
- * Keep only a pointer between calls, since parsing or another terminal can grow memory (wasm.h).
+ * Keep only pointers and sizes between calls. Parsing or another terminal can grow memory (wasm.h).
  */
 export class TerminalInput {
   private pointer = 0;
+  private burst = 0;
+  private capacity = 0;
   private readonly exports: GhosttyExports;
 
   constructor(exports: GhosttyExports) {
@@ -44,50 +51,60 @@ export class TerminalInput {
     const prefix = afterOsc ? STOP_BYTES : 0;
     // Allocation can detach a caller's view into this instance. An in-parser callback
     // could also transfer or change a byte array before the next window copies it.
-    if (typeof data !== "string" && (data.buffer === ex.memory.buffer || data.length > STAGING_BYTES - prefix)) {
+    if (typeof data !== "string" && (data.buffer === ex.memory.buffer ||
+        (data.length > STAGING_BYTES - prefix && !(data instanceof QueuedBytes)))) {
       data = new Uint8Array(data);
     }
 
-    // Three bytes per UTF-16 code unit covers lone surrogates too. The common path
-    // never retains a large buffer just because the pane once received a large log.
+    // Three bytes per UTF-16 code unit covers lone surrogates too.
     const size = prefix + (typeof data === "string" ? data.length * 3 : data.length);
+    if (size > INPUT_BYTES && data instanceof QueuedBytes) {
+      // Only the private FIFO drains consecutive chunks on this stack.
+      // The next task (including a time-slice continuation) starts fresh.
+      const needed = Math.min(STAGING_BYTES - WINDOW_MARGIN, size);
+      if (needed > this.capacity) {
+        const capacity = 2 ** Math.ceil(Math.log2(needed + WINDOW_MARGIN)) - WINDOW_MARGIN;
+        const first = !this.burst;
+        this.releaseBurst();
+        this.burst = allocateBytes(ex, capacity);
+        this.capacity = capacity;
+        if (first) queueMicrotask(() => this.releaseBurst());
+      }
+      return this.stage(terminal, data, this.burst, this.capacity, afterOsc);
+    }
     if (size <= INPUT_BYTES) {
       if (!this.pointer) this.pointer = allocateBytes(ex, INPUT_BYTES);
-      const ptr = this.pointer + prefix;
-      const target = new Uint8Array(ex.memory.buffer, ptr, INPUT_BYTES - prefix);
-      if (typeof data === "string") this.feed(terminal, ptr, encoder.encodeInto(data, target).written, afterOsc);
-      else {
-        target.set(data);
-        this.feed(terminal, ptr, data.length, afterOsc);
-      }
-      return this.columns(terminal, this.pointer);
+      return this.stage(terminal, data, this.pointer, INPUT_BYTES, afterOsc);
     }
+    const bytes = Math.min(size, STAGING_BYTES);
+    return withAllocation(ex, bytes, base => this.stage(terminal, data, base, bytes, afterOsc));
+  }
 
+  private stage(terminal: number, data: string | Uint8Array, base: number, size: number, afterOsc?: () => void): number {
     // The engine tracks unfinished VT sequences and UTF-8 between windows just as it does between PTY reads.
-    const capacity = Math.min(size, STAGING_BYTES) - prefix;
-    return withAllocation(ex, prefix + capacity, base => {
-      const ptr = base + prefix;
-      for (let at = 0; at < data.length;) {
-        // Parsing and command capture can both grow memory. Rebind on each pass.
-        const target = new Uint8Array(ex.memory.buffer, ptr, capacity);
-        if (typeof data === "string") {
-          // Bound the *source* slice too. Repeatedly handing an encoder the whole
-          // remaining string can make a long Unicode write quadratic. A high
-          // surrogate at a cut belongs to the next slice, never encode it alone.
-          let end = at + capacity;
-          if (end < data.length && (data.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
-          const { read, written } = encoder.encodeInto(data.slice(at, end), target);
-          this.feed(terminal, ptr, written, afterOsc);
-          at += read;
-        } else {
-          const length = Math.min(capacity, data.length - at);
-          target.set(length === data.length ? data : data.subarray(at, at + length));
-          this.feed(terminal, ptr, length, afterOsc);
-          at += length;
-        }
+    const prefix = afterOsc ? STOP_BYTES : 0;
+    const ptr = base + prefix;
+    const capacity = size - prefix;
+    for (let at = 0; at < data.length;) {
+      // Parsing and command capture can both grow memory. Rebind on each pass.
+      const target = new Uint8Array(this.exports.memory.buffer, ptr, capacity);
+      if (typeof data === "string") {
+        // Bound the *source* slice too. Repeatedly handing an encoder the whole
+        // remaining string can make a long Unicode write quadratic. A high
+        // surrogate at a cut belongs to the next slice, never encode it alone.
+        let end = at + capacity;
+        if (end < data.length && (data.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+        const { read, written } = encoder.encodeInto(!at && end >= data.length ? data : data.slice(at, end), target);
+        this.feed(terminal, ptr, written, afterOsc);
+        at += read;
+      } else {
+        const length = Math.min(capacity, data.length - at);
+        target.set(length === data.length ? data : data.subarray(at, at + length));
+        this.feed(terminal, ptr, length, afterOsc);
+        at += length;
       }
-      return this.columns(terminal, base);
-    });
+    }
+    return this.columns(terminal, base);
   }
 
   // DECCOLM changes only the column count and has no size callback. The parser
@@ -116,8 +133,15 @@ export class TerminalInput {
     }
   }
 
+  private releaseBurst(): void {
+    freeBytes(this.exports, this.burst, this.capacity);
+    this.burst = 0;
+    this.capacity = 0;
+  }
+
   dispose(): void {
-    if (this.pointer) this.exports.ghostty_wasm_free(this.pointer, INPUT_BYTES);
+    this.releaseBurst();
+    freeBytes(this.exports, this.pointer, INPUT_BYTES);
     this.pointer = 0;
   }
 }

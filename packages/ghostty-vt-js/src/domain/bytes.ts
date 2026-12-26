@@ -1,3 +1,7 @@
+/** A private snapshot that only the output queue can reach during parsing.
+ * A clipboard callback can transfer the caller's array, never this one. */
+export class QueuedBytes extends Uint8Array {}
+
 /** Join owned parts into one value. A single part already belongs to the recipient. */
 export function joinBytes(parts: readonly Uint8Array[]): Uint8Array {
   if (parts.length === 1) return parts[0];
