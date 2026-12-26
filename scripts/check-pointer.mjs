@@ -19,7 +19,7 @@ export async function checkPointer(page) {
     }
     window.panes = panes;
     window.writePane = (data, i = 0) => new Promise(resolve => panes[i].t.write(data, resolve));
-    await writePane("\x1b[?1002;1006h", 1);
+    await window.writePane("\x1b[?1002;1006h", 1);
     const at = (i, x) => {
       const cell = panes[i].t.cellClientRect(x, 0);
       return [cell.left + 3, cell.top + 5];
@@ -28,15 +28,15 @@ export async function checkPointer(page) {
   });
   const { mouse, keyboard } = page;
   const write = data => page.evaluate(data => window.writePane(data), data);
-  const read = () => page.evaluate(() => panes.map(p => p.events.splice(0)));
+  const read = () => page.evaluate(() => window.panes.map(p => p.events.splice(0)));
   const reports = (...bytes) => bytes.map(data => ({ source: "mouse", data }));
   const check = async (...bytes) => assert.deepEqual(await read(), [reports(...bytes), []]);
   const begin = async (mode = 1002) => {
     await page.evaluate(async mode => {
-      const p = panes[0];
+      const p = window.panes[0];
       p.t.options.disableStdin = false;
       p.t.reset();
-      await writePane("abcdefghij\x1b[?" + mode + ";1006h");
+      await window.writePane("abcdefghij\x1b[?" + mode + ";1006h");
       p.selections = 0;
       p.menus.length = 0;
     }, mode);
@@ -68,7 +68,7 @@ export async function checkPointer(page) {
       await mouse.move(...end);
       await mouse.up();
       await check();
-      const selection = await page.evaluate(() => [panes[0].t.getSelection(), panes[0].selections]);
+      const selection = await page.evaluate(() => [window.panes[0].t.getSelection(), window.panes[0].selections]);
       assert.deepEqual(selection, ["bcde", 1]);
 
       await begin(mode);
@@ -81,7 +81,7 @@ export async function checkPointer(page) {
       await begin(mode);
       await mouse.click(...start, {button:"right"});
       await check("\x1b[<2;2;1M", "\x1b[<2;2;1m");
-      assert.deepEqual(await page.evaluate(() => panes[0].menus), [true]);
+      assert.deepEqual(await page.evaluate(() => window.panes[0].menus), [true]);
     }
 
     // A local context menu is still usable. The page cancels it after measuring the SDK's decision.
@@ -91,7 +91,7 @@ export async function checkPointer(page) {
     await mouse.click(...start, {button:"right"});
     await keyboard.up("Shift");
     await check();
-    assert.deepEqual(await page.evaluate(() => panes[0].menus), [false]);
+    assert.deepEqual(await page.evaluate(() => window.panes[0].menus), [false]);
 
     await begin();
     await mouse.down();
@@ -103,20 +103,20 @@ export async function checkPointer(page) {
 
     // A read-only viewer can still select, including a double-click on a tracked screen.
     await begin();
-    await page.evaluate(() => { panes[0].t.options.disableStdin = true; });
+    await page.evaluate(() => { window.panes[0].t.options.disableStdin = true; });
     await mouse.dblclick(...start);
     await check();
-    assert.equal(await page.evaluate(() => panes[0].t.getSelection()), "abcdefghij");
+    assert.equal(await page.evaluate(() => window.panes[0].t.getSelection()), "abcdefghij");
 
     // A cancelled selection must neither copy nor claim the next press.
     await begin();
     await keyboard.down("Shift");
     await mouse.down();
     await mouse.move(...end);
-    await page.evaluate(() => panes[0].host.dispatchEvent(new PointerEvent("pointercancel", {pointerType:"mouse"})));
+    await page.evaluate(() => window.panes[0].host.dispatchEvent(new PointerEvent("pointercancel", {pointerType:"mouse"})));
     await keyboard.up("Shift");
     await mouse.up();
-    assert.equal(await page.evaluate(() => panes[0].selections), 0);
+    assert.equal(await page.evaluate(() => window.panes[0].selections), 0);
     await mouse.click(...start);
     await check(press, "\x1b[<0;2;1m");
 
@@ -125,12 +125,12 @@ export async function checkPointer(page) {
       await begin();
       await mouse.down();
       await page.evaluate(async reason => {
-        const { t, host } = panes[0];
+        const { t, host } = window.panes[0];
         if (reason === "dispose") t.dispose();
         else if (reason === "snapshot") await new Promise(done => t.restore(t.core.snapshot(), done));
         else if (reason === "replay") await new Promise(done => t.showAttachment(t.core.replay(), done));
-        else if (reason === "reset") { t.reset(); await writePane("\x1b[?1002;1006h"); }
-        else if (reason === "tracking") { await writePane("\x1b[?1002l"); await writePane("\x1b[?1002h"); }
+        else if (reason === "reset") { t.reset(); await window.writePane("\x1b[?1002;1006h"); }
+        else if (reason === "tracking") { await window.writePane("\x1b[?1002l"); await window.writePane("\x1b[?1002h"); }
         else if (reason === "readOnly") { t.options.disableStdin = true; t.options.disableStdin = false; }
         else if (reason === "blur") window.dispatchEvent(new Event("blur"));
         else host.dispatchEvent(new PointerEvent(reason, {pointerType:"mouse", bubbles:true}));
@@ -142,7 +142,7 @@ export async function checkPointer(page) {
     console.log("Chromium pointer gestures passed across panes, Shift changes, menus, chords and cancellation");
   } finally {
     await page.evaluate(() => {
-      for (const { t, host } of panes) { t.dispose(); host.remove(); }
+      for (const { t, host } of window.panes) { t.dispose(); host.remove(); }
       delete window.panes;
       delete window.writePane;
     });

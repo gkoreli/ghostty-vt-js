@@ -365,8 +365,10 @@ export class TerminalSessionHost {
         const attached = this.clients.get(client);
         if (!attached || attached.watch) return;
         if (frame.binary) {
+          // eslint-disable-next-line no-control-regex -- Binary mouse data represents one byte per code unit, including NUL.
           if (frame.seq !== undefined || typeof frame.data !== "string" || /[^\x00-\xff]/.test(frame.data)) return;
           if (this.pty.writeBytes) this.pty.writeBytes(Uint8Array.from(frame.data, c => c.charCodeAt(0)));
+          // eslint-disable-next-line no-control-regex -- Only ASCII bytes survive the string transport unchanged.
           else if (/^[\x00-\x7f]*$/.test(frame.data)) this.pty.write(frame.data);
           else this.send(client, { kind: "error", message: "Legacy mouse coordinates require a PTY with writeBytes." });
           return;

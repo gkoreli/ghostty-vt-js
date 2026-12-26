@@ -15,10 +15,10 @@ export function allocateBytes(ex: GhosttyExports, size: number): number {
 }
 
 /** Only expose bytes the caller overwrites. For partial structs use withMemory instead. */
-export function withAllocation<T>(ex: GhosttyExports, size: number, use: (ptr: number) => T): T {
+export function withAllocation<T>(ex: GhosttyExports, size: number, write: (ptr: number) => T): T {
   const ptr = allocateBytes(ex, size);
   try {
-    return use(ptr);
+    return write(ptr);
   } finally {
     freeBytes(ex, ptr, size);
   }

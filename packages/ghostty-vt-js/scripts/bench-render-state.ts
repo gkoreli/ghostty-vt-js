@@ -34,6 +34,7 @@ const SCREENS: Record<string, () => string> = {
   "styled words (a style per word)": () =>
     Array.from({ length: ROWS }, (_, y) => {
       let line = "";
+      // eslint-disable-next-line no-control-regex -- Measure visible columns without the SGR escape sequences.
       for (let i = 0; line.replace(/\x1b\[[0-9;]*m/g, "").length < COLUMNS - 12; i++) {
         line += `\x1b[38;5;${(y * 7 + i) % 256}m${i % 3 === 0 ? "\x1b[1m" : ""}${words[i % words.length]}\x1b[0m `;
       }

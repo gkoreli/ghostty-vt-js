@@ -1,0 +1,165 @@
+# In Bun 1.5, disabling parent discovery also disables the built-in defaults.
+# Keep the rules, file extensions and JavaScript globals explicit so a nested
+# checkout checks the same code as CI, even next to another project's config.
+[lint]
+configLookup = false
+threads = 4
+maxWarnings = 0
+reportUnusedDisableDirectives = "error"
+plugins = ["@typescript-eslint", "bun:test", "react", "react-hooks"]
+ext = [".ts", ".tsx", ".mts", ".cts", ".jsx"]
+ignorePatterns = ["**/dist/**", "**/coverage/**", "vendor/**"]
+
+# Native rules shared by JavaScript and TypeScript.
+[lint.rules]
+"bun:test/no-disabled-tests" = "warn"
+"bun:test/no-export" = "warn"
+"bun:test/no-focused-tests" = "error"
+"bun:test/valid-describe-callback" = "error"
+"bun:test/valid-expect" = "error"
+"bun:test/valid-expect-in-promise" = "error"
+for-direction = "error"
+no-async-promise-executor = "error"
+no-case-declarations = "warn"
+no-compare-neg-zero = "error"
+no-cond-assign = "warn"
+no-constant-binary-expression = "error"
+no-constant-condition = "warn"
+no-control-regex = "warn"
+no-debugger = "error"
+no-delete-var = "warn"
+no-dupe-else-if = "error"
+no-duplicate-case = "error"
+no-empty = "warn"
+no-empty-character-class = "warn"
+no-empty-pattern = ["warn", { allowObjectPatternsAsParameters = true }]
+no-empty-static-block = "warn"
+no-ex-assign = "warn"
+no-extra-boolean-cast = "warn"
+no-fallthrough = "error"
+no-global-assign = "warn"
+no-invalid-regexp = "error"
+no-irregular-whitespace = [
+  "error",
+  { skipComments = true, skipTemplates = true, skipJSXText = true, skipRegExps = true },
+]
+no-loss-of-precision = "error"
+no-misleading-character-class = "error"
+no-nonoctal-decimal-escape = "warn"
+no-octal = "warn"
+no-prototype-builtins = "warn"
+no-regex-spaces = "warn"
+no-self-assign = "warn"
+no-shadow-restricted-names = "warn"
+no-sparse-arrays = "error"
+no-unassigned-vars = "warn"
+no-unexpected-multiline = "error"
+no-unsafe-finally = "error"
+no-unsafe-optional-chaining = "error"
+no-unused-labels = "warn"
+no-unused-private-class-members = "warn"
+no-useless-assignment = "warn"
+no-useless-backreference = "warn"
+no-useless-catch = "warn"
+no-useless-escape = "warn"
+preserve-caught-error = "warn"
+"react/jsx-uses-react" = "error"
+require-yield = "warn"
+use-isnan = "error"
+valid-typeof = "error"
+
+# TypeScript checks these errors itself in typed files.
+[[lint.overrides]]
+files = ["**/*.{js,mjs,cjs,jsx}"]
+[lint.overrides.rules]
+constructor-super = "error"
+getter-return = "error"
+no-class-assign = "error"
+no-const-assign = "error"
+no-dupe-args = "error"
+no-dupe-class-members = "error"
+no-dupe-keys = "error"
+no-func-assign = "error"
+no-import-assign = "error"
+no-new-native-nonconstructor = "error"
+no-obj-calls = "error"
+no-redeclare = "warn"
+no-setter-return = "warn"
+no-this-before-super = "error"
+no-undef = "error"
+no-unreachable = "warn"
+no-unsafe-negation = "error"
+no-unused-vars = [
+  "warn",
+  { argsIgnorePattern = "^_", varsIgnorePattern = "^_", caughtErrorsIgnorePattern = "^_", destructuredArrayIgnorePattern = "^_", ignoreRestSiblings = true },
+]
+no-with = "warn"
+
+[[lint.overrides]]
+files = ["**/*.{ts,tsx,mts,cts}"]
+[lint.overrides.rules]
+"@typescript-eslint/ban-ts-comment" = "warn"
+"@typescript-eslint/no-array-constructor" = "warn"
+"@typescript-eslint/no-duplicate-enum-values" = "warn"
+"@typescript-eslint/no-empty-object-type" = "warn"
+"@typescript-eslint/no-explicit-any" = "warn"
+"@typescript-eslint/no-extra-non-null-assertion" = "warn"
+"@typescript-eslint/no-misused-new" = "error"
+"@typescript-eslint/no-namespace" = ["warn", { allowDeclarations = true }]
+"@typescript-eslint/no-non-null-asserted-optional-chain" = "warn"
+"@typescript-eslint/no-this-alias" = "warn"
+"@typescript-eslint/no-unnecessary-type-constraint" = "warn"
+"@typescript-eslint/no-unsafe-declaration-merging" = "warn"
+"@typescript-eslint/no-unsafe-function-type" = "warn"
+"@typescript-eslint/no-unused-expressions" = [
+  "warn",
+  { allowShortCircuit = true, allowTernary = true },
+]
+"@typescript-eslint/no-unused-vars" = [
+  "warn",
+  { argsIgnorePattern = "^_", varsIgnorePattern = "^_", caughtErrorsIgnorePattern = "^_", destructuredArrayIgnorePattern = "^_", ignoreRestSiblings = true },
+]
+"@typescript-eslint/no-wrapper-object-types" = "warn"
+"@typescript-eslint/prefer-as-const" = "warn"
+"@typescript-eslint/prefer-namespace-keyword" = "warn"
+"@typescript-eslint/triple-slash-reference" = "warn"
+no-var = "warn"
+prefer-const = "warn"
+prefer-rest-params = "warn"
+prefer-spread = "warn"
+"react-hooks/exhaustive-deps" = "warn"
+"react-hooks/rules-of-hooks" = "error"
+"react/jsx-key" = "error"
+
+[lint.parserOptions.ecmaFeatures]
+jsx = true
+
+# The JavaScript tools run on Bun and evaluate callbacks in Chromium.
+[lint.globals]
+Buffer = "readonly"
+Bun = "readonly"
+Event = "readonly"
+KeyboardEvent = "readonly"
+MessageChannel = "readonly"
+MouseEvent = "readonly"
+OffscreenCanvas = "readonly"
+PointerEvent = "readonly"
+Response = "readonly"
+TextEncoder = "readonly"
+URL = "readonly"
+WebAssembly = "readonly"
+WebSocket = "readonly"
+WheelEvent = "readonly"
+clearInterval = "readonly"
+clearTimeout = "readonly"
+console = "readonly"
+createImageBitmap = "readonly"
+document = "readonly"
+fetch = "readonly"
+location = "readonly"
+performance = "readonly"
+process = "readonly"
+requestAnimationFrame = "readonly"
+setInterval = "readonly"
+setTimeout = "readonly"
+window = "readonly"

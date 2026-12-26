@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { GpuCellFlags, GpuFrame, packRgba } from '../src/browser-terminal/gpu/core/frame.ts';
+import { GpuFrame, packRgba } from '../src/browser-terminal/gpu/core/frame.ts';
 import { WebGl2RendererCore, type GpuRedraw, type GpuRenderView } from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
 import { ligatureSequences, PROGRAMMING_LIGATURES } from '../src/domain/ligatures.ts';
 

@@ -6,7 +6,7 @@
  * xterm.js-compatible interfaces
  */
 
-import type { IDisposable, IEvent } from '../domain/event-emitter.ts';
+import type { IEvent } from '../domain/event-emitter.ts';
 import type { ITheme } from '../domain/theme.ts';
 import type { AllowClipboardWrite } from './clipboard.ts';
 import type { Ghostty } from '../engine/ghostty.ts';

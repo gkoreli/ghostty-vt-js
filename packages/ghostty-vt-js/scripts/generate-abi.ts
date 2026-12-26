@@ -109,7 +109,9 @@ for (const path of headerFiles(HEADERS).sort()) {
   const code = source
     .replace(/\/\*(?:(?!\*\/)[\s\S])*\*\/|\/\/[^\n]*/g, (comment) => ` \u0000${comments.push(comment) - 1}\u0000 `)
     .replace(/^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*$/gm, "");
+  // eslint-disable-next-line no-control-regex -- NUL delimits a comment index in the preprocessed header.
   for (const match of code.matchAll(/(?:\u0000(\d+)\u0000\s*)?GHOSTTY_API\s+([^;]*?)\s*;/g)) {
+    // eslint-disable-next-line no-control-regex -- Remove embedded NUL markers from the prototype.
     const declaration = match[2]!.replace(/\u0000\d+\u0000/g, " ").replace(/GHOSTTY_DEPRECATED(\([^)]*\))?/g, "").replace(/\s+/g, " ").trim();
     const prototype = declaration.match(/^(.*?)\b(ghostty_[a-z0-9_]+)\s*\((.*)\)$/);
     if (!prototype) throw new Error(`Cannot read the declaration in ${header}: ${declaration}`);
@@ -233,7 +235,6 @@ out(" * the release's module (its ghostty_type_json() manifest) and the headers 
 out(" *");
 out(" * @module wasm/abi");
 out(" */");
-out("/* eslint-disable */");
 out();
 out(`/** The libghostty-vt release these declarations were generated from. */`);
 out(`export const LIBRARY_VERSION = ${JSON.stringify(manifest.library_version)};`);

@@ -16,7 +16,7 @@ import { GLYPH_WORDS, InstanceList, RECT_WORDS, RowInstances } from './instances
 import { emitProceduralShape } from './procedural-shapes.ts';
 import { scrollbarShape } from '../../../domain/scrollbar.ts';
 import { rangeColumns } from '../../../domain/screen-range.ts';
-import { ligatureRanges, type LigatureCell, type LigatureRange, type LigatureSequences } from '../../../domain/ligatures.ts';
+import { ligatureRanges, type LigatureRange, type LigatureSequences } from '../../../domain/ligatures.ts';
 
 const GLYPH_STRIDE = GLYPH_WORDS * 4;
 const RECT_STRIDE = RECT_WORDS * 4;

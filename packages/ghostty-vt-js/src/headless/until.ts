@@ -1,4 +1,3 @@
-import type { IDisposable } from "../domain/event-emitter.ts";
 import { alternatives, matchEvent, matchView, type WaitCondition, type WaitResult } from "../domain/conditions.ts";
 import type { Screen } from "../domain/screen.ts";
 import type { HeadlessTerminal, TerminalActivity } from "./terminal.ts";
@@ -29,13 +28,11 @@ export function until<C extends WaitCondition>(
     if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) throw new RangeError("Invalid terminal timeout");
     if (signal?.aborted) return reject(signal.reason);
     const conditions = alternatives(condition);
-    let subscription: IDisposable | undefined;
-    let deadline: ReturnType<typeof setTimeout> | undefined;
     let silence: ReturnType<typeof setTimeout> | undefined;
     let done = false;
     function cleanup() {
       done = true;
-      subscription?.dispose();
+      subscription.dispose();
       clearTimeout(deadline);
       clearTimeout(silence);
       signal?.removeEventListener("abort", abort);
@@ -73,12 +70,12 @@ export function until<C extends WaitCondition>(
         }
       } catch (error) { fail(error); }
     }
-    subscription = terminal.onActivity(observe);
-    signal?.addEventListener("abort", abort, { once: true });
-    deadline = setTimeout(() => {
+    const subscription = terminal.onActivity(observe);
+    const deadline = setTimeout(() => {
       try { fail(new TerminalTimeoutError(timeout, terminal.screen())); }
       catch (error) { fail(error); }
     }, timeout);
+    signal?.addEventListener("abort", abort, { once: true });
     observe("initial");
   });
 }

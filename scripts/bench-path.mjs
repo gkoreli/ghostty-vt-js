@@ -139,8 +139,8 @@ async function key(others) {
   }
   const timer = setInterval(() => { for (const next of streams) next(); }, 16);
   const samples = await page.evaluate(async ({ name, others }) => {
-    for (let i = 0; i < others; i++) await openPane(`${name}-${i}`, { width: 580, height: 340, fontSize: 5 });
-    const pane = await openPane(name, { width: 1500, height: 900 });
+    for (let i = 0; i < others; i++) await window.openPane(`${name}-${i}`, { width: 580, height: 340, fontSize: 5 });
+    const pane = await window.openPane(name, { width: 1500, height: 900 });
     const input = pane.box.querySelector("textarea");
     const samples = [];
     for (let i = 0; i < 100; i++) {
@@ -177,7 +177,7 @@ async function panes(count) {
   const wide = count === 1;
   await page.evaluate(async ({ name, count, wide }) => {
     window.open_ = [];
-    for (let i = 0; i < count; i++) open_.push(await openPane(`${name}-${i}`, wide ? {} : { width: 580, height: 340, fontSize: 5 }));
+    for (let i = 0; i < count; i++) window.open_.push(await window.openPane(`${name}-${i}`, wide ? {} : { width: 580, height: 340, fontSize: 5 }));
   }, { name, count, wide });
   let n = 0;
   const timer = setInterval(() => { for (const host of hosts) host.ingest(update(n)); n++; }, 16);
@@ -185,11 +185,11 @@ async function panes(count) {
   await cdp.send("Performance.enable");
   const read = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map(({ name, value }) => [name, value]));
   await page.waitForTimeout(1_000);
-  await page.evaluate(() => { for (const pane of open_) pane.cpu.length = 0; window.frames = 0; const tick = () => { window.frames++; requestAnimationFrame(tick); }; tick(); });
+  await page.evaluate(() => { for (const pane of window.open_) pane.cpu.length = 0; window.frames = 0; const tick = () => { window.frames++; requestAnimationFrame(tick); }; tick(); });
   const before = await read();
   await page.waitForTimeout(3_000);
   const after = await read();
-  const { cpu, frames } = await page.evaluate(() => ({ cpu: open_.flatMap((pane) => pane.cpu), frames: window.frames }));
+  const { cpu, frames } = await page.evaluate(() => ({ cpu: window.open_.flatMap((pane) => pane.cpu), frames: window.frames }));
   clearInterval(timer);
   await page.close();
   const seconds = after.Timestamp - before.Timestamp;
@@ -201,9 +201,10 @@ async function panes(count) {
 async function flood() {
   const at = await makeSession("flood");
   const page = await newPage();
-  await page.evaluate(async () => { window.pane = await openPane("flood"); });
+  await page.evaluate(async () => { window.pane = await window.openPane("flood"); });
   at.startFlood();
   const run = await page.evaluate(async () => {
+    const { pane, frame } = window;
     let frames = 0, worst = 0, last = performance.now(), most = 0, on = true;
     const tick = (now) => { frames++; worst = Math.max(worst, now - last); last = now; most = Math.max(most, pane.received - pane.parsed); if (on) requestAnimationFrame(tick); };
     requestAnimationFrame(tick);

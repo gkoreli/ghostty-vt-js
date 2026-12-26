@@ -69,8 +69,8 @@ async function createSession(
 
   // PERF output can arrive before mirror-engine construction completes. Keep
   // those bytes rather than dropping the beginning of the deterministic corpus.
-  let host: TerminalSessionHost | undefined;
-  let pendingOutput: string[] = [];
+  let host: TerminalSessionHost | undefined = undefined;
+  const pendingOutput: string[] = [];
   const proc = Bun.spawn(command, {
     env: { ...process.env, TERM: "xterm-256color" },
     terminal: {
@@ -94,7 +94,7 @@ async function createSession(
   const resolvedHost = await TerminalSessionHost.create({ sessionId, pty, initialGeometry });
   host = resolvedHost;
   for (const output of pendingOutput) resolvedHost.ingest(output);
-  pendingOutput = [];
+  pendingOutput.length = 0;
   void proc.exited.then((code) => resolvedHost.notifyExit(code));
 
   return { host: resolvedHost, proc, client: { send } };

@@ -328,7 +328,7 @@ export class InputHandler {
 
     const inputType = event.inputType;
     const data = event.data ?? '';
-    let output: string | null = null;
+    let output: string | null;
 
     switch (inputType) {
       case 'insertText':

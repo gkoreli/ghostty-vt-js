@@ -139,7 +139,10 @@ export class Adapter {
       if (this.state === 'disposed') return;
       this.state = 'failed';
       try { this.release(); }
-      catch (cleanup) { error = new AggregateError([error, cleanup], 'Terminal mount and cleanup failed'); }
+      catch (cleanup) {
+        this.startup.reject(new AggregateError([error, cleanup], 'Terminal mount and cleanup failed'));
+        return;
+      }
       this.startup.reject(error);
     }
   }
@@ -164,9 +167,8 @@ export class Adapter {
     }
     const bytes = typeof input === 'string' ? input.length * 2 : input.byteLength;
     // A caller may reuse its typed array before the WASM load completes. Copy only after the capacity check.
-    let data: string | Uint8Array;
     this.enqueue(term => line ? term.writeln(data, done) : term.write(data, done), bytes);
-    data = typeof input === 'string' ? input : new Uint8Array(input);
+    const data = typeof input === 'string' ? input : new Uint8Array(input);
   }
 
   write(input: string | Uint8Array, done?: () => void): void { this.output(false, input, done); }

@@ -55,7 +55,6 @@ import type {
   IBufferNamespace,
   IBufferRange,
   SearchResults,
-  IDisposable,
   IEvent,
   IKeyEvent,
   ITerminalAddon,
@@ -188,7 +187,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   };
 
   // Options (public for xterm.js compatibility)
-  public readonly options!: Required<ITerminalOptions>;
+  public readonly options: Required<ITerminalOptions>;
 
   // Components (created on open())
   private ghostty?: Ghostty;
@@ -399,17 +398,14 @@ export abstract class BrowserTerminal implements ITerminalCore {
     validateScrollbackBytes(baseOptions.scrollbackBytes);
 
     // Wrap in Proxy to intercept runtime changes (xterm.js compatibility)
-    (this.options as any) = new Proxy(baseOptions, {
-      set: (target: any, prop: string, given: any) => {
-        const oldValue = target[prop];
+    this.options = new Proxy(baseOptions as Required<ITerminalOptions>, {
+      set: (target, prop: string, given: unknown) => {
+        const options = target as Record<string, unknown>;
+        const oldValue = options[prop];
         const value = given ?? (DEFAULT_OPTIONS as Record<string, unknown>)[prop];
-        if (prop === 'scrollbackBytes') validateScrollbackBytes(value);
-        target[prop] = value;
-
-        // Apply runtime changes if terminal is open
-        if (this.isOpen) {
-          this.handleOptionChange(prop, value, oldValue);
-        }
+        if (prop === 'scrollbackBytes') validateScrollbackBytes(value as number);
+        options[prop] = value;
+        if (this.isOpen && value !== oldValue) this.handleOptionChange(prop);
 
         return true;
       },
@@ -430,13 +426,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
    * Handle runtime option changes (called when options are modified after terminal is open)
    * This enables xterm.js compatibility where options can be changed at runtime
    */
-  private handleOptionChange(key: string, newValue: any, oldValue: any): void {
-    if (newValue === oldValue) return;
-
+  private handleOptionChange(key: string): void {
     switch (key) {
       case 'scrollbackBytes': {
+        const bytes = this.options.scrollbackBytes;
         const apply = () => {
-          const change = () => this.core!.setScrollbackBytes(newValue);
+          const change = () => this.core!.setScrollbackBytes(bytes);
           if (this.scroller.scrolledUp) this.preserveReadingPosition(change);
           else change();
           this.historyChanged();
@@ -447,7 +442,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
       }
 
       case 'convertEol': {
-        const apply = () => this.core!.setConvertEol(!!newValue);
+        const enabled = !!this.options.convertEol;
+        const apply = () => this.core!.setConvertEol(enabled);
         if (this.writeBuffer.idle) apply();
         else this.writeBuffer.write(apply);
         break;
@@ -871,7 +867,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // Clean up on error
       this.isOpen = false;
       this.cleanupComponents();
-      throw new Error(`Failed to open terminal: ${error}`);
+      throw new Error(`Failed to open terminal: ${error}`, { cause: error });
     }
   }
 
@@ -2035,7 +2031,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     // uses Math.floor(viewportY) when mapping viewport rows to scrollback vs
     // screen; we mirror that logic here so link hit-testing matches what the
     // user sees on screen.
-    let line: GhosttyCell[] | null = null;
+    let line: GhosttyCell[] | null;
     const rawViewportY = this.getViewportY();
     const viewportY = Math.max(0, Math.floor(rawViewportY));
     if (viewportY > 0) {
@@ -2059,7 +2055,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     }
 
     // Update renderer for underline rendering
-    const previousHyperlinkId = (this.renderer as any).hoveredHyperlinkId || 0;
+    const previousHyperlinkId = 'hoveredHyperlinkId' in this.renderer ? this.renderer.hoveredHyperlinkId : 0;
     if (hyperlinkId !== previousHyperlinkId) {
       this.renderer.setHoveredHyperlinkId(hyperlinkId);
       this.requestRender();
@@ -2156,8 +2152,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private handleMouseLeave = (): void => {
     // Clear hyperlink underline
     if (this.renderer && this.wasmTerm) {
-      const previousHyperlinkId = (this.renderer as any).hoveredHyperlinkId || 0;
-      if (previousHyperlinkId > 0) {
+      const previousHyperlinkId = 'hoveredHyperlinkId' in this.renderer ? this.renderer.hoveredHyperlinkId : 0;
+      if (typeof previousHyperlinkId === 'number' && previousHyperlinkId > 0) {
         this.renderer.setHoveredHyperlinkId(0);
       }
       // Clear regex link underline

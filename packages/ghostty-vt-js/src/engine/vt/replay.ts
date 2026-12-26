@@ -98,6 +98,7 @@ function joinRows(state: string, columns: number, jointAfter: (row: number) => J
     // Plain text wraps by itself, which is nearly every row. A row that starts otherwise needs a character to wrap and
     // make way. A wide one, so that it does not fit either, and in no style, since a new row at the bottom takes the
     // background. Erasing it would fill the last column again, so there the wide character takes its place.
+    // eslint-disable-next-line no-control-regex -- A leading ESC starts a control sequence instead of a printable cell.
     if (joint && !/^[^\x1b]/.test(row)) text += joint === "wide" ? "\u3000\r" : "\u3000\r\x1b[2X";
     text += row;
   }
@@ -142,6 +143,7 @@ function cursorShape(terminal: Terminal): string {
 
 /** The title as OSC 2, which a control character would end early. */
 function title(terminal: Terminal): string {
+  // eslint-disable-next-line no-control-regex -- Strip C0, DEL and C1 controls before replaying a title.
   const text = terminal.getTitle().replace(/[\x00-\x1f\x7f-\x9f]/g, "");
   return text && `\x1b]2;${text}\x1b\\`;
 }

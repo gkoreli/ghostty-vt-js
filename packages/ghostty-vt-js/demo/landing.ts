@@ -98,6 +98,7 @@ async function advance() {
       // Only continue the capture if the running host actually answers the program as the PTY did.
       host.ingest(trace.query);
       if (host.clientCount || replies.length !== 1 || replies[0] !== trace.reply) throw Error("Unexpected terminal reply");
+      // eslint-disable-next-line no-control-regex -- The recorded cursor position report must begin with ESC.
       const [, row, col] = replies[0].match(/^\x1b\[(\d+);(\d+)R$/)!;
       messages.open = false;
       byId("row").textContent = row;

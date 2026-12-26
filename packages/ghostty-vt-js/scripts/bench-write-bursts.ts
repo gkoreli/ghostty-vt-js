@@ -76,6 +76,7 @@ for (const [group, lines] of [[1, plain], [64, plain], [64, styled], [0, plain]]
   // Zero means one write to an empty queue, waiting for completion before the next.
   const input = group === 0 ? lines.slice(0, 231) : group === 1 ? lines :
     Array.from({ length: lines.length / group }, (_, i) => lines.slice(i * group, (i + 1) * group).join(""));
+  // eslint-disable-next-line no-control-regex -- Remove only the SGR escape sequences emitted by this workload.
   const expected = input.join("").replace(/\x1b\[\d+m/g, "").split("\n");
   const historyRows = { ghostty: 0, xterm: 0 };
   const samples: Record<keyof typeof engines, number[]> = { ghostty: [], xterm: [] };

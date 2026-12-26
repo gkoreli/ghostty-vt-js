@@ -14,6 +14,10 @@ run = "bun install"
 description = "Build workspace packages in dependency order"
 run = "bun run build"
 
+[tasks.lint]
+description = "Lint all workspace code with four Bun workers"
+run = "bun run lint"
+
 [tasks.typecheck]
 description = "Typecheck every workspace package"
 run = "bun run typecheck"
@@ -23,7 +27,7 @@ description = "Run every workspace package test suite"
 run = "bun run test"
 
 [tasks.check]
-description = "Build, typecheck, and test the monorepo"
+description = "Lint, build, typecheck, and test the monorepo"
 run = "bun run check"
 
 [tasks.demo]

@@ -4,7 +4,6 @@
  *
  * @module wasm/abi
  */
-/* eslint-disable */
 
 /** The libghostty-vt release these declarations were generated from. */
 export const LIBRARY_VERSION = "1.1.0";

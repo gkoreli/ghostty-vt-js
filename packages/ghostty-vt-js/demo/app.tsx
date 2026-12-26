@@ -282,7 +282,6 @@ const handicap = parseHandicap(params.get("handicap"));
 function mountPane(id: PaneId, config: DemoTerminalConfig): PaneRuntime {
   const renderer = parseRenderer(params.get(id), id === "left" ? "canvas" : "gpu");
   const handicapMs = handicap?.pane === id ? handicap.ms : 0;
-  let runtime: PaneRuntime;
   const collector = createSampleCollector((summary) => {
     setPaneText(id, "stats", formatRenderStats(summary));
     const handicapLabel = runtime.handicapMs > 0 ? ` · handicap +${runtime.handicapMs}ms` : "";
@@ -292,7 +291,7 @@ function mountPane(id: PaneId, config: DemoTerminalConfig): PaneRuntime {
       `actual ${runtime.actualBackend} · requested ${runtime.renderer}${handicapLabel}`,
     );
   });
-  runtime = {
+  const runtime: PaneRuntime = {
     id,
     renderer,
     actualBackend: "canvas",

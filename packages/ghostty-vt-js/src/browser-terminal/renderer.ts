@@ -26,7 +26,6 @@ import { ligatureRanges, NO_LIGATURES, type LigatureCell, type LigatureRange, ty
 import type { SearchRows } from './search.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 import { CellFlags, type GhosttyCell } from '../engine/types.ts';
-import type { ILink } from './links.ts';
 
 // Interface for objects that can be rendered
 export interface IRenderable {
@@ -280,12 +279,9 @@ export class CanvasRenderer implements ITerminalRenderer {
   /**
    * Resize canvas to fit terminal dimensions
    */
-  public resize(cols: number, rows: number): void {
-    // The canvas box is computed once, by the geometry owner (the geometry-authority design): CSS px
-    // for layout, integer device px for the backing store. `cols`/`rows` are
-    // accepted for the dirty-tracking comparison below but the box is NOT
-    // re-derived here — that duplicate derivation is what let the canvas and
-    // the grid disagree.
+  public resize(_cols: number, _rows: number): void {
+    // The geometry owner computes both CSS layout and backing pixels. Deriving the
+    // box here from the grid used to let the canvas and grid disagree.
     const box = this.geometry.canvasBox();
     this.devicePixelRatio = box.devicePixelRatio;
 
@@ -436,7 +432,7 @@ export class CanvasRenderer implements ITerminalRenderer {
       // Find rows containing the old or new hovered hyperlink
       // Must check the correct buffer based on viewportY (scrollback vs screen)
       for (let y = 0; y < dims.rows; y++) {
-        let line: GhosttyCell[] | null = null;
+        let line: GhosttyCell[] | null;
 
         // Same logic as rendering: fetch from scrollback or screen
         if (viewportY > 0) {
@@ -520,7 +516,7 @@ export class CanvasRenderer implements ITerminalRenderer {
       }
 
       // Fetch line from scrollback or visible screen
-      let line: GhosttyCell[] | null = null;
+      let line: GhosttyCell[] | null;
       if (viewportY > 0) {
         // Scrolled up - need to fetch from scrollback + visible screen
         // When scrolled up N lines, we want to show:
@@ -897,17 +893,19 @@ export class CanvasRenderer implements ITerminalRenderer {
         }
         break;
 
-      case 'underline':
+      case 'underline': {
         // Underline at bottom of cell
         const underlineHeight = Math.max(2, Math.floor(this.metrics.height * 0.15));
         this.ctx.fillRect(column.start, row.start + row.size - underlineHeight, column.size, underlineHeight);
         break;
+      }
 
-      case 'bar':
+      case 'bar': {
         // Vertical bar at left of cell
         const barWidth = Math.max(2, Math.floor(this.metrics.width * 0.15));
         this.ctx.fillRect(column.start, row.start, barWidth, row.size);
         break;
+      }
     }
   }
 

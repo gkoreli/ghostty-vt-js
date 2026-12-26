@@ -71,6 +71,7 @@ test("replay: an idle full-screen program's cursor stays hidden and at its caret
 test("replay: a terminal at its defaults carries no modes", async () => {
   const screen = await createTerminalScreen({ columns: 40, rows: 6 });
   screen.write("plain");
+  // eslint-disable-next-line no-control-regex -- Match the ESC prefix of a DEC private mode set or reset.
   assert.ok(!/\x1b\[\?\d+[hl]/.test(screen.replay()), "no mode at its default is emitted");
   screen.dispose();
 });

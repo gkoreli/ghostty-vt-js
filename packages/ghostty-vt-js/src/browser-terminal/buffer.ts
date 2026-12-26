@@ -21,14 +21,12 @@
 
 import { viewportTop } from '../domain/scrollback.ts';
 import { EventEmitter } from '../domain/event-emitter.ts';
-import type { GhosttyTerminal } from '../engine/ghostty.ts';
 import { CellFlags } from '../engine/ghostty.ts';
 import type {
   IBuffer,
   IBufferCell,
   IBufferLine,
   IBufferNamespace,
-  IDisposable,
   IEvent,
 } from './interfaces.ts';
 import type { BrowserTerminal as Terminal } from './terminal.ts';
@@ -56,7 +54,7 @@ export class BufferNamespace implements IBufferNamespace {
 
   get active(): IBuffer {
     // Query WASM to determine which buffer is active
-    const wasmTerm = (this.terminal as any).wasmTerm as GhosttyTerminal | undefined;
+    const wasmTerm = this.terminal.wasmTerm;
     if (!wasmTerm) {
       return this.normal; // Default to normal if not initialized
     }
@@ -129,13 +127,13 @@ export class Buffer implements IBuffer {
   }
 
   get cursorX(): number {
-    const wasmTerm = this.getWasmTerm();
+    const wasmTerm = this.terminal.wasmTerm;
     if (!wasmTerm) return 0;
     return wasmTerm.getCursor().x;
   }
 
   get cursorY(): number {
-    const wasmTerm = this.getWasmTerm();
+    const wasmTerm = this.terminal.wasmTerm;
     if (!wasmTerm) return 0;
     return wasmTerm.getCursor().y;
   }
@@ -149,12 +147,12 @@ export class Buffer implements IBuffer {
   }
 
   get length(): number {
-    const term = this.getWasmTerm();
+    const term = this.terminal.wasmTerm;
     return term ? this.baseY + term.rows : 0;
   }
 
   getLine(y: number): IBufferLine | undefined {
-    const wasmTerm = this.getWasmTerm();
+    const wasmTerm = this.terminal.wasmTerm;
     if (!wasmTerm) return undefined;
 
     const history = this.baseY;
@@ -178,10 +176,6 @@ export class Buffer implements IBuffer {
 
   getNullCell(): IBufferCell {
     return this.nullCell;
-  }
-
-  private getWasmTerm(): GhosttyTerminal | undefined {
-    return (this.terminal as any).wasmTerm as GhosttyTerminal | undefined;
   }
 }
 
