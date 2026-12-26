@@ -1,0 +1,189 @@
+{
+  "versions": {
+    "node": "v24.22.2",
+    "esbuild": "0.28.2",
+    "rollup": "5.2.1",
+    "nodeResolve": "16.1.0"
+  },
+  "control": {
+    "version": "1.16.0",
+    "results": {
+      "browser": {
+        "esbuild": {
+          "bytes": 288631,
+          "engine": true,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 289715,
+          "engine": true,
+          "warnings": []
+        }
+      },
+      "canvas": {
+        "esbuild": {
+          "bytes": 246639,
+          "engine": true,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 247389,
+          "engine": true,
+          "warnings": []
+        }
+      },
+      "headless": {
+        "esbuild": {
+          "bytes": 144645,
+          "engine": true,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 144150,
+          "engine": true,
+          "warnings": [
+            "THIS_IS_UNDEFINED",
+            "THIS_IS_UNDEFINED"
+          ]
+        }
+      },
+      "client": {
+        "esbuild": {
+          "bytes": 5778,
+          "engine": false,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 5880,
+          "engine": false,
+          "warnings": []
+        }
+      },
+      "url": {
+        "esbuild": {
+          "bytes": 8013,
+          "engine": true,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 47,
+          "engine": false,
+          "warnings": []
+        }
+      },
+      "cells": {
+        "esbuild": {
+          "bytes": 211,
+          "engine": false,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 164,
+          "engine": false,
+          "warnings": [
+            "THIS_IS_UNDEFINED",
+            "THIS_IS_UNDEFINED"
+          ]
+        }
+      }
+    }
+  },
+  "candidate": {
+    "version": "1.17.0",
+    "results": {
+      "browser": {
+        "esbuild": {
+          "bytes": 254260,
+          "engine": true,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 253322,
+          "engine": true,
+          "warnings": []
+        }
+      },
+      "canvas": {
+        "esbuild": {
+          "bytes": 212277,
+          "engine": true,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 211000,
+          "engine": true,
+          "warnings": []
+        }
+      },
+      "headless": {
+        "esbuild": {
+          "bytes": 106732,
+          "engine": true,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 104343,
+          "engine": true,
+          "warnings": [
+            "THIS_IS_UNDEFINED",
+            "THIS_IS_UNDEFINED"
+          ]
+        }
+      },
+      "client": {
+        "esbuild": {
+          "bytes": 5778,
+          "engine": false,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 5880,
+          "engine": false,
+          "warnings": []
+        }
+      },
+      "url": {
+        "esbuild": {
+          "bytes": 61,
+          "engine": false,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 47,
+          "engine": false,
+          "warnings": []
+        }
+      },
+      "cells": {
+        "esbuild": {
+          "bytes": 336,
+          "engine": false,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 309,
+          "engine": false,
+          "warnings": [
+            "THIS_IS_UNDEFINED",
+            "THIS_IS_UNDEFINED"
+          ]
+        }
+      },
+      "text": {
+        "esbuild": {
+          "bytes": 185,
+          "engine": false,
+          "warnings": []
+        },
+        "rollup": {
+          "bytes": 138,
+          "engine": false,
+          "warnings": [
+            "THIS_IS_UNDEFINED",
+            "THIS_IS_UNDEFINED"
+          ]
+        }
+      }
+    }
+  }
+}

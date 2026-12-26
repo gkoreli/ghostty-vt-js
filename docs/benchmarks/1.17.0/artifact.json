@@ -1,0 +1,25 @@
+{
+  "started": "2026-12-26T15:53:57.330Z",
+  "finished": "2026-12-26T16:01:17.218Z",
+  "node": "v24.22.2",
+  "bun": "1.5.0",
+  "artifact": {
+    "name": "@gkoreli/ghostty-vt-js",
+    "version": "1.17.0",
+    "javascript": {
+      "count": 141,
+      "bytes": 969863,
+      "sha256": "deabb9e769405af3366c1a062c22c6436d946a140301855bf372f0e1e4fafc25"
+    },
+    "declarations": {
+      "count": 141,
+      "bytes": 662488,
+      "sha256": "5992eb90b50ca70bbd3c1170b259a1b813986551f7800ca25e0e1a0317f3943a"
+    },
+    "wasm": {
+      "version": "1.1.0",
+      "bytes": 875305,
+      "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    }
+  }
+}

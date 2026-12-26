@@ -3,6 +3,7 @@
 //   bun scripts/bench-path.mjs [--package <dir>] [--renderer gpu|canvas] [--only key,panes,flood,open] [--json <file>]
 // `--package` measures another checkout of packages/ghostty-vt-js with this script's workloads.
 import { parseArgs } from "node:util";
+import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { arch, cpus, platform } from "node:os";
@@ -76,9 +77,11 @@ const server = Bun.serve({
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, args: platform() === "darwin" ? ["--enable-gpu", "--use-angle=metal"] : ["--enable-gpu"] });
 const summary = (samples) => {
+  assert(samples.length && samples.every(value => Number.isFinite(value) && value >= 0));
   const sorted = samples.toSorted((a, b) => a - b);
-  const at = (q) => Number(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))].toFixed(2));
-  return { median: at(0.5), p95: at(0.95), max: at(1) };
+  const round = value => Number(value.toFixed(2));
+  const middle = (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
+  return { median: round(middle), p95: round(sorted[Math.ceil(sorted.length * 0.95) - 1]), max: round(sorted.at(-1)), samples };
 };
 
 async function newPage() {
@@ -131,7 +134,7 @@ async function newPage() {
 
 const results = {};
 
-/** One key at a random moment of the display's cycle, with `others` panes that stream meanwhile. */
+/** One key at a varying offset in the display's cycle, with other panes streaming meanwhile. */
 async function key(others) {
   const name = `key-${others}`;
   await makeSession(name);
@@ -152,8 +155,9 @@ async function key(others) {
       // Spread arrivals across the frame without changing the input schedule on every run.
       await new Promise((go) => setTimeout(go, 20 + (i * 17) % 30));
       const times = {};
+      let echo = "";
       const drawn = new Promise((resolve) => {
-        pane.onOutput = () => { times.arrived ??= performance.now(); };
+        pane.onOutput = data => { times.arrived ??= performance.now(); echo += data; };
         pane.onParsed = () => {
           times.parsed ??= performance.now();
           pane.onParsed = undefined;
@@ -164,8 +168,12 @@ async function key(others) {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", bubbles: true, cancelable: true }));
       const sent = performance.now();
       await drawn;
+      if (echo !== "a") throw new Error("Unexpected PTY echo at key " + i);
       if (i >= 20) samples.push({ encode: sent - start, session: times.arrived - sent, queue: times.parsed - times.arrived, frame: times.drawn - times.parsed, total: times.drawn - start });
     }
+    const screen = pane.terminal.buffer.active;
+    const last = screen.getLine(screen.length - 1)?.translateToString(true);
+    if (!last?.endsWith("a".repeat(100))) throw new Error("The final row lost an echo");
     return { samples, cpu: pane.cpu.slice(-80) };
   }, { name, others });
   clearInterval(timer);
@@ -275,7 +283,7 @@ try {
   await browser.close();
   server.stop(true);
 }
-const record = { measuredAt: new Date().toISOString(), version: manifest.version, packed, machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length }, browser: `Chromium ${browser.version()}`, bun: Bun.version, renderer: args.renderer, grid: GRID, results };
+const record = { measuredAt: new Date().toISOString(), version: manifest.version, packed, machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length }, browser: `Chromium ${browser.version()}`, bun: Bun.version, renderer: args.renderer, grid: GRID, dpr: 2, results };
 if (args.json) await Bun.write(args.json, `${JSON.stringify(record, null, 2)}\n`);
-console.log(JSON.stringify(results, null, 1).replace(/\n {3,}/g, " ").replace(/\n {2}\}/g, " }"));
+console.log(JSON.stringify(results, (key, value) => key === "samples" ? undefined : value, 1).replace(/\n {3,}/g, " ").replace(/\n {2}\}/g, " }"));
 process.exit();

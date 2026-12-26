@@ -23,7 +23,8 @@
     "typecheck": "bun --filter './packages/*' typecheck",
     "test": "bun --filter './packages/*' test",
     "test:contracts": "bun test ./scripts/toolchain.test.mjs",
-    "check": "bun run test:contracts && bun run format:check && bun run lint && bun run build && bun run typecheck && bun run test",
+    "check:benchmarks": "bun scripts/check-benchmarks.mjs",
+    "check": "bun run test:contracts && bun run format:check && bun run lint && bun run check:benchmarks && bun run build && bun run typecheck && bun run test",
     "demo": "bun --filter './packages/ghostty-vt-js' demo",
     "pack:dry-run": "bun --filter './packages/*' pack:dry-run"
   },
