@@ -29,7 +29,7 @@ const SCROLLBACK = 10_000;
 const CHUNK = 64 * 1024;
 const SMOKE = process.argv.includes("--smoke");
 const RUNS = SMOKE ? 1 : 7;
-const ROUNDS = SMOKE ? 1 : 3;
+const ROUNDS = SMOKE ? 1 : 4;
 const TARGET_BYTES = SMOKE ? 256 * 1024 : 8 * 1024 * 1024;
 const SCRIPT = fileURLToPath(import.meta.url);
 const PACKAGE = dirname(dirname(SCRIPT));
@@ -144,7 +144,10 @@ interface EngineResult {
   screens: Record<string, string[]>;
 }
 
-const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+function median(values: number[]): number {
+  const v = values.toSorted((a, b) => a - b);
+  return (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2;
+}
 
 async function runEngine(engine: string): Promise<EngineResult> {
   const { version, create } = await engineTerminals(engine);
@@ -184,15 +187,12 @@ if (engineArgument !== -1) {
 } else {
   process.env.VT_PACKAGE = VT; // Keep a relative override stable across the child processes.
   const loadAtStart = loadavg()[0];
-  const runtimes: [string, string][] = [["bun", process.execPath]];
-  if (spawnSync("node", ["--version"]).status === 0) {
-    runtimes.push(["node", "node"]);
-  } else {
-    console.log("node is not on PATH: measuring under Bun only.");
-  }
+  const runtimes = [process.execPath];
+  const other = UNDER_BUN ? "node" : "bun";
+  if (spawnSync(other, ["--version"]).status === 0) runtimes.push(other);
   const results = [];
   let engines: Record<string, string> = {};
-  for (const [, command] of runtimes) {
+  for (const command of runtimes) {
     const rounds: Record<string, (EngineResult & { runtime: string })[]> = { ghostty: [], xterm: [] };
     for (let round = 0; round < ROUNDS; round++) {
       for (const engine of round % 2 === 0 ? ["xterm", "ghostty"] : ["ghostty", "xterm"]) {
@@ -244,7 +244,7 @@ if (engineArgument !== -1) {
     measuredAt: new Date().toISOString(),
     machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length, loadAverageAtStart: loadAtStart, loadAverageAtEnd: loadavg()[0] },
     engines,
-    entry: "packed ESM /headless via loadEngine().createTerminal(), @xterm/headless via new Terminal()",
+    entry: "built ESM /headless via loadEngine().createTerminal(), @xterm/headless via new Terminal()",
     wasmSha256: createHash("sha256").update(readFileSync(join(VT, "wasm/ghostty-vt.wasm"))).digest("hex"),
     method: {
       grid: `${COLUMNS}x${ROWS}`, scrollback: SCROLLBACK, chunkBytes: CHUNK, corpusBytes: TARGET_BYTES,
@@ -259,7 +259,7 @@ if (engineArgument !== -1) {
     console.log(`Parser checks passed for ${results.map((result) => result.runtime).join(" and ")}.`);
     process.exit(0);
   }
-  writeFileSync(join(PACKAGE, "../../docs/benchmarks/parse-public.json"), `${JSON.stringify(record, null, 2)}\n`);
+  writeFileSync(process.env.VT_RESULT_FILE ?? join(PACKAGE, "../../docs/benchmarks/parse-public.json"), `${JSON.stringify(record, null, 2)}\n`);
   console.log(`${engines.ghostty} vs ${engines.xterm}; ${record.machine.platform}, ${record.machine.cpu}`);
   const range = (stats: { range: number[] }) => `${stats.range[0].toFixed(0)}–${stats.range[1].toFixed(0)}`;
   for (const result of results) {

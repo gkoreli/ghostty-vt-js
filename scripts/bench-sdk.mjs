@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { published } from "./benchmark-packages.mjs";
+import { orders, published } from "./benchmark-packages.mjs";
 
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 const grid = { columns: 120, rows: 32 };
@@ -158,8 +158,7 @@ if (process.argv[2] === "--sample") {
   try {
     const controls = [await published(scratch, "vt"), resolve(process.argv[2] ?? "packages/ghostty-vt-js")];
     const rounds = [];
-    for (let i = 0; i < 3; i++) {
-      const order = i % 2 ? [...controls].reverse() : controls;
+    for (const order of orders(controls)) {
       for (const dir of order) {
         const result = JSON.parse(
           execFileSync(process.execPath, ["--expose-gc", import.meta.filename, "--sample", dir], { encoding: "utf8" }),

@@ -9,20 +9,26 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
-import { Ghostty, type Terminal } from "../src/engine/ghostty.ts";
-import { snapshotFromWire, type TerminalServerFrame } from "../src/protocol/index.ts";
-import { TerminalSessionHost, type TerminalClient } from "../src/server/index.ts";
-import { compileFromBytes, instantiateModule } from "../src/wasm/compile.ts";
-import { GhosttyFormatterFormat } from "../src/wasm/abi.ts";
-import { formatTerminal } from "../src/wasm/formatter.ts";
+import type { Terminal } from "../src/engine/ghostty.ts";
+import type { TerminalServerFrame } from "../src/protocol/index.ts";
+import type { TerminalClient } from "../src/server/index.ts";
+
+const pkg = resolve(process.env.VT_PACKAGE ?? join(import.meta.dir, ".."));
+const load = (path: string) => import(join(pkg, process.env.VT_PACKAGE ? "dist/" + path + ".js" : "src/" + path + ".ts"));
+const { Ghostty }: typeof import("../src/engine/ghostty.ts") = await load("engine/ghostty");
+const { snapshotFromWire }: typeof import("../src/protocol/index.ts") = await load("protocol/index");
+const { TerminalSessionHost }: typeof import("../src/server/index.ts") = await load("server/index");
+const { compileFromBytes, instantiateModule }: typeof import("../src/wasm/compile.ts") = await load("wasm/compile");
+const { GhosttyFormatterFormat }: typeof import("../src/wasm/abi.ts") = await load("wasm/abi");
+const { formatTerminal }: typeof import("../src/wasm/formatter.ts") = await load("wasm/formatter");
 
 const SMOKE = process.argv.includes("--smoke");
 const WARMUP = SMOKE ? 1 : 3;
 const RUNS = SMOKE ? 1 : 21;
 const GRID = { cols: 200, rows: 50 };
-const wasm = readFileSync(join(import.meta.dir, "../wasm/ghostty-vt.wasm"));
+const wasm = readFileSync(join(pkg, "wasm/ghostty-vt.wasm"));
 const instance = await instantiateModule(await compileFromBytes(wasm));
 const ghostty = Ghostty.fromInstance({ exports: instance.exports });
 const host = await TerminalSessionHost.create({
@@ -119,7 +125,7 @@ if (SMOKE) {
     measuredAt: new Date().toISOString(),
     machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length },
     bun: Bun.version,
-    packageManifestVersion: JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")).version,
+    packageManifestVersion: JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version,
     engine: ghostty.version,
     wasmSha256: createHash("sha256").update(wasm).digest("hex"),
     method: {
@@ -133,6 +139,6 @@ if (SMOKE) {
     wallMs: { ingest: summarize(samples.ingest), snapshot: summarize(samples.snapshot), replay: summarize(samples.replay) },
     samplesMs: samples,
   };
-  writeFileSync(join(import.meta.dir, "../../../docs/benchmarks/session.json"), `${JSON.stringify(record, null, 2)}\n`);
+  writeFileSync(process.env.VT_RESULT_FILE ?? join(import.meta.dir, "../../../docs/benchmarks/session.json"), `${JSON.stringify(record, null, 2)}\n`);
   console.log(record);
 }

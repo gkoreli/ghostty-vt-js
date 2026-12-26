@@ -3,6 +3,7 @@
 //   bun scripts/bench-path.mjs [--package <dir>] [--renderer gpu|canvas] [--only key,panes,flood,open] [--json <file>]
 // `--package` measures another checkout of packages/ghostty-vt-js with this script's workloads.
 import { parseArgs } from "node:util";
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { arch, cpus, platform } from "node:os";
 import { chromium } from "playwright";
@@ -15,9 +16,12 @@ const { values: args } = parseArgs({ options: {
 } });
 const pkg = resolve(args.package);
 const only = new Set(args.only.split(","));
-const { TerminalSessionHost } = await import(join(pkg, "src/server/index.ts"));
+const manifest = await Bun.file(join(pkg, "package.json")).json();
+const packed = !existsSync(join(pkg, "src"));
+const entry = name => join(pkg, packed ? manifest.exports["./" + name].import : "src/" + name + "/index.ts");
+const { TerminalSessionHost } = await import(entry("server"));
 
-const built = await Bun.build({ entrypoints: [join(pkg, "src/browser-terminal/index.ts"), join(pkg, "src/protocol/index.ts")], target: "browser", minify: true });
+const built = await Bun.build({ entrypoints: [entry("browser-terminal"), entry("protocol")], target: "browser", minify: true });
 if (!built.success) throw new AggregateError(built.logs, "Browser build failed");
 const scripts = Object.fromEntries(await Promise.all(built.outputs.map(async (file) => [file.path.split("/").at(-2), await file.text()])));
 
@@ -70,7 +74,7 @@ const server = Bun.serve({
   },
 });
 
-const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, args: ["--enable-gpu", "--use-angle=metal"] });
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, args: platform() === "darwin" ? ["--enable-gpu", "--use-angle=metal"] : ["--enable-gpu"] });
 const summary = (samples) => {
   const sorted = samples.toSorted((a, b) => a - b);
   const at = (q) => Number(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))].toFixed(2));
@@ -94,6 +98,7 @@ async function newPage() {
       const cpu = [];
       const terminal = new Terminal({ renderer, fontSize, cols: 160, rows: 48, rendererTiming: { onFrame: ({ cpuMs }) => cpu.push(cpuMs) } });
       terminal.open(box);
+      if (terminal.renderer.backend !== (renderer === "gpu" ? "webgl2" : "canvas")) throw Error("Unexpected renderer fallback");
       const viewer = new SessionViewer({ sessionId: name, onTypingLost() {} });
       const socket = new WebSocket(`ws://${location.host}/ws?s=${name}`);
       const connection = viewer.connect((f) => socket.send(JSON.stringify(f)));
@@ -144,7 +149,8 @@ async function key(others) {
     const input = pane.box.querySelector("textarea");
     const samples = [];
     for (let i = 0; i < 100; i++) {
-      await new Promise((go) => setTimeout(go, 20 + Math.random() * 30));
+      // Spread arrivals across the frame without changing the input schedule on every run.
+      await new Promise((go) => setTimeout(go, 20 + (i * 17) % 30));
       const times = {};
       const drawn = new Promise((resolve) => {
         pane.onOutput = () => { times.arrived ??= performance.now(); };
@@ -242,6 +248,7 @@ async function open() {
         const start = performance.now();
         const terminal = new Terminal({ renderer, fontSize: 13, cols: 160, rows: 48 });
         terminal.open(box);
+        if (terminal.renderer.backend !== (renderer === "gpu" ? "webgl2" : "canvas")) throw Error("Unexpected renderer fallback");
         const opened = performance.now();
         const drawn = new Promise((resolve) => terminal.write(screenful, () => { const parsed = performance.now(); const { dispose } = terminal.onRender(() => { dispose(); resolve({ parsed, drawn: performance.now() }); }); }));
         const t = await drawn;
@@ -268,7 +275,7 @@ try {
   await browser.close();
   server.stop(true);
 }
-const record = { measuredAt: new Date().toISOString(), machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length }, browser: `Chromium ${browser.version()}`, bun: Bun.version, renderer: args.renderer, grid: GRID, results };
+const record = { measuredAt: new Date().toISOString(), version: manifest.version, packed, machine: { platform: `${platform()}/${arch()}`, cpu: cpus()[0]?.model.trim(), cores: cpus().length }, browser: `Chromium ${browser.version()}`, bun: Bun.version, renderer: args.renderer, grid: GRID, results };
 if (args.json) await Bun.write(args.json, `${JSON.stringify(record, null, 2)}\n`);
 console.log(JSON.stringify(results, null, 1).replace(/\n {3,}/g, " ").replace(/\n {2}\}/g, " }"));
 process.exit();

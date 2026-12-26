@@ -2,10 +2,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const controls = {
+  headless: [
+    "@xterm/headless",
+    "6.0.0",
+    "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
+  ],
   vt: [
     "@gkoreli/ghostty-vt-js",
     "1.16.0",
@@ -34,4 +39,54 @@ export async function published(root, id) {
   mkdirSync(dir);
   execFileSync("tar", ["-xzf", "-", "--strip-components=1", "-C", dir], { input: bytes });
   return dir;
+}
+
+/** Balance first-position and predecessor effects. Three packages get all six permutations. */
+export function orders(items, rounds = 2 * items.length) {
+  const randomOrder = [...items];
+  // A fixed seed keeps the starting permutation reproducible.
+  let seed = 0x4652414d;
+  for (let i = items.length - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = Math.floor((seed / 2 ** 32) * (i + 1));
+    [randomOrder[i], randomOrder[j]] = [randomOrder[j], randomOrder[i]];
+  }
+  return Array.from({ length: rounds }, (_, i) => {
+    const start = i % items.length;
+    const row = [...randomOrder.slice(start), ...randomOrder.slice(0, start)];
+    return Math.floor(i / items.length) % 2 ? row.reverse() : row;
+  });
+}
+
+/** Reproducible across npm's tar headers and package documentation changes. */
+export function identity(dir) {
+  const { name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  assert.equal(name, "@gkoreli/ghostty-vt-js");
+  const dist = readdirSync(join(dir, "dist"), { recursive: true })
+    .map((path) => path.replaceAll("\\", "/"))
+    .sort();
+  function files(extension) {
+    const hash = createHash("sha256");
+    let count = 0,
+      bytes = 0;
+    for (const path of dist) {
+      if (!path.endsWith(extension)) continue;
+      const data = readFileSync(join(dir, "dist", path));
+      hash.update(path + "\0" + data.length + "\0").update(data);
+      count++;
+      bytes += data.length;
+    }
+    assert(count > 0);
+    return { count, bytes, sha256: hash.digest("hex") };
+  }
+  const wasm = readFileSync(join(dir, "wasm/ghostty-vt.wasm"));
+  const signed = JSON.parse(readFileSync(join(dir, "wasm/release.json"), "utf8"));
+  assert.equal(createHash("sha256").update(wasm).digest("hex"), signed.sha256);
+  return {
+    name,
+    version,
+    javascript: files(".js"),
+    declarations: files(".d.ts"),
+    wasm: { version: signed.version, bytes: wasm.length, sha256: signed.sha256 },
+  };
 }

@@ -1,11 +1,11 @@
 // Run from the repository root after bun install and playwright install chromium.
 // bun scripts/bench-cadence.mjs [path-to-built-ghostty-vt-js-package ...]
 // Build a checkout package first with bun --filter './packages/ghostty-vt-js' build.
-// CADENCE_ROUNDS defaults to 3. CADENCE_TRACE=1 runs an instrumented diagnostic.
+// CADENCE_ROUNDS defaults to 6. CADENCE_TRACE=1 runs an instrumented diagnostic.
 // The retained and paced workloads differ only by between-batch scrollback readback.
 // The phase workload schedules writes in timer tasks and reports their actual arrival offsets.
 import assert from "node:assert/strict";
-import { published } from "./benchmark-packages.mjs";
+import { orders, published } from "./benchmark-packages.mjs";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import { chromium } from "playwright";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const scratch = mkdtempSync(join(tmpdir(), "vt-cadence-"));
-const rounds = Number(process.env.CADENCE_ROUNDS ?? 3);
+const rounds = Number(process.env.CADENCE_ROUNDS ?? 6);
 const trace = process.env.CADENCE_TRACE === "1";
 const print = (data) => console.log(JSON.stringify(data));
 
@@ -291,8 +291,7 @@ async function main() {
     font: "14px monospace",
   });
   try {
-    for (let round = 0; round < rounds; round++) {
-      const order = [...sets.slice(round % sets.length), ...sets.slice(0, round % sets.length)];
+    for (const [round, order] of orders(sets, rounds).entries()) {
       for (const workload of ["retained", "paced", "phase"]) {
         for (const set of order) {
           const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });

@@ -1,4 +1,4 @@
-// node scripts/summarize-cadence.mjs docs/benchmarks/cadence-1.17.0.jsonl
+// node scripts/summarize-cadence.mjs docs/benchmarks/1.17.0/cadence.jsonl
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const records = readFileSync(process.argv[2], "utf8").trim().split("\n").map(JSON.parse);
@@ -28,6 +28,22 @@ for (const { id, package: name, version } of records.filter((record) => record.p
   }
   assert.equal(group.size, 7);
   for (const [workload, samples] of group) {
+    if (samples[0].events) {
+      for (const sample of samples) {
+        let start,
+          total = 0;
+        for (const [event, time] of sample.events) {
+          if (event === "drawStart") start = time;
+          if (event === "drawEnd") {
+            assert(start !== undefined && time >= start);
+            total += time - start;
+            start = undefined;
+          }
+        }
+        assert.equal(start, undefined);
+        sample.drawMs = total;
+      }
+    }
     const stats = (key) =>
       [0.5, 0.95]
         .map(
@@ -46,8 +62,10 @@ for (const { id, package: name, version } of records.filter((record) => record.p
       reply: stats("replyMs"),
       inFrame: stats("rafPixelMs"),
       afterCallbacks: stats("afterRafPixelMs"),
+      ...(samples[0].events ? { draw: stats("drawMs") } : {}),
       earlier: samples.filter((row) => row.afterRafFrame < row.rafFrame).length,
     });
   }
 }
-console.table(summaries);
+if (process.argv.includes("--json")) console.log(JSON.stringify(summaries, null, 2));
+else console.table(summaries);
