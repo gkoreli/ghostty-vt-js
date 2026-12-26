@@ -57,7 +57,18 @@ import {
 import { createHandle, readOutput, ScratchBuffer, setScalar } from "../../wasm/conventions.ts";
 import { offsetOf, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
-import type { Mods } from "../types.ts";
+import { checkWheelTravel, wheelRoute, type WheelRoute } from "../../domain/wheel.ts";
+import type { Terminal } from "../ghostty.ts";
+import { VtModes, type Mods } from "../types.ts";
+
+/** The program can change the route between any two input events. */
+export function wheelRouteFor(terminal: Terminal): WheelRoute {
+  return wheelRoute({
+    alternateScreen: terminal.isAlternateScreen(),
+    mouseTracking: terminal.hasMouseTracking(),
+    alternateScroll: terminal.getMode(VtModes.ALTERNATE_SCROLL),
+  });
+}
 
 /** `GhosttyMouseAction` (`mouse/event.h`): `PRESS`, `RELEASE`, `MOTION`. */
 export const MouseAction = GhosttyMouseAction;
@@ -192,6 +203,31 @@ export class MouseEncoder {
     // Reports are under 32 bytes; readOutput retries once if the library asks for more.
     const bytes = readOutput(ex, "ghostty_mouse_encoder_encode", (buf, len, written) => ex.ghostty_mouse_encoder_encode(this.handle, evt, buf, len, written), 64, this.scratch);
     return bytes.length === 0 ? null : bytes;
+  }
+
+  /**
+   * A single wheel event at one position with one set of modifiers. Only motion is
+   * deduplicated by Ghostty. Repeated presses at this cell leave the same last cell
+   * as one press (input/mouse_encode.zig). Never reuse an encoding across events.
+   */
+  encodeWheel(at: Pick<MouseEventInput, "x" | "y" | "mods">, rows: number, columns: number): Uint8Array | null {
+    checkWheelTravel(rows, columns);
+    const press = (button: MouseButton) => this.encode({ action: MouseAction.PRESS, button, mods: at.mods, x: at.x, y: at.y });
+    const vertical = rows ? press(rows < 0 ? MouseButton.FOUR : MouseButton.FIVE) : null;
+    const horizontal = columns ? press(columns < 0 ? MouseButton.SIX : MouseButton.SEVEN) : null;
+    if (!vertical && !horizontal) return null;
+    if (!horizontal && Math.abs(rows) === 1) return vertical;
+    if (!vertical && Math.abs(columns) === 1) return horizontal;
+
+    const split = (vertical?.length ?? 0) * Math.abs(rows);
+    const bytes = new Uint8Array(split + (horizontal?.length ?? 0) * Math.abs(columns));
+    if (vertical) {
+      for (let i = 0; i < split; i += vertical.length) bytes.set(vertical, i);
+    }
+    if (horizontal) {
+      for (let i = split; i < bytes.length; i += horizontal.length) bytes.set(horizontal, i);
+    }
+    return bytes;
   }
 
   /** Free the encoder and its event handle. */

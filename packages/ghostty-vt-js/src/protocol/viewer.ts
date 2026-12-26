@@ -117,14 +117,14 @@ export class SessionViewer {
    * Something the terminal sends to the program. Call it for everything `Terminal.onPtyData` reports, connected or not:
    * typing is kept until it can go, and the rest is dropped.
    */
-  input(data: string, source: ViewerInputSource): void {
+  input(data: string, source: ViewerInputSource, binary?: true): void {
     if (this.watch) return;
     const { link } = this;
     if (source === 'keyboard' || source === 'paste') {
       const typed = this.typed.add(data);
       if (typed && link?.attached) this.sendTyped(link, typed);
     } else if (link?.attached) {
-      link.send({ kind: 'input', data });
+      link.send(binary && source === 'mouse' ? { kind: 'input', data, binary } : { kind: 'input', data });
     }
   }
 

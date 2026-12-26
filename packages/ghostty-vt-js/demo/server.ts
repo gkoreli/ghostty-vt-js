@@ -86,6 +86,7 @@ async function createSession(
 
   const pty: PtyHandle = {
     write: (data) => proc.terminal?.write(data),
+    writeBytes: (data) => proc.terminal?.write(data),
     resize: ({ cols, rows }) => proc.terminal?.resize(cols, rows),
     kill: () => proc.kill(),
   };

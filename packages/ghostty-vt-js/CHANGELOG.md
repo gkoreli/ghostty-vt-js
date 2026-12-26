@@ -11,6 +11,18 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- Headless `encode({ type: "wheel", x, y, rows, columns })` follows the program's mouse and alternate-scroll
+  modes. Include `wheel` in exhaustive switches over `TerminalInput`.
+- Sessions preserve legacy mouse bytes with the optional `PtyHandle.writeBytes`. Text-only hosts report an
+  error if a legacy coordinate cannot be sent as ASCII.
+
+### Changed
+
+- Browser wheel input sends all reports from one event together, vertical before horizontal. Consumers
+  of `onPtyData`, `onData` and `onBinary` should forward the whole payload, which may contain multiple reports.
+
 ### Fixed
 
 - Canvas and WebGL2 now show completed frames when a program ends one synchronized update and starts the

@@ -122,10 +122,12 @@ export type TerminalClientFrame =
     })
   /** A new proposal (host box resized, font changed). Still only a proposal. */
   | { readonly kind: 'viewport'; readonly viewport: TerminalGrid; readonly cellPixels?: CellPixels }
-  /** User input (and query responses unless deferred), as text: a JavaScript string, which the host writes to the pty as UTF-8. */
+  /** User input and query responses. The host writes text as UTF-8 unless the producer marks raw bytes. */
   | {
       readonly kind: 'input';
       readonly data: string;
+      /** Legacy mouse input only. One byte per character. Never numbered or replayed. */
+      readonly binary?: true;
       /** The number of this piece of typing, from 1 (rule 6). Mouse and focus reports have none: they are not worth sending late. */
       readonly seq?: number;
     }

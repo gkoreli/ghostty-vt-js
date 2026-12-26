@@ -1,6 +1,6 @@
 // The wheel's rules (src/domain/wheel.ts), as Ghostty's scrollCallback decides them (ADR-032 decision 2).
 import { describe, expect, test } from 'bun:test';
-import { accumulateScroll, alternateScrollKeys, DeltaMode, wheelPixels, wheelRoute } from '../src/domain/wheel.ts';
+import { accumulateScroll, alternateScrollKeys, DeltaMode, WheelAccumulator, wheelPixels, wheelRoute } from '../src/domain/wheel.ts';
 
 describe('the route', () => {
   test('alternate screen, no mouse tracking, mode 1007: cursor keys', () => {
@@ -44,6 +44,21 @@ describe('accumulation', () => {
   test('a cell of no size scrolls nothing', () => {
     expect(accumulateScroll(0, 100, 0)).toEqual({ cells: 0, pending: 100 });
   });
+});
+
+test('only fractions for the same route carry across events, with independent axes', () => {
+  const wheel = new WheelAccumulator();
+  const cell = { width: 8, height: 16 };
+  const move = (x: number, y: number) => wheel.take('mouse-reports', x, y, cell);
+  expect(move(6, 15)).toBeNull();
+  expect(move(18, -47)).toEqual({ columns: 3, rows: -2 });
+  expect(move(7, 12)).toBeNull();
+  expect(wheel.take('cursor-keys', 42, 4, cell)).toBeNull();
+  expect(move(1, 12)).toBeNull();
+  wheel.reset();
+  expect(move(7, 4)).toBeNull();
+  expect(move(Infinity, NaN)).toBeNull();
+  expect(move(1, 12)).toEqual({ columns: 1, rows: 1 });
 });
 
 test("alternate scroll's cursor keys follow DECCKM, one per row", () => {

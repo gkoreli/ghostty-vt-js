@@ -417,12 +417,15 @@ try {
           bubbles: true, button: 0, clientX: rect.left + 42, clientY: rect.top + 42,
         }));
       }
+      canvas.dispatchEvent(new WheelEvent("wheel", {
+        bubbles: true, cancelable: true, deltaMode: 1, deltaY: 3, clientX: rect.left + 42, clientY: rect.top + 42,
+      }));
       return { line, selection, data, bytes: binary.map(s => s.length),
         fits: t.cols === fit.proposeDimensions().cols && t.rows === fit.proposeDimensions().rows };
     } finally { t.dispose(); }
   });
   assert.deepEqual(errors, []);
-  assert.deepEqual(log, { line: "second", selection: "second", data: [], bytes: [6, 6], fits: true });
+  assert.deepEqual(log, { line: "second", selection: "second", data: [], bytes: [6, 6, 18], fits: true });
 } finally {
   await browser.close();
 }

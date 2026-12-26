@@ -35,13 +35,24 @@ export interface MouseInput {
   readonly modifiers?: readonly Modifier[];
 }
 
+/** One wheel event at a zero-based cell. Positive rows scroll down and positive columns scroll right.
+ * Travel is in whole cells. Each axis defaults to zero and can span up to 65,535 cells. */
+export interface WheelInput {
+  readonly type: "wheel";
+  readonly x: number;
+  readonly y: number;
+  readonly rows?: number;
+  readonly columns?: number;
+  readonly modifiers?: readonly Modifier[];
+}
+
 /** The terminal gained or lost the keyboard focus. */
 export interface FocusInput {
   readonly type: "focus";
   readonly focused: boolean;
 }
 
-export type TerminalInput = KeyInput | MouseInput | FocusInput;
+export type TerminalInput = KeyInput | MouseInput | WheelInput | FocusInput;
 
 /** What each key of a US keyboard types, plain and with Shift, by W3C code. Letters and digits follow from their codes. */
 const US_KEYS: Readonly<Record<string, readonly [string, string]>> = {

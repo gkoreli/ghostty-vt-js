@@ -250,3 +250,17 @@ Each is decided as written above; each has a named alternative.
   [WebGL context loss](https://registry.khronos.org/webgl/specs/latest/1.0/#5.15.2).
 - ADR-026 (browser terminal architecture, smooth viewport), ADR-027 (session host and replay), ADR-028 (renderer
   seam), ADR-031 (selection, search and paste from the engine).
+
+## Amendment, 2026-12-26 — one write for a wheel event
+
+A wheel event can cross several cells. Sending a WebSocket frame per cell repeats the same work and
+allows other input to land between the reports. Encode one press per moving axis and deliver all the
+bytes together, vertical first. Ghostty [deduplicates motion and remembers the last cell](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/input/mouse_encode.zig#L106-L119).
+Repeating a press at that cell leaves the encoder in the same state. The next event always uses fresh
+modes, coordinates and modifiers. The headless wheel input follows the same routes.
+
+Only fractional movement carries across events on the same route. An application can print without
+processing a wheel press, or process it without printing. Waiting for output would let a key overtake a
+press. The [measurements](../performance.md#wheel-input-to-a-program) compare encoding the same bytes,
+and the session check follows them through a raw PTY. A legacy mouse batch keeps its binary flag through
+the client and host, since UTF-8 would change some coordinates.

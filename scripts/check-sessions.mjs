@@ -51,12 +51,12 @@ try {
 }
 
 /** A session whose program repeats what it is sent, and a network this script can break. */
-async function session() {
+async function session(processPty) {
   const typed = [];
   const network = { refuse: false, deaf: false, mute: false, held: null };
   let host;
   const pty = { write: (data) => { typed.push(data); host.ingest(data.replaceAll("\r", "\r\n")); }, resize() {}, kill() {} };
-  host = await TerminalSessionHost.create({ sessionId: "s", pty, initialGeometry: { cols: 80, rows: 24 } });
+  host = await TerminalSessionHost.create({ sessionId: "s", pty: processPty ?? pty, initialGeometry: { cols: 80, rows: 24 } });
   return { host, network, typed: () => typed.join(""), sockets: new Set(), attaches: 0, sent: 0, screens: 0 };
 }
 const sessions = new Map();
@@ -133,6 +133,77 @@ async function open(client, name, { width = 800, beside } = {}) {
     screen: () => page.evaluate(() => { const b = window.terminal.buffer.active; return Array.from({ length: window.terminal.rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) ?? "").join("\n").trimEnd(); }),
     hostScreen: () => at.host.mirror.screen().lines.map((line) => line.text).join("\n").trimEnd(),
   };
+}
+
+// A raw PTY turns every byte back around. Check the actual input stream as well as write boundaries.
+async function checkWheel() {
+  const writes = [], received = [];
+  const child = Bun.spawn(["sh", "-c", "stty raw -echo && printf R && exec cat"], {
+    terminal: { cols: 80, rows: 24, data: (_, bytes) => received.push(Buffer.from(bytes)) },
+  });
+  const send = data => {
+    writes.push(Buffer.from(data));
+    child.terminal.write(data);
+  };
+  const at = await session({ write: send, writeBytes: send, resize() {}, kill() {} });
+  try {
+    const s = await open("plain", "wheel", { width: 1600, beside: { at } });
+    const waitFor = async length => {
+      for (const until = Date.now() + 5000; Buffer.concat(received).length < length;) {
+        if (Date.now() > until) throw Error("Timed out waiting for wheel reports at the PTY");
+        await Bun.sleep(10);
+      }
+    };
+    await waitFor(1);
+    assert.equal(Buffer.concat(received).toString(), "R");
+    at.host.ingest("\x1b[?1000;1006h");
+    await s.page.waitForFunction(() => window.terminal.wasmTerm.hasMouseTracking());
+    const trace = await s.page.evaluate(() => {
+      const t = window.terminal;
+      const events = [];
+      t.onPtyData(e => events.push(e));
+      window.wheel = (x, dy, dx = 0, ctrlKey = false) => {
+        const box = t.cellClientRect(x, 2);
+        document.querySelector("canvas").dispatchEvent(new WheelEvent("wheel", {
+          bubbles: true, cancelable: true, deltaMode: 1, deltaY: dy, deltaX: dx, ctrlKey,
+          clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+        }));
+      };
+      for (let i = 0; i < 30; i++) window.wheel(1, 3);
+      t.input("x", true);
+      window.wheel(3, -2, 1, true);
+      return events;
+    });
+    const down = "\x1b[<65;2;3M".repeat(3);
+    const diagonal = "\x1b[<80;4;3M".repeat(2) + "\x1b[<83;4;3M";
+    assert.deepEqual(trace, [
+      ...Array(30).fill({ source: "mouse", data: down }),
+      { source: "keyboard", data: "x" }, { source: "mouse", data: diagonal },
+    ]);
+    at.host.ingest("\x1b[?1006l");
+    await s.page.waitForFunction(() => !window.terminal.wasmTerm.getMode(1006));
+    const legacy = await s.page.evaluate(() => {
+      const events = [];
+      window.terminal.onPtyData(e => events.push(e));
+      window.wheel(110, 3);
+      return events;
+    });
+    assert.equal(legacy.length, 1);
+    assert.equal(legacy[0].binary, true);
+    const packet = Buffer.from(legacy[0].data, "latin1");
+    assert.equal(packet.length, 18);
+    assert.ok(packet[4] > 127);
+    const expected = [Buffer.from("R"), ...trace.map(e => Buffer.from(e.data)), packet];
+    await waitFor(Buffer.concat(expected).length);
+    assert.deepEqual(writes, expected.slice(1));
+    assert.deepEqual(Buffer.concat(received), Buffer.concat(expected));
+    console.log("ok  wheel: 30 three-step events, typing, modified diagonal and legacy bytes through a raw PTY");
+  } finally {
+    child.kill();
+    await child.exited;
+    child.terminal.close();
+    at.host.dispose();
+  }
 }
 
 const line = "echo one && rm draft-old.txt\r";
@@ -236,6 +307,7 @@ const checks = {
 };
 
 try {
+  await checkWheel();
   const failed = [];
   const runs = ["react", "plain"].flatMap((client) => Object.entries(checks).map(([name, check]) => ({ client, name: `${client}: ${name}`, check })));
   await Promise.all(runs.map(async ({ client, name, check }) => {

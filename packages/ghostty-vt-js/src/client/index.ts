@@ -44,7 +44,7 @@ export interface SessionTerminal extends FrameTarget {
   readonly engineVersion: string;
   cellPixels(): CellPixels;
   onProposal(listener: (viewport: TerminalGrid) => void): Subscription;
-  onPtyData(listener: (event: { readonly data: string; readonly source: ViewerInputSource }) => void): Subscription;
+  onPtyData(listener: (event: { readonly data: string; readonly source: ViewerInputSource; readonly binary?: true }) => void): Subscription;
 }
 
 interface AttachOptionsBase {
@@ -192,7 +192,7 @@ export function attachTerminal(terminal: SessionTerminal, options: AttachOptions
 
   const listening = watch ? [] : [
     // User input, plus query responses only when the host did not take them over.
-    terminal.onPtyData(({ data, source }) => viewer.input(data, source)),
+    terminal.onPtyData(({ data, source, binary }) => viewer.input(data, source, binary)),
     // Measurements are proposals, never applied locally.
     terminal.onProposal((viewport) => viewer.propose(viewport, terminal.cellPixels())),
   ];

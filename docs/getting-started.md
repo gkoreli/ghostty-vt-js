@@ -183,6 +183,11 @@ If the connection drops, the component reconnects. What was typed meanwhile, or 
 
 On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` accepts a `PtyHandle` supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
 
+If the PTY accepts bytes, supply `writeBytes: bytes => proc.terminal.write(bytes)` alongside `write` (Bun example).
+Legacy mouse coordinates can exceed ASCII. The client sends those reports with `binary: true` so the host can
+write the original bytes. A text-only host accepts ASCII and reports an error for a legacy packet it cannot
+represent. Update both client and server for this guarantee. Older versions ignore the flag.
+
 The host answers program queries once, even with no browser connected. Pass the same `theme` to the host and browser
 for consistent color reports, and give the host a new one with `host.setTheme(theme)`. The React component negotiates who answers.
 
@@ -320,14 +325,25 @@ Every method is synchronous. Listeners run before the call that caused them retu
 
 ### Send input
 
-`encode` takes a key, the mouse in cells, or a change of focus. The result is empty when the program did not ask to hear of it.
+`encode` takes a key, a mouse or wheel event in cells, or a change of focus. The result is empty when the program did not ask to hear of it.
 
 ```ts
 terminal.encode(parseKey("shift+tab"));
 terminal.encode({ type: "key", code: "KeyA", text: "a" });
 terminal.encode({ type: "mouse", action: "press", button: "left", x: 10, y: 3 });
+terminal.encode({ type: "wheel", x: 10, y: 3, rows: -3 }); // three steps up over this cell
 terminal.encode({ type: "focus", focused: true });
 ```
+
+For a wheel event, `x` and `y` are zero-based cell integers. A target outside the grid sends nothing.
+Positive `rows` move down and positive `columns`
+move right. Each defaults to zero and accepts a whole number from −65,535 to 65,535. Send the returned bytes
+once. The terminal chooses mouse reports or alternate-screen cursor keys from the program's modes. If the wheel
+belongs to local history, `encode` returns no bytes. To read earlier output yourself, use `terminal.scroll(-3)`.
+
+Browser terminals do this automatically. One wheel event can produce several reports in one `onPtyData`
+callback, vertical first. Forward the entire payload in order. Each new event uses the current pointer,
+modifiers and terminal modes.
 
 `paste(text)` returns `null` when the text could run commands by itself. Ask the person, then pass `{ allowUnsafe: true }`.
 

@@ -45,4 +45,4 @@ export type { ClipboardContent, ClipboardLocation, ClipboardWrite, ClipboardWrit
 
 // ─── What is sent to a program ───────────────────────────────────────────────
 export { parseKey } from "../engine/keys.ts";
-export type { FocusInput, KeyInput, Modifier, MouseButtonName, MouseInput, TerminalInput } from "../domain/input.ts";
+export type { FocusInput, KeyInput, Modifier, MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";

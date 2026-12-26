@@ -37,13 +37,8 @@ import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } fro
  * Mouse tracking configuration
  */
 export interface MouseTrackingConfig extends MouseTracking {
-  /**
-   * Get the live wasm terminal handle, or undefined when closed. Used to sync
-   * the mouse encoder's tracking mode + format from terminal state
-   * (`ghostty_mouse_encoder_setopt_from_terminal`) before each encode —
-   * applications toggle modes 1000/1002/1003/1005/1006/1015/1016 at runtime.
-   */
-  getTerminalHandle: () => number | undefined;
+  /** @deprecated The handler reads the current terminal from InputHandlerOptions.terminal. */
+  getTerminalHandle?: () => number | undefined;
   /** Get cell dimensions for the encoder's pixel→cell mapping (`OPT_SIZE`) */
   getCellDimensions: () => { width: number; height: number };
   /**
@@ -71,7 +66,7 @@ export type InputSource = 'keyboard' | 'mouse';
 export interface InputHandlerOptions {
   /** PTY input and its origin. A binary report carries one character per byte. */
   readonly onData: (data: string, source: InputSource, binary?: true) => void;
-  /** The engine terminal keys are encoded for, its modes and kitty flags; null while there is none. */
+  /** The current terminal for keyboard and mouse encoding, including after reset or restore. */
   readonly terminal: () => EngineTerminal | null;
   /** What the platform's modifiers mean, read for each key so a changed option applies at once. */
   readonly platform: () => KeyboardPlatform;
@@ -431,7 +426,7 @@ export class InputHandler {
    * Convert a browser MouseEvent position to surface-space pixels — the
    * coordinate system `GhosttyMousePosition` expects (`mouse/event.h`). The
    * engine maps pixels → cells itself using the `OPT_SIZE` geometry we sync
-   * in {@link sendMouseEvent}, including viewport clamping and out-of-bounds
+   * in {@link prepareMouse}, including viewport clamping and out-of-bounds
    * suppression (`input/mouse_encode.zig`).
    */
   private surfacePixels(event: PointerPosition): { x: number; y: number } | null {
@@ -474,7 +469,7 @@ export class InputHandler {
   }
 
   /**
-   * Encode and send one mouse event through the engine encoder.
+   * Sync once per input event, including a wheel event that crosses many cells.
    *
    * Flow per `mouse.h` "Encoding with Terminal State": sync tracking mode +
    * format from the live terminal (`setopt_from_terminal` — two enum reads),
@@ -482,16 +477,17 @@ export class InputHandler {
    * event is reported at all (tracking off, motion filtering, same-cell
    * dedup, out-of-viewport) — `encode()` returns `null` for "don't send".
    */
-  private sendMouseEvent(input: MouseEventInput): void {
+  private prepareMouse(): boolean {
     const mouse = this.options.mouse;
-    const terminalHandle = mouse?.getTerminalHandle();
-    if (!mouse || terminalHandle === undefined) return;
+    if (!mouse) return false;
+    const terminalHandle = mouse.getTerminalHandle ? mouse.getTerminalHandle() : this.options.terminal()?.handle;
+    if (terminalHandle === undefined) return false;
 
     this.mouseEncoder.syncFromTerminal(terminalHandle);
 
     const dims = mouse.getCellDimensions();
     const screen = mouse.getScreenSize();
-    if (dims.width <= 0 || dims.height <= 0) return;
+    if (dims.width <= 0 || dims.height <= 0) return false;
     this.mouseEncoder.setSize({
       screenWidth: Math.max(1, Math.round(screen.width)),
       screenHeight: Math.max(1, Math.round(screen.height)),
@@ -499,13 +495,21 @@ export class InputHandler {
       cellHeight: Math.max(1, Math.round(dims.height)),
     });
     this.mouseEncoder.setAnyButtonPressed(this.mouseButtonsPressed !== 0);
+    return true;
+  }
 
-    const report = this.mouseEncoder.encode(input);
+  private sendMouseEvent(input: MouseEventInput): void {
+    if (this.prepareMouse()) this.sendMouseReport(this.mouseEncoder.encode(input));
+  }
+
+  private sendMouseReport(report: Uint8Array | null): void {
     if (!report) return;
     // Only the engine's mouse encoder reaches here. X10 encodes CSI M + three raw bytes.
     // Mode 1005 uses the same prefix with UTF-8 coordinates, even for a six-byte event.
-    if (report.length === 6 && report[2] === 0x4d && !this.options.terminal()?.getMode(GHOSTTY_MODE_MOUSE_FORMAT_UTF8)) {
-      this.options.onData(String.fromCharCode(...report), 'mouse', true);
+    if (report[2] === 0x4d && !this.options.terminal()?.getMode(GHOSTTY_MODE_MOUSE_FORMAT_UTF8)) {
+      let data = '';
+      for (const byte of report) data += String.fromCharCode(byte);
+      this.options.onData(data, 'mouse', true);
     } else {
       this.options.onData(ptyString(report), 'mouse');
     }
@@ -578,15 +582,10 @@ export class InputHandler {
    * decides that the wheel goes to the program and how many rows it moved (`domain/wheel.ts`).
    */
   reportWheel(event: PointerPosition, rows: number, columns: number): void {
-    if (this.isDisposed) return;
+    if (this.isDisposed || this.options.readOnly?.()) return;
     const pos = this.surfacePixels(event);
-    if (!pos) return;
-    const mods = this.getMouseMods(event);
-    const press = (button: MouseButton, count: number) => {
-      for (let i = 0; i < count; i++) this.sendMouseEvent({ action: MouseAction.PRESS, button, mods, x: pos.x, y: pos.y });
-    };
-    press(rows < 0 ? MouseButton.FOUR : MouseButton.FIVE, Math.abs(rows));
-    press(columns < 0 ? MouseButton.SIX : MouseButton.SEVEN, Math.abs(columns));
+    if (!pos || !this.prepareMouse()) return;
+    this.sendMouseReport(this.mouseEncoder.encodeWheel({ ...pos, mods: this.getMouseMods(event) }, rows, columns));
   }
 
   /**

@@ -54,6 +54,8 @@ export type { SizePolicy, SizeProposal } from "./size.ts";
 export interface PtyHandle {
   /** Write client input or a mirror reply to the pty. */
   write(data: string): void;
+  /** Raw legacy mouse coordinates can exceed ASCII. Write these bytes without UTF-8 conversion. */
+  writeBytes?(data: Uint8Array): void;
   /** Apply a new `winsize`. Called ONLY by this host (single writer). */
   resize(size: TerminalGrid): void;
   /** Terminate the process. */
@@ -317,7 +319,15 @@ export class TerminalSessionHost {
       }
       case "input": {
         const attached = this.clients.get(client);
-        if (!attached || attached.watch || !this.isNext(attached, frame.seq)) return;
+        if (!attached || attached.watch) return;
+        if (frame.binary) {
+          if (frame.seq !== undefined || typeof frame.data !== "string" || /[^\x00-\xff]/.test(frame.data)) return;
+          if (this.pty.writeBytes) this.pty.writeBytes(Uint8Array.from(frame.data, c => c.charCodeAt(0)));
+          else if (/^[\x00-\x7f]*$/.test(frame.data)) this.pty.write(frame.data);
+          else client.send({ kind: "error", message: "Legacy mouse coordinates require a PTY with writeBytes." });
+          return;
+        }
+        if (!this.isNext(attached, frame.seq)) return;
         // Someone types here, so here is where the screen has to fit, before the program sees the key. The mouse, focus
         // and answers have no number, and begin with an escape on a client that numbers nothing.
         if ((frame.seq !== undefined || !frame.data.startsWith("\x1b")) && this.viewers.use(attached.viewer)) this.rearbitrate();

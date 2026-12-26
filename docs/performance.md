@@ -215,6 +215,29 @@ Applications promising an exact number of log records need to keep those records
 
 The browser input path also accepts pixel wheel deltas, preserving trackpad precision. `smoothScrollDuration` controls the behavior; `0` selects instant scrolling.
 
+### Wheel input to a program
+
+One event can cross several cells. For each moving axis, Ghostty encodes the first press and we repeat its
+bytes for the remaining cells. [Ghostty filters motion by the last cell](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/input/mouse_encode.zig#L106-L119).
+Repeated wheel presses leave that state unchanged after the first. A different event always gets a fresh
+encoding. Waiting for output would allow a later key to overtake a press, and a program can print for unrelated reasons.
+
+Run `bun scripts/bench-wheel.mjs` to compare producing identical byte batches with and without reuse.
+Here are median microseconds per SGR event across nine rounds after warmup on an Apple M5 with Bun 1.4.5
+and libghostty-vt 1.1.0. Both paths use the same configured encoder. The timer includes batch construction
+and excludes browser dispatch, transport and rendering. [All samples and formats](benchmarks/wheel-encoding.json)
+
+| Steps | Encode each press | Reuse within event |
+|---:|---:|---:|
+| 1 | 0.216 | 0.235 |
+| 3 | 0.700 | 0.266 |
+| 12 | 2.814 | 0.321 |
+| 48 | 11.109 | 0.617 |
+
+The single-step case pays a small overhead. For the transport check, `bun scripts/check-sessions.mjs`
+sends 30 three-step events from Chromium over a WebSocket and checks that a raw PTY receives all 90 reports
+in 30 writes. The check also covers interleaved typing, both axes, modifiers and non-ASCII legacy bytes.
+
 These are implementation properties, not a measured claim that scrolling is smoother than every competing library.
 
 ## Read the live showcase metrics

@@ -1,12 +1,23 @@
 /**
- * What a wheel does, by Ghostty's rules (`scrollCallback`, `src/Surface.zig` 3587-3764; ADR-032 decision 2). Pure
- * functions over plain values: the browser terminal reads the state and the event, these decide.
+ * What a wheel does, by Ghostty's rules (`scrollCallback`, `src/Surface.zig` 3678-3815, ADR-032 decision 2).
+ * The browser supplies the event and geometry. Only fractional movement carries over.
  *
  * Signs follow the browser: a positive delta scrolls down, toward newer output.
  */
 
 /** Where a wheel's rows go: cursor keys for the program, mouse reports for the program, or the viewport. */
 export type WheelRoute = 'cursor-keys' | 'mouse-reports' | 'viewport';
+
+/** Bound expansion before allocating a batch. One event can cover even the largest terminal grid. */
+function validTravel(rows: number, columns: number): boolean {
+  return Number.isInteger(rows) && Number.isInteger(columns) && Math.abs(rows) <= 0xffff && Math.abs(columns) <= 0xffff;
+}
+
+export function checkWheelTravel(rows: number, columns: number): void {
+  if (!validTravel(rows, columns)) {
+    throw new RangeError('Wheel travel must be whole cells between -65535 and 65535 per axis');
+  }
+}
 
 /** The terminal state the route depends on. */
 export interface WheelState {
@@ -61,11 +72,35 @@ export function accumulateScroll(pending: number, delta: number, cellPx: number)
   return { cells, pending: total - cells * cellPx };
 }
 
+/** Only fractions survive a browser event. A new route never inherits movement owed to another one. */
+export class WheelAccumulator {
+  private route?: WheelRoute;
+  private x = 0;
+  private y = 0;
+
+  reset(): void {
+    this.x = this.y = 0;
+    this.route = undefined;
+  }
+
+  take(route: Exclude<WheelRoute, 'viewport'>, dx: number, dy: number, cell: { width: number; height: number }) {
+    if (this.route !== route) this.reset();
+    this.route = route;
+    const y = accumulateScroll(this.y, dy, cell.height);
+    const x = accumulateScroll(this.x, route === 'cursor-keys' ? 0 : dx, cell.width);
+    if (!validTravel(y.cells, x.cells)) return null;
+    this.x = x.pending;
+    this.y = y.pending;
+    return y.cells || x.cells ? { rows: y.cells, columns: x.cells } : null;
+  }
+}
+
 /**
  * What alternate scroll sends for a number of rows: one cursor key per row, `ESC O A`/`ESC O B` when the program set
  * application cursor keys (DECCKM) and `CSI A`/`CSI B` otherwise, the sequences `scrollCallback` writes.
  */
 export function alternateScrollKeys(rows: number, applicationCursorKeys: boolean): string {
+  checkWheelTravel(rows, 0);
   if (rows === 0) return '';
   const key = applicationCursorKeys ? (rows < 0 ? '\x1bOA' : '\x1bOB') : (rows < 0 ? '\x1b[A' : '\x1b[B');
   return key.repeat(Math.abs(rows));

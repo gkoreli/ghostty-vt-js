@@ -3,7 +3,8 @@ import type { ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.t
 import { hexColor, type TerminalColors } from "../domain/color.ts";
 import { EventEmitter, type IEvent } from "../domain/event-emitter.ts";
 import type { TerminalEvent } from "../domain/events.ts";
-import type { MouseButtonName, MouseInput, TerminalInput } from "../domain/input.ts";
+import type { MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
+import { alternateScrollKeys, checkWheelTravel } from "../domain/wheel.ts";
 import { sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
 import { NO_COMMAND, nextCommand, type CommandState } from "../domain/shell.ts";
@@ -13,7 +14,7 @@ import { keyEvent, modBits } from "../engine/keys.ts";
 import { PointTag, RenderStateDirty, VtModes } from "../engine/types.ts";
 import { applyTheme } from "../engine/vt/colors.ts";
 import { installEffects, type InstalledEffects } from "../engine/vt/effects.ts";
-import { MouseAction, MouseButton, type MouseEncoder } from "../engine/vt/mouse.ts";
+import { MouseAction, MouseButton, type MouseEncoder, wheelRouteFor } from "../engine/vt/mouse.ts";
 import { replayOf, type ReplayOptions } from "../engine/vt/replay.ts";
 import { ScreenLinesReader } from "../engine/vt/screen-lines.ts";
 import {
@@ -322,8 +323,9 @@ export class HeadlessTerminal {
   // ─── Input for the program ─────────────────────────────────────────────
 
   /**
-   * The bytes that tell the program about a key, the mouse or the focus, by the modes it set. Empty when it does not
+   * The bytes that tell the program about a key, the mouse, a wheel event or the focus. Empty when it does not
    * want to hear. They are for the program's input: this terminal does not send them.
+   * A wheel event follows the program's modes. Local history stays put until you call `scroll()`.
    */
   encode(input: TerminalInput): Uint8Array {
     return this.call((vt) => {
@@ -332,6 +334,17 @@ export class HeadlessTerminal {
           return (this.keyEncoder ??= this.ghostty.createKeyEncoder()).encodeFor(vt, keyEvent(input));
         case "mouse":
           return this.encodeMouse(vt, input);
+        case "wheel": {
+          const { rows = 0, columns = 0 } = input;
+          checkWheelTravel(rows, columns);
+          if (!Number.isInteger(input.x) || !Number.isInteger(input.y)) throw new RangeError("Wheel coordinates must be whole cells");
+          if (input.x < 0 || input.y < 0 || input.x >= vt.cols || input.y >= vt.rows) return new Uint8Array();
+          switch (wheelRouteFor(vt)) {
+            case "viewport": return new Uint8Array();
+            case "cursor-keys": return new TextEncoder().encode(alternateScrollKeys(rows, vt.getMode(VtModes.DECCKM)));
+            case "mouse-reports": return this.encodeMouse(vt, input);
+          }
+        }
         case "focus":
           return new TextEncoder().encode(vt.focusReport(input.focused));
       }
@@ -634,19 +647,23 @@ export class HeadlessTerminal {
   }
 
   /** The encoder works in pixels: the middle of the cell, with the cell's size or, when it is not known, one by one. */
-  private encodeMouse(vt: EngineTerminal, { action, button, x, y, modifiers }: MouseInput): Uint8Array {
+  private encodeMouse(vt: EngineTerminal, input: MouseInput | WheelInput): Uint8Array {
     const encoder = (this.mouseEncoder ??= this.ghostty.createMouseEncoder());
     const width = this.cell.width || 1;
     const height = this.cell.height || 1;
     encoder.syncFromTerminal(vt.handle);
     encoder.setSize({ screenWidth: vt.cols * width, screenHeight: vt.rows * height, cellWidth: width, cellHeight: height });
+    const at = { mods: modBits(input.modifiers), x: (input.x + 0.5) * width, y: (input.y + 0.5) * height };
+    if (input.type === "wheel") {
+      encoder.setAnyButtonPressed(false);
+      return encoder.encodeWheel(at, input.rows ?? 0, input.columns ?? 0) ?? new Uint8Array();
+    }
+    const { action, button } = input;
     encoder.setAnyButtonPressed(action === "press" || (action === "move" && button !== undefined));
     return encoder.encode({
       action: MOUSE_ACTIONS[action],
       button: button === undefined ? null : MOUSE_BUTTONS[button],
-      mods: modBits(modifiers),
-      x: (x + 0.5) * width,
-      y: (y + 0.5) * height,
+      ...at,
     }) ?? new Uint8Array();
   }
 }

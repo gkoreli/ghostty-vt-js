@@ -350,3 +350,42 @@ test("and the same when the program prints more than the viewer can take, so tha
   for (let seed = 1; seed <= 40; seed++) skips += (await ordeal(seed, 60, "\x1b[m".repeat(CONFIRM_EVERY / 4))).skips;
   expect(skips).toBeGreaterThan(15);
 }, 30_000);
+
+test("legacy mouse bytes are transient and never advance a viewer's typing sequence", async () => {
+  const writes: Uint8Array[] = [];
+  const { host, got } = await program(false, { pty: {
+    write: data => got.push(data), writeBytes: bytes => writes.push(bytes), resize() {}, kill() {},
+  } });
+  const page = new Page(host);
+  const report = "\x1b[Ma\xc3\xa9".repeat(3);
+  try {
+    page.connect();
+    page.settle();
+    page.viewer.input(report, "mouse", true);
+    page.settle();
+    expect(writes).toEqual([Uint8Array.from(report, c => c.charCodeAt(0))]);
+    page.cut();
+    page.viewer.input(report, "mouse", true);
+    page.connect();
+    page.settle();
+    const client = page.connection!.client;
+    host.handle(client, { kind: "input", data: report, binary: true, seq: 1 });
+    host.handle(client, { kind: "input", data: "界", binary: true });
+    page.type("x");
+    page.settle();
+    expect(writes).toHaveLength(1);
+    expect(got).toEqual(["x"]);
+  } finally { host.dispose(); page.screen.dispose(); }
+});
+
+test("text-only PTYs accept ASCII mouse reports and report unrepresentable bytes", async () => {
+  const { host, page, got } = await attached(false);
+  try {
+    page.viewer.input("\x1b[Ma!!", "mouse", true);
+    page.viewer.input("\x1b[Ma\xc3\xa9", "mouse", true);
+    page.up();
+    page.up();
+    expect(got).toEqual(["\x1b[Ma!!"]);
+    expect(page.connection!.down.map(s => JSON.parse(s).kind)).toContain("error");
+  } finally { host.dispose(); page.screen.dispose(); }
+});

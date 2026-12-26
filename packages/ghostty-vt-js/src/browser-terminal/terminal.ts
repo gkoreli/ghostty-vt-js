@@ -30,7 +30,8 @@ import { VtModes } from '../engine/types.ts';
 import { getGhostty } from './init.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
-import { accumulateScroll, alternateScrollKeys, wheelPixels, wheelRoute, type WheelRoute } from '../domain/wheel.ts';
+import { WheelAccumulator, alternateScrollKeys, wheelPixels, type WheelRoute } from '../domain/wheel.ts';
+import { wheelRouteFor } from '../engine/vt/mouse.ts';
 import type { CommandHistory, CommandIndexOptions } from '../domain/command-index.ts';
 import { pinchFontSize } from '../domain/touch.ts';
 import { ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureSequences } from '../domain/ligatures.ts';
@@ -154,7 +155,7 @@ function createPaintCanvas(): HTMLCanvasElement {
 export interface PtyData {
   readonly data: string;
   readonly source: InputSource | 'paste' | 'focus' | 'reply';
-  /** A legacy mouse report. Send data as one byte per character without UTF-8 encoding. */
+  /** Legacy mouse reports. Send data as one byte per character without UTF-8 encoding. */
   readonly binary?: true;
 }
 
@@ -361,8 +362,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     requestRender: () => this.requestRender(),
   });
   private customWheelEventHandler?: (event: WheelEvent) => boolean;
-  /** What wheel events bound for the program left under a cell, per axis (`accumulateScroll`). */
-  private wheelPending = { x: 0, y: 0 };
+  private readonly wheel = new WheelAccumulator();
   private lastCursorY: number = 0; // Track cursor position for onCursorMove
 
   // Scrollbar drag geometry (hit-testing needs canvas metrics, so it stays here)
@@ -688,9 +688,6 @@ export abstract class BrowserTerminal implements ITerminalCore {
       const mouseConfig: MouseTrackingConfig = {
         hasMouseTracking: () => this.wasmTerm?.hasMouseTracking() ?? false,
         mouseShiftCapture: () => this.wasmTerm?.mouseShiftCapture() ?? null,
-        // Live handle getter (not a captured reference): reset() recreates
-        // the wasm terminal, and the encoder must sync against the current one.
-        getTerminalHandle: () => this.wasmTerm?.handle,
         getCellDimensions: () => this.geometry!.metrics,
         // The VT mouse protocol wants coordinates in GRID space (pixel
         // reporting is relative to cell (0,0), and screen size is the grid's
@@ -928,6 +925,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   /** Retire only the display. The PTY, write queue, selection and engine stay attached. */
   private suspendRenderer(): void {
     if (!this.renderer) return;
+    this.wheel.reset();
     this.cancelRender();
     this.scroller.cancelAnimation();
     this.scrollbar.suspend();
@@ -1047,6 +1045,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     }, {
       // The selection's gesture and the search hold state in the engine terminal.
       release: () => {
+        this.wheel.reset();
         this.selection?.detachTerminal();
         this.clearSearch();
         this.synchronizedOutputHoldStartMs = undefined;
@@ -2157,7 +2156,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (!this.renderer) return;
     e.preventDefault();
     e.stopPropagation();
-    if (this.customWheelEventHandler?.(e)) return;
+    if (this.customWheelEventHandler?.(e)) {
+      this.wheel.reset();
+      return;
+    }
     if (!this.geometry) return;
     const cell = this.geometry.metrics;
     this.scrollAsWheel(wheelPixels(e.deltaY, e.deltaMode, cell.height, this.rows), wheelPixels(e.deltaX, e.deltaMode, cell.width, this.cols), e, true);
@@ -2167,7 +2169,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private scrollRoute(): WheelRoute | null {
     const term = this.wasmTerm;
     if (!term) return null;
-    return wheelRoute({ alternateScreen: term.isAlternateScreen(), mouseTracking: term.hasMouseTracking(), alternateScroll: term.getMode(VtModes.ALTERNATE_SCROLL) });
+    return wheelRouteFor(term);
   }
 
   /**
@@ -2183,6 +2185,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const cell = this.geometry.metrics;
 
     if (route === 'viewport') {
+      this.wheel.reset();
       // dy > 0 scrolls down, toward the newest output, where viewportY is 0.
       const rows = dy / cell.height;
       if (rows === 0) return true;
@@ -2196,19 +2199,21 @@ export abstract class BrowserTerminal implements ITerminalCore {
       return this.scroller.y !== before;
     }
 
-    const y = accumulateScroll(this.wheelPending.y, dy, cell.height);
-    const x = accumulateScroll(this.wheelPending.x, dx, cell.width);
-    this.wheelPending = { x: x.pending, y: y.pending };
-    if (y.cells === 0 && x.cells === 0) return true;
+    if (this.options.disableStdin) {
+      this.wheel.reset();
+      return true;
+    }
+    const travel = this.wheel.take(route, dx, dy, cell);
+    if (!travel) return true;
 
     // The scroll goes to the program, and Ghostty clears the selection when it does.
     this.selection?.select(null);
     if (route === 'cursor-keys') {
       // Alternate scroll is vertical only.
-      if (y.cells !== 0) this.sendInput(alternateScrollKeys(y.cells, term.getMode(VtModes.DECCKM)), 'mouse');
+      this.sendInput(alternateScrollKeys(travel.rows, term.getMode(VtModes.DECCKM)), 'mouse');
       return true;
     }
-    this.inputHandler?.reportWheel(at, y.cells, x.cells);
+    this.inputHandler?.reportWheel(at, travel.rows, travel.columns);
     return true;
   }
 
