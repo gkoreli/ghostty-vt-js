@@ -34,5 +34,6 @@
 | [043](043-observing-programs-and-commands.md) | Implemented | Program reports, bounded command output at OSC boundaries and waits shared by headless terminals and session hosts |
 | [044](044-observation-independence.md) | Implemented | Observation independence, command evidence, ordered process exit and native search results |
 | [045](045-terminal-working-memory.md) | Proposed | Bound temporary work at the terminal boundary and measure public imports |
+| [046](046-bun-toolchain.md) | Accepted | Pin Bun for development, formatting, lint and the Node CLI build |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.

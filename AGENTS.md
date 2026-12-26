@@ -33,7 +33,11 @@ project is described by what the library did wrong, with a public reproduction.
 
 Bun, at the version pinned in `.mise.toml`, owns installation, workspaces, scripts and `bun.lock`. Do not use npm, pnpm or Yarn to change dependencies or generate lockfiles.
 
-- Before finishing: `mise run check` (build, type checking, package tests and CLI smoke tests).
+- Before finishing, run `mise run check`. It verifies the toolchain, formatting, lint, builds, types, package tests and the CLI.
+- Keep `.mise.toml`, root `packageManager` and the VT development dependency `@types/bun` on the same exact version. Workflows install it from `package.json` with a commit-pinned `oven-sh/setup-bun`. A development pin change alone leaves the published runtime floors intact.
+- Use `bun run format:check` and `bun run format` for tooling, MCP source and staged additions. Stage formatted changes again after review. For one file, use `bun fmt --no-script path`. Keep generated bindings and recorded measurements with their producers.
+- Run `bun run lint` at the root. Its four workers limit memory on shared CI runners. Keep native rules and file extensions explicit in `bunfig.toml`, because disabling parent config lookup also removes Bun's implicit rules. Check coverage with `bun lint --no-script --threads=4 --doctor` and `bun run test:contracts`.
+- For a tooling change, compare cold and warm runs on the same sources. Record wall time, peak memory and output checks. See [ADR-046](docs/adr/046-bun-toolchain.md).
 - One package: `bun --filter './packages/ghostty-mcp' test`, or `build` or `typecheck`.
 - One test file: `bun test packages/ghostty-vt-js/test/wheel.test.ts`
 - Rendering, frame scheduling or DOM wiring: also `bun scripts/check-scrollback.mjs`, as CI does. It needs Playwright's Chromium, or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` set to an installed Chrome.

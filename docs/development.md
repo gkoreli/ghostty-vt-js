@@ -18,11 +18,15 @@ Open **[the renderer showcase](http://localhost:4200/showcase)** for streaming o
 
 The [interactive demo](http://localhost:4200) opens real local shells in two renderer panes. `PERF=1 mise run demo` enables its 10,000-line Canvas/GPU scroll scenario; open `/?left=canvas&right=gpu&scroll=auto`. See [measurement details](comparison.md#performance-evidence).
 
-Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures. Bun owns workspaces and `bun.lock`. TypeScript 7 writes the build; `bun check` type-checks and `bun test` runs the tests ([ADR-030](adr/030-typescript-7-bun-check-bun-test.md)). No Zig is needed: the engine is libghostty-vt's signed release module.
+Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs `bun check` and `bun test`, and bundles the Node CLI. TypeScript 7 emits the VT library and its declarations. Minisign verifies Ghostty's signed module, so development needs no Zig. See [ADR-030](adr/030-typescript-7-bun-check-bun-test.md) and [ADR-046](adr/046-bun-toolchain.md).
 
 | Command | Purpose |
 |---|---|
-| `mise run check` | Build, typecheck, package tests, and CLI smoke tests (about 5 s) |
+| `mise run check` | Toolchain contracts, formatting, lint, builds, type checks, package tests and CLI smoke test |
+| `bun run format:check` | Check formatting without changing files |
+| `bun run format` | Format tooling, MCP code and staged additions |
+| `bun run lint` | Check all JavaScript and TypeScript with four workers |
+| `bun run test:contracts` | Verify the Bun pins, workflows, rule coverage and commands |
 | `bun test --changed` (in `packages/ghostty-vt-js`) | Only the tests the changed files reach; `-t <name>` for one test, `--watch` to rerun on save |
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
 | `bun scripts/check-sessions.mjs` | Break and slow the connection of a viewer in Chromium, with React and without, and check that typing and output survive and that the session fits whoever uses it. Same requirements as the last one. |
@@ -36,6 +40,16 @@ Mise pins Bun 1.4.5, and minisign 0.12 for checking Ghostty's release signatures
 | `bun scripts/update-wasm.ts --check` (in `packages/ghostty-vt-js`) | Compare `wasm/release.json` with the newest stable release. The weekly **libghostty-vt release watch** workflow runs it and opens an issue when a newer one is out |
 
 CI validates both packages; stable version changes on `main` use npm Trusted Publishing. See [releasing](releasing.md) and the [ADR index](adr/README.md).
+
+## Formatting and linting
+
+Run the commands from the root. `bun run format` uses the built-in formatter with a 120-column width. It covers the workspace manifests and TypeScript configs, workflows, build and browser checks, other tooling and MCP source and tests. It also picks up newly staged paths. Review the result and stage any formatting changes. CI compares added paths with the base of the pull request or push. The change that installs the formatter establishes the starting point for older files.
+
+For an individual file use `bun fmt --no-script path`. The scope avoids rewriting the existing SDK and documentation in one large change. Generated ABI declarations, upstream files, recorded data and media have their own producers. Regenerate the ABI with its script and use `--check` to verify it.
+
+`bun lint --no-script --threads=4` checks the full workspace. Both warnings and errors fail. A few expressions match terminal control bytes intentionally. Each exception explains the byte on the line where it matters, and an unused exception fails lint. Use `bun lint --no-script --threads=4 --doctor` to inspect active rules. Run `bun run test:contracts` after changing the toolchain.
+
+The development pin lives in `.mise.toml`, `package.json#packageManager` and `@types/bun`. Each GitHub workflow reads the root manifest. Keep Node available for the TypeScript compiler launcher, Node-specific comparisons and the Node CLI. The release job still uses npm Trusted Publishing. The published packages keep their own runtime requirements.
 
 ## Upgrade libghostty-vt
 
