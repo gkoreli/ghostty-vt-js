@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -404,8 +404,95 @@ async function main() {
     server.stop(true);
   }
 }
+
+// Linux-only, separate from timing. Track the browser and all descendants, including
+// renderer, GPU and utility processes. PSS apportions shared pages, RSS double-counts them.
+function footprint(pid) {
+  const tree = [pid];
+  const children = new Map();
+  for (const name of readdirSync("/proc")) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const stat = readFileSync("/proc/" + name + "/stat", "utf8");
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid).push(Number(name));
+    } catch (e) {
+      if (e.code !== "ENOENT" && e.code !== "ESRCH") throw e;
+    }
+  }
+  let rss = 0, pss = 0;
+  for (const id of tree) {
+    tree.push(...(children.get(id) ?? []));
+    try {
+      const rollup = readFileSync("/proc/" + id + "/smaps_rollup", "utf8");
+      rss += Number(/^Rss:\s+(\d+)/m.exec(rollup)[1]);
+      pss += Number(/^Pss:\s+(\d+)/m.exec(rollup)[1]);
+    } catch (e) {
+      if (e.code === "ENOENT" || e.code === "ESRCH") return null;
+      if (e.code !== "EACCES" && e.code !== "EPERM") throw e;
+      pss = NaN;
+      const status = readFileSync("/proc/" + id + "/status", "utf8");
+      rss += Number(/^VmRSS:\s+(\d+)/m.exec(status)[1]);
+    }
+  }
+  return [tree.length, rss, pss];
+}
+async function memory() {
+  const sets = await fixtures();
+  const server = serve(sets);
+  async function sample(id, source, kind, round) {
+    const b = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+    let timer;
+    try {
+      const page = await b.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+      const cdp = await b.newBrowserCDPSession();
+      const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
+      const pid = processInfo.find((p) => p.type === "browser").id;
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(new URL("/" + id + "/" + source + "/", server.url).href);
+      let peakRss = 0, peakPss = 0, samples = 0, lost = 0, peakProcesses = 0, maxGap = 0;
+      let previous = performance.now();
+      function read() {
+        const fp = footprint(pid);
+        if (!fp) { lost++; return; }
+        const now = performance.now();
+        maxGap = Math.max(maxGap, now - previous);
+        previous = now;
+        samples++;
+        peakProcesses = Math.max(peakProcesses, fp[0]);
+        peakRss = Math.max(peakRss, fp[1]);
+        peakPss = Math.max(peakPss, fp[2]);
+      }
+      read();
+      timer = setInterval(read, 15);
+      await page.evaluate(init, sets[id].paths);
+      const { depths } = await page.evaluate(measure, kind);
+      clearInterval(timer);
+      read();
+      assert.deepEqual(errors, []);
+      assert(samples > 5 && peakRss > 0 && peakProcesses > 1);
+      report({ id, source, kind, round, chromium: b.version(), samples, lost, peakProcesses,
+        maxGap: +maxGap.toFixed(1), peakRss, peakPss, min: Math.min(...depths), max: Math.max(...depths) });
+    } finally {
+      clearInterval(timer);
+      await b.close();
+    }
+  }
+  try {
+    for (let round = 0; round < 3; round++)
+      for (const source of ["node", "worker"])
+        for (const kind of ["plain", "unicode", "escapes"])
+          for (const id of (round + (source === "node" ? 0 : 1)) % 2 ? ["vt", "coder"] : ["coder", "vt"])
+            await sample(id, source, kind, round);
+  } finally {
+    server.stop(true);
+  }
+}
 try {
-  await main();
+  if (process.env.LT41_MEMORY === "1") await memory();
+  else await main();
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

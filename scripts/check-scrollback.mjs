@@ -1,4 +1,7 @@
-if (process.env.GITHUB_HEAD_REF === "codex/retain-history-across-page-eviction") await import("./bench-libterminal.mjs");
+if (process.env.GITHUB_HEAD_REF === "codex/retain-history-across-page-eviction") {
+  process.env.LT41_MEMORY = "1";
+  await import("./bench-libterminal.mjs");
+}
 
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.
 import { checkSearch } from "./check-search.mjs";
