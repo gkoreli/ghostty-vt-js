@@ -182,15 +182,17 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       const tracker = this.commandIndex;
       const afterOsc = !this.programEnded && tracker?.active ? tracker.afterOsc : undefined;
       const selection = this.selection;
-      if (!selection) vt.writeObserved(data, afterOsc);
+      if (!selection) vt.writeObserved(data, afterOsc, this.beforeReflow);
       else {
         selection.beforeWrite(vt);
-        try { vt.writeObserved(data, afterOsc); }
+        try { vt.writeObserved(data, afterOsc, this.beforeReflow); }
         finally { if (this.selection === selection) selection.afterWrite(vt); }
       }
       if (hasData && this.activity.observed) this.outbox.push(() => this.activity.fire("write"));
     });
   }
+
+  private readonly beforeReflow = () => this.anchors.beforeResize(this.current, this.selection, this.commandIndex);
 
   /** Sample both screens' native storage. Scans every page, so call between workloads. */
   memoryUsage() {
@@ -289,7 +291,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   resize(columns: number, rows: number, cellPixels: CellPixels = this.cell): void {
     this.call((vt) => {
       if ((columns !== vt.cols || rows !== vt.rows) && isTerminalSize(columns, rows)) {
-        this.anchors.beforeResize(vt, this.selection, this.commandIndex);
+        this.beforeReflow();
       }
       vt.resize(columns, rows, cellPixels);
       this.cell = Object.freeze({ ...cellPixels });

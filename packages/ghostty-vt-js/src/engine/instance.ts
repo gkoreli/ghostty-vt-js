@@ -24,6 +24,7 @@ import {
   GhosttyStyleLayout,
   GhosttyTerminalModeConfigLayout,
   GhosttyTerminalScrollViewportLayout,
+  GHOSTTY_MODE_IN_BAND_SIZE_REPORTS,
   GHOSTTY_MODE_REVERSE_COLORS,
   GhosttyColorScheme,
   GhosttyFocusEvent,
@@ -274,10 +275,7 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
     const target = { cols, maxScrollback: this.historyTarget };
     if (cols < this._cols) setHistoryLimit(this.ghostty.exports, this.handle, target);
     const resize = () => {
-      checkResult(
-        "ghostty_terminal_resize",
-        this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height),
-      );
+      this.resizeGrid(cols, rows, cellPixels.width, cellPixels.height);
       if (cols > this._cols) setHistoryLimit(this.ghostty.exports, this.handle, target);
       this._cols = cols;
       this._rows = rows;
@@ -286,6 +284,13 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
     };
     if (cols !== this._cols) reflow(this, resize);
     else resize();
+  }
+
+  private resizeGrid(cols: number, rows: number, width: number, height: number): void {
+    checkResult(
+      "ghostty_terminal_resize",
+      this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, width, height),
+    );
   }
 
   /**
@@ -317,12 +322,42 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
   }
 
   /** @internal Only the owning headless terminal may inspect intermediate OSC boundaries. */
-  writeObserved(data: string | Uint8Array, afterOsc?: () => void): void {
+  writeObserved(data: string | Uint8Array, afterOsc?: () => void, beforeReflow?: () => void): void {
     this.assertAlive();
     if (data.length === 0) return;
     // Appending and evicting rows can both shift cached offsets.
     this.invalidateScrollbackCache?.();
-    this.input.write(this.handle, data, afterOsc);
+    const columns = this.input.write(this.handle, data, afterOsc);
+    if (columns !== this._cols) {
+      beforeReflow?.();
+      this.restoreHostGrid();
+    }
+    // A same-width DECCOLM also ends mode 2026 without a release callback.
+    if (this._renderState?.hasHeldFrame && !this.getMode(VtModes.SYNC_OUTPUT)) {
+      this._renderState.releaseCachedRows();
+    }
+  }
+
+  /** Ghostty honors DEC mode 3 when a program enables mode 40. Its temporary
+   * grid cannot resize the host or PTY. Keep earlier replies as the engine sent
+   * them, and restore the host grid before listeners see the completed write. */
+  private restoreHostGrid(): void {
+    this._renderState?.releaseCachedRows();
+    // A low-level restored handle can see output before its first host resize.
+    const width = Number.isNaN(this._cellWidthPx) ? this.getU32(TerminalData.WIDTH_PX) / this._cols : this._cellWidthPx;
+    const height = Number.isNaN(this._cellHeightPx) ? this.getU32(TerminalData.HEIGHT_PX) / this._rows : this._cellHeightPx;
+    // A program can start a new synchronized update after DECCOLM in the
+    // very same write. OPT_MODE changes no defaults and emits no effects.
+    const held = this.getMode(VtModes.SYNC_OUTPUT);
+    const reports = this.getMode(GHOSTTY_MODE_IN_BAND_SIZE_REPORTS);
+    if (reports) this.setMode(GHOSTTY_MODE_IN_BAND_SIZE_REPORTS, false);
+    try {
+      if (held) this.setMode(VtModes.SYNC_OUTPUT, false);
+      try { reflow(this, () => this.resizeGrid(this._cols, this._rows, width, height)); }
+      finally { if (held) this.setMode(VtModes.SYNC_OUTPUT, true); }
+    } finally {
+      if (reports) this.setMode(GHOSTTY_MODE_IN_BAND_SIZE_REPORTS, true);
+    }
   }
 
   // ─── Modes ─────────────────────────────────────────────────────────────

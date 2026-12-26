@@ -27,6 +27,9 @@ export class ScreenState {
   /** Dirty kind from the last `update()`. */
   dirty: RenderStateDirty = RenderStateDirty.FULL;
 
+  /** A display may retain a completed synchronized update while parsing the next one. */
+  get hasHeldFrame(): boolean { return false; }
+
   protected readonly frame: FrameMetadata;
 
   /** Effective colors after `update()`. */

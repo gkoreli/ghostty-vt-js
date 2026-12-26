@@ -104,6 +104,12 @@ The headless terminal keeps what callbacks report in an outbox and delivers it, 
 
 Browser output passes through a FIFO, time-sliced write queue. A standalone terminal sends query responses to the PTY through `onData`. In a session the host writes the mirror's replies to the PTY after broadcasting the corresponding output or resize. A synchronous response can safely produce more output then. A browser that defers replies still forwards user input, including the paste bytes Ghostty emits through the same `WRITE_PTY` callback.
 
+### Program-initiated column changes
+
+After a program enables DEC private mode 40, [DECCOLM](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/terminal/Terminal.zig#L4923-L4959) can change Ghostty's width to 80 or 132 columns during parsing. The host still owns the grid. At the end of each nonempty `write`, the binding reads the actual column count using the consumed input storage. On a mismatch it restores the host width before delivering effects, without issuing a second mode 2048 size report. A cursor query inside that write can describe the temporary grid. A query in the next write sees the host grid. Internal UTF-8 windows and command observation leave that boundary alone.
+
+DECCOLM can also end synchronized output silently, even without a width change. Discard a stale capture when mode 2026 is off. [Ghostty reports only real transitions](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/src/terminal/stream_terminal.zig#L2105-L2115), so two hold starts in succession require capturing the newer completed frame. A hold begun after the width change still protects unfinished output.
+
 ## Memory and render state
 
 Each engine terminal owns its scalar scratch space and its input buffer. A render state owns one fixed-size frame header and lazily creates its row reader. Memory views are recreated after calls that may grow WebAssembly memory. The [working memory decision](adr/045-terminal-working-memory.md) explains the limits, who owns returned values and what `memoryUsage()` measures.

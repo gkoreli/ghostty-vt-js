@@ -83,6 +83,51 @@ test('mode 2026 holds the snapshot, releases on write and gives each hold a fres
     expect(trace.at(-1)).toBe('abcd');
   }));
 
+test('a split column switch restores the host width before the queued callback, reply and paint', () =>
+  scene(async (t, tick) => {
+    const trace: string[] = [];
+    t.onData(data => trace.push(data));
+    t.write('\x1b[?40h\x1b[?3');
+    t.write('h', () => trace.push('parsed'));
+    await write(t, '\x1b[120G\x1b[6n');
+    expect(trace).toEqual(['parsed', '\x1b[1;80R']);
+    tick(0);
+    expect(t.wasmTerm!.renderState.cols).toBe(t.cols);
+    expect(t.buffer.active.getLine(0)?.length).toBe(t.cols);
+  }));
+
+test('a hold opened after a program changes the width protects the unfinished screen', () =>
+  scene(async (t, tick) => {
+    const drawn: string[] = [];
+    t.onRender(() => drawn.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    await write(t, '\x1b[?40h\x1b[?3h\x1b[?2026hpartial');
+    tick(0);
+    expect(drawn).toEqual([]);
+    await write(t, ' done\x1b[?2026l');
+    tick(10);
+    expect(drawn).toEqual(['partial done']);
+    expect(t.wasmTerm!.renderState.cols).toBe(t.cols);
+  }));
+
+test('a silent synchronized-output reset cannot present a stale or wrong-width hold', () =>
+  scene(async (t, tick) => {
+    const hold = '\x1b[?2026h', release = '\x1b[?2026l';
+    const enable = '\x1b[?40h', wide = '\x1b[?3h', normal = '\x1b[?3l';
+    for (const prefix of [enable, enable + wide]) {
+      // DECCOLM resets mode 2026 without a release callback, even at the current width.
+      await write(t, prefix + hold + 'stale' + release + hold + normal + 'fresh');
+      tick(10);
+      expect(t.wasmTerm!.renderState.cols).toBe(t.cols);
+      expect(t.buffer.active.getLine(0)?.translateToString(true)).toBe('fresh');
+    }
+    await write(t, hold + 'old' + release + hold + normal + 'done' + hold + 'partial');
+    tick(20);
+    expect(t.buffer.active.getLine(0)?.translateToString(true)).toBe('done');
+    await write(t, release);
+    tick(30);
+    expect(t.buffer.active.getLine(0)?.translateToString(true)).toBe('donepartial');
+  }));
+
 test('continuous synchronized redraws present each completed update and keep the next one hidden', () =>
   scene(async (t, tick) => {
     const hold = '\x1b[?2026h', release = '\x1b[?2026l';

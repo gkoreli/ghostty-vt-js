@@ -42,6 +42,48 @@ function continueStream(prefix: string, suffix: string, columns: number, rows: n
   } finally { t.dispose(); }
 }
 
+test("the host width is restored once per logical write, never at a staging or OSC boundary", () => {
+  for (const tracked of [false, true]) {
+    const t = engine.createTerminal({ columns: 80, rows: 3 });
+    const replies: string[] = [];
+    try {
+      if (tracked) t.trackCommands(options);
+      t.onReply(bytes => replies.push(decoder.decode(bytes)));
+      // Both native windows and optional observation boundaries are internal.
+      const chunk = "\x1b[?40h\x1b[?3h" + "\x00".repeat(65536) + C + "\x1b[120G" + query;
+      t.write(new TextEncoder().encode(chunk));
+      t.write("\x1b[1;120H" + query);
+      expect(replies).toEqual(["\x1b[1;120R", "\x1b[1;80R"]);
+    } finally { t.dispose(); }
+  }
+});
+
+test("DECCOLM leaves readers and restored sessions on the host grid at every byte split", () => {
+  const switchWidth = new TextEncoder().encode("\x1b[?40h\x1b[?3h\x1b[?40l");
+  for (let at = 0; at <= switchWidth.length; at++) {
+    const run = (observe: boolean) => {
+      const t = engine.createTerminal({ columns: 80, rows: 3 });
+      const replies: string[] = [];
+      try {
+        t.onReply(bytes => replies.push(decoder.decode(bytes)));
+        if (observe) t.trackCommands(options);
+        t.write(C + "previous");
+        if (observe) t.setSelection({ start: point(1, 0), end: point(3, 0), rectangle: false });
+        t.write(switchWidth.subarray(0, at));
+        if (observe) t.screen();
+        t.write(switchWidth.subarray(at));
+        t.write("\x1b[120G" + query);
+        expect(replies).toEqual(["\x1b[1;80R"]);
+        t.restore(t.snapshot());
+        t.resize(80, 4);
+        t.write("!" + D + query);
+        return [t.screen(), replies];
+      } finally { t.dispose(); }
+    };
+    expect(run(true)).toEqual(run(false));
+  }
+});
+
 for (const columns of [2, 3, 6, 9, 12, 16]) {
   test("observer parity across deletes, blank rows and reflow to " + columns + " columns", () => {
     const prefixes = ["", "a", "aaaa", "     ", "abcdefghi", "abcdefghi\x1b[2K",

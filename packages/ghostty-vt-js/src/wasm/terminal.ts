@@ -10,11 +10,12 @@ import {
   GHOSTTY_MODE_GRAPHEME_CLUSTER,
   GhosttyResult,
   GhosttyTerminalBoundary,
+  GhosttyTerminalData,
   GhosttyTerminalOption,
   type GhosttyExports,
 } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
-import { readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
+import { readU16, readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
 import { allocateBytes, withAllocation, STAGING_BYTES } from "./alloc.ts";
 import { check } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
@@ -36,7 +37,8 @@ export class TerminalInput {
     this.exports = exports;
   }
 
-  write(terminal: number, data: string | Uint8Array, afterOsc?: () => void): void {
+  /** Return the width Ghostty actually has after this entire logical write. */
+  write(terminal: number, data: string | Uint8Array, afterOsc?: () => void): number | undefined {
     if (!data.length) return;
     const ex = this.exports;
     const prefix = afterOsc ? STOP_BYTES : 0;
@@ -58,12 +60,12 @@ export class TerminalInput {
         target.set(data);
         this.feed(terminal, ptr, data.length, afterOsc);
       }
-      return;
+      return this.columns(terminal, this.pointer);
     }
 
     // The engine tracks unfinished VT sequences and UTF-8 between windows just as it does between PTY reads.
     const capacity = Math.min(size, STAGING_BYTES) - prefix;
-    withAllocation(ex, prefix + capacity, base => {
+    return withAllocation(ex, prefix + capacity, base => {
       const ptr = base + prefix;
       for (let at = 0; at < data.length;) {
         // Parsing and command capture can both grow memory. Rebind on each pass.
@@ -84,7 +86,16 @@ export class TerminalInput {
           at += length;
         }
       }
+      return this.columns(terminal, base);
     });
+  }
+
+  // DECCOLM changes only the column count and has no size callback. The parser
+  // has finished with these bytes. Reuse them even if its last call grew memory.
+  private columns(terminal: number, scratch: number): number {
+    const ex = this.exports;
+    check("ghostty_terminal_get(COLS)", ex.ghostty_terminal_get(terminal, GhosttyTerminalData.COLS, scratch));
+    return readU16(ex.memory, scratch);
   }
 
   private feed(terminal: number, ptr: number, length: number, afterOsc?: () => void): void {

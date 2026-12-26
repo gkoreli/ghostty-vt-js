@@ -1,4 +1,4 @@
-import { GhosttyTerminalWriteStopLayout } from "../src/wasm/abi.ts";
+import { GhosttyTerminalData, GhosttyTerminalWriteStopLayout } from "../src/wasm/abi.ts";
 import { expect, test } from "bun:test";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { HeadlessTerminal } from "../src/headless/terminal.ts";
@@ -33,8 +33,13 @@ test("one bounded borrow stages a long write, even across growth and transferred
         if (chunks.length === 1 && typeof data !== "string") structuredClone(data, { transfer: [data.buffer] });
         ex.memory.grow(1);
       },
+      ghostty_terminal_get(_, kind, ptr) {
+        expect(kind).toBe(GhosttyTerminalData.COLS);
+        new DataView(ex.memory.buffer).setUint16(ptr, 132, true);
+        return 0;
+      },
     });
-    input.write(1, data);
+    expect(input.write(1, data)).toBe(132);
     expect(sizes).toEqual([windowSize]);
     expect(released).toEqual(sizes);
     expect(chunks.length).toBeGreaterThan(1);

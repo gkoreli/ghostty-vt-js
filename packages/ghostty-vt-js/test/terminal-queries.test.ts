@@ -77,6 +77,22 @@ test("size queries answer with the grid and one cell in pixels, and mode 2048 he
   expect(after(() => term.resize(100, 30, { width: 18, height: 36 }))).toEqual([]);
 });
 
+test("DECCOLM cannot leave the native grid wider than its host or synthesize a resize report", () => {
+  const size = { rows: 24, columns: 80, cellWidth: 9, cellHeight: 18 };
+  const { term, ask, after } = terminal({ reportSize: () => size });
+  term.resize(80, 24, { width: 9, height: 18 });
+  expect(ask("\x1b[?2048h")).toEqual(["\x1b[48;24;80;432;720t"]);
+  // Both private modes can be off by the time the parser returns.
+  expect(ask("\x1b[?40h\x1b[?3h\x1b[?40l\x1b[?3l")).toEqual([]);
+  term.beginFrame();
+  expect(term.renderState.cols).toBe(80);
+  term.endFrame();
+  expect(ask("\x1b[120G\x1b[6n\x1b[18t")).toEqual(["\x1b[1;80R", "\x1b[8;24;80t"]);
+  expect(after(() => term.resize(100, 24, { width: 9, height: 18 }))).toEqual(["\x1b[48;24;100;432;900t"]);
+  expect(ask("\x1b[?40h\x1b[?3l")).toEqual([]);
+  expect(ask("\x1b[120G\x1b[6n")).toEqual(["\x1b[1;100R"]);
+});
+
 test("without a size, size queries get no answer", () => {
   const { ask } = terminal({ reportSize: () => null });
   expect(ask("\x1b[18t")).toEqual([]);

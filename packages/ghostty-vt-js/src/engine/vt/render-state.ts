@@ -68,7 +68,7 @@ export interface RenderFrameWriter {
  */
 export class RenderState extends ScreenState {
   /** A release since the last frame, followed by a new hold if the completed screen is captured. */
-  private pending?: "released" | "captured";
+  private pending?: "holding" | "released" | "captured";
 
   /** Object rows requested during this frame. Never mutate a row a reader might still hold. */
   private readonly rowCache: RenderCell[][] = [];
@@ -264,15 +264,19 @@ export class RenderState extends ScreenState {
     if (!held) {
       // A live frame can still take the latest state. Dirty rows accumulate until clearDirty().
       this.pending = "released";
-    } else if (this.pending === "released") {
+    } else if (this.pending) {
+      // Ghostty reports transitions only. Two starts without a release mean
+      // an intervening DECCOLM silently ended the previous hold.
       // The next byte can erase the completed screen. Keep just the latest one.
       super.capture(terminalHandle);
       this.pending = "captured";
+    } else {
+      this.pending = "holding";
     }
   }
 
   /** @internal A completed frame is ready even though the next update is still open. */
-  get hasHeldFrame(): boolean { return this.pending === "captured"; }
+  override get hasHeldFrame(): boolean { return this.pending === "captured"; }
 
   protected override capture(terminalHandle: number): void {
     if (this.hasHeldFrame) {
