@@ -54,8 +54,8 @@ test("a bundle of the headless terminal has nothing of the browser's and builds 
   expect(code).not.toContain('GhosttyColorRgb:{kind:"struct"');
 });
 
-test("a program that takes one value from it does not carry the terminal", async () => {
-  const { inputs } = await bundle(`import { cellsOf } from "./headless/index.ts"; console.log(cellsOf);`);
+test.each(["cellsOf", "textOf", "text"])("a program that takes %s does not carry the terminal", async (name) => {
+  const { inputs } = await bundle(`import { ${name} } from "./headless/index.ts"; console.log(${name});`);
   expect(inputs.filter((path) => /^(?:wasm|engine|headless)\b/.test(path))).toEqual([]);
 });
 

@@ -457,7 +457,8 @@ complete result describes the rendered cells. Record PTY bytes separately if you
 
 `screen()` returns plain, JSON-safe data. Each line has its `text`, whether it `wraps` into the next, and its `spans`: runs of text in one style, with the columns they cover. A color is a palette index or `#rrggbb`. For a grid, `cellsOf(line)` gives the cells.
 
-- **Read `screen()` as often as you like.** It reads the rows that changed since the last call. A line that says the same is the same object, so `line === before.lines[y]` finds what is new without comparing text.
+- **Read `screen()` as often as you like.** Consecutive reads of the live view share one native frame. Each caller gets its own array, cursor and modes. After a write it reads the rows that changed. A line that says the same is the same object, so `line === before.lines[y]` finds what is new without comparing text.
+- `textOf(screen)` joins rows where the terminal wrapped the text and keeps real line breaks, including blank rows. Import it from `/headless` to read a saved screen without starting another engine. It includes any visible prompt and input. For program output alone, use [command tracking](#wait-for-a-program).
 - `screen({ scrollback: 200 })` puts up to 200 rows of history before the view. `top` says where the first line is among all the rows.
 - `cursor` has the position, `shape`, `blinking`, `visible` and `atPrompt`. It is `null` when the view is scrolled away from it.
 - `modes` says whether the program wants the mouse, focus changes and bracketed pastes.

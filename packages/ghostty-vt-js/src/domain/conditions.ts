@@ -1,6 +1,6 @@
 import type { TerminalEvent } from "./events.ts";
 import type { ProgramStatus } from "./program.ts";
-import type { Screen } from "./screen.ts";
+import { textOf, type Screen } from "./screen.ts";
 import type { Command } from "./shell.ts";
 import type { IndexedCommand } from "./command-index.ts";
 
@@ -59,17 +59,15 @@ export function matchView(test: Extract<Single, { type: "prompt" | "text" }>, sc
 
 /** Search logical lines. A prompt or input span is a separator, never a bridge between two matches. */
 function matchesText(screen: Screen, condition: ReturnType<typeof text>): boolean {
+  if (condition.in === "screen") return textOf(screen).includes(condition.needle);
   let part = "";
   const { needle } = condition;
   for (const line of screen.lines) {
-    if (condition.in === "screen") part += line.text;
-    else {
-      for (const span of line.spans) {
-        if (span.semantic) {
-          if (part.includes(needle)) return true;
-          part = "";
-        } else part += span.text;
-      }
+    for (const span of line.spans) {
+      if (span.semantic) {
+        if (part.includes(needle)) return true;
+        part = "";
+      } else part += span.text;
     }
     if (!line.wraps) part += "\n";
   }

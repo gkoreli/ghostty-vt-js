@@ -1,7 +1,10 @@
 // `HeadlessTerminal.screen()` reads again only the rows that changed (src/headless/terminal.ts, engine/vt/screen-lines.ts).
 // What it says must not depend on whether, or when, somebody asked before.
 import { beforeAll, expect, test } from "bun:test";
-import { loadEngine, type Engine, type HeadlessTerminal } from "../src/headless/index.ts";
+import { loadEngine, type Engine, textOf, text, until } from "../src/headless/index.ts";
+import { HeadlessTerminal } from "../src/headless/terminal.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
+import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 
 let engine: Engine;
 beforeAll(async () => {
@@ -104,4 +107,54 @@ test("reading with history between two readings hides no change", () => {
   terminal.write("\x1b[1;1Hdrei ");
   expect(terminal.screen({ scrollback: 1 }).lines.map((line) => line.text)).toEqual(["two", "drei", "four"]);
   expect(terminal.screen().lines.map((line) => line.text)).toEqual(["drei", "four"]);
+});
+
+test("concurrent text waits and readers of a single write use one native frame and independent containers", async () => {
+  const { exports: ex } = await instantiateEmulator();
+  let frames = 0;
+  const t = new HeadlessTerminal(Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_render_state_update(...args) { frames++; return ex.ghostty_render_state_update(...args); },
+  } }), { columns: 5, rows: 3 });
+  try {
+    const waits = [until(t, text("abc  d")), until(t, text("d\n終", { in: "screen" }))];
+    expect(frames).toBe(1);
+    t.write("abc  d\r\n終");
+    const [first, second] = await Promise.all(waits);
+    const screen = first.screen;
+    expect(textOf(screen)).toBe("abc  d\n終");
+    expect(screen.lines[0]).toBe(second.screen.lines[0]);
+    expect(screen.lines).not.toBe(second.screen.lines);
+    Object.assign(screen.cursor!, { x: 99 });
+    Object.assign(screen.modes, { focusEvents: true });
+    (screen.lines as unknown[]).length = 0;
+    expect(t.screen()).toEqual(second.screen);
+    expect(frames).toBe(2);
+    t.write("\x1b[?1004h\x1b]2;updated\x07");
+    expect(t.screen().modes.focusEvents).toBe(true);
+    expect(t.screen().title).toBe("updated");
+    expect(frames).toBe(3);
+    t.resize(5, 2);
+    expect(t.screen().rows).toBe(2);
+    expect(textOf(t.screen({ scrollback: 2 }))).toBe("abc  d\n終");
+    t.reset();
+    expect(textOf(t.screen())).toBe("\n");
+  } finally { t.dispose(); }
+  expect(() => t.screen()).toThrow(/disposed/);
+});
+
+test("a borrowed engine can write and consume damage between two screen reads", () => {
+  const t = engine.createTerminal({ columns: 10, rows: 1 });
+  try {
+    t.write("first");
+    expect(textOf(t.screen())).toBe("first");
+    const borrowed = t.vt;
+    expect(textOf(t.screen())).toBe("first");
+    borrowed.write("\rsecond");
+    borrowed.beginFrame();
+    borrowed.endFrame();
+    expect(textOf(t.screen())).toBe("second");
+    borrowed.write("!");
+    expect(textOf(t.screen())).toBe("second!");
+  } finally { t.dispose(); }
 });

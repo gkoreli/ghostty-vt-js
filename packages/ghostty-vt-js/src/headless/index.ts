@@ -18,7 +18,7 @@ export type { ReplayOptions } from "../engine/vt/replay.ts";
 export type { GraphemeWidthMethod } from "../wasm/terminal.ts";
 
 // ─── What a terminal shows ───────────────────────────────────────────────────
-export { cellsOf } from "../domain/screen.ts";
+export { cellsOf, textOf } from "../domain/screen.ts";
 export type {
   CellAttributes,
   CursorShape,

@@ -212,8 +212,42 @@ export class LineBuilder {
   }
 }
 
+/** Rows and their spans are immutable. The surrounding containers belong to each observer. */
+export function copyScreen(screen: Screen): Screen {
+  return {
+    ...screen,
+    lines: screen.lines.slice(),
+    cursor: screen.cursor && { ...screen.cursor },
+    modes: { ...screen.modes },
+  };
+}
+
+/** Logical text of this snapshot. Join soft wraps and preserve hard breaks, including blank rows. */
+export function textOf(screen: Screen): string {
+  let result = "";
+  for (let i = 0; i < screen.lines.length; i++) {
+    if (i && !screen.lines[i - 1].wraps) result += "\n";
+    result += screen.lines[i].text;
+  }
+  return result;
+}
+
 /** A line's cells, left to right, for a reader that draws a grid. The plain blanks a line leaves out are not there. */
 export function cellsOf(line: ScreenLine): TextCell[] {
-  return line.spans.flatMap(({ x, width, cellWidth, text, ...attributes }) =>
-    (width === cellWidth ? [text] : [...text]).map((character, i) => ({ x: x + i * cellWidth, width: cellWidth, text: character, ...attributes })));
+  const cells: TextCell[] = [];
+  for (const span of line.spans) {
+    const { cellWidth: width, style, link, semantic } = span;
+    let x = span.x;
+    const append = (text: string) => {
+      const cell: { -readonly [K in keyof TextCell]: TextCell[K] } = { x, width, text, style };
+      if (link !== undefined) cell.link = link;
+      if (semantic !== undefined) cell.semantic = semantic;
+      cells.push(cell);
+      x += width;
+    };
+    // A cluster occupies one cell. A longer run contains one Unicode scalar per cell.
+    if (span.width === width) append(span.text);
+    else for (const character of span.text) append(character);
+  }
+  return cells;
 }

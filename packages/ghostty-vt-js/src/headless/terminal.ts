@@ -10,7 +10,7 @@ import { EventEmitter, type IEvent } from "../domain/event-emitter.ts";
 import type { TerminalEvent } from "../domain/events.ts";
 import type { MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
 import { alternateScrollKeys, checkWheelTravel } from "../domain/wheel.ts";
-import { sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
+import { copyScreen, sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
 import { readTerminalMemory } from "../wasm/terminal-memory.ts";
 import { TerminalSearch } from "../wasm/search.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
@@ -157,7 +157,7 @@ export class HeadlessTerminal {
 
   // The active terminal is the sole owner. A retained, disposed wrapper must not
   // keep a private WebAssembly instance and its entire high-water allocation alive.
-  private get ghostty(): Ghostty { return this.vt._ghostty; }
+  private get ghostty(): Ghostty { return this.current._ghostty; }
   // Read again whenever an engine terminal starts, so an owner whose options change can give getters.
   private readonly options: HeadlessTerminalOptions;
   private readonly hooks: HeadlessTerminalHooks;
@@ -171,6 +171,9 @@ export class HeadlessTerminal {
   private linesReader?: ScreenLinesReader;
   /** The lines of the last {@link screen} without history. */
   private lastLines?: readonly ScreenLine[];
+  /** A second observer of one write needs no second native frame. Only keep the live view. */
+  private lastView?: Screen;
+  private exposed = false;
 
   private theme: ITheme | undefined;
   private cell: CellPixels;
@@ -222,11 +225,11 @@ export class HeadlessTerminal {
   // ─── What it is ────────────────────────────────────────────────────────
 
   get columns(): number {
-    return this.vt.cols;
+    return this.current.cols;
   }
 
   get rows(): number {
-    return this.vt.rows;
+    return this.current.rows;
   }
 
   /** One cell in device pixels, 0 by 0 while it is not known. */
@@ -261,6 +264,7 @@ export class HeadlessTerminal {
 
   /** What the terminal shows now. While its text stays in place, this reads only the rows that changed since the last call. */
   screen({ scrollback = 0 }: ScreenOptions = {}): Screen {
+    if (scrollback === 0 && this.lastView) return copyScreen(this.lastView);
     return this.call((vt) => {
       const { exports } = this.ghostty;
       const view = viewportTop(exports, vt.handle);
@@ -285,17 +289,24 @@ export class HeadlessTerminal {
       } else {
         const changed = vt.updateRenderState();
         const last = this.lastLines;
-        lines = last && changed !== RenderStateDirty.FULL
-          ? reader.readChanged(state.handle, last, linkAt)
-          : reader.read(state.handle, linkAt);
+        if (last && !this.exposed && changed === RenderStateDirty.NONE) {
+          lines = last.slice();
+        } else {
+          lines = last && !this.exposed && changed === RenderStateDirty.PARTIAL
+            ? reader.readChanged(state.handle, last, linkAt)
+            : reader.read(state.handle, linkAt);
+          // Damage includes rows the cursor left or the application wrote identically.
+          if (last) {
+            for (let y = 0; y < lines.length; y++) {
+              if (last[y] && sameLine(lines[y], last[y])) lines[y] = last[y];
+            }
+          }
+        }
         state.clearDirty();
-        // The engine calls a row changed when the cursor left it, or when it was written anew as it was.
-        if (last) lines = lines.map((line, y) => (last[y] && sameLine(line, last[y]) ? last[y] : line));
-        // A copy: the array returned is the caller's.
-        this.lastLines = [...lines];
+        this.lastLines = lines;
       }
       const { cursor } = state;
-      return {
+      const screen: Screen = {
         columns: vt.cols,
         rows: vt.rows,
         buffer: vt.isAlternateScreen() ? "alternate" : "primary",
@@ -314,6 +325,9 @@ export class HeadlessTerminal {
         workingDirectory: vt.getPwd(),
         modes: { mouseTracking: vt.hasMouseTracking(), focusEvents: vt.hasFocusEvents(), bracketedPaste: vt.hasBracketedPaste() },
       };
+      if (above > 0) return screen;
+      if (!this.exposed) this.lastView = screen;
+      return copyScreen(screen);
     });
   }
 
@@ -447,7 +461,7 @@ export class HeadlessTerminal {
     if (this.programEnded) throw new Error("Terminal observation ended");
     if (this.commands) throw new Error("Command tracking is already active");
     this.assertIdle();
-    return (this.commandIndex = new CommandTracker(options, this.vt));
+    return (this.commandIndex = new CommandTracker(options, this.current));
   }
 
   /** The history {@link trackCommands} keeps, while it does. */
@@ -473,7 +487,7 @@ export class HeadlessTerminal {
    * @throws {Error} When the bytes are not a snapshot of this engine version. The terminal is then as it was.
    */
   restore(snapshot: Uint8Array): void {
-    const { cols, rows } = this.vt;
+    const { cols, rows } = this.current;
     // Decode first: a snapshot that does not decode changes nothing.
     const restored = this.call(() => this.ghostty.restoreTerminal(snapshot).terminal);
     this.release();
@@ -542,7 +556,7 @@ export class HeadlessTerminal {
 
   /** Start over for another stream: nothing of the last one stays, not even a sequence it left unfinished. */
   reset(): void {
-    const { cols, rows, _ghostty: ghostty } = this.vt;
+    const { cols, rows, _ghostty: ghostty } = this.current;
     this.assertIdle();
     this.release();
     this.start(ghostty, cols, rows);
@@ -562,6 +576,15 @@ export class HeadlessTerminal {
 
   /** @internal The engine terminal, which `reset` and `restore` replace. */
   get vt(): EngineTerminal {
+    // The browser and advanced integrations can also mutate through the raw terminal.
+    // Once lent out, its state is no longer exclusively controlled by call().
+    const current = this.current;
+    this.exposed = true;
+    this.lastView = undefined;
+    return current;
+  }
+
+  private get current(): EngineTerminal {
     if (!this.engine) throw new Error("This terminal has been disposed.");
     return this.engine;
   }
@@ -569,13 +592,13 @@ export class HeadlessTerminal {
   /** @internal Follow a reader through a mutation without lending it ownership of a pin. */
   followRow(row: number, mutate: () => void): number | null {
     this.assertIdle();
-    return this.anchors.followRow(this.vt, row, mutate);
+    return this.anchors.followRow(this.current, row, mutate);
   }
 
   /** @internal Keep selection references owned by the same terminal as the write and resize path. */
   setSelection(range: ScreenRange | null): void {
     this.assertIdle();
-    (this.selection ??= new SelectionOwner()).set(this.vt, range);
+    (this.selection ??= new SelectionOwner()).set(this.current, range);
   }
 
   /** @internal Convert line feeds, or stop, from now on and after every reset. */
@@ -626,6 +649,7 @@ export class HeadlessTerminal {
   /** Make `vt` this terminal: give it the options, and listen to it. */
   private adopt(vt: EngineTerminal, restored: boolean): void {
     this.engine = vt;
+    this.exposed = false;
     const { exports } = this.ghostty;
     const { theme } = this;
     const { titleReport = false } = this.options;
@@ -648,7 +672,7 @@ export class HeadlessTerminal {
 
   /** Let go of the engine terminal and of everything that points into it. */
   private release(): void {
-    const vt = this.vt;
+    const vt = this.current;
     this.hooks.release?.();
     this.endCommands();
     // Callbacks are unregistered while the handle is alive (`fn-table.ts`).
@@ -656,7 +680,7 @@ export class HeadlessTerminal {
     this.keyEncoder?.dispose();
     this.mouseEncoder?.dispose();
     this.linesReader?.dispose();
-    this.effects = this.keyEncoder = this.mouseEncoder = this.linesReader = this.lastLines = undefined;
+    this.effects = this.keyEncoder = this.mouseEncoder = this.linesReader = this.lastLines = this.lastView = undefined;
     this.engine = undefined;
     vt.dispose();
   }
@@ -759,8 +783,10 @@ export class HeadlessTerminal {
 
   /** Every use of the engine: one at a time, and then its listeners hear what it caused. */
   private call<T>(operation: (vt: EngineTerminal) => T): T {
-    const vt = this.vt;
+    const vt = this.current;
     this.assertIdle();
+    // Invalidate before entering the engine, including on failed or reentrant operations.
+    this.lastView = undefined;
     this.busy = true;
     try {
       return operation(vt);
