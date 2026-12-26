@@ -3,6 +3,8 @@
 // Build a checkout package first with bun --filter './packages/ghostty-vt-js' build.
 // CADENCE_ROUNDS defaults to 6. CADENCE_TRACE=1 runs an instrumented diagnostic.
 // CADENCE_NEXT=1 swaps the published stable peer for its same-WASM prerelease.
+// CADENCE_BASE=1.17.0 compares a checkout to the latest recorded release.
+// CADENCE_PROBE_FIRST=1 registers the first in-frame poll before either writer.
 // The retained and paced workloads differ only by between-batch scrollback readback.
 // The phase workload schedules writes in timer tasks and reports their actual arrival offsets.
 import assert from "node:assert/strict";
@@ -16,11 +18,12 @@ import { chromium } from "playwright";
 const scratch = mkdtempSync(join(tmpdir(), "vt-cadence-"));
 const rounds = Number(process.env.CADENCE_ROUNDS ?? 6);
 const trace = process.env.CADENCE_TRACE === "1";
+const probeFirst = process.env.CADENCE_PROBE_FIRST === "1";
 const print = (data) => console.log(JSON.stringify(data));
 
 // Canvas backing-store reads can see a draw before the compositor presents it.
 // Keep the polling order visible by comparing a read in rAF to a task posted from it.
-async function measure({ id, coder, workload, trace }) {
+async function measure({ id, coder, workload, trace, probeFirst }) {
   const { openCanvas, logBatch, burstCases, burstTail, visibleCells } = await import("./fixtures.js");
   const { term, seen } = await openCanvas({ id, coder });
   const requestFrame = window.requestAnimationFrame.bind(window);
@@ -87,13 +90,16 @@ async function measure({ id, coder, workload, trace }) {
         record("reply");
       }
     });
+    // Moving this observer changes neither terminal. With the original order a
+    // synchronous write can register its own animation frame ahead of the poll.
+    const pending = probeFirst ? raf() : undefined;
     const start = performance.now();
     record("enqueue");
     for (const chunk of chunks) term.write(chunk);
     record("returned");
     let rafPixel, afterRafPixel, rafFrame, afterRafFrame;
     for (let frame = 1; rafPixel === undefined || afterRafPixel === undefined; frame++) {
-      const timestamp = await raf();
+      const timestamp = await (frame === 1 && pending ? pending : raf());
       record("poll", timestamp);
       if (rafPixel === undefined && seen(red)) {
         rafPixel = performance.now();
@@ -183,11 +189,13 @@ async function measure({ id, coder, workload, trace }) {
 async function main() {
   assert(Number.isSafeInteger(rounds) && rounds > 0);
   const next = process.env.CADENCE_NEXT === "1";
+  const base = process.env.CADENCE_BASE ?? "1.16.0";
+  assert(["1.16.0", "1.17.0"].includes(base));
   const coder = await published(scratch, next ? "next" : "coder");
-  const vt = await published(scratch, "vt");
+  const vt = await published(scratch, base === "1.17.0" ? "vt117" : "vt");
   const sets = [
     await artifact("coder", coder, "ghostty-web", next ? "0.4.0-next.66.gf027daf" : "0.4.0"),
-    await artifact("vt", vt, "@gkoreli/ghostty-vt-js", "1.16.0"),
+    await artifact("vt", vt, "@gkoreli/ghostty-vt-js", base),
   ];
   for (const [i, dir] of process.argv.slice(2).entries())
     sets.push(await artifact("local" + (i + 1), resolve(dir), "@gkoreli/ghostty-vt-js"));
@@ -211,6 +219,7 @@ async function main() {
     gpu,
     bun: Bun.version,
     trace,
+    probeFirst,
     cols: 80,
     rows: 20,
     scrollback: 100,
@@ -223,7 +232,7 @@ async function main() {
         for (const set of order) {
           const { page, errors } = await canvasPage(browser, [set]);
           try {
-            const result = await page.evaluate(measure, { id: set.id, coder: set.coder, workload, trace });
+            const result = await page.evaluate(measure, { id: set.id, coder: set.coder, workload, trace, probeFirst });
             assert.deepEqual(errors, []);
             for (const [name, burst] of Object.entries(result.bursts)) {
               assert(burst.screen.every((line) => line.length === 80 && line.join("").trim().length));
