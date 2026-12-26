@@ -1,7 +1,7 @@
 // bun scripts/check-canvas-paired.mjs [measurements directory] [unpacked candidate] [--json]
 // Rebuild the corpus and check invariants. Timings and winner counts are observations.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { artifact, hash } from "./benchmark-canvas.mjs";
 import { orders } from "./benchmark-packages.mjs";
@@ -63,13 +63,31 @@ function summarize(groups) {
   return rows;
 }
 
+function verifyImages(pixels, artifacts, keys) {
+  assert.deepEqual(pixels.artifacts, artifacts.slice(1));
+  const scales = new Set();
+  let total = 0;
+  for (const { width, height, dpr, background, hashes } of pixels.comparisons) {
+    assert([1, 1.25, 1.5, 2].includes(dpr) && ["#102030", "rgba(16,32,48,0.35)"].includes(background));
+    scales.add(dpr + background);
+    assert.deepEqual([width, height], [800 * dpr, 320 * dpr]);
+    assert.deepEqual(Object.keys(hashes), [...keys, "mixed", "partial"]);
+    for (const value of Object.values(hashes)) digest(value);
+    assert.equal(new Set(Object.values(hashes)).size, 6);
+    total += 6 * width * height;
+  }
+  assert.equal(scales.size, 8);
+  assert.equal(pixels.comparisons.length, 8);
+  return total;
+}
+
 export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
   const workloads = burstCases(Array.from({ length: 32 }, (_, i) => logBatch(i + 1).chunk));
   const keys = Object.keys(workloads);
   const read = (name) => jsonl(join(dir, name + ".jsonl"));
   const reference = jsonl(new URL("../docs/benchmarks/1.17.0/same-engine.jsonl", import.meta.url));
   const baseline = reference.find((r) => r.workload === "paced").bursts;
-  const { artifacts, chromium } = read("draw")[0];
+  const { artifacts, chromium, bun } = read("draw")[0];
   const signed = reference[0].wasm;
   assert.deepEqual(
     artifacts.map((a) => a.id),
@@ -91,6 +109,7 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
       assert.deepEqual(item, { ...records[i], id: item.id });
     }
     assert.equal(records[3].chromium, chromium);
+    assert.equal(records[3].bun, bun);
     assert.equal(records[3].trace, false);
     assert.equal(records[3].probeFirst, name === "probe-first");
     assert.deepEqual([records[3].cols, records[3].rows, records[3].scrollback, records[3].dpr], [80, 20, 100, 1]);
@@ -131,6 +150,7 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
     assert.equal(header.matched, mode === "match");
     assert.deepEqual(header.artifacts, artifacts);
     assert.equal(header.chromium, chromium);
+    assert.equal(header.bun, bun);
     assert.deepEqual(
       [header.cols, header.rows, header.dpr, header.font, header.warmups],
       [80, 20, 1, "14px monospace", 4],
@@ -171,7 +191,8 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
         if (header.matched) assert.equal(pair.coder.history, pair.release.history);
         for (const s of triplet) {
           assert(Number.isInteger(s.history) && s.history >= (s.id === "coder" ? 0 : 100));
-          assert(s.frames >= 1 && s.draws >= 1 && s.submit >= s.reply && s.draw >= 0);
+          assert(Number.isSafeInteger(s.frames) && s.frames >= 1 && Number.isSafeInteger(s.draws) && s.draws >= 1);
+          assert(s.returned >= 0 && s.reply >= 0 && s.submit >= s.reply && s.draw >= 0);
           assert(s.id === "coder" && !callback ? s.reply <= s.returned : s.reply >= s.returned);
           assert.equal(s.pixel !== undefined, mode === "pixel");
           if (mode === "pixel") assert(s.pixel >= s.submit);
@@ -181,11 +202,28 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
           assert.equal(t.writes, 33);
           assert.equal(t.input, header.inputs[workload].bytes + burstTail(0).tail.length);
           assert(t.first >= 0 && t.native >= 0 && t.capacity > 0);
-          for (const n of [t.bytes, t.allocations, t.queries, t.captures, ...Object.values(t.paint)])
+          for (const n of [
+            t.bytes,
+            t.allocations,
+            t.queries,
+            t.captures,
+            t.cellReads ?? 0,
+            t.selections ?? 0,
+            ...Object.values(t.paint),
+          ])
             assert(Number.isSafeInteger(n) && n >= 0);
         }
         if (diagnostic) {
           const { release, candidate } = pair;
+          if (workload === "redraw") {
+            // Never win by missing the first synchronized prefix. A display
+            // tick during a queued burst can add its own native update.
+            assert(candidate.trace.captures >= 512 && pair.coder.trace.captures >= 512);
+            if (candidate.draws === 1) {
+              assert.equal(candidate.trace.selections ?? 0, 0);
+              assert.equal(candidate.trace.cellReads ?? 0, 0);
+            }
+          }
           assert.equal(candidate.trace.paint.fillText, release.trace.paint.fillText);
           if (candidate.draws === 1 && release.draws === 1) {
             // The scheduler may yield and resume before a single display
@@ -204,22 +242,17 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
     }
     report[mode] = summarize(groups);
   }
-  const pixels = JSON.parse(readFileSync(join(dir, "bitmaps.json"), "utf8"));
-  assert.deepEqual(pixels.artifacts, artifacts.slice(1));
-  assert.equal(pixels.chromium, chromium);
   let total = 0;
-  const scales = new Set();
-  for (const { width, height, dpr, background, hashes } of pixels.comparisons) {
-    assert([1, 1.25, 1.5, 2].includes(dpr) && ["#102030", "rgba(16,32,48,0.35)"].includes(background));
-    scales.add(dpr + background);
-    assert.deepEqual([width, height], [800 * dpr, 320 * dpr]);
-    assert.deepEqual(Object.keys(hashes), [...keys, "mixed", "partial"]);
-    for (const value of Object.values(hashes)) digest(value);
-    assert.equal(new Set(Object.values(hashes)).size, 6);
-    total += 6 * width * height;
+  const browsers = {};
+  for (const engine of ["chromium", "firefox", "webkit"]) {
+    const path = join(dir, engine === "chromium" ? "bitmaps.json" : "bitmaps-" + engine + ".json");
+    if (engine !== "chromium" && !existsSync(path)) continue;
+    const pixels = JSON.parse(readFileSync(path, "utf8"));
+    assert.match(pixels[engine], /^\d+(?:\.\d+)+$/);
+    if (engine === "chromium") assert.equal(pixels[engine], chromium);
+    browsers[engine] = pixels[engine];
+    total += verifyImages(pixels, artifacts, keys);
   }
-  assert.equal(scales.size, 8);
-  assert.equal(pixels.comparisons.length, 8);
   const paired = {};
   for (const metric of ["returned", "reply", "draw", "submit", "pixel"]) {
     const candidates = report[metric === "pixel" ? "pixel" : "draw"].filter((row) => row.id === "candidate");
@@ -230,7 +263,7 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
       fasterThanRelease: wins("release"),
     };
   }
-  return { artifacts, chromium, pixels: total, paired, ...report };
+  return { artifacts, chromium, browsers, pixels: total, paired, ...report };
 }
 
 if (import.meta.main) {

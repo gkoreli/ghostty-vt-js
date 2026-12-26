@@ -1,11 +1,11 @@
-// bun scripts/check-canvas-pixels.mjs <unpacked candidate>
+// bun scripts/check-canvas-pixels.mjs <unpacked candidate> [chromium|firefox|webkit]
 // Compare unchanged rendering against the released Canvas byte for byte.
 // Deliberate fixes have independent expected pixels in check-appearance.mjs.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import { artifact, canvasPage } from "./benchmark-canvas.mjs";
 import { published } from "./benchmark-packages.mjs";
 
@@ -71,7 +71,10 @@ async function compare({ dpr, background }) {
     for (const { term } of canvases) term.dispose();
   }
 }
-assert(process.argv.length === 3, "Provide the unpacked candidate");
+assert(process.argv.length === 3 || process.argv.length === 4, "Provide the unpacked candidate and optional browser");
+const engine = process.argv[3] ?? "chromium";
+const browsers = { chromium, firefox, webkit };
+assert(Object.hasOwn(browsers, engine), "Use chromium, firefox or webkit");
 const root = mkdtempSync(join(tmpdir(), "vt-pixels-"));
 try {
   const name = "@gkoreli/ghostty-vt-js";
@@ -80,7 +83,9 @@ try {
     await artifact("candidate", resolve(process.argv[2]), name),
   ];
   assert.equal(sets[0].metadata.wasm, sets[1].metadata.wasm);
-  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+  const browser = await browsers[engine].launch({
+    executablePath: process.env["PLAYWRIGHT_" + engine.toUpperCase() + "_EXECUTABLE"],
+  });
   try {
     const comparisons = [];
     for (const dpr of [1, 1.25, 1.5, 2]) {
@@ -96,7 +101,7 @@ try {
       }
     }
     console.log(
-      JSON.stringify({ chromium: browser.version(), artifacts: sets.map((s) => s.metadata), comparisons }, null, 2),
+      JSON.stringify({ [engine]: browser.version(), artifacts: sets.map((s) => s.metadata), comparisons }, null, 2),
     );
   } finally {
     await browser.close();

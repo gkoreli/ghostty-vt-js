@@ -1,0 +1,133 @@
+{
+  "chromium": "159.0.8154.113",
+  "artifacts": [
+    {
+      "id": "release",
+      "package": "@gkoreli/ghostty-vt-js",
+      "version": "1.17.0",
+      "js": "c80261f19f8b352e50f8c1ac4d45ed74282a1035eae908ea46ae56fc0531919c",
+      "wasm": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    {
+      "id": "candidate",
+      "package": "@gkoreli/ghostty-vt-js",
+      "version": "1.17.0",
+      "js": "481fa85a20bc4780f439b33d46ee5527747adcf19d72f2dce44c9af45f98fd06",
+      "wasm": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    }
+  ],
+  "comparisons": [
+    {
+      "dpr": 1,
+      "background": "#102030",
+      "width": 800,
+      "height": 320,
+      "hashes": {
+        "plain": "b30681979e6d936d841e5c2d236aa6cc5956a9b08c35fd65a88ec9af4b67cb4b",
+        "styled": "05a5930411b4df1554fff8520de496cb60da9c74c64d18a3a32dd59d7f1bbbbe",
+        "unicode": "147e3f54453221d01ac18c3d69ff8424d5721e3d5bbb7b6620332b23ccde6a89",
+        "redraw": "f6caea9300bbe63f6b8718d554d2f8e8a1673495d0091ddf64af530e0f2570c6",
+        "mixed": "9c76d45a234b46fc9e3343e28ec3e5aaf283184c607bc1022e52da1bde42ac86",
+        "partial": "da239872565c22f85897fdf2cc5846ef9d637f64e2c37023bbdc70c10073a923"
+      }
+    },
+    {
+      "dpr": 1,
+      "background": "rgba(16,32,48,0.35)",
+      "width": 800,
+      "height": 320,
+      "hashes": {
+        "plain": "c736e9a36a22864f02ea6373479ff414f00ffaa9a7eef4930d998927e8458ec3",
+        "styled": "fdda358769e9ccce25db9bc451ae8dbe4a19c7bcb460fb8971cd66117475f0a0",
+        "unicode": "a8aa5b2afdf02e2197e6d1b8acc951bc4e9d2a78a3fd27c8e9f0b5ace0e06bcb",
+        "redraw": "80ae30802ca9c6d3c50c356e9559116c064246fff06c3a65110c1ecebfe5778b",
+        "mixed": "425bb16baca4660f29b65d46ae3832609c7f12d5e08f7344f85de26fb2041e32",
+        "partial": "2b7a364dfda7011b7eba3f2c9f94975c3eb342e6998ca7e5e3fd5796f1003626"
+      }
+    },
+    {
+      "dpr": 1.25,
+      "background": "#102030",
+      "width": 1000,
+      "height": 400,
+      "hashes": {
+        "plain": "ac79ba3d90c9b680619a052e1dc71e07f337cbcbc14b8badaa63e947631c8f7a",
+        "styled": "80bccb8a44caed5a22b1155565d642dfbbbc22a678f6f2231aa13546a735eee4",
+        "unicode": "97f7c21fcf93a923310634ff7a7d58c3e1f110207895c43208074a4648bd82ed",
+        "redraw": "f77982b0411871c9d852a10c6f6f185ad9913e5e66fc8fa1283f3af5e67b336c",
+        "mixed": "f1ff65fe1da491fb423d8dc2a4da5d84920729755faa0fcfee77d425b2c35e88",
+        "partial": "5c07d12092dbc53652e7be1e69da16b26fa19700b8bcb1e72db53a02bb617be5"
+      }
+    },
+    {
+      "dpr": 1.25,
+      "background": "rgba(16,32,48,0.35)",
+      "width": 1000,
+      "height": 400,
+      "hashes": {
+        "plain": "4db6399150590f835212f983de2f0ccf222cc6df6ac381d33a70934f5543af0e",
+        "styled": "57fb848fc7ac38fa6c9dbe65d526b3ec30de2863a0019db8002901943ce19a89",
+        "unicode": "3b8760c28545ab2c8e902c8f542c07af377f52fdbf7cd2b954a553b9a30b1757",
+        "redraw": "8de813566fbdce0b6a4624e9a41cdf350fd2358925d55b0e594e99abe713f820",
+        "mixed": "819a1da7bec544674c930ece83f001797d4c03647492bb68e77138e9f62235ab",
+        "partial": "75a002772a840b3359b7dadb0588e0081b83592c17cc07aece3808ed94946270"
+      }
+    },
+    {
+      "dpr": 1.5,
+      "background": "#102030",
+      "width": 1200,
+      "height": 480,
+      "hashes": {
+        "plain": "64581140cb9c7933a1c1e36dc6b68d6a9a376a9f5185d739ab01bde071eecbfc",
+        "styled": "e0930d99a317817cb1b5d8c103a5d3799b73b68eb016a9f1a7a0938bf489880f",
+        "unicode": "84bc7e5a4925ade5cd5650cefc66d276cff631bea35232c9618e7cf97258bc43",
+        "redraw": "5c348dcf9c5452e10630602a1a1cc58fe9a133e493271949a2c9a4cae8eeb470",
+        "mixed": "bfaeb470612ef8ed740dd425cb500c01b735f22115b33abe061f0403a7649f01",
+        "partial": "ad95f34dde3e203f98be73f64708d8d891a3149655aa9d93a9990b21b1edd04d"
+      }
+    },
+    {
+      "dpr": 1.5,
+      "background": "rgba(16,32,48,0.35)",
+      "width": 1200,
+      "height": 480,
+      "hashes": {
+        "plain": "5b4b4859d8ee972d17e2d75061e7f2e6d58b7fe74b9a42c67d0f55573f54a822",
+        "styled": "ca67f8e606812ed1f69437819a509ec1b57c6e1a967d90def2844748becf3196",
+        "unicode": "4206e9ea437258684cdf4219e64ce99d65f1f18a82179616f1aab9e527790e11",
+        "redraw": "91a41ec722caf737268a509e82a63e431abe0edced8cef5a668a96cceda1dbea",
+        "mixed": "4b75c1f89d3fb91bb598767be5e0b513039000d5c8794733fc6c51c5fe3f2afa",
+        "partial": "952644bba7cae1c1020094a3b2740c06fbc251065b210b11da08bd6658f82d90"
+      }
+    },
+    {
+      "dpr": 2,
+      "background": "#102030",
+      "width": 1600,
+      "height": 640,
+      "hashes": {
+        "plain": "59fc66fcafaa5bf04c209c4294f5ed57bca6456b352ffd58e603eebb6501a4a0",
+        "styled": "ba508c3fe78095512070272fd49d3cfd628bdc6c4b24e7ce32e1d5cb5ece9aa9",
+        "unicode": "479aaddf07a30030c01738dfa34c5fcd6b88d4169a7989a388371f7d1dc3d314",
+        "redraw": "e7e840b6883778da522ded6de29917f008a622dac03d1cfb26851c34ec293d8d",
+        "mixed": "60b0cf7751bdd1ed0e4197269c76e933349e09cd378fca41aae00db7aa888df1",
+        "partial": "697f29b52c8b194179406a00a84caf8faad74d85d7b355e1cba2b20d282f0f3f"
+      }
+    },
+    {
+      "dpr": 2,
+      "background": "rgba(16,32,48,0.35)",
+      "width": 1600,
+      "height": 640,
+      "hashes": {
+        "plain": "7511115762941cc7bdd351c2bb7e7fc3c8dff57f535fe61bc0cf57f5cf1092f9",
+        "styled": "5d7edceab336510a03a83ff0393ef444d9b0eab7e590409bee934a3e65c97dd3",
+        "unicode": "3a7a44280df2829fa9a3c2d15ddbd76a2c8917e63d18a595b746c7c1cebbdbea",
+        "redraw": "0d875e7eb7e085103b50ed36143e3eadf8025fc9a8ca54f6faf337848d7c91ac",
+        "mixed": "d83763040f0b539519be8ba09beda620a155e5ac71d2a2191bc1519fb04bf724",
+        "partial": "d4a79aa2763475665cd289eb579fd153016c2af492699ddd5de1f9d8000b178f"
+      }
+    }
+  ]
+}

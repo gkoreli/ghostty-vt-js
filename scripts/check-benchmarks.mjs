@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { identity } from "./benchmark-packages.mjs";
 import { summarizeCadence } from "./summarize-cadence.mjs";
+import { verifyCanvas } from "./check-canvas-paired.mjs";
 
 const dir = process.argv[2] ?? "docs/benchmarks/1.17.0";
 const read = (name) => readFileSync(join(dir, name), "utf8").trim();
@@ -256,3 +257,23 @@ for (const renderer of ["gpu", "canvas"]) {
   }
 }
 console.log("Verified release measurements for", artifact.name, current);
+if (!process.argv[2]) {
+  const report = await verifyCanvas();
+  assert.deepEqual(Object.keys(report.browsers), ["chromium", "firefox", "webkit"]);
+  const imports = JSON.parse(readFileSync("docs/benchmarks/canvas/bundles.json", "utf8"));
+  assert.equal(imports.bun, bun);
+  assert.equal(imports.gzipLevel, bundles.gzipLevel);
+  assert.equal(imports.brotliQuality, bundles.brotliQuality);
+  assert.deepEqual(imports.results.slice(0, -1), bundles.results.slice(0, -1), "Changed bundle controls");
+  const main = imports.results.at(-1);
+  assert.equal(main.name, report.artifacts[2].package);
+  assert.equal(main.version, report.artifacts[2].version);
+  for (const key of ["client", "setGhosttyWasmUrl", "cellsOf", "textOf", "wasm"])
+    assert.deepEqual(main[key], pkg(current)[key], key);
+  for (const key of ["canvas", "terminal", "headless", "adapter"]) {
+    digest(main[key].sha256);
+    for (const field of ["raw", "gzip", "brotli"])
+      assert(Number.isSafeInteger(main[key][field]) && main[key][field] > 0);
+  }
+  console.log("Verified the paired Canvas measurements and", report.pixels, "compared pixels");
+}
