@@ -72,7 +72,7 @@ import {
   historyRowWrap,
   type HistoryColors,
 } from "./vt/history-row.ts";
-import { cellFields, type CellFields } from "./vt/row-cells.ts";
+import { cellFields, type CellFields } from "../wasm/manifest.ts";
 import { readStyle } from "./vt/style.ts";
 
 /** The engine takes both counts as `uint16_t`, and a call from JavaScript would wrap around a larger one. */

@@ -23,13 +23,13 @@ import {
 } from "../../wasm/abi.ts";
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import { createHandle, withMemory } from "../../wasm/conventions.ts";
-import { readBits, type BitField } from "../../wasm/manifest.ts";
+import { cellFields, readBits, type BitField } from "../../wasm/manifest.ts";
 import { offsetOf, readU16, readU32, readU64, readU8, sizeOf, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { hexColor } from "../../domain/color.ts";
 import { LineBuilder, PLAIN, type CellAttributes, type ScreenLine, type TextColor, type TextStyle, type Underline } from "../../domain/screen.ts";
 import { StyleColorTag, type Style, type StyleColor } from "../types.ts";
-import { cellFields, cellWidth } from "./row-cells.ts";
+import { cellWidth } from "./row-cells.ts";
 import { readStyle } from "./style.ts";
 
 const SPACE = 0x20;

@@ -12,6 +12,7 @@
  */
 
 import { FUNCTION_ARITY, LIBRARY_VERSION, type GhosttyExports } from "./abi.ts";
+import { recordModule } from "./manifest.ts";
 import { readCString } from "./memory.ts";
 
 /** An instantiated module: its exports, checked against the generated ABI. */
@@ -90,6 +91,9 @@ export function instantiatePackaged(load: () => Promise<WebAssembly.Module>): Pr
   return packaged.instantiate("package", load);
 }
 
+// Validate every instance, without enumerating the same 200+ signatures into fresh arrays each time.
+let signatures: [string, number][] | undefined;
+
 /**
  * Check a module's exports against the generated ABI, and return them typed. The release module imports nothing.
  *
@@ -99,7 +103,7 @@ export function instantiatePackaged(load: () => Promise<WebAssembly.Module>): Pr
 export function checkedExports(instance: WebAssembly.Instance): WasmEmulatorInstance {
   const raw = instance.exports as Record<string, unknown>;
   const problems: string[] = [];
-  for (const [name, arity] of Object.entries(FUNCTION_ARITY)) {
+  for (const [name, arity] of signatures ??= Object.entries(FUNCTION_ARITY)) {
     const fn = raw[name];
     if (typeof fn !== "function") problems.push(`${name} is missing`);
     else if (fn.length !== arity) problems.push(`${name} takes ${fn.length} parameters, not ${arity}`);
@@ -121,12 +125,18 @@ export function checkedExports(instance: WebAssembly.Instance): WasmEmulatorInst
  * Instantiate a compiled module into an independent instance with its own linear memory, checked against the ABI.
  */
 export async function instantiateModule(module: WebAssembly.Module): Promise<WasmEmulatorInstance> {
-  return checkedExports(await WebAssembly.instantiate(module, {}));
+  return fromModule(module, await WebAssembly.instantiate(module, {}));
 }
 
 /** {@link instantiateModule} without waiting. */
 export function instantiateModuleSync(module: WebAssembly.Module): WasmEmulatorInstance {
-  return checkedExports(new WebAssembly.Instance(module, {}));
+  return fromModule(module, new WebAssembly.Instance(module, {}));
+}
+
+function fromModule(module: WebAssembly.Module, instance: WebAssembly.Instance): WasmEmulatorInstance {
+  const result = checkedExports(instance);
+  recordModule(result.exports.memory, module);
+  return result;
 }
 
 /** Forget the compiled module, so the next use compiles again (tests that swap the file use it). */

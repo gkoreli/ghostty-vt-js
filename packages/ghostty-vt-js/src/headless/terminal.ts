@@ -155,7 +155,9 @@ export class HeadlessTerminal {
    */
   readonly onReply: IEvent<Uint8Array>;
 
-  private readonly ghostty: Ghostty;
+  // The active terminal is the sole owner. A retained, disposed wrapper must not
+  // keep a private WebAssembly instance and its entire high-water allocation alive.
+  private get ghostty(): Ghostty { return this.vt._ghostty; }
   // Read again whenever an engine terminal starts, so an owner whose options change can give getters.
   private readonly options: HeadlessTerminalOptions;
   private readonly hooks: HeadlessTerminalHooks;
@@ -208,14 +210,13 @@ export class HeadlessTerminal {
     this.onEvent = this.events.event;
     // A mutable byte array can be overwritten or transferred by its recipient.
     this.onReply = listener => this.replies.event(bytes => listener(bytes.slice()));
-    this.ghostty = ghostty;
     this.options = options;
     this.scrollbackBytes = options.scrollbackBytes ?? Infinity;
     this.hooks = hooks;
     this.theme = options.theme;
     this.cell = Object.freeze({ ...(options.cellPixels ?? { width: 0, height: 0 }) });
     this.convertsEol = options.convertEol ?? false;
-    this.start(options.columns ?? 80, options.rows ?? 24);
+    this.start(ghostty, options.columns ?? 80, options.rows ?? 24);
   }
 
   // ─── What it is ────────────────────────────────────────────────────────
@@ -541,10 +542,10 @@ export class HeadlessTerminal {
 
   /** Start over for another stream: nothing of the last one stays, not even a sequence it left unfinished. */
   reset(): void {
-    const { cols, rows } = this.vt;
+    const { cols, rows, _ghostty: ghostty } = this.vt;
     this.assertIdle();
     this.release();
-    this.start(cols, rows);
+    this.start(ghostty, cols, rows);
   }
 
   /** Free the terminal. Nothing can be called afterwards but this. */
@@ -613,9 +614,9 @@ export class HeadlessTerminal {
     return { maxScrollback: this.options.scrollback ?? 10_000, maxScrollbackBytes: this.scrollbackBytes };
   }
 
-  private start(columns: number, rows: number): void {
+  private start(ghostty: Ghostty, columns: number, rows: number): void {
     this.title = this.workingDirectory = "";
-    this.adopt(this.ghostty.createTerminal({
+    this.adopt(ghostty.createTerminal({
       cols: columns, rows, ...this.scrollbackConfig(), graphemeWidthMethod: this.options.graphemeWidthMethod,
     }), false);
     // The size in pixels is not part of making a terminal.

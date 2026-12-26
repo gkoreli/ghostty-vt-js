@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { loadEngine } from "../src/headless/index.ts";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
@@ -87,4 +88,30 @@ test("the history cache keeps neighboring rows warm within its cell budget after
   } finally {
     vt.dispose();
   }
+});
+
+test("keeping a disposed headless wrapper drops its engine without invalidating sibling terminals", async () => {
+  const engine = await loadEngine();
+  const t = engine.createTerminal();
+  const other = engine.createTerminal();
+  const before = t.vt._ghostty;
+  try {
+    t.write("a");
+    t.screen();
+    t.encode({ type: "key", code: "KeyA" });
+    t.trackCommands({ sessionId: "test", epoch: "1", capacity: 4, maxOutputLength: 8 });
+    t.reset();
+    expect(t.vt._ghostty).toBe(before);
+    t.restore(t.snapshot());
+    expect(t.vt._ghostty).toBe(before);
+    t.dispose();
+    expect(Object.values(t)).not.toContain(before);
+    expect(() => t.vt).toThrow(/disposed/);
+    expect(() => t.reset()).toThrow(/disposed/);
+    const replies: string[] = [];
+    other.onReply(bytes => replies.push(new TextDecoder().decode(bytes)));
+    other.write("still here\x1b[6n");
+    expect(replies).toEqual(["\x1b[1;11R"]);
+    expect(other.screen().lines[0].text).toBe("still here");
+  } finally { t.dispose(); other.dispose(); }
 });

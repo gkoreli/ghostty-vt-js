@@ -23,7 +23,7 @@ import {
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { createHandle } from "../../wasm/conventions.ts";
-import { packedField, readBits } from "../../wasm/manifest.ts";
+import { cellFields, readBits, type CellFields } from "../../wasm/manifest.ts";
 import { offsetOf, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { readStyleFlagsFromView } from "./style.ts";
@@ -90,23 +90,6 @@ export class RowCells {
     this.graphemeCount += length;
   }
 }
-
-/** The same packed cell layout describes both render snapshots and individual grid references. */
-export function cellFields(exports: GhosttyExports) {
-  return {
-    contentTag: packedField(exports, "GhosttyCell", "content_tag"),
-    codepoint: packedField(exports, "GhosttyCell", "content", "CODEPOINT", "codepoint"),
-    styleId: packedField(exports, "GhosttyCell", "style_id"),
-    wide: packedField(exports, "GhosttyCell", "wide"),
-    hyperlink: packedField(exports, "GhosttyCell", "hyperlink"),
-    semantic: packedField(exports, "GhosttyCell", "semantic_content"),
-    palette: packedField(exports, "GhosttyCell", "content", "BG_COLOR_PALETTE", "index"),
-    red: packedField(exports, "GhosttyCell", "content", "BG_COLOR_RGB", "r"),
-    green: packedField(exports, "GhosttyCell", "content", "BG_COLOR_RGB", "g"),
-    blue: packedField(exports, "GhosttyCell", "content", "BG_COLOR_RGB", "b"),
-  };
-}
-export type CellFields = ReturnType<typeof cellFields>;
 
 export function cellWidth(wide: number): 0 | 1 | 2 {
   return wide === CellWide.WIDE ? 2 : wide === CellWide.SPACER_TAIL || wide === CellWide.SPACER_HEAD ? 0 : 1;

@@ -1,10 +1,9 @@
 import { GhosttyCellContentTag, GhosttyRowData, type GhosttyExports } from "../../wasm/abi.ts";
 import { withMemory } from "../../wasm/conventions.ts";
-import { readBits } from "../../wasm/manifest.ts";
+import { cellFields, readBits } from "../../wasm/manifest.ts";
 import { offsetOf, readU32, readU64, readU8, sizeOf, writeU16, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { PointTag } from "../types.ts";
-import { cellFields } from "./row-cells.ts";
 
 /** Read facts in screen coordinates without moving the viewport or consuming render damage.
  * The scratch slot is valid only during the callback. Only copied values may escape. */

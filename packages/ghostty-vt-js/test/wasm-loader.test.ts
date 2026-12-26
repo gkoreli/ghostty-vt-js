@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { loadGhosttyWasm, setGhosttyWasmUrl } from "../src/browser-terminal/wasm-loader.ts";
 import { instantiateEmulator, preloadEmulatorWasm } from "../src/terminal-screen-emulator/wasm-loader.ts";
-import { ModuleCache, instantiatePackaged, resetWasmCache } from "../src/wasm/compile.ts";
+import { cellFields } from "../src/wasm/manifest.ts";
+import { instantiateModule, instantiateModuleSync, ModuleCache, instantiatePackaged, resetWasmCache } from "../src/wasm/compile.ts";
 
 const wasm = await Bun.file(new URL("../wasm/ghostty-vt.wasm", import.meta.url)).bytes();
 const wrongABI = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
@@ -85,4 +86,24 @@ test("URL changes, bad responses and bad ABI retry without duplicate reads or sh
     WebAssembly.compileStreaming = originalStreaming;
     setGhosttyWasmUrl(null);
   }
+});
+
+test("only immutable cell layouts cross instances of the same compiled module", async () => {
+  const module = await WebAssembly.compile(wasm);
+  const a = instantiateModuleSync(module).exports;
+  const b = (await instantiateModule(module)).exports;
+  const c = instantiateModuleSync(await WebAssembly.compile(wasm)).exports;
+  let reads = 0;
+  const inspect = (ex: typeof a) => cellFields({
+    ...ex, ghostty_type_json() { reads++; return ex.ghostty_type_json(); },
+  });
+  const fields = inspect(a);
+  expect(Object.isFrozen(fields)).toBe(true);
+  expect(Object.isFrozen(fields.codepoint)).toBe(true);
+  expect(inspect(b)).toBe(fields);
+  expect(reads).toBe(1);
+  expect(inspect(c)).toEqual(fields);
+  expect(reads).toBe(2);
+  expect(a.memory).not.toBe(b.memory);
+  expect(a.__indirect_function_table).not.toBe(b.__indirect_function_table);
 });

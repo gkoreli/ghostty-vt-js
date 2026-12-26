@@ -6,12 +6,12 @@ import {
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import type { ScratchBuffer } from "../../wasm/conventions.ts";
-import { readBits } from "../../wasm/manifest.ts";
+import { type CellFields, readBits } from "../../wasm/manifest.ts";
 import { offsetOf, readU32, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
 import { rowWrap, WRAP_BYTES, type RowWrap } from "./row-wrap.ts";
-import { type CellFields, cellWidth } from "./row-cells.ts";
+import { cellWidth } from "./row-cells.ts";
 import { readStyle, resolveStyleColor } from "./style.ts";
 
 const REF = sizeOf("GhosttyPoint");

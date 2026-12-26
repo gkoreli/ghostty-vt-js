@@ -181,7 +181,10 @@ export class FnTable {
     params: readonly WasmValTypeCode[],
     results: readonly WasmValTypeCode[] = [],
   ): InstalledFn {
-    const wrapped = wrapAsWasmFunction(jsFn, params, results);
+    return this.store(wrapAsWasmFunction(jsFn, params, results));
+  }
+
+  private store(wrapped: WebAssembly.ExportValue): InstalledFn {
     const index = this.freeSlots.pop() ?? this.table.grow(1);
     this.table.set(index, wrapped);
 
@@ -203,14 +206,22 @@ export class FnTable {
    * C side.
    */
   installCallback(typedef: keyof typeof CALLBACKS, jsFn: (...args: number[]) => number | void): InstalledFn {
-    const { params, results } = CALLBACKS[typedef] as { params: readonly string[]; results: readonly string[] };
-    const code = (type: string): WasmValTypeCode => VALUE_TYPE_CODES[type as keyof typeof VALUE_TYPE_CODES];
-    return this.install(jsFn, params.map(code), results.map(code));
+    // Cache code only. Every installation still binds its own closure in a
+    // fresh instance and gets a distinct slot in this terminal's table.
+    let module = wrappers.get(typedef);
+    if (!module) {
+      const { params, results } = CALLBACKS[typedef];
+      const code = (type: string) => VALUE_TYPE_CODES[type as keyof typeof VALUE_TYPE_CODES];
+      module = new WebAssembly.Module(buildReExportModule(params.map(code), results.map(code)) as BufferSource);
+      wrappers.set(typedef, module);
+    }
+    return this.store(new WebAssembly.Instance(module, { e: { f: jsFn } }).exports.f);
   }
 }
 
 const VALUE_TYPE_CODES = { i32: WasmValType.I32, i64: WasmValType.I64, f32: WasmValType.F32, f64: WasmValType.F64 } as const;
 
+const wrappers = new Map<keyof typeof CALLBACKS, WebAssembly.Module>();
 const tables = new WeakMap<WebAssembly.Table, FnTable>();
 
 /** The one `FnTable` of the instance `exports` belong to (rule 2), made on first use and shared by every caller. */
