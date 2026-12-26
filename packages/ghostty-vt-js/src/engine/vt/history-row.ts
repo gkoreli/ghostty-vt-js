@@ -2,17 +2,16 @@
 import {
   GhosttyCellContentTag as Tag,
   GhosttyResult,
-  GhosttyRowData as RowData,
   GhosttyTerminalData as TerminalData,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import type { ScratchBuffer } from "../../wasm/conventions.ts";
-import { packedField, readBits } from "../../wasm/manifest.ts";
+import { readBits } from "../../wasm/manifest.ts";
 import { offsetOf, readU32, sizeOf } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
-import type { RowWrap } from "./render-state.ts";
-import { cellFields, cellWidth } from "./row-cells.ts";
+import { rowWrap, WRAP_BYTES, type RowWrap } from "./row-wrap.ts";
+import { type CellFields, cellWidth } from "./row-cells.ts";
 import { readStyle, resolveStyleColor } from "./style.ts";
 
 const REF = sizeOf("GhosttyPoint");
@@ -55,43 +54,22 @@ export function historyColors(ex: GhosttyExports, terminal: number, reverse: boo
 
 /** Fetch wrap flags only for buffer inspection, as opaque row metadata from screen.h. */
 export function historyRowWrap(ex: GhosttyExports, terminal: number, offset: number, scratch: ScratchBuffer): RowWrap {
-  const keys = CELL + sizeOf("GhosttyRow");
-  const values = keys + 8;
-  const out = values + 8;
-  return scratch.with(out + 2, point => {
+  const work = CELL + sizeOf("GhosttyRow");
+  return scratch.with(work + WRAP_BYTES, point => {
     const memory = ex.memory;
     historyPoint(new DataView(memory.buffer), point, offset);
     const ref = point + REF, row = point + CELL;
     check("ghostty_terminal_grid_ref", ex.ghostty_terminal_grid_ref(terminal, point, ref));
     check("ghostty_grid_ref_row", ex.ghostty_grid_ref_row(ref, row));
-    const view = new DataView(memory.buffer);
-    view.setUint32(point + keys, RowData.WRAP, true);
-    view.setUint32(point + keys + 4, RowData.WRAP_CONTINUATION, true);
-    view.setUint32(point + values, point + out, true);
-    view.setUint32(point + values + 4, point + out + 1, true);
-    check("ghostty_row_get_multi", ex.ghostty_row_get_multi(view.getBigUint64(row, true), 2, point + keys, point + values, 0));
-    const result = new Uint8Array(memory.buffer);
-    return { wrapsToNext: result[point + out] !== 0, continuesPrevious: result[point + out + 1] !== 0 };
+    return rowWrap(ex, new DataView(memory.buffer).getBigUint64(row, true), point + work);
   });
 }
-
-/** The color-only cell arms, like the codepoint arm, come from the loaded module's manifest. */
-export function historyCellFields(ex: GhosttyExports) {
-  return {
-    ...cellFields(ex),
-    paletteIndex: packedField(ex, "GhosttyCell", "content", "BG_COLOR_PALETTE", "index"),
-    red: packedField(ex, "GhosttyCell", "content", "BG_COLOR_RGB", "r"),
-    green: packedField(ex, "GhosttyCell", "content", "BG_COLOR_RGB", "g"),
-    blue: packedField(ex, "GhosttyCell", "content", "BG_COLOR_RGB", "b"),
-  };
-}
-export type HistoryCellFields = ReturnType<typeof historyCellFields>;
 
 interface Paint { fg: RGB; bg: RGB; flags: number }
 
 export function historyRow(
   ex: GhosttyExports, terminal: number, offset: number, columns: number,
-  colors: HistoryColors, fields: HistoryCellFields, scratch: ScratchBuffer,
+  colors: HistoryColors, fields: CellFields, scratch: ScratchBuffer,
 ): GhosttyCell[] | null {
   const { memory, ghostty_terminal_grid_ref: resolve, ghostty_grid_ref_cell: readCell } = ex;
   return scratch.with(EXTRA + 4, (point) => {
@@ -160,7 +138,7 @@ export function historyRow(
       } else if (tag === Tag.BG_COLOR_RGB) {
         bg = { r: readBits(low, high, fields.red), g: readBits(low, high, fields.green), b: readBits(low, high, fields.blue) };
       } else if (tag === Tag.BG_COLOR_PALETTE) {
-        bg = colors.palette[readBits(low, high, fields.paletteIndex)];
+        bg = colors.palette[readBits(low, high, fields.palette)];
       }
       cells.push({
         codepoint,

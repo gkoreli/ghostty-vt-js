@@ -23,7 +23,7 @@ import {
 } from "../../wasm/abi.ts";
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
 import { createHandle, withMemory } from "../../wasm/conventions.ts";
-import { packedField, readBits, type BitField } from "../../wasm/manifest.ts";
+import { readBits, type BitField } from "../../wasm/manifest.ts";
 import { offsetOf, readU16, readU32, readU64, readU8, sizeOf, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
 import { hexColor } from "../../domain/color.ts";
@@ -110,19 +110,21 @@ export class ScreenLinesReader {
 
   constructor(exports: GhosttyExports) {
     this.exports = exports;
-    const content = (arm: string, field: string) => packedField(exports, "GhosttyCell", "content", arm, field);
-    this.fields = {
-      ...cellFields(exports),
-      semantic: packedField(exports, "GhosttyCell", "semantic_content"),
-      palette: content("BG_COLOR_PALETTE", "index"),
-      red: content("BG_COLOR_RGB", "r"),
-      green: content("BG_COLOR_RGB", "g"),
-      blue: content("BG_COLOR_RGB", "b"),
-    };
+    this.fields = cellFields(exports);
     this.rest = otherBits(this.fields.codepoint);
     this.rows = createHandle(exports, "ghostty_render_state_row_iterator_new", (slot) => exports.ghostty_render_state_row_iterator_new(0, slot));
-    this.cells = createHandle(exports, "ghostty_render_state_row_cells_new", (slot) => exports.ghostty_render_state_row_cells_new(0, slot));
-    this.scratch = allocZeroedBytes(exports, SCRATCH_SIZE);
+    try {
+      this.cells = createHandle(exports, "ghostty_render_state_row_cells_new", slot => exports.ghostty_render_state_row_cells_new(0, slot));
+      try {
+        this.scratch = allocZeroedBytes(exports, SCRATCH_SIZE);
+      } catch (error) {
+        exports.ghostty_render_state_row_cells_free(this.cells);
+        throw error;
+      }
+    } catch (error) {
+      exports.ghostty_render_state_row_iterator_free(this.rows);
+      throw error;
+    }
     ROW_KEYS.forEach(([key, at], i) => {
       writeU32(exports.memory, this.scratch + BATCH + i * 4, key);
       writeU32(exports.memory, this.scratch + BATCH_VALUES + i * 4, this.scratch + at);

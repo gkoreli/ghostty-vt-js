@@ -99,6 +99,11 @@ export function cellFields(exports: GhosttyExports) {
     styleId: packedField(exports, "GhosttyCell", "style_id"),
     wide: packedField(exports, "GhosttyCell", "wide"),
     hyperlink: packedField(exports, "GhosttyCell", "hyperlink"),
+    semantic: packedField(exports, "GhosttyCell", "semantic_content"),
+    palette: packedField(exports, "GhosttyCell", "content", "BG_COLOR_PALETTE", "index"),
+    red: packedField(exports, "GhosttyCell", "content", "BG_COLOR_RGB", "r"),
+    green: packedField(exports, "GhosttyCell", "content", "BG_COLOR_RGB", "g"),
+    blue: packedField(exports, "GhosttyCell", "content", "BG_COLOR_RGB", "b"),
   };
 }
 export type CellFields = ReturnType<typeof cellFields>;
@@ -113,6 +118,8 @@ const CELLS_SLOT = 8;
 const FOREGROUND = 12;
 const BACKGROUND = 16;
 const STYLE = 20;
+const INLINE_CAPACITY = 16;
+const INLINE = STYLE + sizeOf("GhosttyStyle") + sizeOf("GhosttyCodepointBuffer");
 
 /** Reads the row a render-state row iterator is on into a {@link RowCells}. */
 export class RowCellsReader {
@@ -142,11 +149,16 @@ export class RowCellsReader {
     this.exports = exports;
     this.fields = cellFields(exports);
 
-    this.scratchSize = STYLE + sizeOf("GhosttyStyle") + sizeOf("GhosttyCodepointBuffer");
+    this.scratchSize = INLINE + INLINE_CAPACITY * 4;
     this.scratch = allocZeroedBytes(exports, this.scratchSize);
     this.codepointBuffer = this.scratch + STYLE + sizeOf("GhosttyStyle");
-    this.graphemes = { pointer: allocZeroedBytes(exports, 16 * 4), capacity: 16 };
-    this.rowCells = createHandle(exports, "ghostty_render_state_row_cells_new", (slot) => exports.ghostty_render_state_row_cells_new(0, slot));
+    this.graphemes = { pointer: this.scratch + INLINE, capacity: INLINE_CAPACITY };
+    try {
+      this.rowCells = createHandle(exports, "ghostty_render_state_row_cells_new", slot => exports.ghostty_render_state_row_cells_new(0, slot));
+    } catch (error) {
+      freeBytes(exports, this.scratch, this.scratchSize);
+      throw error;
+    }
   }
 
   /**
@@ -220,7 +232,7 @@ export class RowCellsReader {
     this.disposed = true;
     this.exports.ghostty_render_state_row_cells_free(this.rowCells);
     freeBytes(this.exports, this.scratch, this.scratchSize);
-    freeBytes(this.exports, this.graphemes.pointer, this.graphemes.capacity * 4);
+    if (this.graphemes.capacity > INLINE_CAPACITY) freeBytes(this.exports, this.graphemes.pointer, this.graphemes.capacity * 4);
   }
 
   /** A styled text cell: its style's colors and flags, read for the first cell of that style in the row. */
@@ -277,9 +289,10 @@ export class RowCellsReader {
       this.refreshViews();
       const length = this.data.getUint32(buffer + offsetOf("GhosttyCodepointBuffer", "len"), true);
       if (result === GhosttyResult.OUT_OF_SPACE && attempt === 0) {
-        freeBytes(ex, this.graphemes.pointer, this.graphemes.capacity * 4);
         const capacity = Math.max(length, this.graphemes.capacity * 2);
-        this.graphemes = { pointer: allocZeroedBytes(ex, capacity * 4), capacity };
+        const pointer = allocZeroedBytes(ex, capacity * 4);
+        if (this.graphemes.capacity > INLINE_CAPACITY) freeBytes(ex, this.graphemes.pointer, this.graphemes.capacity * 4);
+        this.graphemes = { pointer, capacity };
         continue;
       }
       check("ghostty_render_state_row_cells_get(GRAPHEMES_BUF)", result);

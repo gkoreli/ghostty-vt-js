@@ -366,3 +366,55 @@ test('native dirty iteration keeps sparse row indices and fills a fresh frame on
     terminal.dispose();
   }
 });
+
+test("each frame reads one structured cursor, including growth, offscreen rows and optional colors", async () => {
+  const { exports: ex } = await makeGhostty();
+  const reads: number[][] = [];
+  let incomplete = false;
+  const module = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_render_state_get_multi(handle, count, keys, values, written) {
+      reads.push(Array.from(new Uint32Array(ex.memory.buffer, keys, count)));
+      const result = ex.ghostty_render_state_get_multi(handle, count, keys, values, written);
+      ex.memory.grow(1);
+      if (incomplete) new DataView(ex.memory.buffer).setUint32(written, 1, true);
+      return result;
+    },
+    ghostty_render_state_get(handle, key, ptr) {
+      assert.equal(key, Data.ROW_ITERATOR, "no per-scalar getter for a frame");
+      return ex.ghostty_render_state_get(handle, key, ptr);
+    },
+  } });
+  const t = module.createTerminal({ cols: 12, rows: 2, maxScrollback: 30 });
+  const state = t.renderState;
+  const frame = new GpuFrame();
+  try {
+    t.write("first\r\nsecond\r\nlast\x1b[6 q");
+    state.update(t.handle);
+    const base = [Data.COLS, Data.ROWS, Data.DIRTY, Data.CURSOR];
+    assert.deepEqual(reads, [base]);
+    const live = state.cursor;
+    assert.equal(live.x, 4);
+    assert.equal(live.y, 1);
+    state.updateInto(t.handle, frame);
+    assert.deepEqual(reads[1], [...base, Data.COLOR_FOREGROUND, Data.COLOR_BACKGROUND, Data.COLOR_CURSOR]);
+    assert.equal(frame.cursorColor, frame.defaultForeground);
+    assert.deepEqual(state.cursor, live);
+    t.write("\x1b]12;#123456\x07");
+    state.updateInto(t.handle, frame);
+    assert.equal(frame.cursorColor, 0xff563412);
+    t.scrollViewportRow(0);
+    state.updateInto(t.handle, frame);
+    assert.equal(state.cursor.hasValue, false);
+    assert.deepEqual(frame.cursor, { x: 0, y: 0, visible: false });
+    assert.equal(reads.length, 4);
+
+    // A truncated mandatory batch must not be mistaken for an absent cursor color.
+    t.scrollViewportBottom();
+    incomplete = true;
+    assert.throws(() => state.update(t.handle), /Incomplete render state/);
+    incomplete = false;
+    state.update(t.handle);
+    assert.deepEqual(state.cursor, live);
+  } finally { t.dispose(); }
+});

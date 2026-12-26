@@ -31,7 +31,7 @@
 import type { ColorScheme } from "../domain/color.ts";
 import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
-import { ScratchPool, allocZeroedBytes } from "../wasm/alloc.ts";
+import { allocZeroedBytes } from "../wasm/alloc.ts";
 import {
   GHOSTTY_MODE_REVERSE_COLORS,
   GhosttyColorScheme,
@@ -42,7 +42,7 @@ import {
   GhosttyTerminalScrollViewportTag as ScrollViewportTag,
   type GhosttyExports,
 } from "../wasm/abi.ts";
-import { createHandle, getScalar, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
+import { createHandle, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
 import { offsetOf, readString, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
 import { keepScrollback, newTerminal, setHistoryLimit, setScrollbackBytes, TerminalInput, type ScrollbackConfig, type TerminalConfig } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
@@ -67,22 +67,13 @@ import { MouseEncoder } from "./vt/mouse.ts";
 import { RenderState, type RowWrap } from "./vt/render-state.ts";
 import {
   HISTORY_SCRATCH_SIZE,
-  historyCellFields,
   historyColors,
   historyRow,
   historyRowWrap,
-  type HistoryCellFields,
   type HistoryColors,
 } from "./vt/history-row.ts";
+import { cellFields, type CellFields } from "./vt/row-cells.ts";
 import { readStyle } from "./vt/style.ts";
-
-/**
- * Convenience: alloc a zero-filled byte block in WASM memory.
- *
- * Re-exported from `wasm/alloc.ts` so existing call sites stay terse.
- * For per-frame churn use the `FrameArena` from `wasm/alloc.ts` instead.
- */
-const allocZeroed = allocZeroedBytes;
 
 /** The engine takes both counts as `uint16_t`, and a call from JavaScript would wrap around a larger one. */
 function assertGrid(cols: number, rows: number): void {
@@ -219,20 +210,15 @@ export class Terminal {
   /** Lazily created — see {@link renderState}. */
   private _renderState?: RenderState;
 
-  /**
-   * Pool of reusable scratch slots for keyed `terminal_get`/`mode_get` reads.
-   * Owns u8/u16/u32 slots backed by the C ABI allocators.
-   */
-  private readonly scratch: ScratchPool;
+  /** One synchronous borrow for mode, scalar, viewport and history reads. */
   private readonly work: ScratchBuffer;
-  private historyFields?: HistoryCellFields;
+  private historyFields?: CellFields;
   private readonly input: TerminalInput;
 
   constructor(ghostty: Ghostty, opts: TerminalConfig, adoptHandle?: number) {
     this.ghostty = ghostty;
     this._cols = opts.cols;
     this._rows = opts.rows;
-    this.scratch = new ScratchPool(ghostty.exports);
     this.work = new ScratchBuffer(ghostty.exports, HISTORY_SCRATCH_SIZE);
     this.input = new TerminalInput(ghostty.exports);
     if (adoptHandle !== undefined) {
@@ -343,7 +329,6 @@ export class Terminal {
       this._renderState = undefined;
     }
     this.input.dispose();
-    this.scratch.dispose();
     this.work.dispose();
     this.ghostty.exports.ghostty_terminal_free(this.handle);
   }
@@ -453,17 +438,21 @@ export class Terminal {
    */
   private getU16(kind: number): number {
     this.assertAlive();
-    const outPtr = this.scratchU16Ptr();
-    checkResult("ghostty_terminal_get", this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr));
-    return readU16(this.ghostty.exports.memory, outPtr);
+    const ex = this.ghostty.exports;
+    return this.work.with(2, ptr => {
+      checkResult("ghostty_terminal_get", ex.ghostty_terminal_get(this.handle, kind, ptr));
+      return readU16(ex.memory, ptr);
+    });
   }
 
   /** Read a single u32 data kind. */
   private getU32(kind: number): number {
     this.assertAlive();
-    const outPtr = this.scratchU32Ptr();
-    checkResult("ghostty_terminal_get", this.ghostty.exports.ghostty_terminal_get(this.handle, kind, outPtr));
-    return readU32(this.ghostty.exports.memory, outPtr);
+    const ex = this.ghostty.exports;
+    return this.work.with(4, ptr => {
+      checkResult("ghostty_terminal_get", ex.ghostty_terminal_get(this.handle, kind, ptr));
+      return readU32(ex.memory, ptr);
+    });
   }
 
   /** Only MOUSE_SHIFT_CAPTURE can be unset (terminal.h). */
@@ -471,12 +460,13 @@ export class Terminal {
   private getBool(kind: typeof TerminalData.MOUSE_TRACKING | typeof TerminalData.MODIFY_OTHER_KEYS_STATE_2 | typeof TerminalData.CURSOR_PENDING_WRAP): boolean;
   private getBool(kind: TerminalData): boolean | null {
     this.assertAlive();
-    const outPtr = this.scratchU8Ptr();
     const ex = this.ghostty.exports;
-    const result = ex.ghostty_terminal_get(this.handle, kind, outPtr);
-    if (kind === TerminalData.MOUSE_SHIFT_CAPTURE && result === GhosttyResult.NO_VALUE) return null;
-    checkResult("ghostty_terminal_get", result);
-    return readU8(ex.memory, outPtr) !== 0;
+    return this.work.with(1, ptr => {
+      const result = ex.ghostty_terminal_get(this.handle, kind, ptr);
+      if (kind === TerminalData.MOUSE_SHIFT_CAPTURE && result === GhosttyResult.NO_VALUE) return null;
+      checkResult("ghostty_terminal_get", result);
+      return readU8(ex.memory, ptr) !== 0;
+    });
   }
 
   /**
@@ -999,7 +989,7 @@ export class Terminal {
     }
     if (!Number.isInteger(offset) || offset < 0 || offset > 0xffffffff) return null;
     const ex = this.ghostty.exports;
-    this.historyFields ??= historyCellFields(ex);
+    this.historyFields ??= cellFields(ex);
     const colors = this.cachedHistoryColors ??=
       historyColors(ex, this.handle, this.getMode(GHOSTTY_MODE_REVERSE_COLORS), this.work);
     const row = historyRow(ex, this.handle, offset, this._cols, colors, this.historyFields, this.work);
@@ -1030,17 +1020,6 @@ export class Terminal {
     if (this._disposed) throw new Error("Terminal has been disposed");
   }
 
-  private scratchU8Ptr(): number {
-    return this.scratch.u8();
-  }
-
-  private scratchU16Ptr(): number {
-    return this.scratch.u16();
-  }
-
-  private scratchU32Ptr(): number {
-    return this.scratch.u32();
-  }
 }
 
 
@@ -1083,7 +1062,7 @@ export class GridRef {
 
     // GhosttyGridRef has no size field since 1.0 ("drop the size field from GridRef and Selection").
     const refSize = sizeOf("GhosttyGridRef");
-    const refPtr = allocZeroed(exports, refSize);
+    const refPtr = allocZeroedBytes(exports, refSize);
     const result = withMemory(exports, sizeOf("GhosttyPoint"), (pointPtr) => {
       const view = new DataView(exports.memory.buffer);
       view.setUint32(pointPtr + offsetOf("GhosttyPoint", "tag"), point.tag, true);
