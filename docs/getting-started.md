@@ -516,6 +516,16 @@ term.onPtyData(({ data, source, binary }) => {
 
 A key sequence identical to a cursor report still has source `keyboard`. Paste bytes, including bracket markers, have source `paste`. Pointer reports and wheel keys use `mouse`. A legacy mouse packet carries `binary: true`. Its coordinate bytes can form a valid UTF-8 sequence by coincidence. Send each character as a single byte. Focus reports use `focus`. The host decides which viewer may send input. In a session where the host already answers queries, set `deferQueries` on the client as usual. A client-supplied source is never proof of authority.
 
+### Mouse gestures in a browser
+
+When a program tracks the mouse, hold **Shift before pressing** to select text locally. The program can
+ask to receive shifted presses too (XTSHIFTESCAPE). Read-only viewers always select locally.
+
+The press decides where the drag and release go. Changing Shift during a drag changes the reported
+modifiers. Releasing over another terminal in the same document still ends the original drag.
+A right-click sent to the program suppresses the browser menu. The keyboard menu stays available.
+Ghostty chooses the wire format and which events to send. A cancelled selection stops without copying.
+
 ## Read logs with the keyboard
 
 Set `disableStdin: true` for a read-only viewer and give the host a descriptive `aria-label`.

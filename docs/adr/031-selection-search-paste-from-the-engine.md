@@ -60,7 +60,7 @@ What we had instead:
    edge wants to scroll; our timer then scrolls the displayed viewport one row and continues the drag (decision 7 is
    why we don't send the engine's autoscroll tick).
 4. **One rule routes a press** (`pointer.ts`): to the program when it reports the mouse and Shift is not held, which
-   clears the selection; to the selection otherwise. The input handler and the selection both ask it. The input
+   clears the selection; to the selection otherwise. The [gesture amendment](031.2-mouse-gestures.md) keeps that decision through release. The input
    handler says where each input came from (`InputSource`), and only keyboard input clears the selection.
 5. **Copy is the formatter's**: plain text, unwrapped and trimmed, and HTML, written together as text/plain and
    text/html. A browser copy event (Cmd+C on macOS, the context menu, `execCommand('copy')`; Ctrl+C stays

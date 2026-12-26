@@ -15,6 +15,7 @@
 | [030](030-typescript-7-bun-check-bun-test.md) | Accepted | TypeScript 7, with `bun check`, `bun test` and sources that run as written |
 | [031](031-selection-search-paste-from-the-engine.md) | Accepted | Selection, search and paste from the engine |
 | [031.1](031.1-incremental-search.md) | Accepted | Search incrementally, highlight every visible match and return ranges without a browser |
+| [031.2](031.2-mouse-gestures.md) | Accepted | Keep each mouse button with the terminal or selection that received its press |
 | [028.2](028.2-synchronized-output-frame-hold.md) | Accepted | Honor synchronized-output mode in the frame scheduler |
 | [032](032-input-widths-reattach-by-ghosttys-rules.md) | Accepted | Keyboard, wheel, IME, widths, reattach and many terminals by Ghostty's rules |
 | [033](033-headless-terminal-primitives.md) | Accepted in part | Headless terminals as primitives, with a domain model, for agents, servers and the browser |

@@ -3,7 +3,7 @@
  * and copy takes the formatter's text and HTML. Nothing here keeps a selection of its own: the engine holds it as
  * tracked state (`src/wasm/selection.ts`), and every read asks the engine.
  *
- * - A primary press, drag and release go to Ghostty's selection gesture, unless the program tracks that event
+ * - A local primary press, drag and release go to Ghostty's selection gesture, as decided at press time
  *   (`pointer.ts`). A drag that reaches the grid's edge scrolls the displayed viewport a row every
  *   15 ms (`guides/selection.md`, "Dragging past the edge") and continues.
  * - The gesture measures positions in surface units where a cell is a whole number of units (see `surface`).
@@ -20,7 +20,7 @@ import { sameRange, type ScreenCell, type ScreenRange } from '../domain/screen-r
 import { rangeHtml, rangeText } from '../wasm/formatter.ts';
 import { SelectionGesture, selectAll, setTerminalSelection, terminalSelection, type SurfaceGeometry, type SurfacePoint } from '../wasm/selection.ts';
 import { systemClipboard, writeToClipboard } from './clipboard.ts';
-import { mouseGoesToProgram, type MouseTracking } from './pointer.ts';
+import type { PointerSelection } from './pointer.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 
 /** The grid as it is drawn: its origin in the canvas and one cell in CSS px, its size, and the screen row at its top. */
@@ -40,14 +40,11 @@ export interface SelectionHost {
   /** The engine terminal, or null before it exists. */
   terminal(): number | null;
   layout(): GridLayout;
-  readonly mouse: MouseTracking;
   /**
    * Where a point on screen (a pointer event's clientX/clientY) is on the surface, in the CSS pixels the layout is in,
    * whatever transform the page draws the terminal under (`TerminalGeometry.surfacePoint`).
    */
   surfacePoint(clientX: number, clientY: number): { x: number; y: number };
-  /** Whether a press at this surface position belongs to something else, such as the scrollbar. */
-  claimedElsewhere(cssX: number, cssY: number): boolean;
   /** Scroll the displayed viewport by rows, negative into history, at once. */
   scrollRows(rows: number): void;
 }
@@ -87,16 +84,16 @@ export function surface(layout: GridLayout, cssX: number, cssY: number): { cell:
   };
 }
 
-export class TerminalSelection implements SelectionSource {
+export class TerminalSelection implements SelectionSource, PointerSelection {
   private readonly host: SelectionHost;
-  /** Where pointers are heard: the terminal's root, around a canvas the renderer may replace. */
+  /** The terminal root receives the local context menu even when the canvas is replaced. */
   private readonly surface: HTMLElement;
   private readonly textarea: HTMLTextAreaElement;
   private readonly container: HTMLElement;
   private readonly events: SelectionEvents;
   private gesture?: { readonly terminal: number; readonly gesture: SelectionGesture };
   /** The press being dragged: its pointer (or a touch's long press), where it last was, and whether it made a selection. */
-  private press?: { readonly pointer: number | 'long-press'; x: number; y: number; altKey: boolean; made: boolean };
+  private press?: { readonly pointer: 'mouse' | 'long-press'; x: number; y: number; altKey: boolean; made: boolean };
   private autoscrollTimer?: ReturnType<typeof setInterval>;
   private readonly listeners: Array<() => void> = [];
 
@@ -106,14 +103,10 @@ export class TerminalSelection implements SelectionSource {
     this.textarea = elements.textarea;
     this.container = elements.container;
     this.events = events;
-    this.listen(this.surface, 'pointerdown', (event) => this.pointerDown(event as PointerEvent));
-    this.listen(this.surface, 'pointermove', (event) => this.pointerMove(event as PointerEvent));
-    this.listen(this.surface, 'pointerup', (event) => this.pointerUp(event as PointerEvent));
-    this.listen(this.surface, 'pointercancel', (event) => this.pointerUp(event as PointerEvent));
     this.listen(this.surface, 'contextmenu', (event) => this.contextMenu(event as MouseEvent));
     this.listen(this.container, 'copy', (event) => this.copyEvent(event as ClipboardEvent));
     // A press anywhere else on the page clears the selection, as before.
-    this.listen(document, 'pointerdown', (event) => {
+    this.listen(this.container.ownerDocument, 'pointerdown', (event) => {
       if (!this.container.contains(event.target as Node)) this.select(null);
     });
   }
@@ -225,36 +218,41 @@ export class TerminalSelection implements SelectionSource {
     return this.host.surfacePoint(event.clientX, event.clientY);
   }
 
-  private pointerDown(event: PointerEvent): void {
+  mouseDown(event: MouseEvent, toProgram: boolean): void {
     const terminal = this.host.terminal();
-    if (terminal === null || event.button !== 0 || event.pointerType === 'touch') return;
+    if (terminal === null) return;
     const { x, y } = this.position(event);
-    if (this.host.claimedElsewhere(x, y)) return;
     const gesture = this.gestureFor(terminal);
-    if (mouseGoesToProgram(event, this.host.mouse)) {
+    if (toProgram) {
       // The program handles the press; Ghostty clears the selection and forgets the click sequence.
       gesture.reset(terminal);
       this.select(null);
       return;
     }
-    this.surface.setPointerCapture(event.pointerId);
     const { cell, at, geometry } = surface(this.host.layout(), x, y);
     const timeNs = BigInt(Math.round(event.timeStamp * 1e6));
     const range = gesture.press(terminal, cell, at, timeNs, { intervalNs: REPEAT_INTERVAL_NS, distance: geometry.cellWidth });
-    this.press = { pointer: event.pointerId, x, y, altKey: event.altKey, made: range !== null };
+    this.press = { pointer: 'mouse', x, y, altKey: event.altKey, made: range !== null };
     this.select(range);
   }
 
-  private pointerMove(event: PointerEvent): void {
-    if (!this.press || event.pointerId !== this.press.pointer) return;
+  mouseMove(event: MouseEvent): void {
+    if (this.press?.pointer !== 'mouse') return;
     const { x, y } = this.position(event);
     Object.assign(this.press, { x, y, altKey: event.altKey });
     this.drag();
   }
 
-  private pointerUp(event: PointerEvent): void {
-    if (!this.press || event.pointerId !== this.press.pointer) return;
+  mouseUp(event: MouseEvent): void {
+    if (this.press?.pointer !== 'mouse') return;
     this.release(this.position(event));
+  }
+
+  cancelMouse(): void {
+    if (this.press?.pointer !== 'mouse') return;
+    this.stopAutoscroll();
+    this.press = undefined;
+    if (this.gesture) this.gesture.gesture.reset(this.gesture.terminal);
   }
 
   /**
@@ -318,6 +316,7 @@ export class TerminalSelection implements SelectionSource {
    * Copy and Paste for it. Its copy event comes back through {@link copyEvent}. Restored once the menu closes.
    */
   private contextMenu(event: MouseEvent): void {
+    if (event.defaultPrevented) return;
     const textarea = this.textarea;
     const text = this.text();
     Object.assign(textarea.style, { position: 'fixed', left: `${event.clientX}px`, top: `${event.clientY}px`, width: '1px', height: '1px', zIndex: '1000', opacity: '0', pointerEvents: 'auto' });

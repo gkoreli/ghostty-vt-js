@@ -28,7 +28,7 @@ import {
   type KeyboardLayout,
   type KeyboardPlatform,
 } from './keyboard.ts';
-import { mouseGoesToProgram, type MouseTracking } from './pointer.ts';
+import { MouseGestures, type MouseTracking, type PointerSelection } from './pointer.ts';
 import type { IKeyEvent } from './interfaces.ts';
 import { KeyAction, Mods, type KeyEvent } from '../engine/types.ts';
 import { MouseAction, MouseButton, type MouseEncoder, type MouseEventInput } from '../engine/vt/mouse.ts';
@@ -83,6 +83,8 @@ export interface InputHandlerOptions {
   readonly inputElement?: HTMLElement;
   /** Mouse reports. Without it no mouse event is reported. */
   readonly mouse?: MouseTrackingConfig;
+  /** @internal The local selection for the same mouse surface. */
+  readonly selection?: () => PointerSelection | undefined;
   /** What an input method is composing, as it changes, and null when it commits or cancels. */
   readonly onComposition?: (text: string | null) => void;
   /**
@@ -108,7 +110,7 @@ export class InputHandler {
   private readonly pressed = new Set<string>();
   private isComposing = false;
   private isDisposed = false;
-  private mouseButtonsPressed = 0; // Track which buttons are pressed for motion reports
+  private readonly gestures: MouseGestures;
   private lastPasteData: string | null = null;
   private lastPasteTime = 0;
   private lastPasteSource: 'paste' | 'beforeinput' | null = null;
@@ -129,6 +131,16 @@ export class InputHandler {
     this.container = container;
     this.options = options;
     this.customKeyEventHandler = options.customKeyEventHandler;
+    this.gestures = new MouseGestures(container, {
+      tracking: options.mouse,
+      readOnly: options.readOnly,
+      get selection() { return options.selection?.(); },
+      report: (event, action, button) => {
+        const pos = this.surfacePixels(event);
+        if (!pos || this.isDisposed || this.options.readOnly?.()) return false;
+        return this.sendMouseEvent({ action, button, mods: this.getMouseMods(event), ...pos });
+      },
+    });
     this.attach();
   }
 
@@ -163,9 +175,6 @@ export class InputHandler {
     this.listen(this.container, 'compositionstart', this.handleCompositionStart);
     this.listen(this.container, 'compositionupdate', this.handleCompositionUpdate);
     this.listen(this.container, 'compositionend', this.handleCompositionEnd);
-    this.listen(this.container, 'mousedown', this.handleMouseDown);
-    this.listen(this.container, 'mouseup', this.handleMouseUp);
-    this.listen(this.container, 'mousemove', this.handleMouseMove);
     this.refreshLayout();
   }
 
@@ -448,25 +457,14 @@ export class InputHandler {
     return mods;
   }
 
-  /**
-   * Map `MouseEvent.button` to `GhosttyMouseButton` (`mouse/event.h`).
-   * Browser: 0=left, 1=middle, 2=right, 3=back, 4=forward.
-   */
-  private static readonly BROWSER_BUTTON_MAP: readonly MouseButton[] = [
-    MouseButton.LEFT,
-    MouseButton.MIDDLE,
-    MouseButton.RIGHT,
-    MouseButton.EIGHT, // back — xterm buttons 8+ (encode as 128+)
-    MouseButton.NINE, // forward
-  ];
-
-  /** The engine button currently held, for motion reports (first pressed wins, matching legacy behavior). */
-  private pressedEngineButton(): MouseButton | null {
-    for (let i = 0; i < InputHandler.BROWSER_BUTTON_MAP.length; i++) {
-      if (this.mouseButtonsPressed & (1 << i)) return InputHandler.BROWSER_BUTTON_MAP[i];
-    }
-    return null;
+  /** @internal A new terminal or a change of input authority ends the old terminal's gestures. */
+  resetMouse(): void {
+    this.gestures.reset();
+    this.mouseEncoder.reset();
   }
+
+  /** @internal Reconcile a held drag with the program's current tracking mode. */
+  afterWrite(): void { this.gestures.afterWrite(); }
 
   /**
    * Sync once per input event, including a wheel event that crosses many cells.
@@ -477,7 +475,7 @@ export class InputHandler {
    * event is reported at all (tracking off, motion filtering, same-cell
    * dedup, out-of-viewport) — `encode()` returns `null` for "don't send".
    */
-  private prepareMouse(): boolean {
+  private prepareMouse(pressed = this.gestures.pressed): boolean {
     const mouse = this.options.mouse;
     if (!mouse) return false;
     const terminalHandle = mouse.getTerminalHandle ? mouse.getTerminalHandle() : this.options.terminal()?.handle;
@@ -494,12 +492,16 @@ export class InputHandler {
       cellWidth: Math.max(1, Math.round(dims.width)),
       cellHeight: Math.max(1, Math.round(dims.height)),
     });
-    this.mouseEncoder.setAnyButtonPressed(this.mouseButtonsPressed !== 0);
+    this.mouseEncoder.setAnyButtonPressed(pressed);
     return true;
   }
 
-  private sendMouseEvent(input: MouseEventInput): void {
-    if (this.prepareMouse()) this.sendMouseReport(this.mouseEncoder.encode(input));
+  private sendMouseEvent(input: MouseEventInput): boolean {
+    if (!this.prepareMouse(input.action === MouseAction.PRESS || this.gestures.pressed)) return false;
+    const report = this.mouseEncoder.encode(input);
+    if (!report) return false;
+    this.sendMouseReport(report);
+    return true;
   }
 
   private sendMouseReport(report: Uint8Array | null): void {
@@ -513,67 +515,6 @@ export class InputHandler {
     } else {
       this.options.onData(ptyString(report), 'mouse');
     }
-  }
-
-  private tracksMouse(event: MouseEvent): boolean {
-    return mouseGoesToProgram(event, this.options.mouse);
-  }
-
-  private handleMouseDown(event: MouseEvent): void {
-    if (this.isDisposed) return;
-    if (!this.tracksMouse(event)) return;
-
-    const pos = this.surfacePixels(event);
-    if (!pos) return;
-
-    const button = InputHandler.BROWSER_BUTTON_MAP[event.button];
-    if (button === undefined) return;
-
-    // Track pressed buttons for motion reports (browser button index bits)
-    this.mouseButtonsPressed |= 1 << event.button;
-
-    this.sendMouseEvent({ action: MouseAction.PRESS, button, mods: this.getMouseMods(event), x: pos.x, y: pos.y });
-
-    // No preventDefault: the press still focuses the terminal. The selection leaves it alone (pointer.ts).
-  }
-
-  private handleMouseUp(event: MouseEvent): void {
-    if (this.isDisposed) return;
-    // Clear the button first, whoever the release goes to, so ANY_BUTTON_PRESSED stays true to the hardware.
-    this.mouseButtonsPressed &= ~(1 << event.button);
-    if (!this.tracksMouse(event)) return;
-
-    const pos = this.surfacePixels(event);
-    if (!pos) return;
-
-    const button = InputHandler.BROWSER_BUTTON_MAP[event.button];
-    if (button === undefined) return;
-
-    // Releases are always reported regardless of position (mouse_encode.zig);
-    // legacy formats encode release as button 3 — the engine handles both.
-    this.sendMouseEvent({ action: MouseAction.RELEASE, button, mods: this.getMouseMods(event), x: pos.x, y: pos.y });
-  }
-
-  /**
-   * Motion filtering lives in the engine (`shouldReport`, input/mouse_encode.zig): normal mode (1000) reports no
-   * motion, button mode (1002) requires a held button (via `OPT_ANY_BUTTON_PRESSED`), any mode (1003) reports all,
-   * plus same-cell dedup via `OPT_TRACK_LAST_CELL`.
-   */
-  private handleMouseMove(event: MouseEvent): void {
-    if (this.isDisposed) return;
-    if (!this.tracksMouse(event)) return;
-
-    const pos = this.surfacePixels(event);
-    if (!pos) return;
-
-    this.sendMouseEvent({
-      action: MouseAction.MOTION,
-      // null = motion with no pressed button (engine encodes button code 3)
-      button: this.pressedEngineButton(),
-      mods: this.getMouseMods(event),
-      x: pos.x,
-      y: pos.y,
-    });
   }
 
   /**
@@ -597,9 +538,7 @@ export class InputHandler {
     const pos = this.surfacePixels(event);
     if (!pos) return;
     const mods = this.getMouseMods(event);
-    this.mouseButtonsPressed |= 1;
     this.sendMouseEvent({ action: MouseAction.PRESS, button: MouseButton.LEFT, mods, x: pos.x, y: pos.y });
-    this.mouseButtonsPressed &= ~1;
     this.sendMouseEvent({ action: MouseAction.RELEASE, button: MouseButton.LEFT, mods, x: pos.x, y: pos.y });
   }
 
@@ -698,6 +637,7 @@ export class InputHandler {
     if (this.isDisposed) return;
     for (const [target, type, listener, options] of this.listeners) target.removeEventListener(type, listener, options);
     this.listeners.length = 0;
+    this.gestures.dispose();
     this.encoder.dispose();
     this.mouseEncoder.dispose();
     this.isDisposed = true;

@@ -9,6 +9,14 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [Unreleased]
+
+### Fixed
+
+- Browser mouse drags keep their original destination across Shift changes and pane boundaries.
+  Releasing over another pane ends the drag in the first. An application right-click suppresses
+  the browser menu. Read-only viewers can select text even when the program tracks the mouse.
+
 ## [1.15.0] - 2026-12-26
 
 Small scrollback targets now allow room for a whole page to be evicted. If you run many

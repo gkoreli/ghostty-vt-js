@@ -128,6 +128,12 @@ maintained release process.
   update reviews the header diff and release notes (docs/adr/029). The weekly release watch
   (`.github/workflows/libghostty-vt-release.yml`) opens an issue when a newer one is out.
 
+## Mouse gestures — done (2026-12-26)
+
+[ADR-031.2](../../docs/adr/031.2-mouse-gestures.md) covers ownership through release, local selection,
+and cancellation. Chromium checks cross-pane drags and input through a raw PTY. Extending an existing
+selection with Shift+click remains separate.
+
 ## Scrollback byte budget — done (2026-12-26)
 
 `scrollbackBytes` and `mirrorScrollbackBytes` use Ghostty's page limits alongside the existing row targets.

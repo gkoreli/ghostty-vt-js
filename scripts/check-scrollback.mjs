@@ -1,5 +1,6 @@
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.
 import { checkSearch } from "./check-search.mjs";
+import { checkPointer } from "./check-pointer.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { wasmRoute } from "../packages/ghostty-vt-js/demo/wasm-response.ts";
@@ -87,6 +88,7 @@ try {
     setGhosttyWasmUrl(new URL("/term.wasm", location.href));
     await init();
   });
+  await checkPointer(page);
   const exercise = renderer => page.evaluate(async renderer => {
     const { Terminal } = await import("/term.js");
     // Count the terminal's frame requests separately from the test clock. Even a

@@ -439,6 +439,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       }
 
       case 'disableStdin':
+        this.inputHandler?.resetMouse();
         this.syncInputMode();
         break;
 
@@ -738,6 +739,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
         onPaste: (text: string) => this.pasteFrom(text),
         inputElement: this.textarea,
         mouse: mouseConfig,
+        selection: () => this.selection,
         // Ghostty clears the selection when a preedit starts, changes or ends (`preeditCallback`, `src/Surface.zig`).
         onComposition: (text) => {
           if (text || this.composition?.composing) this.selection?.select(null);
@@ -784,9 +786,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
             const { width, height } = this.geometry!.metrics;
             return { originX: box.gridOriginX, originY: box.gridOriginY, cellWidth: width, cellHeight: height, columns: this.cols, rows: this.rows, topRow: this.topRow() };
           },
-          mouse: mouseConfig,
           surfacePoint: (clientX, clientY) => this.surfacePoint(clientX, clientY),
-          claimedElsewhere: (cssX, cssY) => this.onScrollbar(cssX, cssY),
           scrollRows: (rows) => this.scroller.scrollLines(rows),
         },
         { surface: this.root, textarea: this.textarea, container: parent },
@@ -902,7 +902,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
     };
     if (typeof data === 'string') {
       // A replay replaces the stream without replacing its WASM handle. End observation in queue order.
-      this.writeBuffer.write(() => this.core!.endCommands());
+      this.writeBuffer.write(() => {
+        this.resetPointer();
+        this.core!.endCommands();
+      });
       this.write(data, ready);
     } else this.writeBuffer.write(() => {
       if (this.restoreFrom(data)) ready();
@@ -1006,6 +1009,13 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (this.wasmTerm) this.paint(true);
   }
 
+  /** Discard the old stream's buttons, partial wheel steps and selection gesture together. */
+  private resetPointer(): void {
+    this.wheel.reset();
+    this.inputHandler?.resetMouse();
+    this.selection?.detachTerminal();
+  }
+
   /** Replace the engine terminal from the write queue. A bad snapshot leaves the current screen in place. */
   private restoreFrom(snapshot: Uint8Array): boolean {
     const core = this.core!;
@@ -1063,8 +1073,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     }, {
       // The selection's gesture and the search hold state in the engine terminal.
       release: () => {
-        this.wheel.reset();
-        this.selection?.detachTerminal();
+        this.resetPointer();
         this.clearSearch();
         this.synchronizedOutputHoldStartMs = undefined;
       },
@@ -1113,6 +1122,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const core = this.core!;
     if (this.scroller.scrolledUp) this.preserveReadingPosition(() => core.write(data));
     else core.write(data);
+    this.inputHandler?.afterWrite();
     this.parsedSinceFrame = true;
     this.historyChanged();
 
@@ -2287,12 +2297,6 @@ export abstract class BrowserTerminal implements ITerminalCore {
       { width: box.cssWidth, height: box.cssHeight },
       { rows: this.rows, scrollback: this.wasmTerm.getScrollbackLength(), scrolledRows: this.viewportY },
     );
-  }
-
-  /** Whether a press at (`cssX`, `cssY`), in the surface's CSS pixels (`surfacePoint`), is on the scrollbar. */
-  private onScrollbar(cssX: number, cssY: number): boolean {
-    const shape = this.scrollbarShape();
-    return shape !== null && scrollbarPartAt(shape, cssX, cssY) !== null;
   }
 
   /**

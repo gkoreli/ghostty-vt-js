@@ -136,7 +136,7 @@ async function open(client, name, { width = 800, beside } = {}) {
 }
 
 // A raw PTY turns every byte back around. Check the actual input stream as well as write boundaries.
-async function checkWheel() {
+async function checkPointerAndWheel() {
   const writes = [], received = [];
   const child = Bun.spawn(["sh", "-c", "stty raw -echo && printf R && exec cat"], {
     terminal: { cols: 80, rows: 24, data: (_, bytes) => received.push(Buffer.from(bytes)) },
@@ -150,7 +150,7 @@ async function checkWheel() {
     const s = await open("plain", "wheel", { width: 1600, beside: { at } });
     const waitFor = async length => {
       for (const until = Date.now() + 5000; Buffer.concat(received).length < length;) {
-        if (Date.now() > until) throw Error("Timed out waiting for wheel reports at the PTY");
+        if (Date.now() > until) throw Error("Timed out waiting for input at the PTY");
         await Bun.sleep(10);
       }
     };
@@ -193,11 +193,37 @@ async function checkWheel() {
     const packet = Buffer.from(legacy[0].data, "latin1");
     assert.equal(packet.length, 18);
     assert.ok(packet[4] > 127);
-    const expected = [Buffer.from("R"), ...trace.map(e => Buffer.from(e.data)), packet];
+    // Use the actual DOM, WebSocket, session host and raw PTY. A high legacy coordinate must
+    // stay a single byte. A locally selected range must contribute no bytes at all.
+    const { mouse, keyboard } = s.page;
+    const atCell = x => s.page.evaluate(x => {
+      const c = window.terminal.cellClientRect(x, 2);
+      return [c.left + c.width / 2, c.top + c.height / 2];
+    }, x);
+    await mouse.click(...await atCell(110));
+    const legacyPress = Buffer.from([27, 91, 77, 32, 143, 35]);
+    const legacyRelease = Buffer.from([27, 91, 77, 35, 143, 35]);
+    at.host.ingest("\x1b[?1006h");
+    await s.page.waitForFunction(() => window.terminal.wasmTerm.getMode(1006));
+    await mouse.move(...await atCell(1));
+    await mouse.down();
+    await keyboard.down("Shift");
+    const [x] = await atCell(3);
+    await mouse.move(x, 510); // Below the host, still in the page.
+    await mouse.up();
+    await mouse.move(...await atCell(2));
+    await mouse.down();
+    await keyboard.up("Shift");
+    await mouse.move(...await atCell(6));
+    await mouse.up();
+    await keyboard.type("z");
+    const expected = [Buffer.from("R"), ...trace.map(e => Buffer.from(e.data)), packet,
+      legacyPress, legacyRelease, Buffer.from("\x1b[<0;2;3M"),
+      Buffer.from(`\x1b[<4;4;${s.host.geometry.rows}m`), Buffer.from("z")];
     await waitFor(Buffer.concat(expected).length);
     assert.deepEqual(writes, expected.slice(1));
     assert.deepEqual(Buffer.concat(received), Buffer.concat(expected));
-    console.log("ok  wheel: 30 three-step events, typing, modified diagonal and legacy bytes through a raw PTY");
+    console.log("ok  raw PTY received exact wheel, drag, modifier, keyboard and legacy bytes");
   } finally {
     child.kill();
     await child.exited;
@@ -307,7 +333,7 @@ const checks = {
 };
 
 try {
-  await checkWheel();
+  await checkPointerAndWheel();
   const failed = [];
   const runs = ["react", "plain"].flatMap((client) => Object.entries(checks).map(([name, check]) => ({ client, name: `${client}: ${name}`, check })));
   await Promise.all(runs.map(async ({ client, name, check }) => {
