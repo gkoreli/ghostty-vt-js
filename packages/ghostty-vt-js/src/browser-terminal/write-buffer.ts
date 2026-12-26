@@ -224,7 +224,12 @@ export class TerminalWriteBuffer extends WriteBuffer<Output> {
     // own property can report a longer length and expose stale spare bytes.
     const size = Reflect.get(Uint8Array.prototype, 'length', data);
     if (size < MIN_REUSE) return new Uint8Array(data);
-    const pool = size <= MAX_REUSE ? this.spare?.deref() : undefined;
+    // Another worker can grow a shared, length-tracking view before set().
+    // Use a single intrinsic snapshot in that case and for cross-realm views.
+    if (size > MAX_REUSE || !(Reflect.get(Uint8Array.prototype, 'buffer', data) instanceof ArrayBuffer)) {
+      return new QueuedBytes(data);
+    }
+    const pool = this.spare?.deref();
     const last = pool?.views.pop();
     if (!pool || !last) return new QueuedBytes(data);
     const capacity = last.buffer.byteLength;

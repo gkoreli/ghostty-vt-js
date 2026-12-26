@@ -103,6 +103,31 @@ test("an overridable view length cannot expose retired bytes or truncate a queue
   }
 });
 
+test("a shared length-tracking view gets a single snapshot independent of the spare list", () => {
+  jest.useFakeTimers();
+  const seen: Uint8Array[] = [];
+  const queue = new TerminalWriteBuffer(chunk => {
+    if (typeof chunk === "string") throw Error("expected bytes");
+    seen.push(chunk);
+  });
+  try {
+    const shared = new SharedArrayBuffer(8192, { maxByteLength: 16384 });
+    const view = new Uint8Array(shared).fill(66);
+    queue.writeOutput(new Uint8Array(8192));
+    jest.runAllTimers();
+    queue.writeOutput(view);
+    shared.grow(16384);
+    view.fill(0);
+    jest.runAllTimers();
+    expect(seen[1]?.buffer).not.toBe(seen[0]?.buffer);
+    expect(seen[1]?.length).toBe(8192);
+    expect(seen[1]?.every(b => b === 66)).toBe(true);
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});
+
 test("the spare byte budget bounds reuse without capping the queue or padding short input", () => {
   jest.useFakeTimers();
   const storage = new Set<ArrayBufferLike>();
