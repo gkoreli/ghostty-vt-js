@@ -25,7 +25,7 @@
  *    anything that leads to it — `Terminal.write()` included) on the same
  *    terminal. `terminal.h`: "Callbacks must not call ghostty_terminal_vt_write
  *    on the same terminal (no reentrancy)." `HeadlessTerminal`
- *    (`../../headless/terminal.ts`) installs these, keeps what they report and
+ *    (`../../headless/core.ts`) installs these, keeps what they report and
  *    calls its listeners once the engine has returned, so a listener may use
  *    the terminal and a handler never does.
  * 3. **Be cheap.** Callbacks block further IO processing (`terminal.h`).

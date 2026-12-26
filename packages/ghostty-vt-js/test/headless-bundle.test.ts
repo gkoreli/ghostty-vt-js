@@ -80,3 +80,13 @@ test("a bundle of the session client has the protocol and no terminal", async ()
   expect(inputs).toContain("client/index.ts");
   expect(inputs.filter((path) => !/^(?:client|protocol|bundle-entry)\b/.test(path))).toEqual([]);
 });
+
+test.each(["browser-terminal", "canvas"])("%s draws the shared core without the programmatic screen or replay encoder", async entry => {
+  const { inputs, code } = await bundle(`export { Terminal, init } from "./${entry}/index.ts";`);
+  expect(inputs).toContain("headless/core.ts");
+  expect(inputs).not.toContain("headless/terminal.ts");
+  expect(inputs).not.toContain("engine/vt/screen-lines.ts");
+  expect(inputs).not.toContain("engine/vt/replay.ts");
+  expect(inputs.some(path => path.startsWith("xterm/"))).toBe(false);
+  expect(code).not.toContain(".ghostty_snapshot_encode(");
+});

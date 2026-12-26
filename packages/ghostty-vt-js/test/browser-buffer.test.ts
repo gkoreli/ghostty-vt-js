@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHeadlessTerminal } from "../src/headless/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
 test("buffer text keeps blank columns before a character at the right margin", async () => {
@@ -129,7 +130,11 @@ test("cached history resolves current colors before paint and held buffer lines 
 
 test("the browser owns queued subarrays, lines and snapshots before a transport reuses or transfers them", async () => {
   const t = await headlessTerminal({ cols: 24, rows: 2 });
-  const core = t["core"]!;
+  const source = await createHeadlessTerminal({ columns: 24, rows: 2 });
+  const firstLine = () => {
+    t.renderer!.render(t.wasmTerm!, true, 0, t);
+    return t.buffer.active.getLine(0)!.translateToString(true);
+  };
   const done: string[] = [];
   try {
     const chunk = new TextEncoder().encode(".first.");
@@ -143,8 +148,9 @@ test("the browser owns queued subarrays, lines and snapshots before a transport 
     expect(done).toEqual([]);
     await drained;
     expect(done).toEqual(["write", "line"]);
-    expect(core.format()).toContain("first next");
-    const saved = core.snapshot();
+    expect(firstLine()).toContain("first next");
+    source.write("first next");
+    const saved = source.snapshot();
     for (const attach of [false, true]) {
       const snapshot = saved.slice();
       t.write("\x1b[H\x1b[2Jdiscard");
@@ -154,7 +160,7 @@ test("the browser owns queued subarrays, lines and snapshots before a transport 
       });
       snapshot.fill(0);
       await applied;
-      expect(core.format()).toContain("first next");
+      expect(firstLine()).toContain("first next");
     }
-  } finally { t.dispose(); }
+  } finally { source.dispose(); t.dispose(); }
 });

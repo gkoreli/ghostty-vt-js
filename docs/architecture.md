@@ -84,8 +84,8 @@ A module imports only from its own layer and those before it, which `test/headle
 
 - `src/domain/` has values and the pure rules over them: a screen, a command, a key, a color. It knows no engine.
 - `src/engine/` puts libghostty-vt's objects behind classes and translates between its structs and those values.
-- `src/headless/` has `HeadlessTerminal`, the one place that owns an engine terminal: its options, its callbacks, and what survives a reset or a restore. It needs no DOM and no Node ([ADR-033](adr/033-headless-terminal-primitives.md)).
-- `./terminal-screen-emulator` is a thin layer over it. The session host's mirror is one. The browser terminal holds one and adds what a page needs: drawing, DOM input, the write queue, selection and search.
+- [HeadlessTerminalCore](../packages/ghostty-vt-js/src/headless/core.ts) owns the engine terminal, its options, its callbacks and the order of writes, resets and restores. It needs no DOM or Node ([ADR-033](adr/033-headless-terminal-primitives.md)).
+- [HeadlessTerminal](../packages/ghostty-vt-js/src/headless/terminal.ts) extends that same owner with a structured screen, input encoding and snapshot and replay production. It serves the session host and `/terminal-screen-emulator`. Browser builds use the core directly and draw its render state. Their imports can omit the structured screen reader and replay encoder ([ADR-045](adr/045-terminal-working-memory.md)).
 
 Behavior that would be right without a screen belongs in the headless terminal, so every surface gets it.
 
