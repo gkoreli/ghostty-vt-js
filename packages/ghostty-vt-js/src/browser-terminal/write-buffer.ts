@@ -220,7 +220,9 @@ export class TerminalWriteBuffer extends WriteBuffer<Output> {
   }
 
   private copy(data: Uint8Array): Uint8Array {
-    const size = data.length;
+    // TypedArray.set copies the intrinsic element count. A subclass or an
+    // own property can report a longer length and expose stale spare bytes.
+    const size = Reflect.get(Uint8Array.prototype, 'length', data);
     if (size < MIN_REUSE) return new Uint8Array(data);
     const pool = size <= MAX_REUSE ? this.spare?.deref() : undefined;
     const last = pool?.views.pop();

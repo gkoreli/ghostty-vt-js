@@ -71,6 +71,38 @@ test("only retired chunks can back the next queued snapshot, even under reentry 
   }
 });
 
+test("an overridable view length cannot expose retired bytes or truncate a queued transfer", () => {
+  jest.useFakeTimers();
+  const seen: Uint8Array[] = [];
+  const queue = new TerminalWriteBuffer(chunk => {
+    if (typeof chunk === "string") throw Error("expected bytes");
+    seen.push(new Uint8Array(chunk));
+  });
+  try {
+    for (const size of [8188, 8192]) {
+      queue.writeOutput(new Uint8Array(8192).fill(65));
+      jest.runAllTimers();
+      let reads = 0;
+      class View extends Uint8Array {
+        override get length() {
+          reads++;
+          return size === 8188 ? 8192 : 8188;
+        }
+      }
+      const view = new View(size).fill(66);
+      queue.writeOutput(view);
+      view.fill(0);
+      jest.runAllTimers();
+      expect(seen.at(-1)?.length).toBe(size);
+      expect(seen.at(-1)?.every(b => b === 66)).toBe(true);
+      expect(reads).toBe(0);
+    }
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});
+
 test("the spare byte budget bounds reuse without capping the queue or padding short input", () => {
   jest.useFakeTimers();
   const storage = new Set<ArrayBufferLike>();
