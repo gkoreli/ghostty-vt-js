@@ -55,6 +55,37 @@ test('an idle screen sleeps, bursts coalesce, replies and parse callbacks do not
     expect(requests()).toBe(2);
   }));
 
+test('a host overlay scheduled after write sees the new screen if parsing finishes before that frame', () =>
+  scene(async (t, tick) => {
+    const seen: string[] = [];
+    const parsed = write(t, 'ready');
+    requestAnimationFrame(() => seen.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    expect(seen).toEqual([]);
+    await parsed;
+    tick(0);
+    expect(seen).toEqual(['ready']);
+  }));
+
+test('a reserved frame never drains output, announces a parse or paints an unchanged screen', () =>
+  scene(async (t, tick, requests) => {
+    const seen: string[] = [];
+    t.onWriteParsed(() => seen.push('parsed'));
+    t.onRender(() => seen.push('paint'));
+    const parsed = write(t, 'later\x1b[6n');
+    t.onData(() => seen.push('reply'));
+    expect(requests()).toBe(1);
+    tick(0);
+    expect(seen).toEqual([]);
+    expect(requests()).toBe(1);
+    await parsed;
+    expect(seen).toEqual(['reply']);
+    expect(requests()).toBe(2);
+    tick(16);
+    tick(32);
+    expect(seen).toEqual(['reply','parsed','paint']);
+    expect(requests()).toBe(2);
+  }));
+
 test('mode 2026 holds the snapshot, releases on write and gives each hold a fresh 150 ms deadline', () =>
   scene(async (t, tick, requests) => {
     const trace: string[] = [];

@@ -337,6 +337,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private isOpen = false;
   private isDisposed = false;
   private animationFrameId?: number;
+  /** A reserved frame may run before the asynchronous write has changed anything. */
+  private renderReady = false;
   private synchronizedOutputHoldStartMs?: number;
   private resolutionQuery?: MediaQueryList;
 
@@ -882,6 +884,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.assertOpen();
 
     this.writeBuffer.writeOutput(data, callback);
+    // Hosts often position overlays in an animation callback after write().
+    // Reserve our place first, while the FIFO remains the only parser.
+    if (this.renderer && this.animationFrameId === undefined) this.requestRender('queued');
   }
 
   /**
@@ -1804,6 +1809,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   };
 
   private cancelRender(): void {
+    this.renderReady = false;
     if (this.animationFrameId !== undefined) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = undefined;
@@ -1811,9 +1817,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
   }
 
   /** One outstanding frame, including when the browser assigns request ID zero. */
-  private requestRender(): void {
+  private requestRender(reason: 'changed' | 'queued' = 'changed'): void {
     if (!this.isOpen) return;
     if (!this.renderer) return this.queueHiddenParseNotification();
+    if (reason === 'changed') this.renderReady = true;
     if (this.animationFrameId === undefined) {
       this.animationFrameId = requestAnimationFrame(this.renderFrame);
     }
@@ -1838,6 +1845,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private readonly renderFrame = (nowMs: number): void => {
     // Clear before calling listeners so an invalidation during paint schedules the next frame.
     this.animationFrameId = undefined;
+    // A late drain will request its own frame. Never parse or poll for it here.
+    if (!this.renderReady) return;
+    this.renderReady = false;
     if (!this.isOpen || !this.renderer) return;
     this.notifyParsed();
     if (!this.isOpen || !this.renderer) return;
