@@ -15,7 +15,6 @@ import {
   GhosttyResult,
   GhosttySearchData,
   GhosttySearchOption,
-  GhosttySearchScroll,
   GhosttySearchStatus,
   type GhosttyExports,
 } from "./abi.ts";
@@ -49,11 +48,8 @@ export class TerminalSearch {
     this.scratch = new ScratchBuffer(exports, HEADER + 2 * DEFAULT_MATCHES * STRIDE);
     this.range = new ScratchBuffer(exports);
     this.handle = createHandle(exports, "ghostty_search_new", (slot) => exports.ghostty_search_new(0, slot, terminal));
-    // Our viewport is not the engine's (ADR-031 decision 7), so the engine must not scroll its own.
-    withMemory(exports, 4, (scroll) => {
-      writeU32(exports.memory, scroll, GhosttySearchScroll.NONE);
-      check("ghostty_search_set", exports.ghostty_search_set(this.handle, GhosttySearchOption.SELECT_SCROLL, scroll));
-    });
+    // SELECT_SCROLL only affects ghostty_search_select_next/prev. Our SearchIndex
+    // owns navigation, so there is no second allocation or option to set here.
   }
 
   /** The native history and viewport scans overlap and can disagree at a page boundary in 1.1.0.
@@ -218,13 +214,15 @@ export class TerminalSearch {
 
   setNeedle(needle: string): void {
     if (needle === this.needle) return;
-    const fold = (text: string) => text.replace(/[A-Z]/g, c => c.toLowerCase());
-    if (this.needle === undefined || fold(needle) !== fold(this.needle)) this.current = null;
-    this.invalidate();
     // The search copies its input. Continue to run it on every step to pick up terminal changes.
     const set = (ptr: number) => check("ghostty_search_set", this.exports.ghostty_search_set(this.handle, GhosttySearchOption.NEEDLE, ptr));
     if (needle) this.scratch.withString(needle, set);
     else set(0);
+    // Ghostty keeps the old needle on allocation failure. Commit our cursor
+    // and result changes only after the native replacement succeeds.
+    const fold = (text: string) => text.replace(/[A-Z]/g, c => c.toLowerCase());
+    if (this.current && (this.needle === undefined || fold(needle) !== fold(this.needle))) this.current = null;
+    this.invalidate();
     this.needle = needle;
   }
 }

@@ -278,6 +278,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       this.adopt(vt, true);
       this.reportTitle(vt.getTitle());
       this.reportWorkingDirectory(vt.getPwd());
+      this.activity.fire("end");
     });
   }
 
@@ -328,6 +329,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     const { cols, rows } = this.current;
     this.assertIdle();
     this.start(cols, rows);
+    this.activity.fire("end");
   }
 
   /** Free the terminal. Nothing can be called afterwards but this. */
@@ -336,9 +338,11 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     this.assertIdle();
     this.release();
     this.instance = undefined;
-    this.activity.dispose();
     this.events.dispose();
     this.replies.dispose();
+    // An end listener can throw or dispose again. All resources are already retired.
+    try { this.activity.fire("end"); }
+    finally { this.activity.dispose(); }
   }
 
   // ─── For the browser terminal and the session host ─────────────────────
@@ -373,7 +377,12 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
 
   /** @internal Forget the command that runs and stop tracking: a replay of another stream follows. */
   endCommands(): void {
+    this.releaseCommands();
     this.activity.fire("end");
+  }
+
+  /** Drop references into this grid before freeing it. Notify only after the ownership change. */
+  private releaseCommands(): void {
     this.anchors.release();
     this.selection?.dropHidden();
     this.selection = undefined;
@@ -454,7 +463,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   private release(): void {
     const vt = this.current;
     this.hooks.release?.();
-    this.endCommands();
+    this.releaseCommands();
     // Callbacks are unregistered while the handle is alive (`fn-table.ts`).
     this.effects?.dispose();
     this.releaseReaders?.();
@@ -562,7 +571,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   }
 
   /** Every use of the engine: one at a time, and then its listeners hear what it caused. */
-  protected call<T>(operation: (vt: EngineTerminal) => T): T {
+  protected call<T>(operation: (vt: V) => T): T {
     const vt = this.current;
     this.assertIdle();
     this.busy = true;

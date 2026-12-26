@@ -86,7 +86,7 @@ const MOUSE_BUTTONS: Readonly<Record<MouseButtonName, MouseButton>> = {
  * turn is heard after what was already waiting.
  */
 export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends HeadlessTerminalCore<V> {
-  private keyEncoder?: KeyEncoder;
+  private keyEncoder?: KeyEncoder<V>;
   private mouseEncoder?: MouseEncoder;
   private linesReader?: ScreenLinesReader;
   /** The lines of the last {@link screen} without history. */
@@ -105,7 +105,7 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
     return current;
   }
 
-  protected override call<T>(operation: (vt: EngineTerminal) => T): T {
+  protected override call<T>(operation: (vt: V) => T): T {
     this.lastView = undefined;
     return super.call(operation);
   }

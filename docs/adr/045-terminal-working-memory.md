@@ -36,6 +36,13 @@ compiled [WebAssembly.Module](https://developer.mozilla.org/en-US/docs/WebAssemb
 and create independent terminals. Cache only immutable layout data and callback code across
 instances. Function table slots, closures, addresses and memory stay local.
 
+Create keyboard and mouse encoders independently on first use. During setup each native handle
+belongs to the constructor until it can hand over a usable object. If a later event or option fails,
+free the earlier handles. Commit search position changes only after Ghostty accepts the new text.
+Finish releasing native resources even when a viewer, add-on or observer fails. The
+[resource lifetime tests](../../packages/ghostty-vt-js/test/resource-lifetime.test.ts) inject
+failures at each of these boundaries.
+
 For an agent, `TerminalReader` describes the common read surface of a headless terminal and a
 session host. Reading a supervised process needs no second parser or viewer. Use `textOf(screen)`
 for logical lines from an existing value, `format()` for a string or `formatBytes()` for a transferable

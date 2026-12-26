@@ -127,14 +127,15 @@ export class MouseEncoder {
     const ex = this.exports;
     this.handle = createHandle(ex, "ghostty_mouse_encoder_new", (slot) => ex.ghostty_mouse_encoder_new(0, slot));
     try {
+      // Track the last cell before acquiring the event. A refused option or
+      // event allocation can then release all resources in one place.
+      this.setBoolOption(MouseEncoderOption.TRACK_LAST_CELL, true);
       this.eventHandle = createHandle(ex, "ghostty_mouse_event_new", (slot) => ex.ghostty_mouse_event_new(0, slot));
     } catch (error) {
+      this.scratch.dispose();
       ex.ghostty_mouse_encoder_free(this.handle);
       throw error;
     }
-    // Cell-level motion dedup on by default — equivalent to the "don't spam
-    // reports for sub-cell movement" throttling embedders otherwise hand-roll.
-    this.setBoolOption(MouseEncoderOption.TRACK_LAST_CELL, true);
   }
 
   /**

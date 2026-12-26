@@ -171,13 +171,21 @@ export interface RepeatClicks {
 export class SelectionGesture {
   private readonly exports: GhosttyExports;
   private readonly handle: number;
-  private readonly events: { readonly press: number; readonly drag: number; readonly release: number };
+  private readonly events = { press: 0, drag: 0, release: 0 };
 
   constructor(exports: GhosttyExports) {
     this.exports = exports;
     this.handle = createHandle(exports, "ghostty_selection_gesture_new", (slot) => exports.ghostty_selection_gesture_new(0, slot));
     const event = (type: number) => createHandle(exports, "ghostty_selection_gesture_event_new", (slot) => exports.ghostty_selection_gesture_event_new(0, slot, type));
-    this.events = { press: event(EventType.PRESS), drag: event(EventType.DRAG), release: event(EventType.RELEASE) };
+    try {
+      this.events.press = event(EventType.PRESS);
+      this.events.drag = event(EventType.DRAG);
+      this.events.release = event(EventType.RELEASE);
+    } catch (error) {
+      // It has never seen a terminal and owns no tracked references (selection.h).
+      this.free(0);
+      throw error;
+    }
   }
 
   /**
@@ -238,7 +246,7 @@ export class SelectionGesture {
 
   /** Free the gesture, naming the terminal it last used, or 0 if that terminal is gone. */
   free(terminal: number): void {
-    for (const event of Object.values(this.events)) this.exports.ghostty_selection_gesture_event_free(event);
+    for (const event of Object.values(this.events)) if (event) this.exports.ghostty_selection_gesture_event_free(event);
     this.exports.ghostty_selection_gesture_free(this.handle, terminal);
   }
 

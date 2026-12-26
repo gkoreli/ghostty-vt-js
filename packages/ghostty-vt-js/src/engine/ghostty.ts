@@ -7,8 +7,8 @@
 import { isCellCoordinate } from "../domain/screen-range.ts";
 import { GHOSTTY_MODE_REVERSE_COLORS, type GhosttyExports } from "../wasm/abi.ts";
 import type { TerminalConfig } from "../wasm/terminal.ts";
-import { NativeEngine, NativeTerminal } from "./instance.ts";
-import { type GhosttyCell, PointTag, type RGB, RenderStateDirty, toGhosttyCell } from "./types.ts";
+import { GridRef as NativeGridRef, KeyEncoder as NativeKeyEncoder, NativeEngine, NativeTerminal } from "./instance.ts";
+import { type GhosttyCell, type Point, PointTag, type RGB, RenderStateDirty, toGhosttyCell } from "./types.ts";
 import { RenderState, type RowWrap } from "./vt/render-state.ts";
 import {
   HISTORY_SCRATCH_SIZE,
@@ -22,7 +22,7 @@ import { cellFields, type CellFields } from "../wasm/manifest.ts";
 /** The advanced Ghostty API additionally creates frames for renderers. */
 export class Ghostty extends NativeEngine<Terminal> {
   private constructor(exports: GhosttyExports) {
-    super(exports, (owner, config, handle) => new Terminal(owner, config, handle));
+    super(exports, (_, config, handle) => new Terminal(this, config, handle));
   }
 
   /**
@@ -50,7 +50,7 @@ export class Terminal extends NativeTerminal<RenderState> {
   private paint?: "live" | "held";
   private historyFields?: CellFields;
 
-  constructor(ghostty: NativeEngine, opts: TerminalConfig, adoptHandle?: number) {
+  constructor(ghostty: Ghostty, opts: TerminalConfig, adoptHandle?: number) {
     super(ghostty, opts, adoptHandle, RenderState, HISTORY_SCRATCH_SIZE);
   }
 
@@ -355,7 +355,18 @@ export class Terminal extends NativeTerminal<RenderState> {
   }
 }
 
-export { GridRef, KeyEncoder } from "./instance.ts";
+// The display entry accepts display terminals. Reuse the same constructors and
+// prototypes so instanceof works for results created by either native factory.
+export type GridRef = NativeGridRef;
+export const GridRef: typeof NativeGridRef & {
+  fromPoint(terminal: Terminal, point: Point): GridRef | null;
+} = NativeGridRef;
+
+export type KeyEncoder = NativeKeyEncoder<Terminal>;
+export const KeyEncoder: {
+  readonly prototype: KeyEncoder;
+  new(ghostty: Ghostty): KeyEncoder;
+} = NativeKeyEncoder;
 
 // Re-export the input shape for convenience (consumers often import from this module).
 export type { KeyEvent, GhosttyCell, RGB, RenderCell } from "./types.ts";

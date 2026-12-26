@@ -1043,21 +1043,17 @@ export abstract class BrowserTerminal implements ITerminalCore {
   /** Replace the engine terminal from the write queue. A bad snapshot leaves the current screen in place. */
   private restoreFrom(snapshot: Uint8Array): boolean {
     const core = this.core!;
+    const searched = !!this.findBar;
     const before = core.vt;
     try {
       core.restore(snapshot);
     } catch (error) {
       // A listener's error comes after the terminal is replaced, and is not the snapshot's.
-      if (core.vt !== before) throw error;
+      if (this.isDisposed || core.vt !== before) throw error;
       console.error('browser-terminal: the snapshot did not restore', error);
       return false;
     }
-    this.scroller.cancelAnimation();
-    this.scroller.scrollToBottom();
-    this.renderer?.clear();
-    this.requestRender();
-    this.progressIndicator.clear();
-    this.linkDetector?.invalidateCache();
+    this.afterReplacement(searched);
     return true;
   }
 
@@ -1098,7 +1094,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // The selection's gesture and the search hold state in the engine terminal.
       release: () => {
         this.resetPointer();
-        this.clearSearch();
+        this.findBar?.free();
+        this.findBar = undefined;
         this.synchronizedOutputHoldStartMs = undefined;
       },
       renderHold: held => {
@@ -1357,8 +1354,14 @@ export abstract class BrowserTerminal implements ITerminalCore {
   }
 
   private resetInternal(): void {
+    const searched = !!this.findBar;
     this.core!.reset();
+    this.afterReplacement(searched);
+  }
 
+  /** No public listener should run while a handle is being retired. */
+  private afterReplacement(searched: boolean): void {
+    if (!this.isOpen) return;
     this.scroller.cancelAnimation();
     this.scroller.scrollToBottom();
     this.linkDetector?.invalidateCache();
@@ -1368,6 +1371,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
     // A new terminal shows no progress until its program reports some.
     this.progressIndicator.clear();
+    if (searched && !this.findBar) this.reportSearchEnd();
   }
 
   /**
@@ -1405,8 +1409,16 @@ export abstract class BrowserTerminal implements ITerminalCore {
    * Load an addon
    */
   loadAddon(addon: ITerminalAddon): void {
-    addon.activate(this);
-    this.addons.push(addon);
+    if (this.isDisposed) throw new Error('Terminal has been disposed');
+    try {
+      addon.activate(this);
+    } catch (error) {
+      try { addon.dispose(); }
+      catch (cleanup) { throw new AggregateError([error, cleanup], 'Terminal add-on activation and cleanup failed', { cause: cleanup }); }
+      throw error;
+    }
+    if (this.isDisposed) addon.dispose();
+    else this.addons.push(addon);
   }
 
   // ==========================================================================
@@ -1554,6 +1566,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.findBar.free();
     this.findBar = undefined;
     this.requestRender();
+    this.reportSearchEnd();
+  }
+
+  private reportSearchEnd(): void {
     this.searchResultsEmitter.fire({ index: null, total: 0, complete: true });
   }
 
@@ -1736,9 +1752,11 @@ export abstract class BrowserTerminal implements ITerminalCore {
     }
     this.pendingMouseMove = undefined;
 
-    // Dispose addons
+    // An application add-on cannot keep its peers, DOM or native engine alive.
+    let first: { error: unknown } | undefined;
     for (const addon of this.addons) {
-      addon.dispose();
+      try { addon.dispose(); }
+      catch (error) { first ??= { error }; }
     }
     this.addons = [];
 
@@ -1767,6 +1785,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.notificationEmitter.dispose();
     this.shellStepEmitter.dispose();
     this.commandEndEmitter.dispose();
+    if (first) throw first.error;
   }
 
   // ==========================================================================

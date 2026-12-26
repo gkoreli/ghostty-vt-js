@@ -95,9 +95,10 @@ export interface InputHandlerOptions {
 }
 
 export class InputHandler {
-  private readonly encoder: KeyEncoder;
-  /** Engine mouse encoder (`vt/mouse.ts`). */
-  private readonly mouseEncoder: MouseEncoder;
+  // A viewer or an unattended pane may never send keyboard or mouse input.
+  private ghostty?: Ghostty;
+  private encoder?: KeyEncoder;
+  private mouseEncoder?: MouseEncoder;
   private readonly container: HTMLElement;
   private readonly options: InputHandlerOptions;
   private customKeyEventHandler?: (event: KeyboardEvent) => boolean;
@@ -126,8 +127,7 @@ export class InputHandler {
    * @param options - Where input goes and what it is encoded for
    */
   constructor(ghostty: Ghostty, container: HTMLElement, options: InputHandlerOptions) {
-    this.encoder = ghostty.createKeyEncoder();
-    this.mouseEncoder = ghostty.createMouseEncoder();
+    this.ghostty = ghostty;
     this.container = container;
     this.options = options;
     this.customKeyEventHandler = options.customKeyEventHandler;
@@ -141,7 +141,12 @@ export class InputHandler {
         return this.sendMouseEvent({ action, button, mods: this.getMouseMods(event), ...pos });
       },
     });
-    this.attach();
+    try {
+      this.attach();
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
   }
 
   /**
@@ -270,10 +275,10 @@ export class InputHandler {
    */
   private send(keyEvent: KeyEvent): boolean {
     const terminal = this.options.terminal();
-    if (!terminal) return false;
+    if (!terminal || !this.ghostty) return false;
     let bytes: Uint8Array;
     try {
-      bytes = this.encoder.encodeFor(terminal, keyEvent);
+      bytes = (this.encoder ??= this.ghostty.createKeyEncoder()).encodeFor(terminal, keyEvent);
     } catch (error) {
       console.warn('browser-terminal: the key encoder refused a key', keyEvent, error);
       return false;
@@ -460,7 +465,7 @@ export class InputHandler {
   /** @internal A new terminal or a change of input authority ends the old terminal's gestures. */
   resetMouse(): void {
     this.gestures.reset();
-    this.mouseEncoder.reset();
+    this.mouseEncoder?.reset();
   }
 
   /** @internal Reconcile a held drag with the program's current tracking mode. */
@@ -475,30 +480,28 @@ export class InputHandler {
    * event is reported at all (tracking off, motion filtering, same-cell
    * dedup, out-of-viewport) — `encode()` returns `null` for "don't send".
    */
-  private prepareMouse(pressed = this.gestures.pressed): boolean {
+  private prepareMouse(pressed = this.gestures.pressed): MouseEncoder | undefined {
     const mouse = this.options.mouse;
-    if (!mouse) return false;
+    if (!mouse) return;
     const terminalHandle = mouse.getTerminalHandle ? mouse.getTerminalHandle() : this.options.terminal()?.handle;
-    if (terminalHandle === undefined) return false;
-
-    this.mouseEncoder.syncFromTerminal(terminalHandle);
-
+    if (terminalHandle === undefined) return;
     const dims = mouse.getCellDimensions();
     const screen = mouse.getScreenSize();
-    if (dims.width <= 0 || dims.height <= 0) return false;
-    this.mouseEncoder.setSize({
+    if (dims.width <= 0 || dims.height <= 0 || !this.ghostty) return;
+    const encoder = this.mouseEncoder ??= this.ghostty.createMouseEncoder();
+    encoder.syncFromTerminal(terminalHandle);
+    encoder.setSize({
       screenWidth: Math.max(1, Math.round(screen.width)),
       screenHeight: Math.max(1, Math.round(screen.height)),
       cellWidth: Math.max(1, Math.round(dims.width)),
       cellHeight: Math.max(1, Math.round(dims.height)),
     });
-    this.mouseEncoder.setAnyButtonPressed(pressed);
-    return true;
+    encoder.setAnyButtonPressed(pressed);
+    return encoder;
   }
 
   private sendMouseEvent(input: MouseEventInput): boolean {
-    if (!this.prepareMouse(input.action === MouseAction.PRESS || this.gestures.pressed)) return false;
-    const report = this.mouseEncoder.encode(input);
+    const report = this.prepareMouse(input.action === MouseAction.PRESS || this.gestures.pressed)?.encode(input);
     if (!report) return false;
     this.sendMouseReport(report);
     return true;
@@ -525,8 +528,9 @@ export class InputHandler {
   reportWheel(event: PointerPosition, rows: number, columns: number): void {
     if (this.isDisposed || this.options.readOnly?.()) return;
     const pos = this.surfacePixels(event);
-    if (!pos || !this.prepareMouse()) return;
-    this.sendMouseReport(this.mouseEncoder.encodeWheel({ ...pos, mods: this.getMouseMods(event) }, rows, columns));
+    if (!pos) return;
+    const encoder = this.prepareMouse();
+    if (encoder) this.sendMouseReport(encoder.encodeWheel({ ...pos, mods: this.getMouseMods(event) }, rows, columns));
   }
 
   /**
@@ -635,12 +639,14 @@ export class InputHandler {
    */
   dispose(): void {
     if (this.isDisposed) return;
+    this.isDisposed = true;
+    this.ghostty = undefined;
     for (const [target, type, listener, options] of this.listeners) target.removeEventListener(type, listener, options);
     this.listeners.length = 0;
     this.gestures.dispose();
-    this.encoder.dispose();
-    this.mouseEncoder.dispose();
-    this.isDisposed = true;
+    this.encoder?.dispose();
+    this.mouseEncoder?.dispose();
+    this.encoder = this.mouseEncoder = undefined;
   }
 
   /**

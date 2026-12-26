@@ -104,8 +104,8 @@ export class NativeEngine<V extends NativeTerminal = NativeTerminal> {
    *
    * Wraps `ghostty_key_encoder_new(allocator, &handle)` from `key/encoder.h`.
    */
-  createKeyEncoder(): KeyEncoder {
-    return new KeyEncoder(this);
+  createKeyEncoder(): KeyEncoder<V> {
+    return new KeyEncoder<V>(this);
   }
 
   /**
@@ -904,7 +904,7 @@ export class GridRef {
  * Recommended flow: configure once, optionally call `setoptFromTerminal` after
  * a terminal write to pick up mode changes, then `encode()` per key event.
  */
-export class KeyEncoder {
+export class KeyEncoder<V extends NativeTerminal = NativeTerminal> {
   private readonly input: ScratchBuffer;
   private readonly output: ScratchBuffer;
   private eventHandle?: number;
@@ -952,7 +952,7 @@ export class KeyEncoder {
    * keys, keypad app mode, Kitty flags). This resets WIN32_INPUT even in mode 9001. A host that
    * knows the console wants Windows records can set that option after syncing, before encode().
    */
-  setoptFromTerminal(terminal: NativeTerminal): void {
+  setoptFromTerminal(terminal: V): void {
     this.assertAlive();
     checkResult(
       "ghostty_key_encoder_set_from_terminal",
@@ -1014,7 +1014,7 @@ export class KeyEncoder {
    * (`guides/input.md`: "an encoder has to follow the terminal's modes", synced right before encoding). Empty when
    * the event produces nothing, such as a release the program did not ask for.
    */
-  encodeFor(terminal: NativeTerminal, event: KeyEventInput): Uint8Array {
+  encodeFor(terminal: V, event: KeyEventInput): Uint8Array {
     this.setoptFromTerminal(terminal);
     return this.encode(event);
   }

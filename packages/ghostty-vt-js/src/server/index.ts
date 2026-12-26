@@ -190,7 +190,7 @@ export class TerminalSessionHost implements TerminalReader {
   /** Observe the authoritative mirror without exposing its write path or sending retained output to viewers. */
   screen(options?: ScreenOptions) { return this.mirror.screen(options); }
   format(options?: FormatOptions) { return this.mirror.format(options); }
-  formatBytes(options?: FormatOptions) { return this.mirror.formatBytes(options); }
+  formatBytes(options?: FormatOptions): Uint8Array { return this.mirror.formatBytes(options); }
   colors() { return this.mirror.colors(); }
   search(needle: string) { return this.mirror.search(needle); }
   get programs() { return this.mirror.programs; }
@@ -431,8 +431,11 @@ export class TerminalSessionHost implements TerminalReader {
     clearTimeout(this.patience);
     this.clients.clear();
     // A live PTY belongs to the app and must not be left paused on disposal.
-    if (running && this.paused) this.pty.resume?.();
-    this.mirror.dispose();
+    try {
+      if (running && this.paused) this.pty.resume?.();
+    } finally {
+      this.mirror.dispose();
+    }
   }
 
   /**

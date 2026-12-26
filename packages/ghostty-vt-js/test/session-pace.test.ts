@@ -262,6 +262,16 @@ test("a viewer that is gone holds the program for no longer than maxLagMs, and d
   expect(pauses).toEqual(["pause", "resume", "pause", "resume"]);
 });
 
+test("a failed PTY resume cannot keep a disposed session mirror alive", async () => {
+  const { pauses, pty } = waiting();
+  const { host } = await viewers(1, { pty: { ...pty, resume() { throw new Error("resume failed"); } } });
+  flood(host, 8);
+  expect(pauses).toEqual(["pause"]);
+  expect(() => host.dispose()).toThrow("resume failed");
+  expect(() => host.screen()).toThrow(/disposed/);
+  expect(() => host.dispose()).not.toThrow();
+});
+
 test("a viewer confirms its screen and then each time enough has been applied, and an old connection confirms nothing", () => {
   const sent: TerminalClientFrame[] = [];
   const viewer = new SessionViewer({ sessionId: "s", onTypingLost() {} });
