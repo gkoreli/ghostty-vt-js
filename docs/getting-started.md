@@ -447,6 +447,10 @@ For a standalone PTY call `terminal.endProgram()` on process exit. A session hos
 a viewer leaves the process running. A change in width or height can invalidate a selection or an
 output location on blank cells or on a hidden primary screen. The command ID survives.
 
+A custom `now()` supplies finite milliseconds at command start and end. If the clock fails,
+the write still finishes and listeners receive the shell steps and replies. The write then throws.
+The SDK discards the untimed pair and interrupts any command already running in the index.
+
 At OSC 133 C the SDK checks for text from the cursor through the bottom of the live screen.
 If that area contains old text, the command result reports `unavailable` with reason `redrawn`.
 At D a cursor above the last printed line does not by itself exclude that line. Check `output.kind`

@@ -41,7 +41,9 @@ belongs to the constructor until it can hand over a usable object. If a later ev
 free the earlier handles. Commit search position changes only after Ghostty accepts the new text.
 Finish releasing native resources even when a viewer, add-on or observer fails. The
 [resource lifetime tests](../../packages/ghostty-vt-js/test/resource-lifetime.test.ts) inject
-failures at each of these boundaries.
+failures at each of these boundaries. An exception in an effect callback would unwind the native
+parser and lose the rest of the write. Defer the error to the outbox, preserve later replies and
+interrupt a command whose timing source failed. A shell mark alone supplies no timestamp.
 
 For an agent, `TerminalReader` describes the common read surface of a headless terminal and a
 session host. Reading a supervised process needs no second parser or viewer. Use `textOf(screen)`

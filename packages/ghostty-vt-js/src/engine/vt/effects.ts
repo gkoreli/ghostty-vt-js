@@ -73,6 +73,8 @@ import { writeDeviceAttributes, writeSizeReportSize, type TerminalSizeReport } f
  * provide are registered; the rest stay disabled (engine default).
  */
 export interface EffectHandlers {
+  /** Record an error for delivery after the native call. This sink must never throw. */
+  onError?(error: unknown): void;
   /**
    * Query responses to forward to the PTY (rule 5). `data` is an owned copy
    * (rule 4). Typical wiring: decode and fire the terminal's `onData` event.
@@ -181,10 +183,18 @@ interface EffectSlot { option: number; fn: InstalledFn }
 
 function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, installed: EffectSlot[]): void {
   const fnTable = fnTableFor(exports);
+  const report = handlers.onError;
+  // An exception escaping a native callback would abandon the rest of this write.
+  // For queries that return bool, zero leaves the default answer to the engine.
+  const install: typeof fnTable.installCallback = (type, effect) =>
+    fnTable.installCallback(type, !report ? effect : (...args) => {
+      try { return effect(...args); }
+      catch (error) { report(error); return 0; }
+    });
   // Each callback takes the signature the release's manifest gives its typedef (wasm/abi.ts CALLBACKS).
   if (handlers.onWritePty) {
     const onWritePty = handlers.onWritePty;
-    const fn = fnTable.installCallback("GhosttyTerminalWritePtyFn", (_term, _userdata, dataPtr, len) => {
+    const fn = install("GhosttyTerminalWritePtyFn", (_term, _userdata, dataPtr, len) => {
       // Rule 4: copy out of borrowed WASM memory before dispatching. `slice()` copies, and the view is built per call
       // because memory.buffer detaches when the memory grows.
       const copy = new Uint8Array(exports.memory.buffer, dataPtr as number, len as number).slice();
@@ -195,28 +205,28 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
 
   if (handlers.onRenderHold) {
     const onRenderHold = handlers.onRenderHold;
-    const fn = fnTable.installCallback("GhosttyTerminalRenderHoldFn", (_term, _userdata, held) => onRenderHold(held !== 0));
+    const fn = install("GhosttyTerminalRenderHoldFn", (_term, _userdata, held) => onRenderHold(held !== 0));
     installed.push({ option: GhosttyTerminalOption.RENDER_HOLD, fn });
   }
 
   if (handlers.onBell) {
     const onBell = handlers.onBell;
-    installed.push({ option: GhosttyTerminalOption.BELL, fn: fnTable.installCallback("GhosttyTerminalBellFn", () => onBell()) });
+    installed.push({ option: GhosttyTerminalOption.BELL, fn: install("GhosttyTerminalBellFn", () => onBell()) });
   }
 
   if (handlers.onTitleChanged) {
     const onTitleChanged = handlers.onTitleChanged;
-    installed.push({ option: GhosttyTerminalOption.TITLE_CHANGED, fn: fnTable.installCallback("GhosttyTerminalTitleChangedFn", () => onTitleChanged()) });
+    installed.push({ option: GhosttyTerminalOption.TITLE_CHANGED, fn: install("GhosttyTerminalTitleChangedFn", () => onTitleChanged()) });
   }
 
   if (handlers.onPwdChanged) {
     const onPwdChanged = handlers.onPwdChanged;
-    installed.push({ option: GhosttyTerminalOption.PWD_CHANGED, fn: fnTable.installCallback("GhosttyTerminalPwdChangedFn", () => onPwdChanged()) });
+    installed.push({ option: GhosttyTerminalOption.PWD_CHANGED, fn: install("GhosttyTerminalPwdChangedFn", () => onPwdChanged()) });
   }
 
   if (handlers.reportSize) {
     const reportSize = handlers.reportSize;
-    const fn = fnTable.installCallback("GhosttyTerminalSizeFn", (_term, _userdata, outSize) => {
+    const fn = install("GhosttyTerminalSizeFn", (_term, _userdata, outSize) => {
       const size = reportSize();
       if (!size) return 0;
       writeSizeReportSize(exports.memory, outSize as number, size);
@@ -227,7 +237,7 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
 
   if (handlers.reportColorScheme) {
     const reportColorScheme = handlers.reportColorScheme;
-    const fn = fnTable.installCallback("GhosttyTerminalColorSchemeFn", (_term, _userdata, outScheme) => {
+    const fn = install("GhosttyTerminalColorSchemeFn", (_term, _userdata, outScheme) => {
       const scheme = reportColorScheme();
       if (!scheme) return 0;
       writeI32(exports.memory, outScheme as number, scheme === "dark" ? GhosttyColorScheme.DARK : GhosttyColorScheme.LIGHT);
@@ -238,7 +248,7 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
 
   if (handlers.onProgramStatus) {
     const notify = handlers.onProgramStatus;
-    const fn = fnTable.installCallback("GhosttyTerminalProgramStatusFn", (_, __, ptr) => {
+    const fn = install("GhosttyTerminalProgramStatusFn", (_, __, ptr) => {
       const status = readProgramStatus(exports.memory, ptr);
       if (status) notify(status);
     });
@@ -246,19 +256,19 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
   }
   if (handlers.onNotification) {
     const notify = handlers.onNotification;
-    const fn = fnTable.installCallback("GhosttyTerminalDesktopNotificationFn", (_, __, ptr) => {
+    const fn = install("GhosttyTerminalDesktopNotificationFn", (_, __, ptr) => {
       notify(readNotification(exports.memory, ptr));
     });
     installed.push({ option: GhosttyTerminalOption.DESKTOP_NOTIFICATION, fn });
   }
   if (handlers.onReset) {
     const reset = handlers.onReset;
-    installed.push({ option: GhosttyTerminalOption.RESET, fn: fnTable.installCallback("GhosttyTerminalResetFn", () => reset()) });
+    installed.push({ option: GhosttyTerminalOption.RESET, fn: install("GhosttyTerminalResetFn", () => reset()) });
   }
 
   if (handlers.onProgressReport) {
     const onProgressReport = handlers.onProgressReport;
-    const fn = fnTable.installCallback("GhosttyTerminalProgressReportFn", (_term, _userdata, reportPtr) => {
+    const fn = install("GhosttyTerminalProgressReportFn", (_term, _userdata, reportPtr) => {
       // Rule 4: the report is borrowed; readProgressReport copies its two fields out.
       const progress = readProgressReport(exports.memory, reportPtr as number);
       if (progress) onProgressReport(progress);
@@ -268,7 +278,7 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
 
   if (handlers.onClipboardWrite) {
     const onClipboardWrite = handlers.onClipboardWrite;
-    const fn = fnTable.installCallback("GhosttyTerminalClipboardWriteFn", (_term, _userdata, writePtr) => {
+    const fn = install("GhosttyTerminalClipboardWriteFn", (_term, _userdata, writePtr) => {
       // Rule 4: readClipboardWrite copies the borrowed request; the reply must still happen before we return.
       const write = readClipboardWrite(exports.memory, writePtr as number);
       replyClipboardWrite(exports, writePtr as number, write ? onClipboardWrite(write) : "unsupported");
@@ -278,7 +288,7 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
 
   if (handlers.reportDeviceFeatures) {
     const reportDeviceFeatures = handlers.reportDeviceFeatures;
-    const fn = fnTable.installCallback("GhosttyTerminalDeviceAttributesFn", (_term, _userdata, outAttrs) => {
+    const fn = install("GhosttyTerminalDeviceAttributesFn", (_term, _userdata, outAttrs) => {
       const features = reportDeviceFeatures();
       if (!features) return 0;
       writeDeviceAttributes(exports.memory, outAttrs as number, features);
@@ -289,7 +299,7 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
 
   if (handlers.onShellStep) {
     const onShellStep = handlers.onShellStep;
-    const fn = fnTable.installCallback("GhosttyTerminalSemanticPromptFn", (_term, _userdata, eventPtr) => {
+    const fn = install("GhosttyTerminalSemanticPromptFn", (_term, _userdata, eventPtr) => {
       // Rule 4: readShellStep copies the event's strings out before the handler runs.
       const step = readShellStep(exports.memory, eventPtr as number);
       if (step) onShellStep(step);

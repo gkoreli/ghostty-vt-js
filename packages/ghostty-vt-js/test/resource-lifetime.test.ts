@@ -9,6 +9,56 @@ import { TerminalSearch } from "../src/wasm/search.ts";
 import { SelectionGesture } from "../src/wasm/selection.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
+test("a broken command clock cannot truncate output, lose replies or pair across a gap", async () => {
+  const engine = await loadEngine();
+  for (const broken of ["start", "end", "nonfinite"]) {
+    let reads = 0;
+    const t = engine.createTerminal({
+      now() {
+        reads++;
+        if (broken === "nonfinite" && reads === 1) return NaN;
+        if (reads === (broken === "start" ? 1 : 2) && broken !== "nonfinite") throw new Error("clock failed");
+        return reads;
+      },
+    });
+    const history = t.trackCommands({ sessionId: "test", epoch: "1", capacity: 4, maxOutputLength: 500 });
+    const messages: string[] = [];
+    t.onReply((bytes) => messages.push(new TextDecoder().decode(bytes)));
+    t.onEvent((event) => messages.push(event.type === "shell-step" ? event.step.kind : event.type));
+    try {
+      expect(() => t.write("\x1b]133;C\x07ok\x1b]133;D;0\x07!\x1b[6n")).toThrow(
+        broken === "nonfinite" ? /Invalid command time/ : /clock failed/,
+      );
+      expect(messages).toEqual(["output", "end", "\x1b[1;4R"]);
+      expect(t.screen().lines[0].text).toBe("ok!");
+      expect(history.running).toBeUndefined();
+      expect(history.last()?.outcome).toBe(broken === "end" ? "interrupted" : undefined);
+      t.write("\r\n\x1b]133;C\x07ready\r\n\x1b]133;D;0\x07");
+      expect(history.last()?.outcome).toBe("succeeded");
+      expect(messages.slice(-3)).toEqual(["output", "end", "command"]);
+    } finally {
+      t.dispose();
+    }
+  }
+});
+
+test("an option getter that fails during a query reports its error only after later replies", async () => {
+  const t = (await loadEngine()).createTerminal({
+    get clipboardWrite(): undefined {
+      throw new Error("no policy");
+    },
+  });
+  const replies: string[] = [];
+  t.onReply((bytes) => replies.push(new TextDecoder().decode(bytes)));
+  try {
+    expect(() => t.write("\x1b[cnext\x1b[6n")).toThrow("no policy");
+    expect(t.screen().lines[0].text).toBe("next");
+    expect(replies.at(-1)).toBe("\x1b[1;5R");
+  } finally {
+    t.dispose();
+  }
+});
+
 test("advanced consumers retain display types and native class identity", async () => {
   const engine: ConstructorParameters<typeof VtTerminal>[0] = Ghostty.fromInstance(
     await instantiateModule((await loadEngine()).module),

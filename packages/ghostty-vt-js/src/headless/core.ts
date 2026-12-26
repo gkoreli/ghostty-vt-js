@@ -63,7 +63,8 @@ export interface HeadlessTerminalOptions {
    * once and leave the terminal alone until it returns. Without it, programs learn that there is no clipboard.
    */
   readonly clipboardWrite?: (write: ClipboardWrite) => ClipboardWriteResult;
-  /** The clock commands are timed with, in milliseconds. Default `Date.now`. */
+  /** Time command starts and ends in finite milliseconds. Default `Date.now`.
+   * A clock failure interrupts the pair and is reported after the write finishes. */
   readonly now?: () => number;
 }
 
@@ -475,6 +476,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   /** The engine's callbacks. Each copies what it is given into the outbox: the engine is parsing (`vt/effects.ts`). */
   private listen(vt: EngineTerminal): InstalledEffects {
     return installEffects(vt._ghostty.exports, vt.handle, {
+      onError: error => this.outbox.push(() => { throw error; }),
       onWritePty: (bytes) => {
         if (this.pasted) this.pasted.push(bytes);
         else this.queueReply(vt, bytes);
@@ -497,7 +499,21 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       },
       onShellStep: (step) => {
         if (this.programEnded) return;
-        const { state, ended } = nextCommand(this.command, step, (this.options.now ?? Date.now)());
+        let time = 0;
+        if (step.kind === "output" || (step.kind === "end" && this.command.running)) {
+          try {
+            time = (this.options.now ?? Date.now)();
+            if (!Number.isFinite(time)) throw new RangeError("Invalid command time");
+          } catch (error) {
+            // Keep the shell report. Never pair it with a timestamp from a
+            // different clock or let the next end finish an earlier command.
+            this.command = NO_COMMAND;
+            if (this.commandIndex?.active) this.outbox.push(this.commandIndex.stageInterrupt());
+            this.report({ type: "shell-step", step });
+            throw error;
+          }
+        }
+        const { state, ended } = nextCommand(this.command, step, time);
         this.command = state;
         // The history moves on with the events, so whoever hears of a command finds it there as the last one.
         const history = this.commandIndex;
@@ -508,12 +524,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       onRenderHold: (held) => {
         // Resizing a candidate ends its hold. The display still belongs to the previous terminal.
         if (this.engine !== vt) return;
-        try {
-          this.hooks.renderHold?.(held);
-        } catch (error) {
-          // A failed render-state capture must not unwind the parser or lose the rest of this write.
-          this.outbox.push(() => { throw error; });
-        }
+        this.hooks.renderHold?.(held);
       },
       reportSize: () => ({ columns: vt.cols, rows: vt.rows, cellWidth: this.cell.width, cellHeight: this.cell.height }),
       reportColorScheme: () => (this.theme ? themeScheme(this.theme) : null),
@@ -594,17 +605,17 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   private deliver(): void {
     if (this.delivering) return;
     this.delivering = true;
-    const errors: unknown[] = [];
+    let first: { error: unknown } | undefined;
     for (const next of this.outbox) {
       try {
         next();
       } catch (error) {
-        errors.push(error);
+        first ??= { error };
       }
     }
     this.outbox.length = 0;
     this.delivering = false;
-    if (errors.length > 0) throw errors[0];
+    if (first) throw first.error;
   }
 
 }
