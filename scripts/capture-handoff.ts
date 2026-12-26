@@ -6,16 +6,28 @@ const decoder = new TextDecoder();
 let bytes = "";
 const replies: string[] = [];
 const host: TerminalSessionHost = await TerminalSessionHost.create({
-  sessionId: "capture", initialGeometry: grid, policy: "manual",
+  sessionId: "capture",
+  initialGeometry: grid,
+  policy: "manual",
   pty: {
-    write(data) { replies.push(data); proc.terminal!.write(data); },
-    resize() {}, kill() { proc.kill(); },
+    write(data) {
+      replies.push(data);
+      proc.terminal!.write(data);
+    },
+    resize() {},
+    kill() {
+      proc.kill();
+    },
   },
 });
 
 // A compact test reporter. Restore a saved cursor to replace the status in place.
 // The second batch cannot start until Bash receives the correct cursor position.
-const proc = Bun.spawn(["bash", "-c", String.raw`
+const proc = Bun.spawn(
+  [
+    "bash",
+    "-c",
+    String.raw`
   set -eu
   stty raw -echo
   run() {
@@ -37,18 +49,21 @@ const proc = Bun.spawn(["bash", "-c", String.raw`
   run replay.test.mts
   printf '\r\n  \033[38;2;117;239;182m%s pass\033[0m   0 fail' "$total"
   printf '\0338\033[2K\033[38;2;117;239;182mComplete  3 / 3\033[0m'
-`], {
-  cwd: "packages/ghostty-vt-js",
-  env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
-  terminal: {
-    ...grid,
-    data(_, chunk) {
-      const data = decoder.decode(chunk, { stream: true });
-      bytes += data;
-      host.ingest(data);
+`,
+  ],
+  {
+    cwd: "packages/ghostty-vt-js",
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+    terminal: {
+      ...grid,
+      data(_, chunk) {
+        const data = decoder.decode(chunk, { stream: true });
+        bytes += data;
+        host.ingest(data);
+      },
     },
   },
-});
+);
 const code = await proc.exited;
 proc.terminal!.close();
 host.dispose();
@@ -57,5 +72,7 @@ const [before, after] = bytes.split(query);
 if (code !== 0 || replies.length !== 1 || !after?.includes("Complete")) {
   throw new Error(JSON.stringify({ code, replies, bytes }));
 }
-await Bun.write("packages/ghostty-vt-js/demo/handoff.json",
-  JSON.stringify({ grid, before, query, reply: replies[0], after }, null, 2) + "\n");
+await Bun.write(
+  "packages/ghostty-vt-js/demo/handoff.json",
+  JSON.stringify({ grid, before, query, reply: replies[0], after }, null, 2) + "\n",
+);

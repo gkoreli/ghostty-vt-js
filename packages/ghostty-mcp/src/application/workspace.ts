@@ -30,7 +30,8 @@ export class Workspace {
   private readonly policy: typeof defaultPolicy;
 
   constructor(port: WorkspacePort, policy = defaultPolicy) {
-    if (!Number.isInteger(policy.attempts) || policy.attempts < 1) throw new Error("Observation attempts must be a positive integer");
+    if (!Number.isInteger(policy.attempts) || policy.attempts < 1)
+      throw new Error("Observation attempts must be a positive integer");
     this.port = port;
     this.policy = policy;
   }
@@ -55,6 +56,10 @@ export class Workspace {
       }
       if (changeObserved(snapshot, change)) return { status: "verified", change };
     }
-    return { status: "unverified", change, detail: "Request sent; postcondition not observed. Do not blindly repeat destructive requests." };
+    return {
+      status: "unverified",
+      change,
+      detail: "Request sent; postcondition not observed. Do not blindly repeat destructive requests.",
+    };
   }
 }

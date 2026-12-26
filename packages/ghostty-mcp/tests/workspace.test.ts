@@ -7,10 +7,22 @@ import { tabChangeScript } from "../src/infrastructure/workspace.js";
 
 const layout = (title = "old", selected = false): Layout => ({
   splitGeometry: "unavailable",
-  windows: [{ id: "w", title: "window", tabs: [{
-    id: "tab", title, index: 1, selected, focusedTerminalId: "pane",
-    terminals: [{ id: "pane", title: "not the tab title", cwd: "" }],
-  }] }],
+  windows: [
+    {
+      id: "w",
+      title: "window",
+      tabs: [
+        {
+          id: "tab",
+          title,
+          index: 1,
+          selected,
+          focusedTerminalId: "pane",
+          terminals: [{ id: "pane", title: "not the tab title", cwd: "" }],
+        },
+      ],
+    },
+  ],
 });
 const empty: Layout = { windows: [], splitGeometry: "unavailable" };
 const policy = { attempts: 3, pause: async () => {} };
@@ -28,43 +40,83 @@ describe("workspace postconditions", () => {
   test("a deferred mutation is requested once and observed repeatedly", async () => {
     const states = [layout(), layout(), layout("new")];
     const requests: TabChange[] = [];
-    const port: WorkspacePort = { inspect: async () => states.shift()!, request: async c => { requests.push(c); } };
+    const port: WorkspacePort = {
+      inspect: async () => states.shift()!,
+      request: async (c) => {
+        requests.push(c);
+      },
+    };
     const receipt = await new Workspace(port, policy).change({ type: "rename", tabId: "tab", title: "new" });
     expect(receipt.status).toBe("verified");
     expect(requests).toHaveLength(1);
   });
   test("confirmation-delayed close is unverified, not retried", async () => {
     let requests = 0;
-    const port: WorkspacePort = { inspect: async () => layout(), request: async () => { requests++; } };
+    const port: WorkspacePort = {
+      inspect: async () => layout(),
+      request: async () => {
+        requests++;
+      },
+    };
     expect((await new Workspace(port, policy).change({ type: "close", tabId: "tab" })).status).toBe("unverified");
     expect(requests).toBe(1);
   });
   test("close completion is observed as absence", async () => {
     let state = layout();
-    const port: WorkspacePort = { inspect: async () => state, request: async () => { state = empty; } };
+    const port: WorkspacePort = {
+      inspect: async () => state,
+      request: async () => {
+        state = empty;
+      },
+    };
     expect((await new Workspace(port, policy).change({ type: "close", tabId: "tab" })).status).toBe("verified");
   });
   test("unknown targets fail before mutation", async () => {
     let requests = 0;
-    const port: WorkspacePort = { inspect: async () => empty, request: async () => { requests++; } };
-    await expect(new Workspace(port, policy).change({ type: "close", tabId: "missing" })).rejects.toThrow("Tab not found");
+    const port: WorkspacePort = {
+      inspect: async () => empty,
+      request: async () => {
+        requests++;
+      },
+    };
+    await expect(new Workspace(port, policy).change({ type: "close", tabId: "missing" })).rejects.toThrow(
+      "Tab not found",
+    );
     expect(requests).toBe(0);
   });
   test("a satisfied request is idempotent", async () => {
     let requests = 0;
-    const port: WorkspacePort = { inspect: async () => layout("new"), request: async () => { requests++; } };
-    expect((await new Workspace(port, policy).change({ type: "rename", tabId: "tab", title: "new" })).status).toBe("verified");
+    const port: WorkspacePort = {
+      inspect: async () => layout("new"),
+      request: async () => {
+        requests++;
+      },
+    };
+    expect((await new Workspace(port, policy).change({ type: "rename", tabId: "tab", title: "new" })).status).toBe(
+      "verified",
+    );
     expect(requests).toBe(0);
   });
   test("observation failure after a mutation is not reported as success", async () => {
     let reads = 0;
-    const port: WorkspacePort = { inspect: async () => { if (reads++) throw new Error("unavailable"); return layout(); }, request: async () => {} };
+    const port: WorkspacePort = {
+      inspect: async () => {
+        if (reads++) throw new Error("unavailable");
+        return layout();
+      },
+      request: async () => {},
+    };
     const receipt = await new Workspace(port, policy).change({ type: "close", tabId: "tab" });
     expect(receipt.status).toBe("unverified");
     expect(receipt.detail).toContain("observation failed");
   });
   test("request failures propagate without a success receipt", async () => {
-    const port: WorkspacePort = { inspect: async () => layout(), request: async () => { throw new Error("rejected"); } };
+    const port: WorkspacePort = {
+      inspect: async () => layout(),
+      request: async () => {
+        throw new Error("rejected");
+      },
+    };
     await expect(new Workspace(port, policy).change({ type: "close", tabId: "tab" })).rejects.toThrow("rejected");
   });
 });

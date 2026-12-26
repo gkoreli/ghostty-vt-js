@@ -4,14 +4,14 @@ on:
   push:
     branches: [main]
     paths:
-      - 'packages/ghostty-vt-js/**'
-      - 'scripts/build-pages.ts'
-      - '.github/workflows/pages.yml'
-      - 'bunfig.toml'
-      - 'package.json'
-      - 'bun.lock'
-      - 'LICENSE'
-      - 'THIRD_PARTY_NOTICES.md'
+      - "packages/ghostty-vt-js/**"
+      - "scripts/build-pages.ts"
+      - ".github/workflows/pages.yml"
+      - "bunfig.toml"
+      - "package.json"
+      - "bun.lock"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
   workflow_dispatch:
 
 permissions:

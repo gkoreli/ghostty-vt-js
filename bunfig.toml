@@ -111,10 +111,7 @@ files = ["**/*.{ts,tsx,mts,cts}"]
 "@typescript-eslint/no-unnecessary-type-constraint" = "warn"
 "@typescript-eslint/no-unsafe-declaration-merging" = "warn"
 "@typescript-eslint/no-unsafe-function-type" = "warn"
-"@typescript-eslint/no-unused-expressions" = [
-  "warn",
-  { allowShortCircuit = true, allowTernary = true },
-]
+"@typescript-eslint/no-unused-expressions" = ["warn", { allowShortCircuit = true, allowTernary = true }]
 "@typescript-eslint/no-unused-vars" = [
   "warn",
   { argsIgnorePattern = "^_", varsIgnorePattern = "^_", caughtErrorsIgnorePattern = "^_", destructuredArrayIgnorePattern = "^_", ignoreRestSiblings = true },
@@ -163,3 +160,14 @@ requestAnimationFrame = "readonly"
 setInterval = "readonly"
 setTimeout = "readonly"
 window = "readonly"
+
+[fmt]
+printWidth = 120
+# Upstream source, generated bindings, measurements and recorded terminal data have their own producers.
+ignorePatterns = [
+  "vendor/",
+  "packages/ghostty-vt-js/src/wasm/abi.ts",
+  "docs/benchmarks/",
+  "docs/media/",
+  "packages/ghostty-vt-js/demo/handoff.json",
+]

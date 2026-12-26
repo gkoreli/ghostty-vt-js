@@ -16,9 +16,12 @@ export const layoutScript = `JSON.stringify(Application("Ghostty").windows().map
 
 /** A scripting request against a stable tab ID, independent of frontmost selection. */
 export function tabChangeScript(change: TabChange): string {
-  const action = change.type === "close" ? "close tab tb"
-    : change.type === "select" ? "select tab tb"
-    : `perform action ${appleScriptString(`set_tab_title:${change.title}`)} on focused terminal of tb`;
+  const action =
+    change.type === "close"
+      ? "close tab tb"
+      : change.type === "select"
+        ? "select tab tb"
+        : `perform action ${appleScriptString(`set_tab_title:${change.title}`)} on focused terminal of tb`;
   return `tell application "Ghostty"
   repeat with w in windows
     repeat with tb in tabs of w

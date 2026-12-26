@@ -10,16 +10,28 @@ const built = await Bun.build({ entrypoints: [join(pkg, "src/browser-terminal/in
 if (!built.success) throw new AggregateError(built.logs, "Browser build failed");
 const script = await built.outputs[0].text();
 /** A font of the machine, served as a web font. */
-const font = ["/System/Library/Fonts/Supplemental/Courier New.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"].find(existsSync);
+const font = [
+  "/System/Library/Fonts/Supplemental/Courier New.ttf",
+  "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+  "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+].find(existsSync);
 assert(font, "This check needs a TrueType font of the system");
 
 const server = Bun.serve({
-  hostname: "127.0.0.1", port: 0,
+  hostname: "127.0.0.1",
+  port: 0,
   routes: {
-    "/": () => new Response(`<!doctype html><style>@font-face { font-family: Late; src: url(/late.ttf); size-adjust: 200%; } body { margin: 0; background: #ff0000; }</style><div id="terminal" style="width:400px;height:200px"></div>`, { headers: { "Content-Type": "text/html" } }),
+    "/": () =>
+      new Response(
+        `<!doctype html><style>@font-face { font-family: Late; src: url(/late.ttf); size-adjust: 200%; } body { margin: 0; background: #ff0000; }</style><div id="terminal" style="width:400px;height:200px"></div>`,
+        { headers: { "Content-Type": "text/html" } },
+      ),
     "/terminal.js": () => new Response(script, { headers: { "Content-Type": "text/javascript" } }),
     "/ghostty-vt.wasm": () => new Response(Bun.file(join(pkg, "wasm/ghostty-vt.wasm"))),
-    "/late.ttf": async () => { await Bun.sleep(400); return new Response(Bun.file(font)); },
+    "/late.ttf": async () => {
+      await Bun.sleep(400);
+      return new Response(Bun.file(font));
+    },
     "/favicon.ico": () => new Response(null, { status: 204 }),
   },
 });
@@ -28,15 +40,20 @@ const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_C
 async function open(renderer, options = {}) {
   const page = await browser.newPage();
   await page.goto(server.url.href);
-  await page.evaluate(async ({ renderer, options }) => {
-    const { init, Terminal } = await import("/terminal.js");
-    await init();
-    // A steady bar, so that the cursor covers no cell.
-    const terminal = window.terminal = new Terminal({ renderer, cursorStyle: "bar", ...options });
-    terminal.open(document.getElementById("terminal"));
-    terminal.applyGeometry(terminal.proposal);
-    await new Promise((written) => terminal.write("\x1b[?25l\x1b[41m  \x1b[44m  \x1b[48;2;0;200;0m  \x1b[0m  \r\n", written));
-  }, { renderer, options });
+  await page.evaluate(
+    async ({ renderer, options }) => {
+      const { init, Terminal } = await import("/terminal.js");
+      await init();
+      // A steady bar, so that the cursor covers no cell.
+      const terminal = (window.terminal = new Terminal({ renderer, cursorStyle: "bar", ...options }));
+      terminal.open(document.getElementById("terminal"));
+      terminal.applyGeometry(terminal.proposal);
+      await new Promise((written) =>
+        terminal.write("\x1b[?25l\x1b[41m  \x1b[44m  \x1b[48;2;0;200;0m  \x1b[0m  \r\n", written),
+      );
+    },
+    { renderer, options },
+  );
   const read = async () => {
     await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
     const png = (await page.screenshot({ clip: { x: 0, y: 0, width: 400, height: 200 } })).toString("base64");
@@ -46,13 +63,20 @@ async function open(renderer, options = {}) {
       const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
       context.drawImage(image, 0, 0);
       const at = (x, y) => [...context.getImageData(Math.round(x), Math.round(y), 1, 1).data.subarray(0, 3)].join(",");
-      const cell = (column) => { const { left, top, height } = window.terminal.cellClientRect(column, 0); return at(left, top + height / 2); };
+      const cell = (column) => {
+        const { left, top, height } = window.terminal.cellClientRect(column, 0);
+        return at(left, top + height / 2);
+      };
       return [cell(1), cell(3), cell(5), cell(7), at(1, 1), at(398, 198)].join(" ");
     }, png);
   };
   return {
-    page, read,
-    set: (options) => page.evaluate((options) => { Object.assign(window.terminal.options, options); }, options),
+    page,
+    read,
+    set: (options) =>
+      page.evaluate((options) => {
+        Object.assign(window.terminal.options, options);
+      }, options),
     backend: () => page.evaluate(() => window.terminal.rendererBackend ?? window.terminal.renderer?.backend),
   };
 }
@@ -64,7 +88,10 @@ const checks = {
     const { read, set } = await open(renderer, { theme: PLAIN });
     const before = await read();
     await set({ theme: { background: "#e0e0e0", red: "#ff8080", blue: "#8080ff" } });
-    return [`${before} | ${await read()}`, `${pixels("128,0,0", "0,0,128", "16,32,48")} | ${pixels("255,128,128", "128,128,255", "224,224,224")}`];
+    return [
+      `${before} | ${await read()}`,
+      `${pixels("128,0,0", "0,0,128", "16,32,48")} | ${pixels("255,128,128", "128,128,255", "224,224,224")}`,
+    ];
   },
   async "the page shows through a transparent background, and through nothing else"(renderer) {
     const { read } = await open(renderer, { theme: { ...PLAIN, background: "rgba(0, 0, 255, 0.2)" } });
@@ -76,13 +103,24 @@ const checks = {
     await set({ theme: { ...PLAIN, background: "#00000000" } });
     const through = await read();
     await set({ theme: PLAIN });
-    return [`${through} | ${await read()} ${await backend()}`, `${pixels("128,0,0", "0,0,128", "255,0,0")} | ${pixels("128,0,0", "0,0,128", "16,32,48")} ${before}`];
+    return [
+      `${through} | ${await read()} ${await backend()}`,
+      `${pixels("128,0,0", "0,0,128", "255,0,0")} | ${pixels("128,0,0", "0,0,128", "16,32,48")} ${before}`,
+    ];
   },
   async "a web font that loads late is measured and drawn"(renderer) {
     const { page, read } = await open(renderer, { theme: PLAIN, fontFamily: "Late, monospace" });
     const width = () => page.evaluate(() => window.terminal.cellClientRect(0, 0).width);
     const before = await width();
-    await page.evaluate(() => new Promise((proposed) => window.terminal.onProposal((grid) => { window.terminal.applyGeometry(grid); proposed(); })));
+    await page.evaluate(
+      () =>
+        new Promise((proposed) =>
+          window.terminal.onProposal((grid) => {
+            window.terminal.applyGeometry(grid);
+            proposed();
+          }),
+        ),
+    );
     const after = await width();
     return [`${after > before * 1.5} ${await read()}`, `true ${pixels("128,0,0", "0,0,128", "16,32,48")}`];
   },
@@ -90,12 +128,16 @@ const checks = {
 
 try {
   const failed = [];
-  await Promise.all(["gpu", "canvas"].flatMap((renderer) => Object.entries(checks).map(async ([name, check]) => {
-    const [actual, expected] = await check(renderer);
-    const ok = actual === expected;
-    if (!ok) failed.push(name);
-    console.log(`${ok ? "ok  " : "FAIL"} ${renderer}: ${name}${ok ? "" : `: ${actual}, not ${expected}`}`);
-  })));
+  await Promise.all(
+    ["gpu", "canvas"].flatMap((renderer) =>
+      Object.entries(checks).map(async ([name, check]) => {
+        const [actual, expected] = await check(renderer);
+        const ok = actual === expected;
+        if (!ok) failed.push(name);
+        console.log(`${ok ? "ok  " : "FAIL"} ${renderer}: ${name}${ok ? "" : `: ${actual}, not ${expected}`}`);
+      }),
+    ),
+  );
   assert.deepEqual(failed, []);
 } finally {
   await browser.close();

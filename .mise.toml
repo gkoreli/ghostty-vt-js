@@ -18,6 +18,14 @@ run = "bun run build"
 description = "Lint all workspace code with four Bun workers"
 run = "bun run lint"
 
+[tasks.format]
+description = "Format tooling, MCP and new files with Bun"
+run = "bun run format"
+
+[tasks."format:check"]
+description = "Check formatting without writing"
+run = "bun run format:check"
+
 [tasks.typecheck]
 description = "Typecheck every workspace package"
 run = "bun run typecheck"
@@ -27,7 +35,7 @@ description = "Run every workspace package test suite"
 run = "bun run test"
 
 [tasks.check]
-description = "Lint, build, typecheck, and test the monorepo"
+description = "Verify tooling and formatting, lint, build, typecheck and test"
 run = "bun run check"
 
 [tasks.demo]

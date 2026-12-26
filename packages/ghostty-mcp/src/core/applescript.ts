@@ -53,9 +53,14 @@ export function appleScriptString(value: string): string {
 /** A JSON-producing JXA query over the same public Cocoa scripting dictionary. */
 export function runJavaScript(script: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("osascript", ["-l", "JavaScript", "-e", script], { timeout: 10_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`Ghostty query failed: ${stderr?.trim() || error.message}`));
-      else resolve(stdout.trim());
-    });
+    execFile(
+      "osascript",
+      ["-l", "JavaScript", "-e", script],
+      { timeout: 10_000, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error) reject(new Error(`Ghostty query failed: ${stderr?.trim() || error.message}`));
+        else resolve(stdout.trim());
+      },
+    );
   });
 }

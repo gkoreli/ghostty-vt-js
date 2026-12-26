@@ -134,12 +134,7 @@ export async function readTerminalStyled(
     rows?: number;
   } = {},
 ): Promise<StyledTerminalContent> {
-  const {
-    format = "html",
-    scope = "screen",
-    columns = 200,
-    rows = 50,
-  } = options;
+  const { format = "html", scope = "screen", columns = 200, rows = 50 } = options;
 
   // Use the VT variant to get escape sequences preserved in the file
   const actionBase = scope === "scrollback" ? "write_scrollback_file" : "write_screen_file";
@@ -167,9 +162,7 @@ return the clipboard`;
 
     // Map our ReadFormat to the emulator's OutputFormat
     const outputFormat =
-      format === "html" ? OutputFormat.Html :
-      format === "ansi" ? OutputFormat.AnsiEscapes :
-      OutputFormat.PlainText;
+      format === "html" ? OutputFormat.Html : format === "ansi" ? OutputFormat.AnsiEscapes : OutputFormat.PlainText;
 
     const content = screen.render({
       format: outputFormat,

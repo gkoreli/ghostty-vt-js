@@ -10,7 +10,16 @@
  *   ghostty-mcp serve                         Start MCP server (stdio)
  */
 
-import { listTerminals, readTerminal, readTerminalStyled, sendCommand, pasteText, spawnTerminal, performAction, workspace } from "./core/index.js";
+import {
+  listTerminals,
+  readTerminal,
+  readTerminalStyled,
+  sendCommand,
+  pasteText,
+  spawnTerminal,
+  performAction,
+  workspace,
+} from "./core/index.js";
 import type { ReadFormat } from "./core/index.js";
 
 const args = process.argv.slice(2);
@@ -75,9 +84,11 @@ async function main() {
       const tabId = args[2];
       if (!tabId || !["rename", "select", "close"].includes(operation)) usage();
       if (operation === "rename" && args[3] === undefined) usage();
-      const receipt = await workspace.change(operation === "rename"
-        ? { type: "rename", tabId, title: args[3] }
-        : { type: operation as "select" | "close", tabId });
+      const receipt = await workspace.change(
+        operation === "rename"
+          ? { type: "rename", tabId, title: args[3] }
+          : { type: operation as "select" | "close", tabId },
+      );
       console.log(JSON.stringify(receipt, null, 2));
       if (receipt.status !== "verified") process.exitCode = 2;
       break;
@@ -103,7 +114,10 @@ async function main() {
 
     case "read": {
       const id = args[1];
-      if (!id) { console.error("Usage: ghostty-mcp read <terminal-id> [--scrollback] [--styled] [--format html|ansi|plain]"); process.exit(1); }
+      if (!id) {
+        console.error("Usage: ghostty-mcp read <terminal-id> [--scrollback] [--styled] [--format html|ansi|plain]");
+        process.exit(1);
+      }
       const scope = hasFlag("--scrollback") ? "scrollback" : "screen";
 
       if (hasFlag("--styled")) {
@@ -120,7 +134,10 @@ async function main() {
     case "send": {
       const id = args[1];
       const text = args[2];
-      if (!id || !text) { console.error("Usage: ghostty-mcp send <terminal-id> <text>"); process.exit(1); }
+      if (!id || !text) {
+        console.error("Usage: ghostty-mcp send <terminal-id> <text>");
+        process.exit(1);
+      }
       // Interpret escape sequences in the text
       const decoded = text.replace(/\\n/g, "\n").replace(/\\t/g, "\t");
       await sendCommand(id, decoded);
@@ -151,7 +168,10 @@ async function main() {
 
     case "action": {
       const actionStr = args[1];
-      if (!actionStr) { console.error("Usage: ghostty-mcp action <action> [--on <terminal-id>]"); process.exit(1); }
+      if (!actionStr) {
+        console.error("Usage: ghostty-mcp action <action> [--on <terminal-id>]");
+        process.exit(1);
+      }
       const targetId = getFlag("--on");
       const result = await performAction(actionStr, targetId);
       if (result) console.log(result);

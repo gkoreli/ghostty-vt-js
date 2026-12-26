@@ -3,30 +3,50 @@
 import assert from "node:assert/strict";
 
 export async function checkSearch(page, renderer) {
-  const result = await page.evaluate(async renderer => {
+  const result = await page.evaluate(async (renderer) => {
     const { Terminal } = await import("/term.js");
-    const t = new Terminal({ renderer, cols: 80, rows: 24, cursorBlink: false, scrollback: 12000,
-      theme: { background: "#101010", searchBackground: "#00ff00", searchSelectedBackground: "#ff0000", selectionBackground: "#0000ff" } });
+    const t = new Terminal({
+      renderer,
+      cols: 80,
+      rows: 24,
+      cursorBlink: false,
+      scrollback: 12000,
+      theme: {
+        background: "#101010",
+        searchBackground: "#00ff00",
+        searchSelectedBackground: "#ff0000",
+        selectionBackground: "#0000ff",
+      },
+    });
     t.open(document.querySelector("#host"));
     const canvas = t.renderer.getCanvas();
     const gl = renderer === "gpu" ? canvas.getContext("webgl2") : null;
-    const write = data => new Promise(done => t.write(data, done));
-    const frame = () => new Promise(done => requestAnimationFrame(done));
-    const pixel = col => {
+    const write = (data) => new Promise((done) => t.write(data, done));
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const pixel = (col) => {
       const rect = t.cellClientRect(col, t.buffer.active.viewportY);
       const bounds = canvas.getBoundingClientRect();
-      const x = Math.floor((rect.left + rect.width / 2 - bounds.left) * canvas.width / bounds.width);
-      const y = Math.floor((rect.top + rect.height / 2 - bounds.top) * canvas.height / bounds.height);
+      const x = Math.floor(((rect.left + rect.width / 2 - bounds.left) * canvas.width) / bounds.width);
+      const y = Math.floor(((rect.top + rect.height / 2 - bounds.top) * canvas.height) / bounds.height);
       const rgb = new Uint8Array(4);
       if (gl) gl.readPixels(x, canvas.height - y - 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgb);
       else rgb.set(canvas.getContext("2d").getImageData(x, y, 1, 1).data);
       return Array.from(rgb.slice(0, 3)).join(",");
     };
     const progress = [];
-    t.onSearchResults(e => progress.push({ ...e, time: performance.now() }));
-    let pixels = [], paints = 0;
-    t.onRender(() => { paints++; pixels = [pixel(1), pixel(5), pixel(9)]; });
-    const settle = async () => { await frame(); await frame(); await frame(); return pixels; };
+    t.onSearchResults((e) => progress.push({ ...e, time: performance.now() }));
+    let pixels = [],
+      paints = 0;
+    t.onRender(() => {
+      paints++;
+      pixels = [pixel(1), pixel(5), pixel(9)];
+    });
+    const settle = async () => {
+      await frame();
+      await frame();
+      await frame();
+      return pixels;
+    };
     try {
       // Whitespace inside each match isolates the highlight from font rasterization.
       await write("\x1b[?25la b a b z z");
@@ -63,13 +83,18 @@ export async function checkSearch(page, renderer) {
       const updates = progress.length;
       t.scrollToTop();
       const history = await settle();
-      const trim = async bytes => {
+      const trim = async (bytes) => {
         progress.length = 0;
         t.options.scrollbackBytes = bytes;
         await settle();
         for (let i = 0; i < 60 && !progress.at(-1)?.complete; i++) await frame();
-        return { depth: t.getScrollbackLength(), distance: t.viewportY, total: progress.at(-1)?.total,
-          complete: progress.at(-1)?.complete, pixel: pixels[0] };
+        return {
+          depth: t.getScrollbackLength(),
+          distance: t.viewportY,
+          total: progress.at(-1)?.total,
+          complete: progress.at(-1)?.complete,
+          pixel: pixels[0],
+        };
       };
       // The first row is evicted. Its replacement still matches. Zero then takes us back to live.
       const pruned = await trim(1024 * 1024);
@@ -77,12 +102,35 @@ export async function checkSearch(page, renderer) {
       t.search("obsolete");
       t.clearSearch();
       const empty = await settle();
-      return { all, selected, moved, kept, cleared, replaced, edit, synchronous, total: finished.total,
-        complete: finished.complete, history, pruned, live, empty, idlePaints, call, updates, elapsed };
-    } finally { t.dispose(); }
+      return {
+        all,
+        selected,
+        moved,
+        kept,
+        cleared,
+        replaced,
+        edit,
+        synchronous,
+        total: finished.total,
+        complete: finished.complete,
+        history,
+        pruned,
+        live,
+        empty,
+        idlePaints,
+        call,
+        updates,
+        elapsed,
+      };
+    } finally {
+      t.dispose();
+    }
   }, renderer);
   console.log("Chromium search", renderer, result);
-  const normal = "16,16,16", hit = "0,255,0", active = "255,0,0", selected = "0,0,255";
+  const normal = "16,16,16",
+    hit = "0,255,0",
+    active = "255,0,0",
+    selected = "0,0,255";
   assert.deepEqual(result.all, [hit, hit, selected]);
   assert.deepEqual(result.moved, [hit, active, selected]);
   assert.deepEqual(result.cleared, [normal, normal, selected]);
@@ -96,8 +144,13 @@ export async function checkSearch(page, renderer) {
   assert.equal(result.idlePaints, 0);
   assert.equal(result.history[0], hit);
   assert.ok(result.pruned.depth > 0 && result.pruned.depth < 9977);
-  assert.deepEqual(result.pruned, { depth: result.pruned.depth, distance: result.pruned.depth,
-    total: result.pruned.depth + 23, complete: true, pixel: hit });
+  assert.deepEqual(result.pruned, {
+    depth: result.pruned.depth,
+    distance: result.pruned.depth,
+    total: result.pruned.depth + 23,
+    complete: true,
+    pixel: hit,
+  });
   assert.deepEqual(result.live, { depth: 0, distance: 0, total: 23, complete: true, pixel: hit });
   assert.equal(result.empty[0], normal);
 }

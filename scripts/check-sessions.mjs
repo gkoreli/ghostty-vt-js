@@ -24,13 +24,18 @@ const plain = [
 const work = await mkdtemp(join(pkg, ".check-sessions-"));
 const scripts = {};
 try {
-  await writeFile(join(work, "plain.ts"), `
+  await writeFile(
+    join(work, "plain.ts"),
+    `
     const log = (window as any).log = { errors: [] as string[] };
     const notify = (message: string) => { log.errors.push(message); };
     ${plain}
     (window as any).terminal = terminal;
-  `);
-  await writeFile(join(work, "react.tsx"), `
+  `,
+  );
+  await writeFile(
+    join(work, "react.tsx"),
+    `
     import { createRoot } from "react-dom/client";
     import { GhosttyTerminal } from "../src/react/index.tsx";
     const log = (window as any).log = { errors: [] as string[] };
@@ -40,9 +45,14 @@ try {
         onTerminal={(terminal) => { (window as any).terminal = terminal; }}
         onError={(message) => { log.errors.push(message); }} />);
     render();
-  `);
+  `,
+  );
   for (const name of ["react.tsx", "plain.ts"]) {
-    const built = await Bun.build({ entrypoints: [join(work, name)], target: "browser", define: { "process.env.NODE_ENV": '"production"' } });
+    const built = await Bun.build({
+      entrypoints: [join(work, name)],
+      target: "browser",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
     if (!built.success) throw new AggregateError(built.logs, "Browser build failed");
     scripts[name.split(".")[0]] = await built.outputs[0].text();
   }
@@ -55,16 +65,33 @@ async function session(processPty) {
   const typed = [];
   const network = { refuse: false, deaf: false, mute: false, held: null };
   let host;
-  const pty = { write: (data) => { typed.push(data); host.ingest(data.replaceAll("\r", "\r\n")); }, resize() {}, kill() {} };
-  host = await TerminalSessionHost.create({ sessionId: "s", pty: processPty ?? pty, initialGeometry: { cols: 80, rows: 24 } });
+  const pty = {
+    write: (data) => {
+      typed.push(data);
+      host.ingest(data.replaceAll("\r", "\r\n"));
+    },
+    resize() {},
+    kill() {},
+  };
+  host = await TerminalSessionHost.create({
+    sessionId: "s",
+    pty: processPty ?? pty,
+    initialGeometry: { cols: 80, rows: 24 },
+  });
   return { host, network, typed: () => typed.join(""), sockets: new Set(), attaches: 0, sent: 0, screens: 0 };
 }
 const sessions = new Map();
 const server = Bun.serve({
-  hostname: "127.0.0.1", port: 0,
+  hostname: "127.0.0.1",
+  port: 0,
   routes: {
-    "/:client": ({ params, url }) => new Response(`<!doctype html><body style="margin:0"><div id="terminal" style="width:${new URL(url).searchParams.get("width") ?? 800}px;height:400px"></div><script type="module" src="/js/${params.client}"></script>`, { headers: { "Content-Type": "text/html" } }),
-    "/js/:client": ({ params }) => new Response(scripts[params.client], { headers: { "Content-Type": "text/javascript" } }),
+    "/:client": ({ params, url }) =>
+      new Response(
+        `<!doctype html><body style="margin:0"><div id="terminal" style="width:${new URL(url).searchParams.get("width") ?? 800}px;height:400px"></div><script type="module" src="/js/${params.client}"></script>`,
+        { headers: { "Content-Type": "text/html" } },
+      ),
+    "/js/:client": ({ params }) =>
+      new Response(scripts[params.client], { headers: { "Content-Type": "text/javascript" } }),
     "/ghostty-vt.wasm": () => new Response(Bun.file(join(pkg, "wasm/ghostty-vt.wasm"))),
     "/favicon.ico": () => new Response(null, { status: 204 }),
     "/ws": (request, server) => {
@@ -81,7 +108,12 @@ const server = Bun.serve({
         if (frame.kind === "output") ws.data.sent += frame.data.length;
         ws.send(JSON.stringify(frame));
       };
-      ws.client = { send: (frame) => { if (network.held) network.held.push(() => send(frame)); else if (!network.mute) send(frame); } };
+      ws.client = {
+        send: (frame) => {
+          if (network.held) network.held.push(() => send(frame));
+          else if (!network.mute) send(frame);
+        },
+      };
       sockets.add(ws);
     },
     // A deaf network takes what the page sends and delivers it nowhere, as a dead Wi-Fi link does.
@@ -92,22 +124,30 @@ const server = Bun.serve({
       if (frame.kind === "attach") ws.data.attaches += 1;
     },
     // Whoever holds a lost connection learns of it late. The application detaches it only then.
-    close(ws) { ws.data.sockets.delete(ws); setTimeout(() => ws.data.host.detach(ws.client), 1_000); },
+    close(ws) {
+      ws.data.sockets.delete(ws);
+      setTimeout(() => ws.data.host.detach(ws.client), 1_000);
+    },
   },
 });
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 /** A page of `width` pixels with a terminal on a session: a new one, or the one of another page. */
 async function open(client, name, { width = 800, beside } = {}) {
-  const at = beside?.at ?? await session();
+  const at = beside?.at ?? (await session());
   const key = `${client}-${name}`;
   sessions.set(key, at);
   const search = `?session=${key}&width=${width}`;
   const before = at.attaches;
   const page = await browser.newPage();
   // A slow page takes longer than any fixed time. It has done what it was given once it draws again.
-  const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const settled = async () => { await drawn(); await Bun.sleep(150); await drawn(); };
+  const drawn = () =>
+    page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const settled = async () => {
+    await drawn();
+    await Bun.sleep(150);
+    await drawn();
+  };
   const attached = async (count) => {
     for (const until = Date.now() + 8_000; at.attaches < count;) {
       if (Date.now() > until) throw new Error(`${search} attached ${at.attaches} times, not ${count}`);
@@ -121,34 +161,56 @@ async function open(client, name, { width = 800, beside } = {}) {
   return {
     at,
     proposal: () => page.evaluate(() => window.terminal.proposal),
-    host: at.host, network: at.network, page, settled, attached,
+    host: at.host,
+    network: at.network,
+    page,
+    settled,
+    attached,
     /** What the program was sent, once that is as long as `text`, and anything that follows it. */
     arrived: async (text) => {
-      for (const until = Date.now() + 8_000; at.typed().length < text.length && Date.now() < until;) await Bun.sleep(20);
+      for (const until = Date.now() + 8_000; at.typed().length < text.length && Date.now() < until;)
+        await Bun.sleep(20);
       await settled();
       return at.typed();
     },
-    drop: () => { for (const ws of at.sockets) ws.terminate(); },
+    drop: () => {
+      for (const ws of at.sockets) ws.terminate();
+    },
     errors: () => page.evaluate(() => window.log.errors.join("; ")),
-    screen: () => page.evaluate(() => { const b = window.terminal.buffer.active; return Array.from({ length: window.terminal.rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) ?? "").join("\n").trimEnd(); }),
-    hostScreen: () => at.host.mirror.screen().lines.map((line) => line.text).join("\n").trimEnd(),
+    screen: () =>
+      page.evaluate(() => {
+        const b = window.terminal.buffer.active;
+        return Array.from(
+          { length: window.terminal.rows },
+          (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) ?? "",
+        )
+          .join("\n")
+          .trimEnd();
+      }),
+    hostScreen: () =>
+      at.host.mirror
+        .screen()
+        .lines.map((line) => line.text)
+        .join("\n")
+        .trimEnd(),
   };
 }
 
 // A raw PTY turns every byte back around. Check the actual input stream as well as write boundaries.
 async function checkPointerAndWheel() {
-  const writes = [], received = [];
+  const writes = [],
+    received = [];
   const child = Bun.spawn(["sh", "-c", "stty raw -echo && printf R && exec cat"], {
     terminal: { cols: 80, rows: 24, data: (_, bytes) => received.push(Buffer.from(bytes)) },
   });
-  const send = data => {
+  const send = (data) => {
     writes.push(Buffer.from(data));
     child.terminal.write(data);
   };
   const at = await session({ write: send, writeBytes: send, resize() {}, kill() {} });
   try {
     const s = await open("plain", "wheel", { width: 1600, beside: { at } });
-    const waitFor = async length => {
+    const waitFor = async (length) => {
       for (const until = Date.now() + 5000; Buffer.concat(received).length < length;) {
         if (Date.now() > until) throw Error("Timed out waiting for input at the PTY");
         await Bun.sleep(10);
@@ -161,13 +223,21 @@ async function checkPointerAndWheel() {
     const trace = await s.page.evaluate(() => {
       const t = window.terminal;
       const events = [];
-      t.onPtyData(e => events.push(e));
+      t.onPtyData((e) => events.push(e));
       window.wheel = (x, dy, dx = 0, ctrlKey = false) => {
         const box = t.cellClientRect(x, 2);
-        document.querySelector("canvas").dispatchEvent(new WheelEvent("wheel", {
-          bubbles: true, cancelable: true, deltaMode: 1, deltaY: dy, deltaX: dx, ctrlKey,
-          clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
-        }));
+        document.querySelector("canvas").dispatchEvent(
+          new WheelEvent("wheel", {
+            bubbles: true,
+            cancelable: true,
+            deltaMode: 1,
+            deltaY: dy,
+            deltaX: dx,
+            ctrlKey,
+            clientX: box.left + box.width / 2,
+            clientY: box.top + box.height / 2,
+          }),
+        );
       };
       for (let i = 0; i < 30; i++) window.wheel(1, 3);
       t.input("x", true);
@@ -178,13 +248,14 @@ async function checkPointerAndWheel() {
     const diagonal = "\x1b[<80;4;3M".repeat(2) + "\x1b[<83;4;3M";
     assert.deepEqual(trace, [
       ...Array(30).fill({ source: "mouse", data: down }),
-      { source: "keyboard", data: "x" }, { source: "mouse", data: diagonal },
+      { source: "keyboard", data: "x" },
+      { source: "mouse", data: diagonal },
     ]);
     at.host.ingest("\x1b[?1006l");
     await s.page.waitForFunction(() => !window.terminal.wasmTerm.getMode(1006));
     const legacy = await s.page.evaluate(() => {
       const events = [];
-      window.terminal.onPtyData(e => events.push(e));
+      window.terminal.onPtyData((e) => events.push(e));
       window.wheel(110, 3);
       return events;
     });
@@ -196,30 +267,38 @@ async function checkPointerAndWheel() {
     // Use the actual DOM, WebSocket, session host and raw PTY. A high legacy coordinate must
     // stay a single byte. A locally selected range must contribute no bytes at all.
     const { mouse, keyboard } = s.page;
-    const atCell = x => s.page.evaluate(x => {
-      const c = window.terminal.cellClientRect(x, 2);
-      return [c.left + c.width / 2, c.top + c.height / 2];
-    }, x);
-    await mouse.click(...await atCell(110));
+    const atCell = (x) =>
+      s.page.evaluate((x) => {
+        const c = window.terminal.cellClientRect(x, 2);
+        return [c.left + c.width / 2, c.top + c.height / 2];
+      }, x);
+    await mouse.click(...(await atCell(110)));
     const legacyPress = Buffer.from([27, 91, 77, 32, 143, 35]);
     const legacyRelease = Buffer.from([27, 91, 77, 35, 143, 35]);
     at.host.ingest("\x1b[?1006h");
     await s.page.waitForFunction(() => window.terminal.wasmTerm.getMode(1006));
-    await mouse.move(...await atCell(1));
+    await mouse.move(...(await atCell(1)));
     await mouse.down();
     await keyboard.down("Shift");
     const [x] = await atCell(3);
     await mouse.move(x, 510); // Below the host, still in the page.
     await mouse.up();
-    await mouse.move(...await atCell(2));
+    await mouse.move(...(await atCell(2)));
     await mouse.down();
     await keyboard.up("Shift");
-    await mouse.move(...await atCell(6));
+    await mouse.move(...(await atCell(6)));
     await mouse.up();
     await keyboard.type("z");
-    const expected = [Buffer.from("R"), ...trace.map(e => Buffer.from(e.data)), packet,
-      legacyPress, legacyRelease, Buffer.from("\x1b[<0;2;3M"),
-      Buffer.from(`\x1b[<4;4;${s.host.geometry.rows}m`), Buffer.from("z")];
+    const expected = [
+      Buffer.from("R"),
+      ...trace.map((e) => Buffer.from(e.data)),
+      packet,
+      legacyPress,
+      legacyRelease,
+      Buffer.from("\x1b[<0;2;3M"),
+      Buffer.from(`\x1b[<4;4;${s.host.geometry.rows}m`),
+      Buffer.from("z"),
+    ];
     await waitFor(Buffer.concat(expected).length);
     assert.deepEqual(writes, expected.slice(1));
     assert.deepEqual(Buffer.concat(received), Buffer.concat(expected));
@@ -245,7 +324,7 @@ const checks = {
     s.network.refuse = false;
     await s.attached(2);
     await s.page.keyboard.type("old.txt\r");
-    return [await s.arrived(line) + await s.errors(), line];
+    return [(await s.arrived(line)) + (await s.errors()), line];
   },
   async "keys typed into a dead connection that still looks open"(client) {
     const s = await open(client, "dead");
@@ -258,7 +337,7 @@ const checks = {
     s.drop();
     await s.attached(2);
     await s.page.keyboard.type("old.txt\r");
-    return [await s.arrived(line) + await s.errors(), line];
+    return [(await s.arrived(line)) + (await s.errors()), line];
   },
   async "output lost on the way"(client) {
     const s = await open(client, "lossy");
@@ -284,15 +363,18 @@ const checks = {
     for (let n = 0; n < 200; n++) s.host.ingest(row.repeat(500));
     s.host.ingest("^C\r\n$ ");
     // The line goes on, a frame at a time, with what the page asks and gets in between, until the page is up to date.
-    const caughtUp = async () => s.network.held.length === 0 && await s.screen() === s.hostScreen();
-    for (let frames = 0, until = Date.now() + 20_000; Date.now() < until && !await caughtUp(); frames++) {
+    const caughtUp = async () => s.network.held.length === 0 && (await s.screen()) === s.hostScreen();
+    for (let frames = 0, until = Date.now() + 20_000; Date.now() < until && !(await caughtUp()); frames++) {
       s.network.held.shift()?.();
       if (frames % 10 === 9 || s.network.held.length === 0) await Bun.sleep(5);
     }
     s.network.held = null;
     const printed = row.length * 100_000;
     const end = (screen) => `${screen.split("\n").length} rows, ${screen.split("\n").slice(-2).join(" ")}`;
-    return [`${s.at.screens} screens, less than half sent: ${s.at.sent < printed / 2}, ${end(await s.screen())}`, `2 screens, less than half sent: true, ${end(s.hostScreen())}`];
+    return [
+      `${s.at.screens} screens, less than half sent: ${s.at.sent < printed / 2}, ${end(await s.screen())}`,
+      `2 screens, less than half sent: true, ${end(s.hostScreen())}`,
+    ];
   },
   async "a desk and a phone on one session"(client) {
     const desk = await open(client, "desk");
@@ -303,13 +385,28 @@ const checks = {
     await desk.page.keyboard.type("x".repeat(60));
     await desk.settled();
     sizes.push(size(desk.host.geometry));
-    const seen = await phone.page.waitForFunction(() => {
-      const { left, width } = window.terminal.cellClientRect(60, 0);
-      return left >= 0 && left + width <= 260;
-    }, null, { timeout: 8_000 }).then(() => true, () => false);
+    const seen = await phone.page
+      .waitForFunction(
+        () => {
+          const { left, width } = window.terminal.cellClientRect(60, 0);
+          return left >= 0 && left + width <= 260;
+        },
+        null,
+        { timeout: 8_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
     await phone.page.mouse.click(100, 100);
     await phone.settled();
-    sizes.push(size(desk.host.geometry), size({ cols: await phone.page.evaluate(() => window.terminal.cols), rows: await phone.page.evaluate(() => window.terminal.rows) }));
+    sizes.push(
+      size(desk.host.geometry),
+      size({
+        cols: await phone.page.evaluate(() => window.terminal.cols),
+        rows: await phone.page.evaluate(() => window.terminal.rows),
+      }),
+    );
     const [large, small] = [size(await desk.proposal()), size(await phone.proposal())];
     return [`${sizes.join(" ")}, cursor in view: ${seen}`, `${small} ${large} ${small} ${small}, cursor in view: true`];
   },
@@ -318,30 +415,46 @@ const checks = {
     await s.page.keyboard.type("still here");
     await s.settled();
     const options = { fontSize: 30, theme: { background: "#102030" } };
-    await s.page.evaluate(({ client, options }) => {
-      window.same = window.terminal;
-      if (client === "react") window.render(options);
-      else Object.assign(window.terminal.options, options);
-    }, { client, options });
+    await s.page.evaluate(
+      ({ client, options }) => {
+        window.same = window.terminal;
+        if (client === "react") window.render(options);
+        else Object.assign(window.terminal.options, options);
+      },
+      { client, options },
+    );
     // The page proposes a size for the larger font, and has it once the host has decided.
     await s.page.waitForFunction(() => window.terminal.cols < 60, null, { timeout: 8_000 }).catch(() => {});
     await s.settled();
     const { cols } = s.host.geometry;
-    const now = await s.page.evaluate(() => ({ same: window.same === window.terminal, theme: window.terminal.options.theme.background, cols: window.terminal.cols }));
-    return [JSON.stringify([now, s.at.attaches, await s.screen(), cols < 60]), JSON.stringify([{ same: true, theme: "#102030", cols }, 1, "still here", true])];
+    const now = await s.page.evaluate(() => ({
+      same: window.same === window.terminal,
+      theme: window.terminal.options.theme.background,
+      cols: window.terminal.cols,
+    }));
+    return [
+      JSON.stringify([now, s.at.attaches, await s.screen(), cols < 60]),
+      JSON.stringify([{ same: true, theme: "#102030", cols }, 1, "still here", true]),
+    ];
   },
 };
 
 try {
   await checkPointerAndWheel();
   const failed = [];
-  const runs = ["react", "plain"].flatMap((client) => Object.entries(checks).map(([name, check]) => ({ client, name: `${client}: ${name}`, check })));
-  await Promise.all(runs.map(async ({ client, name, check }) => {
-    const [actual, expected] = await check(client);
-    const ok = actual === expected;
-    if (!ok) failed.push(name);
-    console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${JSON.stringify(actual)}${ok ? "" : `, not ${JSON.stringify(expected)}`}`);
-  }));
+  const runs = ["react", "plain"].flatMap((client) =>
+    Object.entries(checks).map(([name, check]) => ({ client, name: `${client}: ${name}`, check })),
+  );
+  await Promise.all(
+    runs.map(async ({ client, name, check }) => {
+      const [actual, expected] = await check(client);
+      const ok = actual === expected;
+      if (!ok) failed.push(name);
+      console.log(
+        `${ok ? "ok  " : "FAIL"} ${name}: ${JSON.stringify(actual)}${ok ? "" : `, not ${JSON.stringify(expected)}`}`,
+      );
+    }),
+  );
   assert.deepEqual(failed, []);
 } finally {
   await browser.close();

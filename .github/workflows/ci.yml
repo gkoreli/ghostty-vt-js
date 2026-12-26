@@ -55,8 +55,16 @@ jobs:
       - name: Install workspace
         run: bun install --frozen-lockfile
 
-      - name: Build, typecheck, and test
-        run: bun run check
+      - name: Check tooling, formatting, lint, builds, types and tests
+        env:
+          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$FORMAT_BASE" =~ ^[0-9a-f]{40}$ && ! "$FORMAT_BASE" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 --filter=blob:none origin "$FORMAT_BASE"
+          else
+            unset FORMAT_BASE
+          fi
+          bun run check
 
       - name: Verify package contents
         run: bun run pack:dry-run

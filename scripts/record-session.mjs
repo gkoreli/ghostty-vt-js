@@ -17,17 +17,23 @@ let context;
 try {
   execFileSync("bun", ["scripts/build-pages.ts"], { stdio: "inherit" });
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
-  context = await browser.newContext({ viewport, reducedMotion: "reduce", recordVideo: { dir: temporary, size: viewport } });
-  await context.route("**/*", route => {
+  context = await browser.newContext({
+    viewport,
+    reducedMotion: "reduce",
+    recordVideo: { dir: temporary, size: viewport },
+  });
+  await context.route("**/*", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (!/^\/ghostty-vt-js\/(landing\.js|landing\.css|showcase\.html|showcase\.js|ghostty-vt\.wasm)?$/.test(path)) return route.abort();
+    if (!/^\/ghostty-vt-js\/(landing\.js|landing\.css|showcase\.html|showcase\.js|ghostty-vt\.wasm)?$/.test(path))
+      return route.abort();
     return route.fulfill({ path: join("dist/pages", path.split("/").pop() || "index.html") });
   });
   const page = await context.newPage();
-  page.on("pageerror", error => errors.push(error.message));
+  page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("https://example.org/ghostty-vt-js/");
   // Frame the demo and brand for README width. No changes to the terminal, controls, or text.
-  await page.addStyleTag({ content: `
+  await page.addStyleTag({
+    content: `
     body { width:640px; max-width:none }
     header { padding:13px 0; border:0 }
     nav, .first, .intro, .guide, .paths, footer { display:none }
@@ -37,7 +43,8 @@ try {
     .caption h2 { font-size:20px }
     .caption p { font-size:16px }
     #stage { height:264px }
-  ` });
+  `,
+  });
   const panel = page.locator("#experiment");
   const screen = page.locator("#screen");
   const action = page.locator("#action");
@@ -68,22 +75,58 @@ try {
   await page.waitForTimeout(3800);
   const video = page.video();
   await context.close();
-  const encode = args => execFileSync("ffmpeg", ["-loglevel", "error", "-y", ...args], { stdio: "inherit" });
+  const encode = (args) => execFileSync("ffmpeg", ["-loglevel", "error", "-y", ...args], { stdio: "inherit" });
   const mp4 = join(output, "terminal-demo.mp4");
-  encode(["-i", await video.path(), "-ss", String(leadIn + 0.4), "-an", "-c:v", "libx264", "-crf", "16",
-    "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4]);
-  encode(["-i", mp4, "-filter_complex", "fps=8,split[a][b];[a]palettegen=max_colors=192[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
-    "-loop", "0", join(output, "terminal-demo.gif")]);
-  const hash = async path => createHash("sha256").update(await readFile(path)).digest("hex");
-  await writeFile(join(output, "recording.json"), JSON.stringify({
-    recordedAt: new Date().toISOString(), browser: `Chromium ${browser.version()}`,
-    platform: `${process.platform}/${process.arch}`, viewport, backend,
-    wasmSha256: await hash("dist/pages/ghostty-vt.wasm"),
-    traceSha256: await hash("packages/ghostty-vt-js/demo/handoff.json"),
-    scenario: "packages/ghostty-vt-js/demo/landing.ts",
-    viewerCounts: [1, 0, 1], reply, snapshotBytes,
-    note: "Browser playback of captured PTY output. The session host computes the reply and snapshot live. Opening page load trimmed. No speed changes.",
-  }, null, 2) + "\n");
+  encode([
+    "-i",
+    await video.path(),
+    "-ss",
+    String(leadIn + 0.4),
+    "-an",
+    "-c:v",
+    "libx264",
+    "-crf",
+    "16",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+    mp4,
+  ]);
+  encode([
+    "-i",
+    mp4,
+    "-filter_complex",
+    "fps=8,split[a][b];[a]palettegen=max_colors=192[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
+    "-loop",
+    "0",
+    join(output, "terminal-demo.gif"),
+  ]);
+  const hash = async (path) =>
+    createHash("sha256")
+      .update(await readFile(path))
+      .digest("hex");
+  await writeFile(
+    join(output, "recording.json"),
+    JSON.stringify(
+      {
+        recordedAt: new Date().toISOString(),
+        browser: `Chromium ${browser.version()}`,
+        platform: `${process.platform}/${process.arch}`,
+        viewport,
+        backend,
+        wasmSha256: await hash("dist/pages/ghostty-vt.wasm"),
+        traceSha256: await hash("packages/ghostty-vt-js/demo/handoff.json"),
+        scenario: "packages/ghostty-vt-js/demo/landing.ts",
+        viewerCounts: [1, 0, 1],
+        reply,
+        snapshotBytes,
+        note: "Browser playback of captured PTY output. The session host computes the reply and snapshot live. Opening page load trimmed. No speed changes.",
+      },
+      null,
+      2,
+    ) + "\n",
+  );
   console.log(`Recorded ${backend} in ${output}`);
 } finally {
   await context?.close();
