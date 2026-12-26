@@ -5,7 +5,72 @@ import { STAGING_BYTES } from "../src/wasm/alloc.ts";
 import { withMemory } from "../src/wasm/conventions.ts";
 import { readU32 } from "../src/wasm/memory.ts";
 import { withReader } from "../src/wasm/reader.ts";
-import { decodeSnapshot } from "../src/wasm/snapshot.ts";
+import { CONTINUATION_MAX_BYTES, decodeSnapshot, trackContinuation } from "../src/wasm/snapshot.ts";
+
+test("an oversized prefix from a peer can resume while local exports keep their limit", async () => {
+  const engine = await loadEngine();
+  const source = engine.createTerminal();
+  const target = engine.createTerminal();
+  try {
+    const start = "\x1b]52;c;";
+    for (const extra of [0, 1]) {
+      source.reset();
+      const vt = source.vt;
+      trackContinuation(vt._ghostty.exports, vt.handle, 2 * CONTINUATION_MAX_BYTES);
+      source.write(start + "A".repeat(CONTINUATION_MAX_BYTES - start.length + extra));
+      target.restore(source.snapshot());
+      if (extra) expect(() => target.snapshot()).toThrow(/INVALID_VALUE/);
+      else expect(target.snapshot().length).toBeGreaterThan(CONTINUATION_MAX_BYTES);
+      target.write("\x07ok");
+      expect(target.screen().lines[0]!.text).toBe("ok");
+      expect(target.snapshot().length).toBeLessThan(CONTINUATION_MAX_BYTES);
+    }
+  } finally {
+    source.dispose();
+    target.dispose();
+  }
+});
+
+test("a restored stream can be handed on again before the next write completes its prefix", async () => {
+  const engine = await loadEngine();
+  const cases = [
+    ["\x1b[2;", "4HX"],
+    ["\x1b]2;first", " title\x07Y"],
+    [Uint8Array.of(0xf0, 0x9f), Uint8Array.of(0x98, 0x80)],
+  ] as const;
+  for (const large of [false, true]) {
+    for (const [prefix, suffix] of cases) {
+      const a = engine.createTerminal(),
+        b = engine.createTerminal(),
+        c = engine.createTerminal(),
+        d = engine.createTerminal();
+      try {
+        if (large) a.write("one two three four five six\r\n".repeat(3000));
+        a.write(prefix);
+        const saved = a.snapshot();
+        expect(saved.length > STAGING_BYTES).toBe(large);
+        b.restore(saved);
+        c.restore(b.snapshot());
+        d.write(b.replayBytes());
+        const resume = (term: typeof a) => {
+          const replies: string[] = [];
+          term.onReply((bytes) => replies.push(new TextDecoder().decode(bytes)));
+          term.write(suffix);
+          term.write("\x1b[6n");
+          const screen = term.screen();
+          return [replies, screen.title, screen.cursor, screen.lines.map((line) => line.text)];
+        };
+        const direct = resume(a);
+        for (const term of [b, c, d]) expect(resume(term)).toEqual(direct);
+      } finally {
+        a.dispose();
+        b.dispose();
+        c.dispose();
+        d.dispose();
+      }
+    }
+  }
+});
 
 test("the native reader respects capacity, permanent EOF, memory growth and callback lifetime", async () => {
   const t = (await loadEngine()).createTerminal();

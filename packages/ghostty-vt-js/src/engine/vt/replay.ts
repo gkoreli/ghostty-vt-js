@@ -15,6 +15,7 @@ import {
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { historyDepth } from "../../domain/scrollback.ts";
+import { joinBytes } from "../../domain/bytes.ts";
 import { formatTerminal } from "../../wasm/formatter.ts";
 import { continuationOf } from "../../wasm/snapshot.ts";
 import type { NativeTerminal } from "../instance.ts";
@@ -40,13 +41,38 @@ const EXTRAS = GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PALETTE;
 /** DECSCUSR's parameter for a steady cursor of each shape; a blinking one is one less. It has none for a hollow block. */
 const DECSCUSR: ReadonlyMap<number, number> = new Map([[GhosttyCursorStyle.BLOCK, 2], [GhosttyCursorStyle.UNDERLINE, 4], [GhosttyCursorStyle.BAR, 6]]);
 
-export function replayOf(exports: GhosttyExports, terminal: NativeTerminal, { scrollback = Infinity, maxBytes = Infinity }: ReplayOptions = {}): string {
+// An over-limit string (for example an image) must consume its remaining
+// payload without printing it. An unknown OSC accepts either string terminator.
+const DISCARD_STRING = "\x1b]x";
+
+export function replayOf(exports: GhosttyExports, terminal: NativeTerminal, options?: ReplayOptions): string {
+  const prefix = continuationOf(exports, terminal.handle);
+  // A text transport cannot express half a UTF-8 character. Leave it out.
+  const suffix = prefix === null ? DISCARD_STRING : new TextDecoder().decode(prefix, { stream: true });
+  return replayText(exports, terminal, suffix, options);
+}
+
+export function replayBytesOf(exports: GhosttyExports, terminal: NativeTerminal, options?: ReplayOptions): Uint8Array {
+  const prefix = continuationOf(exports, terminal.handle);
+  // Reserve the space before selecting history. Never decode and re-encode a partial character.
+  const text = replayText(exports, terminal, prefix ?? DISCARD_STRING, options);
+  const bytes = new TextEncoder().encode(text);
+  return prefix?.length ? joinBytes([bytes, prefix]) : bytes;
+}
+
+function replayText(
+  exports: GhosttyExports,
+  terminal: NativeTerminal,
+  suffix: string | Uint8Array,
+  { scrollback = Infinity, maxBytes = Infinity }: ReplayOptions = {},
+): string {
   const history = terminal.scrollbackRows();
   const total = history + terminal.rows;
   // The formatter sets every mode before the cells. These two decide how text is written, so they wait until it is.
   const noWrap = terminal.getMode(GHOSTTY_MODE_WRAPAROUND) ? "" : "\x1b[?7l";
   const insert = terminal.getMode(GHOSTTY_MODE_INSERT) ? "\x1b[4h" : "";
-  const end = cursorShape(terminal) + title(terminal) + noWrap + insert + unfinished(exports, terminal);
+  const end = cursorShape(terminal) + title(terminal) + noWrap + insert + (typeof suffix === "string" ? suffix : "");
+  const reserved = typeof suffix === "string" ? 0 : suffix.length;
   let kept = historyDepth(scrollback, history);
   const joints = jointsOf(exports, terminal, history - kept, total);
 
@@ -59,7 +85,7 @@ export function replayOf(exports: GhosttyExports, terminal: NativeTerminal, { sc
     });
     return "\x1bc" + joinRows(state.replace(noWrap, "").replace(insert, ""), terminal.cols, (row) => joints.get(first + row)) + end;
   };
-  const fits = (text: string) => maxBytes === Infinity || new TextEncoder().encode(text).length <= maxBytes;
+  const fits = (text: string) => maxBytes === Infinity || new TextEncoder().encode(text).length + reserved <= maxBytes;
 
   let text = replay(kept);
   if (kept > 0 && !fits(text)) {
@@ -121,16 +147,6 @@ function jointsOf(exports: GhosttyExports, terminal: NativeTerminal, first: numb
     }
   });
   return joints;
-}
-
-/**
- * The start of a sequence whose end is still to come, so that the end is not taken for text. One too long to be kept can
- * only be a string, such as an image's data. Its end is the same for any string, so an operating system command that
- * means nothing takes the rest of it in. Half a character cannot be written as text, so it is left out.
- */
-function unfinished(exports: GhosttyExports, terminal: NativeTerminal): string {
-  const bytes = continuationOf(exports, terminal.handle);
-  return bytes === null ? "\x1b]x" : new TextDecoder().decode(bytes, { stream: true });
 }
 
 /** Nothing for the steady block a reset leaves, so a receiver with a default of its own keeps it. */

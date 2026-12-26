@@ -264,6 +264,9 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     return this.commandIndex?.active ? this.commandIndex : undefined;
   }
 
+  /** Only a snapshot or replay source needs a second copy of unfinished input. */
+  protected get exportsSnapshots(): boolean { return false; }
+
   /**
    * Become the terminal a snapshot holds. Size, history limit, theme and the other options stay this one's.
    *
@@ -271,7 +274,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
    */
   restore(snapshot: Uint8Array): void {
     this.call(() => {
-      const { terminal: vt } = this.ghostty.restoreTerminal(snapshot);
+      const { terminal: vt } = this.ghostty.restoreTerminal(snapshot, { retainContinuation: this.exportsSnapshots });
       this.adopt(vt, true);
       this.reportTitle(vt.getTitle());
       this.reportWorkingDirectory(vt.getPwd());
@@ -438,8 +441,8 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     } else if (this.convertsEol) {
       setModeDefault(exports, vt.handle, GHOSTTY_MODE_LINEFEED, true);
     }
-    // Before the first write, so a snapshot taken between two writes has what the first left unfinished.
-    trackContinuation(exports, vt.handle);
+    // A restored terminal already started tracking inside the decoder.
+    if (!restored && this.exportsSnapshots) trackContinuation(exports, vt.handle);
     if (theme || restored) applyTheme(exports, vt.handle, theme ?? null);
     vt.setTitleReport(titleReport);
   }

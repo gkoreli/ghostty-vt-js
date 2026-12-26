@@ -23,7 +23,7 @@ const readers: Record<string, Reader> = {
   scroll: { read(t) { t.scroll("top"); t.scroll(1); t.scroll("bottom"); } },
   memory: { read(t) { t.memoryUsage(); } },
   formatted: { read(t) { t.formatBytes({ scrollback: Infinity }); t.formatBytes({ format: "html" }); } },
-  snapshots: { read(t) { t.screen(); t.replay(); t.snapshot(); } },
+  snapshots: { read(t) { t.screen(); t.replay(); t.replayBytes(); t.snapshot(); } },
 };
 
 function continueStream(prefix: string, suffix: string, columns: number, rows: number, reader: Reader) {

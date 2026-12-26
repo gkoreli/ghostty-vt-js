@@ -130,12 +130,13 @@ export class NativeEngine<V extends NativeTerminal = NativeTerminal> {
    *
    * The restored terminal keeps the snapshot's size, screen, cursor, modes,
    * colors and scrollback. Its `cols`/`rows` are read back from the terminal.
+   * Retain the continuation if this terminal will itself export snapshots or replays.
    *
    * @throws {Error} When the bytes are not a complete, valid snapshot
    *   (truncated input returns GHOSTTY_INVALID_VALUE per `snapshot.h`).
    */
-  restoreTerminal(bytes: Uint8Array): { terminal: V; consumed: number } {
-    const { terminal, consumed } = decodeSnapshot(this.exports, bytes);
+  restoreTerminal(bytes: Uint8Array, { retainContinuation = false } = {}): { terminal: V; consumed: number } {
+    const { terminal, consumed } = decodeSnapshot(this.exports, bytes, retainContinuation);
     return { terminal: this.terminal(this, { cols: 0, rows: 0 }, terminal), consumed };
   }
 

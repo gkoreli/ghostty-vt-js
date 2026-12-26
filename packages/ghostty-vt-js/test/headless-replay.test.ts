@@ -35,6 +35,7 @@ test.each([
   source.write(output);
   const target = replayed(source);
   expect(all(target)).toEqual(all(source));
+  expect(source.replayBytes()).toEqual(new TextEncoder().encode(source.replay()));
   // And it goes on the same.
   for (const terminal of [source, target]) terminal.write("more\r\nand more");
   expect(all(target)).toEqual(all(source));
@@ -72,6 +73,33 @@ test("half a character is left out, and the text goes on", () => {
   source.write(bytes.subarray(0, 3));
   expect(source.replay().endsWith("\ufffd")).toBe(false);
   expect(replayed(source).screen().lines[0]!.text).toBe("a");
+});
+
+test("byte replay reserves exactly the unfinished character before trimming history", () => {
+  const encoder = new TextEncoder();
+  const source = make(20, 3);
+  try {
+    for (const character of ["é", "漢", "😀"]) {
+      const bytes = encoder.encode(character);
+      for (let cut = 1; cut < bytes.length; cut++) {
+        source.reset();
+        source.write("log\r\n".repeat(12));
+        source.write(bytes.subarray(0, cut));
+        const exact = source.replayBytes({ scrollback: 3 });
+        expect(exact.slice(-cut)).toEqual(bytes.slice(0, cut));
+        expect(source.replayBytes({ maxBytes: exact.length })).toEqual(exact);
+        expect(source.replayBytes({ maxBytes: exact.length - 1 })).toEqual(source.replayBytes({ scrollback: 2 }));
+        const target = make(20, 3);
+        try {
+          target.write(exact);
+          exact.fill(0);
+          for (const terminal of [source, target]) terminal.write(bytes.subarray(cut));
+          expect(target.screen().lines).toEqual(source.screen().lines);
+          expect(target.screen().lines.at(-1)?.text).toBe(character);
+        } finally { target.dispose(); }
+      }
+    }
+  } finally { source.dispose(); }
 });
 
 test("long lines stay whole, so the replay wraps with its terminal", () => {

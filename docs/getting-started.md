@@ -553,11 +553,17 @@ A TypeScript project without the DOM library needs `skipLibCheck`, since `WebAss
 
 ### Show it somewhere else
 
-| | `snapshot()` | `replay()` |
+| | `snapshot()` | `replay()` and `replayBytes()` |
 |---|---|---|
-| Is | Ghostty's own bytes | Escape sequences |
+| Is | Ghostty's own bytes | VT escape sequences as text or bytes |
 | Restores on | The same `engineVersion`, with `restore(bytes)` | Any terminal of the same size, with a plain write |
-| Carries | Everything, even an unfinished sequence | The screen, history, modes, tab stops, cursor with its shape, title and directory, and an unfinished sequence |
+| Carries | Both screens and parser state, including a split character | The active screen, history, modes, tab stops, cursor with its shape, title, directory and a retained sequence |
+
+Use `replayBytes()` for a PTY that can split a UTF-8 character between reads. Write the result and
+the following bytes directly. Decoding them separately can introduce replacement characters.
+`replay()` omits a partial character. If an unfinished control string exceeds 64 KiB, `snapshot()`
+throws until the parser recovers. Both replays consume the rest of that string without displaying its payload.
+A restored headless terminal can issue another snapshot before more input arrives.
 
 A replay can be limited. History gives way, oldest first, and the screen is never cut:
 

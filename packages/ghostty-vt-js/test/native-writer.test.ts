@@ -99,9 +99,17 @@ test("a decoded terminal is freed when reading its geometry runs out of memory",
 test("failed replacement frees the candidate and keeps the original terminal and listeners", async () => {
   const { exports: ex } = await instantiateModule((await loadEngine()).module);
   const freed: number[] = [];
-  let fail: "setup" | "effects" | "resize" | undefined;
+  let fail: "decoder" | "setup" | "effects" | "resize" | undefined;
+  let decodersFreed = 0;
   const ghostty = Ghostty.fromInstance({ exports: {
     ...ex,
+    ghostty_snapshot_decoder_set(...args) {
+      return fail === "decoder" ? GhosttyResult.INVALID_VALUE : ex.ghostty_snapshot_decoder_set(...args);
+    },
+    ghostty_snapshot_decoder_free(decoder) {
+      decodersFreed++;
+      ex.ghostty_snapshot_decoder_free(decoder);
+    },
     ghostty_terminal_set(handle, option, value) {
       if (value && ((fail === "setup" && option === GhosttyTerminalOption.TITLE_REPORT)
         || (fail === "effects" && option === GhosttyTerminalOption.TITLE_CHANGED))) return GhosttyResult.INVALID_VALUE;
@@ -123,7 +131,7 @@ test("failed replacement frees the candidate and keeps the original terminal and
     t.onActivity(event => { if (event === "end") endings++; });
     const slots = ex.__indirect_function_table;
     const start = slots.length;
-    for (const phase of ["setup", "effects", "resize"] as const) {
+    for (const phase of ["decoder", "setup", "effects", "resize"] as const) {
       fail = phase;
       expect(() => t.restore(snapshot)).toThrow(/INVALID_VALUE|OUT_OF_MEMORY/);
       expect(t.vt.handle).toBe(original);
@@ -134,6 +142,7 @@ test("failed replacement frees the candidate and keeps the original terminal and
       expect(replies.pop()).toBe("\x1b[1;5R");
       expect(t.screen().lines[0]!.text).toBe("keep");
     }
+    expect(decodersFreed).toBe(4);
     expect(freed).toHaveLength(3);
     fail = "setup";
     expect(() => new HeadlessTerminal(ghostty)).toThrow(/INVALID_VALUE/);

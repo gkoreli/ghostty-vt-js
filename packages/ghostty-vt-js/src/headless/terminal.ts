@@ -8,7 +8,7 @@ import type { KeyEncoder, NativeTerminal as EngineTerminal } from "../engine/ins
 import { keyEvent, modBits } from "../engine/keys.ts";
 import { PointTag, RenderStateDirty, VtModes } from "../engine/types.ts";
 import { MouseAction, MouseButton, type MouseEncoder, wheelRouteFor } from "../engine/vt/mouse.ts";
-import { replayOf, type ReplayOptions } from "../engine/vt/replay.ts";
+import { replayBytesOf, replayOf, type ReplayOptions } from "../engine/vt/replay.ts";
 import { ScreenLinesReader } from "../engine/vt/screen-lines.ts";
 import {
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
@@ -94,6 +94,8 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
   /** A second observer of one write needs no second native frame. Only keep the live view. */
   private lastView?: Screen;
   private exposed = false;
+
+  protected override get exportsSnapshots(): boolean { return true; }
 
   /** @internal The raw terminal can be changed outside this observer's lifetime. */
   override get vt(): V {
@@ -289,11 +291,17 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
    * and history. It starts with a reset, so it does not matter what the other one showed.
    *
    * What is written next goes on from it, also when the last write ended in the middle of a sequence: the replay ends
-   * with the start of it. It does not carry the palette, which is the viewer's, the saved cursor, the shell's marks
+   * with the start of it (up to 64 KiB). Use {@link replayBytes} if input can split a UTF-8 character.
+   * It does not carry the palette, which is the viewer's, the saved cursor, the shell's marks
    * (OSC 133) or, while a full-screen program runs, the screen behind it. A {@link snapshot} does.
    */
   replay(options?: ReplayOptions): string {
     return this.call((vt) => replayOf(this.ghostty.exports, vt, options));
+  }
+
+  /** The VT {@link replay} as owned bytes, including the exact unfinished UTF-8 prefix. Resume with a byte write. */
+  replayBytes(options?: ReplayOptions): Uint8Array {
+    return this.call((vt) => replayBytesOf(this.ghostty.exports, vt, options));
   }
 
   private linkAt(vt: EngineTerminal, x: number, y: number): string | null {

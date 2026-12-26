@@ -10,6 +10,7 @@ import {
   GhosttyBuildInfo,
   GhosttyResult,
   GhosttySnapshotDecoderData,
+  GhosttySnapshotDecoderOption,
   GhosttyTerminalOption,
   type GhosttyExports,
 } from "./abi.ts";
@@ -34,6 +35,17 @@ export const CONTINUATION_MAX_BYTES = 64 * 1024;
 export function trackContinuation(exports: GhosttyExports, terminal: number, maxBytes = CONTINUATION_MAX_BYTES): void {
   setScalar(exports, "ghostty_terminal_set(OPT_CONTINUATION_MAX_BYTES)", "u32", maxBytes, (pointer) =>
     exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.CONTINUATION_MAX_BYTES, pointer));
+}
+
+/** A peer may track longer sequences. Accept them, but release an oversized allocation
+ * before adopting our limit. Shrinking a live tracker alone retains its capacity. */
+function resumeTracking(exports: GhosttyExports, terminal: number): void {
+  const length = getScalar(exports, "ghostty_terminal_continuation_buf", "u32", out => {
+    const result = exports.ghostty_terminal_continuation_buf(terminal, 0, 0, out);
+    return result === GhosttyResult.OUT_OF_SPACE ? GhosttyResult.SUCCESS : result;
+  });
+  if (length > CONTINUATION_MAX_BYTES) trackContinuation(exports, terminal, 0);
+  trackContinuation(exports, terminal);
 }
 
 /**
@@ -67,7 +79,7 @@ export function encodeSnapshot(exports: GhosttyExports, terminal: number): Uint8
  *
  * @throws {GhosttyError} When the bytes are not one complete, valid snapshot.
  */
-export function decodeSnapshot(exports: GhosttyExports, bytes: Uint8Array): { readonly terminal: number; readonly consumed: number } {
+export function decodeSnapshot(exports: GhosttyExports, bytes: Uint8Array, retainContinuation = false): { readonly terminal: number; readonly consumed: number } {
   if (bytes.length === 0) throw new Error("decodeSnapshot: empty snapshot");
   // Allocating the decoder can detach a caller's view into the same memory.
   if (bytes.buffer === exports.memory.buffer) bytes = new Uint8Array(bytes);
@@ -76,24 +88,31 @@ export function decodeSnapshot(exports: GhosttyExports, bytes: Uint8Array): { re
     // growing linear memory to fit a second copy of the entire encoded history.
     return withReader(exports, bytes, reader => {
       const decoder = createHandle(exports, "ghostty_snapshot_decoder_new", slot => exports.ghostty_snapshot_decoder_new(0, slot, reader));
-      return decode(exports, decoder);
+      return decode(exports, decoder, retainContinuation);
     });
   }
   // For small snapshots a single bounded copy avoids dozens of callbacks.
   return withAllocation(exports, bytes.length, (data) => {
     new Uint8Array(exports.memory.buffer).set(bytes, data);
     const decoder = createHandle(exports, "ghostty_snapshot_decoder_new_buf", (slot) => exports.ghostty_snapshot_decoder_new_buf(0, slot, data, bytes.length));
-    return decode(exports, decoder);
+    return decode(exports, decoder, retainContinuation);
   });
 }
 
 /** Either type of source stays valid through decoder cleanup, including on truncation or allocation failure. */
-function decode(exports: GhosttyExports, decoder: number) {
+function decode(exports: GhosttyExports, decoder: number, retainContinuation: boolean) {
   try {
+    // The default restores the parser but discards the exact bytes that started
+    // its unfinished instruction. Enabling tracking after decode is too late.
+    if (retainContinuation) {
+      setScalar(exports, "ghostty_snapshot_decoder_set(RETAIN_CONTINUATION)", "bool", true, ptr =>
+        exports.ghostty_snapshot_decoder_set(decoder, GhosttySnapshotDecoderOption.RETAIN_CONTINUATION, ptr));
+    }
     const terminal = createHandle(exports, "ghostty_snapshot_decoder_decode", (slot) => exports.ghostty_snapshot_decoder_decode(decoder, slot));
     try {
       const consumed = getScalar(exports, "ghostty_snapshot_decoder_get(SOURCE_OFFSET)", "u32", out =>
         exports.ghostty_snapshot_decoder_get(decoder, GhosttySnapshotDecoderData.SOURCE_OFFSET, out));
+      if (retainContinuation) resumeTracking(exports, terminal);
       return { terminal, consumed };
     } catch (error) {
       exports.ghostty_terminal_free(terminal);

@@ -1,6 +1,32 @@
 import { expect, test } from "bun:test";
 import { createHeadlessTerminal } from "../src/headless/index.ts";
+import { GhosttyTerminalData } from "../src/wasm/abi.ts";
+import { getScalar } from "../src/wasm/conventions.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
+
+test("a browser resumes a snapshot mid-character without collecting a second prefix for export", async () => {
+  const source = await createHeadlessTerminal();
+  const t = await headlessTerminal();
+  const trackingLimit = () => {
+    const vt = t.wasmTerm!;
+    const ex = vt._ghostty.exports;
+    return getScalar(ex, "tracking limit", "u32", ptr =>
+      ex.ghostty_terminal_get(vt.handle, GhosttyTerminalData.CONTINUATION_MAX_BYTES, ptr));
+  };
+  try {
+    expect(trackingLimit()).toBe(0);
+    source.write(Uint8Array.of(0xf0, 0x9f));
+    const replies: string[] = [];
+    t.onData(data => replies.push(data));
+    await new Promise<void>(done => t.restore(source.snapshot(), done));
+    expect(trackingLimit()).toBe(0);
+    t.write(Uint8Array.of(0x98, 0x80));
+    await new Promise<void>(done => t.write("\x1b[6n", done));
+    t.renderer!.render(t.wasmTerm!, true, 0, t);
+    expect(t.buffer.active.getLine(0)!.translateToString(true)).toBe("😀");
+    expect(replies).toEqual(["\x1b[1;3R"]);
+  } finally { source.dispose(); t.dispose(); }
+});
 
 test("buffer text keeps blank columns before a character at the right margin", async () => {
   const terminal = await headlessTerminal();
