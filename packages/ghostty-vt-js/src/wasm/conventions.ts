@@ -9,7 +9,7 @@
  *   {@link setScalar} and {@link getScalar} put the value in memory, make the call and check it.
  * - **Output buffers.** A function that writes bytes takes a buffer, its length and `out_written`, and answers
  *   `GHOSTTY_OUT_OF_SPACE` with the size it needs; {@link readOutput} asks once and retries once at that size.
- * - **Streaming output.** For snapshots and formatted text, `writer.ts` consumes borrowed slices synchronously.
+ * - **Streaming I/O.** `reader.ts` fills borrowed buffers and `writer.ts` consumes them synchronously.
  *
  * Every helper reads `memory.buffer` again after the call it makes, since any call can grow memory (`wasm.h`).
  *

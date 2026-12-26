@@ -14,7 +14,8 @@ import {
   type GhosttyExports,
 } from "./abi.ts";
 import { joinBytes } from "../domain/bytes.ts";
-import { withAllocation } from "./alloc.ts";
+import { STAGING_BYTES, withAllocation } from "./alloc.ts";
+import { withReader } from "./reader.ts";
 import { writeTo } from "./writer.ts";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "./conventions.ts";
 import { check, GhosttyError } from "./result.ts";
@@ -65,32 +66,46 @@ export function encodeSnapshot(exports: GhosttyExports, terminal: number): Uint8
 }
 
 /**
- * Restore a terminal from a snapshot in one call (`ghostty_snapshot_decoder_new_buf`, `_decode`). The bytes may go on
+ * Restore a terminal from a snapshot in one call (`ghostty_snapshot_decoder_decode`). The bytes may go on
  * past the snapshot: `consumed` says where it ended.
  *
  * @throws {GhosttyError} When the bytes are not one complete, valid snapshot.
  */
 export function decodeSnapshot(exports: GhosttyExports, bytes: Uint8Array): { readonly terminal: number; readonly consumed: number } {
   if (bytes.length === 0) throw new Error("decodeSnapshot: empty snapshot");
-  // The decoder borrows the bytes until FINISH or free.
+  // Allocating the decoder can detach a caller's view into the same memory.
   if (bytes.buffer === exports.memory.buffer) bytes = new Uint8Array(bytes);
+  if (bytes.length > STAGING_BYTES) {
+    // Supply the requested bytes directly into the decoder's buffers. This avoids
+    // growing linear memory to fit a second copy of the entire encoded history.
+    return withReader(exports, bytes, reader => {
+      const decoder = createHandle(exports, "ghostty_snapshot_decoder_new", slot => exports.ghostty_snapshot_decoder_new(0, slot, reader));
+      return decode(exports, decoder);
+    });
+  }
+  // For small snapshots a single bounded copy avoids dozens of callbacks.
   return withAllocation(exports, bytes.length, (data) => {
     new Uint8Array(exports.memory.buffer).set(bytes, data);
     const decoder = createHandle(exports, "ghostty_snapshot_decoder_new_buf", (slot) => exports.ghostty_snapshot_decoder_new_buf(0, slot, data, bytes.length));
-    try {
-      const terminal = createHandle(exports, "ghostty_snapshot_decoder_decode", (slot) => exports.ghostty_snapshot_decoder_decode(decoder, slot));
-      try {
-        const consumed = getScalar(exports, "ghostty_snapshot_decoder_get(SOURCE_OFFSET)", "u32", out =>
-          exports.ghostty_snapshot_decoder_get(decoder, GhosttySnapshotDecoderData.SOURCE_OFFSET, out));
-        return { terminal, consumed };
-      } catch (error) {
-        exports.ghostty_terminal_free(terminal);
-        throw error;
-      }
-    } finally {
-      exports.ghostty_snapshot_decoder_free(decoder);
-    }
+    return decode(exports, decoder);
   });
+}
+
+/** Either type of source stays valid through decoder cleanup, including on truncation or allocation failure. */
+function decode(exports: GhosttyExports, decoder: number) {
+  try {
+    const terminal = createHandle(exports, "ghostty_snapshot_decoder_decode", (slot) => exports.ghostty_snapshot_decoder_decode(decoder, slot));
+    try {
+      const consumed = getScalar(exports, "ghostty_snapshot_decoder_get(SOURCE_OFFSET)", "u32", out =>
+        exports.ghostty_snapshot_decoder_get(decoder, GhosttySnapshotDecoderData.SOURCE_OFFSET, out));
+      return { terminal, consumed };
+    } catch (error) {
+      exports.ghostty_terminal_free(terminal);
+      throw error;
+    }
+  } finally {
+    exports.ghostty_snapshot_decoder_free(decoder);
+  }
 }
 
 /** The libghostty-vt version this module is (`GHOSTTY_BUILD_INFO_VERSION_STRING`), such as `1.0.2`. */

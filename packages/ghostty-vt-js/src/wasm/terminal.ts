@@ -15,15 +15,12 @@ import {
 } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
 import { readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
-import { allocateBytes, withAllocation } from "./alloc.ts";
+import { allocateBytes, withAllocation, STAGING_BYTES } from "./alloc.ts";
 import { check } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
 
 const encoder = new TextEncoder();
 const INPUT_BYTES = 4096;
-// Large writes share one temporary window for the duration of the call. The engine tracks
-// unfinished VT sequences and UTF-8 between windows just as it does between PTY reads.
-const WINDOW_BYTES = 64 * 1024;
 const STOP_BYTES = GhosttyTerminalWriteStopLayout.size;
 
 /**
@@ -45,7 +42,7 @@ export class TerminalInput {
     const prefix = afterOsc ? STOP_BYTES : 0;
     // Allocation can detach a caller's view into this instance. An in-parser callback
     // could also transfer or change a byte array before the next window copies it.
-    if (typeof data !== "string" && (data.buffer === ex.memory.buffer || data.length > WINDOW_BYTES - prefix)) {
+    if (typeof data !== "string" && (data.buffer === ex.memory.buffer || data.length > STAGING_BYTES - prefix)) {
       data = new Uint8Array(data);
     }
 
@@ -64,7 +61,8 @@ export class TerminalInput {
       return;
     }
 
-    const capacity = Math.min(size, WINDOW_BYTES) - prefix;
+    // The engine tracks unfinished VT sequences and UTF-8 between windows just as it does between PTY reads.
+    const capacity = Math.min(size, STAGING_BYTES) - prefix;
     withAllocation(ex, prefix + capacity, base => {
       const ptr = base + prefix;
       for (let at = 0; at < data.length;) {

@@ -5,6 +5,9 @@
 import { GhosttyResult, type GhosttyExports } from "./abi.ts";
 import { GhosttyError } from "./result.ts";
 
+/** At most one WebAssembly page of input staging for writes and snapshots. */
+export const STAGING_BYTES = 64 * 1024;
+
 /** Caller-owned storage. A failed request must never turn into a write at address zero. */
 export function allocateBytes(ex: GhosttyExports, size: number): number {
   if (size === 0) return 0;

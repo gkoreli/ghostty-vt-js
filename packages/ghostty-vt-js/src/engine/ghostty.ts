@@ -163,7 +163,7 @@ export class Ghostty {
    * Restore a {@link Terminal} from a Ghostty snapshot ("GHOSTSNP"), such as the
    * first frame of a Rex `rex.data.terminal.v1` stream.
    *
-   * Wraps `ghostty_snapshot_decoder_new_buf` + `_decode` + `_get(SOURCE_OFFSET)`
+   * Wraps the buffer or reader decoder, `_decode` and `_get(SOURCE_OFFSET)`
    * from `snapshot.h`. `bytes` may hold more than the snapshot: decoding stops at
    * the FINISH record and `consumed` says where the snapshot ended, so the
    * caller can feed the rest (live output) to `terminal.write()`.
