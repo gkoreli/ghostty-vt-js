@@ -455,3 +455,18 @@ test('isWrapped describes the previous row in /xterm, even when a wrap crosses i
     reference.dispose();
   }
 });
+
+test('a failed startup byte copy leaves the next write and mount intact', async () => {
+  const term = new Adapter({}, fixture);
+  const bytes = Uint8Array.of(65);
+  structuredClone(bytes, { transfer: [bytes.buffer] });
+  let parsed = 0;
+  try {
+    assert.throws(() => term.write(bytes, () => parsed++), TypeError);
+    const done = Promise.withResolvers<void>();
+    term.write("healthy", () => { parsed++; done.resolve(); });
+    await term.open(host);
+    await done.promise;
+    assert.equal(parsed, 1);
+  } finally { term.dispose(); }
+});

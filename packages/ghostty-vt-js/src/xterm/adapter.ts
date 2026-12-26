@@ -149,13 +149,17 @@ export class Adapter {
 
   private enqueue(apply: Operation, bytes = 0): void {
     if (this.state === 'disposed') return;
-    if (this.state === 'failed') throw new Error('Terminal failed to open');
     if (this.state === 'open') return apply(this.terminal!);
+    this.checkCapacity(bytes);
+    this.pending.push(apply);
+    this.pendingBytes += bytes;
+  }
+
+  private checkCapacity(bytes: number): void {
+    if (this.state === 'failed') throw new Error('Terminal failed to open');
     if (this.pending.length >= 8192 || this.pendingBytes + bytes > 4 * 1024 * 1024) {
       throw new RangeError('Terminal startup queue full. Await terminal.ready before continuing.');
     }
-    this.pending.push(apply);
-    this.pendingBytes += bytes;
   }
 
   private output(line: boolean, input: string | Uint8Array, done?: () => void): void {
@@ -167,8 +171,9 @@ export class Adapter {
     }
     const bytes = typeof input === 'string' ? input.length * 2 : input.byteLength;
     // A caller may reuse its typed array before the WASM load completes. Copy only after the capacity check.
-    this.enqueue(term => line ? term.writeln(data, done) : term.write(data, done), bytes);
+    if (typeof input !== 'string') this.checkCapacity(bytes);
     const data = typeof input === 'string' ? input : new Uint8Array(input);
+    this.enqueue(term => line ? term.writeln(data, done) : term.write(data, done), bytes);
   }
 
   write(input: string | Uint8Array, done?: () => void): void { this.output(false, input, done); }
