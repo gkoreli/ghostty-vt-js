@@ -14,6 +14,7 @@ import {
   GhosttyFormatterFormat,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
+import { historyDepth } from "../../domain/scrollback.ts";
 import { formatTerminal } from "../../wasm/formatter.ts";
 import { continuationOf } from "../../wasm/snapshot.ts";
 import type { Terminal } from "../ghostty.ts";
@@ -46,7 +47,7 @@ export function replayOf(exports: GhosttyExports, terminal: Terminal, { scrollba
   const noWrap = terminal.getMode(GHOSTTY_MODE_WRAPAROUND) ? "" : "\x1b[?7l";
   const insert = terminal.getMode(GHOSTTY_MODE_INSERT) ? "\x1b[4h" : "";
   const end = cursorShape(terminal) + title(terminal) + noWrap + insert + unfinished(exports, terminal);
-  let kept = Math.min(history, Math.max(0, Math.floor(scrollback)));
+  let kept = historyDepth(scrollback, history);
   const joints = jointsOf(exports, terminal, history - kept, total);
 
   const replay = (above: number): string => {

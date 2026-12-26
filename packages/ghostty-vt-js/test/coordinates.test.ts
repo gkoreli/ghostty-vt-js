@@ -25,6 +25,7 @@ test("out-of-range JavaScript numbers cannot alias a different cell through wasm
     }
     expect(() => t.screen({ scrollback: NaN })).toThrow(RangeError);
     expect(() => t.format({ scrollback: NaN })).toThrow(RangeError);
+    expect(() => t.replay({ scrollback: NaN })).toThrow(RangeError);
     t.resize(6, 2);
     t.write("!");
     expect(t.format({ scrollback: Infinity })).toContain("second");
