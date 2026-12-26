@@ -49,23 +49,30 @@ async function compare({ sets, mode, round, matched, phases, warmups }) {
     }
     const render = term.renderer.render.bind(term.renderer);
     term.renderer.render = (...args) => {
-      if (!active) return render(...args);
-      const final = mode === "trace" && active.reply !== undefined && active.drawEnd === undefined;
-      if (final) {
+      if (!active || active.drawEnd !== undefined) return render(...args);
+      const afterReply = active.reply !== undefined;
+      if (afterReply && mode === "trace") {
         active.paint = { fillRect: 0, fillText: 0 };
         window.modules.start(index);
       }
       const start = performance.now();
       const result = render(...args);
       const end = performance.now();
-      if (final) {
+      if (afterReply && mode === "trace") {
         const { selections = 0, cellReads = 0 } = window.modules.stop();
         active.counters.paint = { ...active.paint, selections, cellReads };
         active.paint = undefined;
       }
       active.drawTime += end - start;
       active.draws++;
-      if (active.reply !== undefined) active.drawEnd ??= end;
+      if (afterReply) {
+        // Both pinned renderers report the inclusive range of rows painted.
+        // A no-op render after a reply cannot count as painting its marker.
+        if (!result || result.end !== 19 || !Number.isInteger(result.start) || result.start < 0 || result.start > 19)
+          throw Error("No marker row in the first paint after the reply for " + set.id);
+        active.painted = [result.start, result.end];
+        active.drawEnd = end;
+      }
       return result;
     };
     term.onData((data) => {
@@ -151,6 +158,7 @@ async function compare({ sets, mode, round, matched, phases, warmups }) {
         submit: ms(state.drawEnd - start),
         draw: ms(state.drawTime),
         draws: state.draws,
+        painted: state.painted,
         frames,
         history,
         pixel: pixel === undefined ? undefined : ms(pixel - start),

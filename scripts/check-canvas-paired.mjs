@@ -192,6 +192,9 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
         for (const s of triplet) {
           assert(Number.isInteger(s.history) && s.history >= (s.id === "coder" ? 0 : 100));
           assert(Number.isSafeInteger(s.frames) && s.frames >= 1 && Number.isSafeInteger(s.draws) && s.draws >= 1);
+          assert.equal(s.painted.length, 2);
+          assert(Number.isInteger(s.painted[0]) && s.painted[0] >= 0 && s.painted[0] < header.rows);
+          assert.equal(s.painted[1], header.rows - 1, "The marker row was not repainted");
           assert(s.returned >= 0 && s.reply >= 0 && s.submit >= s.reply && s.draw >= 0);
           assert(s.id === "coder" && !callback ? s.reply <= s.returned : s.reply >= s.returned);
           assert.equal(s.pixel !== undefined, mode === "pixel");
