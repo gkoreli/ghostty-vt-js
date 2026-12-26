@@ -16,4 +16,4 @@ Every MCP client with access to this server can read terminal content and execut
 ## Tests and packaging
 
 - The package's `test` script does not contact Ghostty. Setting `GHOSTTY_LIVE_TEST=1` adds a test that opens and closes its own windows and tabs in the running app.
-- Keep `@gkoreli/ghostty-vt-js` external in `tsup.config.ts`: its WASM loader resolves the module relative to its own package.
+- Keep the Node shebang and `--target=node --packages=external --splitting` in the Bun build. The CLI loads the MCP server only for `serve`, and the VT loader resolves WASM relative to its own package. Check the built CLI on Node as well as Bun after changing the bundle.
