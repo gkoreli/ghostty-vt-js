@@ -13,6 +13,7 @@ export type {
   HeadlessTerminal,
   HeadlessTerminalOptions,
   ScreenOptions,
+  TerminalReader,
 } from "./terminal.ts";
 export type { ReplayOptions } from "../engine/vt/replay.ts";
 export type { GraphemeWidthMethod } from "../wasm/terminal.ts";

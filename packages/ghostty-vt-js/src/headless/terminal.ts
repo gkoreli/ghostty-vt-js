@@ -22,6 +22,9 @@ import { encodeSnapshot } from "../wasm/snapshot.ts";
 import { HeadlessTerminalCore } from "./core.ts";
 export type { CellPixels, HeadlessTerminalHooks, HeadlessTerminalOptions, TerminalActivity } from "./core.ts";
 
+/** Read a standalone terminal or an existing session without taking ownership of its input or lifecycle. */
+export type TerminalReader = Pick<HeadlessTerminal, "screen" | "format" | "formatBytes" | "search" | "colors" | "memoryUsage">;
+
 export interface ScreenOptions {
   /** Also read up to this many rows of history above the view, at most 65,535. Default 0. */
   readonly scrollback?: number;

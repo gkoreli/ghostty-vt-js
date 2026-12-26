@@ -42,7 +42,7 @@ import {
 import { isTerminalSize } from "../domain/size.ts";
 import type { ITheme } from "../domain/theme.ts";
 import { loadEngine, type Engine } from "../headless/engine.ts";
-import type { HeadlessTerminal } from "../headless/terminal.ts";
+import type { FormatOptions, HeadlessTerminal, ScreenOptions, TerminalReader } from "../headless/terminal.ts";
 import type { CommandIndexOptions } from "../domain/command-index.ts";
 import type { WaitCondition } from "../domain/conditions.ts";
 import { until, type WaitOptions } from "../headless/until.ts";
@@ -53,6 +53,7 @@ import { decideSize, type SizePolicy } from "./size.ts";
 import { Viewers, type Viewer } from "./viewers.ts";
 
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
+export type { FormatOptions, ScreenOptions, TerminalReader } from "../headless/terminal.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
@@ -140,7 +141,7 @@ interface Attachment {
 
 type Broadcast = Exclude<TerminalServerFrame, { kind: "attached" | "error" }>;
 
-export class TerminalSessionHost {
+export class TerminalSessionHost implements TerminalReader {
   readonly sessionId: string;
   private readonly pty: PtyHandle;
   private readonly maxLagMs: number;
@@ -187,6 +188,10 @@ export class TerminalSessionHost {
   }
 
   /** Observe the authoritative mirror without exposing its write path or sending retained output to viewers. */
+  screen(options?: ScreenOptions) { return this.mirror.screen(options); }
+  format(options?: FormatOptions) { return this.mirror.format(options); }
+  formatBytes(options?: FormatOptions) { return this.mirror.formatBytes(options); }
+  colors() { return this.mirror.colors(); }
   search(needle: string) { return this.mirror.search(needle); }
   get programs() { return this.mirror.programs; }
   get commands() { return this.mirror.commands; }

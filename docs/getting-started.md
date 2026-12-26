@@ -465,6 +465,24 @@ complete result describes the rendered cells. Record PTY bytes separately if you
 - `format()` returns text. Choose `format({ format: "html" })` or `format({ format: "ansi" })` for styled output. `colors()` has the theme with the program's changes.
 - `formatBytes({ scrollback: 200 })` takes the same options and returns an owned UTF-8 `Uint8Array`. Send it to a worker or write it to a file directly. Use `snapshot()` when the recipient needs to continue parsing the same stream.
 
+### Read an existing session
+
+A headless terminal and a `TerminalSessionHost` both implement `TerminalReader`. Pass either one to
+the same code. The host reads its existing mirror. A local read attaches no viewer and sends
+nothing to the process. After exit, trailing output stays readable until disposal.
+
+```ts
+import type { TerminalReader } from "@gkoreli/ghostty-vt-js/headless";
+
+function latestError(reader: TerminalReader) {
+  const [range] = reader.search("error");
+  return range && reader.format({ range, unwrap: true });
+}
+```
+
+The type describes the operations this function uses. Your application decides who may
+read retained output. Keep the host on the server and return only what a caller may see.
+
 ### Search without a browser
 
 ```ts

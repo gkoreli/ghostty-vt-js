@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import {
   anyOf, atPrompt, commandEnded, loadEngine, programBlocked, quietFor, TerminalTimeoutError, text, until,
-  type Engine, type TerminalEvent,
+  type Engine, type TerminalEvent, type TerminalReader,
 } from "../src/headless/index.ts";
 import { TerminalSessionHost } from "../src/server/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
@@ -129,6 +129,38 @@ test("deadline carries the last screen, and abort, reset, restore and disposal r
     expect(t["activity"].observed).toBe(false);
   }
   await expect(until(t, commandEnded())).rejects.toThrow(/disposed/);
+});
+
+test("a single reader can inspect a session through exit without a viewer or extra replies", async () => {
+  const writes: string[] = [];
+  const host = await TerminalSessionHost.create({
+    engine, sessionId: "read", initialGeometry: { cols: 24, rows: 3 },
+    pty: { write(data) { writes.push(data); }, resize() {}, kill() {} },
+  });
+  const local = engine.createTerminal({ columns: 24, rows: 3, scrollback: 1000, theme: {} });
+  const inspect = (reader: TerminalReader) => {
+    const range = reader.search("error")[0]!;
+    const match = reader.formatBytes({ range });
+    expect(new TextDecoder().decode(match)).toBe("ERROR");
+    structuredClone(match, { transfer: [match.buffer] });
+    expect(reader.memoryUsage().totalBytes).toBeGreaterThan(0);
+    return [reader.screen({ scrollback: 12 }), reader.format({ range }), reader.colors()];
+  };
+  try {
+    const feed = (data: string) => { host.ingest(data); local.write(data); };
+    feed("\x1b[31mERROR\x1b[0m 漢字\r\ntwo\r\nthree\r\nfour\x1b[6n");
+    expect(inspect(host)).toEqual(inspect(local));
+    expect(host.clientCount).toBe(0);
+    feed("!\x1b[6n");
+    expect(writes).toEqual(["\x1b[3;5R", "\x1b[3;6R"]);
+    host.notifyExit(0);
+    local.endProgram();
+    feed(" trailing\x1b[6n");
+    expect(inspect(host)).toEqual(inspect(local));
+    expect(host.format()).toContain("four! trailing");
+    expect(writes).toHaveLength(2);
+  } finally { local.dispose(); host.dispose(); }
+  expect(() => host.screen()).toThrow(/disposed/);
 });
 
 test("an unattended session uses its own mirror without publishing command evidence or duplicating PTY replies", async () => {
