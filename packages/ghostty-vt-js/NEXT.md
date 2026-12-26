@@ -17,16 +17,22 @@ covers reference ownership, independent readers, query replies, process exit and
 See the [capability map](../../docs/capabilities.md) and [tenets](../../docs/architecture.md#observation-independence).
 Use the [changelog](CHANGELOG.md) to check what a package version contains.
 
+**[1.17.0](CHANGELOG.md#1170---2026-12-26).** [ADR-045](../../docs/adr/045-terminal-working-memory.md)
+covers bounded staging, history caches, ownership during teardown and shared readers. [ADR-046](../../docs/adr/046-bun-toolchain.md)
+records the development toolchain. Use the [packed measurements](../../docs/benchmarks/1.17.0.md)
+to compare public calls, complete downloads and memory. Recheck the hashes against the npm install.
+Separate cursor replies from Canvas pixel timing and use the matching-engine control for engine claims.
+
 ### Check before release
 
 1. Verify [CI](../../.github/workflows/ci.yml) on the exact candidate. Run `mise run check` and
    `bun run pack:dry-run` from the repository root. Use an environment with loopback sockets and
    Chromium for `bun scripts/check-scrollback.mjs` (includes Canvas and WebGL2 search),
    `bun scripts/check-sessions.mjs` and `bun scripts/check-appearance.mjs`. Confirm the new API
-   examples against a packed install before recommending them to consumers.
+   examples against a packed install. Build Pages and run `bun scripts/check-benchmark-page.mjs`.
 2. Keep [the differential matrix](test/observation-contract.test.ts) and
-   [continuation tests](test/observation-independence.test.ts) as controls. Seven reader configurations
-   across 270 streams and geometries yielded 1,890 comparisons. Even a height-only shrink with a
+   [continuation tests](test/observation-independence.test.ts) as controls. Nine reader configurations
+   across 270 streams and geometries yielded 2,430 comparisons. Even a height-only shrink with a
    selected empty row changed a cursor report before the fix. Preserve replies, history and the
    next write across disposal, failed allocations and reentrant delivery. Extend coverage to mixed
    readers, repeated resize and eviction sequences. Retain the smallest failing stream as a fixture.
@@ -56,7 +62,7 @@ for upgrades. Keep native experiments separate from the signed SDK dependency.
 
 | Work | Evidence and proposal | How to decide |
 | --- | --- | --- |
-| Capture cost and memory | [Five trials](../../docs/benchmarks/observation.json) gave 1.25 µs per short command with tracking off, 1.97 µs for metadata and 10.29 µs with text. The [probe](src/wasm/formatter.ts) avoids a JS copy of old text. The final formatter can still allocate more than the retained tail. | Run `bun scripts/bench-observation.mjs`. Add 10,000-row output, very wide rows and many retained commands. Compare peak WASM memory, retained JS heap and p95. Evaluate bounded native formatting only if [attribution and Unicode tests](test/command-output.test.ts) remain exact. Keep capture opt-in. |
+| Capture cost and memory | The [long command fixtures](../../docs/benchmarks/1.17.0.md#command-output) now cover 10,000 rows and an 8,192-column grid. Capture streams from a small suffix and widens until the requested tail is certain. Ghostty still resolves the full semantic extent on marked prompts. | Keep capture opt-in. Measure retained heap over many commands and the native selection cost separately. Compare any new bound with [full formatting](test/command-tail.test.ts) and the [attribution tests](test/command-output.test.ts). |
 | Width changes | [Resize cost](../../docs/performance.md#cost-of-observation) was 0.78 ms for 5,000 short lines including native reflow. The guard visits retained rows on width changes. | Measure 1k, 10k and 100k histories, sparse erasures, dense wraps and repeated drag resizes. Isolate the scan from native work. Prefer an upstream invariant to a second mutable row index. |
 | Dense search | [Samples](../../docs/benchmarks/search.json) show a 17.92 ms median longest step at 79 hits per row. Final reconciliation can exceed the 3 ms tick budget. | Run `bun scripts/bench-search.mjs` and the [browser probe](../../scripts/check-search.mjs) through the scrollback check. Measure input latency and final count. Try bounded conversion of owned values, cancel on edits and never retain borrowed selections across mutations. |
 | Shell coverage | [Recorded waits](../../docs/adr/038.1-what-people-build-around-it.md#finding-4-every-agent-tool-waits-and-most-of-them-guess) matched typed text after 5 ms and silence after 205 ms for a command ending at 1,014 ms. [Bash and zsh fixtures](test/fixtures/shell-commands.json) now exercise shell marks. | Add sanitized fish, PowerShell, SSH and tmux recordings plus output from a background job after a prompt. Compare bulk, split and byte-at-a-time delivery. Verify ambiguous evidence stays unavailable and demonstrate a real consumer using `until`. |
