@@ -1,5 +1,17 @@
 // Called by check-scrollback.mjs after the SDK has loaded. Real Chromium input across two panes.
 import assert from "node:assert/strict";
+import { createHeadlessTerminal } from "../packages/ghostty-vt-js/src/headless/index.ts";
+
+// A session host produces attachments. The browser only needs to consume them.
+async function attachments() {
+  const source = await createHeadlessTerminal({ columns: 24, rows: 6 });
+  try {
+    source.write("abcdefghij\x1b[?1002;1006h");
+    return { snapshot: Array.from(source.snapshot()), replay: source.replay() };
+  } finally {
+    source.dispose();
+  }
+}
 
 export async function checkPointer(page) {
   const { start, end, other } = await page.evaluate(async () => {
@@ -129,6 +141,7 @@ export async function checkPointer(page) {
     await check(press, "\x1b[<0;2;1m");
 
     // Ending a stream or revoking input must not leave a release waiting for a future program.
+    const saved = await attachments();
     for (const reason of [
       "pointercancel",
       "lostpointercapture",
@@ -142,23 +155,26 @@ export async function checkPointer(page) {
     ]) {
       await begin();
       await mouse.down();
-      await page.evaluate(async (reason) => {
-        const { t, host } = window.panes[0];
-        if (reason === "dispose") t.dispose();
-        else if (reason === "snapshot") await new Promise((done) => t.restore(t.core.snapshot(), done));
-        else if (reason === "replay") await new Promise((done) => t.showAttachment(t.core.replay(), done));
-        else if (reason === "reset") {
-          t.reset();
-          await window.writePane("\x1b[?1002;1006h");
-        } else if (reason === "tracking") {
-          await window.writePane("\x1b[?1002l");
-          await window.writePane("\x1b[?1002h");
-        } else if (reason === "readOnly") {
-          t.options.disableStdin = true;
-          t.options.disableStdin = false;
-        } else if (reason === "blur") window.dispatchEvent(new Event("blur"));
-        else host.dispatchEvent(new PointerEvent(reason, { pointerType: "mouse", bubbles: true }));
-      }, reason);
+      await page.evaluate(
+        async ({ reason, attachment }) => {
+          const { t, host } = window.panes[0];
+          if (reason === "dispose") t.dispose();
+          else if (reason === "snapshot") await new Promise((done) => t.restore(new Uint8Array(attachment), done));
+          else if (reason === "replay") await new Promise((done) => t.showAttachment(attachment, done));
+          else if (reason === "reset") {
+            t.reset();
+            await window.writePane("\x1b[?1002;1006h");
+          } else if (reason === "tracking") {
+            await window.writePane("\x1b[?1002l");
+            await window.writePane("\x1b[?1002h");
+          } else if (reason === "readOnly") {
+            t.options.disableStdin = true;
+            t.options.disableStdin = false;
+          } else if (reason === "blur") window.dispatchEvent(new Event("blur"));
+          else host.dispatchEvent(new PointerEvent(reason, { pointerType: "mouse", bubbles: true }));
+        },
+        { reason, attachment: saved[reason] },
+      );
       await mouse.move(...end);
       await mouse.up();
       await check(press);
