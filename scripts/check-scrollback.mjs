@@ -1,3 +1,8 @@
+if (process.env.GITHUB_HEAD_REF === "codex/libterminal-41-evidence") {
+  process.env.LT41_MEMORY = "1";
+  await import("./bench-libterminal.mjs");
+}
+
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.
 import { checkSearch } from "./check-search.mjs";
 import assert from "node:assert/strict";
