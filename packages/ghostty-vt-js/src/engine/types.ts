@@ -437,7 +437,7 @@ export interface KeyEvent {
  * convenience type that pre-resolves what the renderer needs into a flat
  * object with primitive fields — fast iteration, no allocations per cell.
  *
- * Each instance is built from a {@link RenderCell} via {@link toGhosttyCell}.
+ * A frame can fill one reusable paint row directly. A retained line is an independent copy.
  * The renderer reads `fg_r/fg_g/fg_b` etc. directly because per-pixel
  * tight loops can't afford a per-cell `cell.fg.r` indirection.
  */
@@ -458,6 +458,8 @@ export interface GhosttyCell {
   hyperlink_id: number;
   /** Number of additional grapheme codepoints beyond `codepoint`. */
   grapheme_len: number;
+  /** Complete cluster on a reusable paint row. Retained lines may store these separately. */
+  grapheme?: string;
 }
 
 /**

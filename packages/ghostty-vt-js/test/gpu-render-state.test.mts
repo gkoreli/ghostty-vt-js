@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { GpuFrame } from '../src/browser-terminal/gpu/core/frame.ts';
 import { Ghostty } from '../src/engine/ghostty.ts';
 import { defaultIndexedColor } from '../src/browser-terminal/terminal.ts';
-import { CellFlags, CursorVisualStyle, RenderStateDirty } from '../src/engine/types.ts';
+import { CellFlags, CursorVisualStyle, RenderStateDirty, type GhosttyCell } from '../src/engine/types.ts';
 import { RenderState } from '../src/engine/vt/render-state.ts';
 import { GhosttyRenderStateData as Data, GhosttyRenderStateRowData as Row } from '../src/wasm/abi.ts';
 import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
@@ -93,6 +93,51 @@ test('object readers decode only requested rows, including after a typed frame',
   } finally {
     terminal.dispose();
   }
+});
+
+test("a reusable paint row agrees with retained lines without hydrating the frame or palette", async () => {
+  const { exports: ex } = await makeGhostty();
+  let palettes = 0;
+  const module = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_render_state_get(...args) {
+      if (args[1] === Data.COLORS) palettes++;
+      return ex.ghostty_render_state_get(...args);
+    },
+  } });
+  const t = module.createTerminal({ cols: 40, rows: 4 });
+  try {
+    const frame = t.renderState;
+    const cells: GhosttyCell[] = [];
+    t.write("\x1b]10;#123456\x07\x1b]11;#fedcba\x07\x1b[35;1mB\x1b[0m e\u0301漢👩🏽‍💻\r\n" +
+      "\x1b[38;2;4;5;6;48;5;1;3;4;9;7mtest\x1b[0m\r\n\x1b]8;;https://example.com\x07link\x1b]8;;\x07");
+    t.beginFrame();
+    const saved = [0, 1, 2, 3].map(y => {
+      const previous = cells.slice();
+      assert.equal(t.getPaintLine(y, cells), cells);
+      assert.equal(cells.length, 40);
+      previous.forEach((cell, x) => assert.equal(cells[x], cell));
+      return structuredClone(cells);
+    });
+    assert.equal(frame["rowCache"].length, 0);
+    assert.equal(palettes, 0);
+    t.endFrame();
+    t.write("\x1b[H\x1b[2J");
+    for (const [y, row] of saved.entries()) {
+      const line = t.getLine(y)!;
+      const clusters = frame.getRowGraphemes(y);
+      for (const [x, { grapheme, ...cell }] of row.entries()) {
+        assert.deepEqual(cell, line[x]);
+        assert.equal(grapheme, clusters[x]);
+      }
+    }
+    assert.equal(palettes, 1);
+    t.resize(8, 2);
+    t.beginFrame();
+    assert.equal(t.getPaintLine(0, cells)!.length, 8);
+    assert.equal(t.getPaintLine(2, cells), null);
+    t.endFrame();
+  } finally { t.dispose(); }
 });
 
 test('lazy rows stay on the captured screen across writes, resizes, backward reads and memory growth', async () => {

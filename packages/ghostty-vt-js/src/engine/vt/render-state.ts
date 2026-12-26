@@ -31,6 +31,7 @@ import { offsetOf, readRgb, readU8, readU16, readU64, sizeOf, writeU16, writeU32
 import { check } from "../../wasm/result.ts";
 import {
   GhosttyResult,
+  type GhosttyCell,
   type RGB,
   type RenderCell,
   type RenderStateColors,
@@ -146,11 +147,11 @@ export class RenderState {
    *
    * The renderer should call `clearDirty()` after painting.
    */
-  update(terminalHandle: number): RenderStateDirty {
+  update(terminalHandle: number, paint = false): RenderStateDirty {
     this.snapshot(terminalHandle);
     this._soaDirtyRows = undefined;
 
-    this.dirty = this.frame.read(this.handle, false);
+    this.dirty = this.frame.read(this.handle, paint);
     if (this.dirty === RenderStateDirty.PARTIAL) {
       if (this.canvasDirtyRows.length !== this.frame.rows) this.canvasDirtyRows = new Uint8Array(this.frame.rows);
       else this.canvasDirtyRows.fill(0);
@@ -271,6 +272,36 @@ export class RenderState {
     return this.rowCache[y] ??= renderCellsOf(this.readRow(y));
   }
 
+  /** @internal During a paint, overwrite a renderer-owned row without retaining a second object grid. */
+  paintRow(y: number, into: GhosttyCell[]): GhosttyCell[] | null {
+    this.assertAlive();
+    if (!Number.isInteger(y) || y < 0 || y >= this.frame.rows) return null;
+    const row = this.readRow(y);
+    into.length = row.columns;
+    for (let x = 0; x < row.columns; x++) {
+      const cell = into[x] ??= {
+        codepoint: 0, fg_r: 0, fg_g: 0, fg_b: 0, bg_r: 0, bg_g: 0, bg_b: 0,
+        flags: 0, width: 1, hyperlink_id: 0, grapheme_len: 0, grapheme: undefined,
+      };
+      const own = row.ownColors[x];
+      const fg = own & OWN_FOREGROUND ? row.foregrounds[x] : this.frame.foreground;
+      const bg = own & OWN_BACKGROUND ? row.backgrounds[x] : this.frame.background;
+      cell.codepoint = row.codepoints[x];
+      cell.fg_r = fg & 255;
+      cell.fg_g = (fg >>> 8) & 255;
+      cell.fg_b = (fg >>> 16) & 255;
+      cell.bg_r = bg & 255;
+      cell.bg_g = (bg >>> 8) & 255;
+      cell.bg_b = (bg >>> 16) & 255;
+      cell.flags = row.styles[x];
+      cell.width = row.widths[x];
+      cell.hyperlink_id = row.hyperlinks[x];
+      cell.grapheme_len = Math.max(0, row.graphemeLengths[x] - 1);
+      cell.grapheme = cell.grapheme_len ? row.grapheme(x) : undefined;
+    }
+    return into;
+  }
+
   /** Read flags from the same snapshot as the cells. Ordinary paints need neither flag. */
   getRowWrap(y: number): RowWrap | undefined {
     this.assertAlive();
@@ -299,12 +330,7 @@ export class RenderState {
     if (!Number.isInteger(y) || y < 0 || y >= this.frame.rows) return result;
     const row = this.readRow(y);
     for (let x = 0; x < row.columns; x++) {
-      const length = row.graphemeLengths[x];
-      if (length < 2) continue;
-      let text = "";
-      const start = row.graphemeStarts[x];
-      for (let i = 0; i < length; i++) text += String.fromCodePoint(row.graphemeCodepoints[start + i]);
-      result[x] = text;
+      if (row.graphemeLengths[x] > 1) result[x] = row.grapheme(x);
     }
     return result;
   }

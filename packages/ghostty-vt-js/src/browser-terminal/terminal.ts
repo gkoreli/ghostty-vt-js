@@ -2026,38 +2026,13 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const point = this.surfacePoint(e.clientX, e.clientY);
     const { col: x, row: y } = this.geometry!.cellAt(point.x, point.y);
 
-    // Get hyperlink_id directly from the cell at this position
-    // Must account for viewportY (scrollback position)
-    const viewportRow = y; // Row in the viewport (0 to rows-1)
-    let hyperlinkId = 0;
-
-    // When scrolled, fetch from scrollback or screen based on position
-    // NOTE: viewportY may be fractional during smooth scrolling. The renderer
-    // uses Math.floor(viewportY) when mapping viewport rows to scrollback vs
-    // screen; we mirror that logic here so link hit-testing matches what the
-    // user sees on screen.
-    let line: GhosttyCell[] | null;
-    const rawViewportY = this.getViewportY();
-    const viewportY = Math.max(0, Math.floor(rawViewportY));
-    if (viewportY > 0) {
-      const scrollbackLength = this.wasmTerm.getScrollbackLength();
-      if (viewportRow < viewportY) {
-        // Mouse is over scrollback content
-        const scrollbackOffset = scrollbackLength - viewportY + viewportRow;
-        line = this.wasmTerm.getScrollbackLine(scrollbackOffset);
-      } else {
-        // Mouse is over screen content (bottom part of viewport)
-        const screenRow = viewportRow - viewportY;
-        line = this.wasmTerm.getLine(screenRow);
-      }
-    } else {
-      // At bottom - just use screen buffer
-      line = this.wasmTerm.getLine(viewportRow);
-    }
-
-    if (line && x >= 0 && x < line.length) {
-      hyperlinkId = line[x].hyperlink_id;
-    }
+    // Renderer, link detector and selection all count from the same physical row.
+    const history = this.getScrollbackLength();
+    const bufferRow = viewportTop(history, this.viewportY) + y;
+    const line = bufferRow < history
+      ? this.wasmTerm.getScrollbackLine(bufferRow)
+      : this.wasmTerm.getLine(bufferRow - history);
+    const hyperlinkId = line?.[x]?.hyperlink_id ?? 0;
 
     // Update renderer for underline rendering
     const previousHyperlinkId = 'hoveredHyperlinkId' in this.renderer ? this.renderer.hoveredHyperlinkId : 0;
@@ -2066,32 +2041,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.requestRender();
     }
 
-    // Check if there's a link at this position (for click handling and cursor)
-    // Buffer API expects absolute buffer coordinates (including scrollback)
-    // When scrolled, we need to adjust the buffer row based on viewportY
-    const scrollbackLength = this.wasmTerm.getScrollbackLength();
-    let bufferRow: number;
-
-    // Use floored viewportY for buffer mapping (must match renderer & selection)
-    const rawViewportYForBuffer = this.getViewportY();
-    const viewportYForBuffer = Math.max(0, Math.floor(rawViewportYForBuffer));
-
-    if (viewportYForBuffer > 0) {
-      // When scrolled, the buffer row depends on where in the viewport we are
-      if (viewportRow < viewportYForBuffer) {
-        // Mouse is over scrollback content
-        bufferRow = scrollbackLength - viewportYForBuffer + viewportRow;
-      } else {
-        // Mouse is over screen content (bottom part of viewport)
-        const screenRow = viewportRow - viewportYForBuffer;
-        bufferRow = scrollbackLength + screenRow;
-      }
-    } else {
-      // At bottom - buffer row is scrollback + screen row
-      bufferRow = scrollbackLength + viewportRow;
-    }
-
-    // Make async call non-blocking - don't await
+    // A provider may answer asynchronously. Project its result onto the view at delivery time.
     this.linkDetector
       .getLinkAt(x, bufferRow)
       .then((link: ILink | undefined) => {
@@ -2119,15 +2069,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
           if (this.renderer) {
             this.requestRender();
             if (link) {
-              // Convert buffer coordinates to viewport coordinates
-              const scrollbackLength = this.wasmTerm?.getScrollbackLength() || 0;
-
-              // Calculate viewport Y for start and end positions
-              // Use floored viewportY so overlay rows match renderer & selection
-              const rawViewportYForLinks = this.getViewportY();
-              const viewportYForLinks = Math.max(0, Math.floor(rawViewportYForLinks));
-              const startViewportY = link.range.start.y - scrollbackLength + viewportYForLinks;
-              const endViewportY = link.range.end.y - scrollbackLength + viewportYForLinks;
+              const top = this.topRow();
+              const startViewportY = link.range.start.y - top;
+              const endViewportY = link.range.end.y - top;
 
               // Only show underline if link is visible in viewport
               if (startViewportY < this.rows && endViewportY >= 0) {
@@ -2200,28 +2144,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const point = this.surfacePoint(e.clientX, e.clientY);
     const { col: x, row: y } = this.geometry!.cellAt(point.x, point.y);
 
-    // Calculate buffer row (same logic as processMouseMove)
-    const viewportRow = y;
-    const scrollbackLength = this.wasmTerm.getScrollbackLength();
-    let bufferRow: number;
-
-    // Use floored viewportY for buffer mapping (must match renderer & selection)
-    const rawViewportYForClick = this.getViewportY();
-    const viewportYForClick = Math.max(0, Math.floor(rawViewportYForClick));
-
-    if (viewportYForClick > 0) {
-      if (viewportRow < viewportYForClick) {
-        bufferRow = scrollbackLength - viewportYForClick + viewportRow;
-      } else {
-        const screenRow = viewportRow - viewportYForClick;
-        bufferRow = scrollbackLength + screenRow;
-      }
-    } else {
-      bufferRow = scrollbackLength + viewportRow;
-    }
-
-    // Get the link at this position
-    const link = await this.linkDetector.getLinkAt(x, bufferRow);
+    const link = await this.linkDetector.getLinkAt(x, this.topRow() + y);
 
     // Only a link whose scheme the options allow opens (ITerminalOptions.linkSchemes).
     if (link && linkOpens(link.text, this.options.linkSchemes)) {

@@ -27,7 +27,7 @@ const WRITTEN = VALUES + FIELDS.length * 4;
 const WORK = (WRITTEN + 4 + 7) & ~7;
 const SIZE = WORK + WRAP_BYTES;
 
-/** Shared by headless, Canvas and WebGL. Only the packed renderer needs the three colors. */
+/** Shared by headless, Canvas and WebGL. Only paints need the three colors. */
 export class FrameMetadata {
   private readonly ex: GhosttyExports;
   private readonly base: number;

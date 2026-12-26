@@ -211,6 +211,7 @@ export class Terminal {
 
   /** Lazily created — see {@link renderState}. */
   private _renderState?: RenderState;
+  private paint?: "live" | "held";
 
   /** One synchronous borrow for mode, scalar, viewport and history reads. */
   private readonly work: ScratchBuffer;
@@ -678,6 +679,7 @@ export class Terminal {
    * state is allocated lazily on first call.
    */
   updateRenderState(): RenderStateDirty {
+    this.paint = undefined;
     return this.renderState.update(this.handle);
   }
 
@@ -707,7 +709,12 @@ export class Terminal {
    * Mirrors `ghostty_render_state_update(state, term)` from `render.h`.
    */
   beginFrame(): RenderStateDirty {
-    return this.updateRenderState();
+    const state = this.renderState;
+    this.paint = undefined;
+    const held = state.hasHeldFrame;
+    const dirty = state.update(this.handle, true);
+    this.paint = held ? "held" : "live";
+    return dirty;
   }
 
   /**
@@ -716,6 +723,7 @@ export class Terminal {
    * Mirrors `ghostty_render_state_clean(state)` for a fully consumed frame.
    */
   endFrame(): void {
+    this.paint = undefined;
     if (!this._renderState) return;
     this._renderState.clearDirty();
   }
@@ -768,8 +776,7 @@ export class Terminal {
 
   /** Clear all dirty flags. Call after the renderer has painted the frame. */
   clearDirty(): void {
-    if (!this._renderState) return;
-    this.renderState.clearDirty();
+    this.endFrame();
   }
 
   /**
@@ -791,6 +798,11 @@ export class Terminal {
     if (!cells) return null;
     const colors = this.renderState.colors;
     return cells.map((c) => toGhosttyCell(c, colors.foreground, colors.background));
+  }
+
+  /** During a frame, overwrite caller-owned cells. Keep getLine() for rows a reader will retain. */
+  getPaintLine(y: number, into: GhosttyCell[]): GhosttyCell[] | null {
+    return this.paint ? this.renderState.paintRow(y, into) : this.getLine(y);
   }
 
   /** Effective foreground/background/cursor colors from the render state. */
@@ -859,6 +871,13 @@ export class Terminal {
    * fine for the JS-side selection/link/copy code paths that need it.
    */
   getScrollbackLine(offset: number): GhosttyCell[] | null {
+    // An unfinished update can change the live palette. A held paint must neither
+    // use nor populate the cache that serves current history and buffer readers.
+    if (this.paint === "held") {
+      if (!isCellCoordinate(0, offset)) return null;
+      const ex = this.ghostty.exports;
+      return historyRow(ex, this.handle, offset, this._cols, this.renderState.colors, this.historyFields ??= cellFields(ex), this.work);
+    }
     return this.readScrollbackRow(offset);
   }
 
@@ -980,6 +999,7 @@ export class Terminal {
 
   /** @internal A suspended display can discard JS copies while the engine keeps history and the last painted frame. */
   releaseCachedRows(): void {
+    this.paint = undefined;
     this.invalidateScrollbackCache();
     this._renderState?.releaseCachedRows();
   }

@@ -1,0 +1,130 @@
+import { expect, test } from "bun:test";
+import { CanvasRenderer } from "../src/browser-terminal/renderer.ts";
+import type { TerminalGeometry } from "../src/browser-terminal/geometry.ts";
+import { headlessTerminal } from "./headless-terminal.ts";
+
+// Record the real Canvas renderer's calls without measuring or rasterizing a font.
+function canvasFrame() {
+  const glyphs: [string, number, number, string][] = [];
+  const fonts: string[] = [];
+  const strokes: string[] = [];
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    set font(value: string) {
+      fonts.push(value);
+    },
+    fillText(text: string, x: number, y: number) {
+      glyphs.push([text, x, y, this.fillStyle]);
+    },
+    stroke() {
+      strokes.push(this.strokeStyle);
+    },
+    save() {},
+    restore() {},
+    beginPath() {},
+    rect() {},
+    clip() {},
+    fillRect() {},
+    moveTo() {},
+    lineTo() {},
+  };
+  const canvas = { getContext: () => ctx, width: 64, height: 32 } as unknown as HTMLCanvasElement;
+  const geometry = {
+    metrics: { width: 8, height: 16, baseline: 12 },
+    canvasBox: () => ({ deviceWidth: 64, deviceHeight: 32 }),
+  } as TerminalGeometry;
+  const renderer = new CanvasRenderer(canvas, { geometry, devicePixelRatio: 1, fontFamily: "monospace" });
+  return { renderer, glyphs, fonts, strokes };
+}
+
+test("Canvas paints history and live graphemes from the rows under the pointer", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2, scrollback: 50 });
+  const { renderer, glyphs } = canvasFrame();
+  try {
+    await new Promise<void>((resolve) => t.write("\x1b[?25la\u0301\r\nb\u0308\r\nc\u0302", resolve));
+    for (const back of [1, 0.5, 1.5, 0]) {
+      glyphs.length = 0;
+      renderer.render(t.wasmTerm!, true, back, t, 0);
+      const expected = back >= 1 ? ["a\u0301", "b\u0308"] : ["b\u0308", "c\u0302"];
+      expect(glyphs.filter(([s]) => s !== " ").map(([s, x, y]) => [s, x, y])).toEqual([
+        [expected[0], 0, 12],
+        [expected[1], 0, 28],
+      ]);
+    }
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
+
+test("a completed frame owns its graphemes and history colors until the next release", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2, scrollback: 50, theme: { foreground: "#ff0000" } });
+  const { renderer, glyphs } = canvasFrame();
+  const write = (data: string) => new Promise<void>((resolve) => t.write(data, resolve));
+  try {
+    const vt = t.wasmTerm!;
+    await write("\x1b[?25lh\r\nb\u0308\r\nc\u0302");
+    await write("\x1b[?2026h\x1b[?2026l\x1b[?2026h\x1b]10;rgb:00/ff/00\x07\x1b[Ha\u0301");
+    // A live buffer read before the delayed paint must neither taint the frame nor consume its damage.
+    expect(t.buffer.active.getLine(0)!.getCell(0)!.getFgColor()).toBe(0x00ff00);
+    renderer.render(vt, true, 1, t, 0);
+    const drawn = () => glyphs.filter(([s]) => s !== " ").map(([s, , , color]) => [s, color]);
+    expect(drawn()).toEqual([
+      ["h", "rgb(255, 0, 0)"],
+      ["b\u0308", "rgb(255, 0, 0)"],
+    ]);
+    expect(t.buffer.active.getLine(0)!.getCell(0)!.getFgColor()).toBe(0x00ff00);
+    glyphs.length = 0;
+    await write("\x1b[?2026l");
+    renderer.render(vt, true, 1, t, 0);
+    expect(drawn()).toEqual([
+      ["h", "rgb(0, 255, 0)"],
+      ["a\u0301", "rgb(0, 255, 0)"],
+    ]);
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
+
+test("paint reuses font variants only for their face, size and flags, and selection only on its own row", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2 });
+  const { renderer, glyphs, fonts } = canvasFrame();
+  try {
+    await new Promise<void>((resolve) => t.write("\x1b[?25la\x1b[1mb\x1b[22;3mc\x1b[1md\x1b[0m\r\nabcd", resolve));
+    renderer.setSelectionSource({ current: () => ({ start: { x: 1, y: 0 }, end: { x: 1, y: 0 }, rectangle: false }) });
+    for (const base of ["15px monospace", "19px serif"]) {
+      glyphs.length = fonts.length = 0;
+      renderer.render(t.wasmTerm!, true, 0, t, 0);
+      expect(fonts).toEqual([base, "bold " + base, "italic " + base, "italic bold " + base, base]);
+      expect(glyphs[1]![3]).not.toBe(glyphs[5]![3]);
+      expect(glyphs[0]![3]).toBe(glyphs[4]![3]);
+      renderer.setFontSize(19);
+      renderer.setFontFamily("serif");
+    }
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
+
+test("Canvas skips blank ink, keeps decorations and resets text styles across a block cursor and frames", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2 });
+  const { renderer, glyphs, fonts, strokes } = canvasFrame();
+  try {
+    await new Promise<void>((resolve) => t.write("AB \x1b[4m \x1b[0;9m \x1b[0m\r\ncd\r", resolve));
+    for (let frame = 0; frame < 2; frame++) {
+      fonts.length = glyphs.length = strokes.length = 0;
+      renderer.render(t.wasmTerm!, true, 0, t, 0);
+      expect(glyphs.map(([s]) => s)).toEqual(["A", "B", "c", "d", "c"]);
+      expect(glyphs[0]![3]).toBe(glyphs[2]![3]);
+      expect(glyphs[0]![3]).not.toBe(glyphs.at(-1)![3]);
+      expect(strokes).toHaveLength(2);
+      expect(fonts).toEqual(["15px monospace"]);
+    }
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});

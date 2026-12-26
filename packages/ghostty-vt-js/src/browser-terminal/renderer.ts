@@ -2,6 +2,7 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/renderer.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 
+import { viewportTop } from '../domain/scrollback.ts';
 import { parseCssColor } from '../domain/color.ts';
 import { DEFAULT_THEME, themeOpacity } from '../domain/theme.ts';
 export { DEFAULT_THEME } from '../domain/theme.ts';
@@ -27,6 +28,14 @@ import type { SearchRows } from './search.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 import { CellFlags, type GhosttyCell } from '../engine/types.ts';
 
+type ClusterAt = (row: number, col: number) => string | undefined;
+
+/** At most four font declarations per face and size. */
+function fontVariants(size: number, family: string): string[] {
+  const base = `${size}px ${family}`;
+  return [base, 'bold ' + base, 'italic ' + base, 'italic bold ' + base];
+}
+
 // Interface for objects that can be rendered
 export interface IRenderable {
   /**
@@ -46,6 +55,9 @@ export interface IRenderable {
   endFrame?(): void;
 
   getLine(y: number): GhosttyCell[] | null;
+  /** Paint a row immediately. The caller reuses the cells on the next row. */
+  getPaintLine?(y: number, into: GhosttyCell[]): GhosttyCell[] | null;
+  getScrollbackGraphemeString?(offset: number, col: number): string;
   getCursor(): { x: number; y: number; visible: boolean };
   getDimensions(): { cols: number; rows: number };
   isRowDirty(y: number): boolean;
@@ -143,6 +155,7 @@ export class CanvasRenderer implements ITerminalRenderer {
   private ctx: CanvasRenderingContext2D;
   private fontSize: number;
   private fontFamily: string;
+  private fonts: string[];
   private cursorStyle: 'block' | 'underline' | 'bar';
   private readonly requestRender?: () => void;
   private cursorBlink: boolean;
@@ -156,7 +169,9 @@ export class CanvasRenderer implements ITerminalRenderer {
   private devicePixelRatio: number;
   /** The geometry owner — sole source of cell metrics and the canvas box. */
   private readonly geometry: TerminalGeometry;
-  private palette: string[];
+  private readonly paintCells: GhosttyCell[] = [];
+  private paintedFont?: string;
+  private paintedFill?: string;
 
   // Cursor blinking state
   private cursorVisible: boolean = true;
@@ -173,9 +188,6 @@ export class CanvasRenderer implements ITerminalRenderer {
   // Whether the last frame drew the overlay scrollbar (renderScrollbar).
   private scrollbarDrawn = false;
 
-  // Current buffer being rendered (for grapheme lookups)
-  private currentBuffer: IRenderable | null = null;
-
   // The sequences drawn together for the font's ligatures (ADR-036), whether they changed since the last frame, and
   // this frame's cursor, whose cell no range holds.
   private ligatures: LigatureSequences;
@@ -185,11 +197,8 @@ export class CanvasRenderer implements ITerminalRenderer {
   // The selection, read once per frame (ADR-031), and what this frame needs to place it.
   private selectionSource?: SelectionSource;
   private search?: SearchRows;
-  private frameSelection: ScreenRange | null = null;
   private lastSelection: ScreenRange | null = null;
-  /** The screen row of the first displayed row: scrollback length minus the rows scrolled back. */
-  private frameTopRow = 0;
-  private frameColumns = 0;
+  private selectedColumns: readonly [number, number] | null = null;
 
   // Link rendering state
   private hoveredHyperlinkId: number = 0;
@@ -216,6 +225,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // Apply options
     this.fontSize = options.fontSize ?? 15;
     this.fontFamily = options.fontFamily ?? DEFAULT_FONT_FAMILY;
+    this.fonts = fontVariants(this.fontSize, this.fontFamily);
     this.geometry = options.geometry;
     this.cursorStyle = options.cursorStyle ?? 'block';
     this.requestRender = options.requestRender;
@@ -225,28 +235,6 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.themeBackgroundRgb = parseCssColor(this.theme.background) ?? NO_COLOR;
     this.translucent = themeOpacity(this.theme) < 1;
     this.devicePixelRatio = options.devicePixelRatio ?? window.devicePixelRatio ?? 1;
-
-    // Build color palette (16 ANSI colors)
-    this.palette = [
-      this.theme.black,
-      this.theme.red,
-      this.theme.green,
-      this.theme.yellow,
-      this.theme.blue,
-      this.theme.magenta,
-      this.theme.cyan,
-      this.theme.white,
-      this.theme.brightBlack,
-      this.theme.brightRed,
-      this.theme.brightGreen,
-      this.theme.brightYellow,
-      this.theme.brightBlue,
-      this.theme.brightMagenta,
-      this.theme.brightCyan,
-      this.theme.brightWhite,
-    ];
-
-    // Measure font metrics
 
     // Setup cursor blinking if enabled
     if (this.cursorBlink) {
@@ -334,9 +322,6 @@ export class CanvasRenderer implements ITerminalRenderer {
     scrollbarOpacity: number = 1,
     search?: SearchRows,
   ): RenderedRows | void {
-    // Store buffer reference for grapheme lookups in renderCell
-    this.currentBuffer = buffer;
-
     // Frame contract: explicit `beginFrame()` re-snapshots the render state so
     // every read below this point (cursor, dims, dirty flags, lines) sees the
     // same point in time. Mirrors `ghostty_render_state_update(state, term)`
@@ -399,9 +384,16 @@ export class CanvasRenderer implements ITerminalRenderer {
     // The engine's selection, once per frame. Displayed row y is screen row frameTopRow + y, on both branches of
     // the row fetch below. When the selection changed, the rows it covers now and covered last frame are redrawn.
     const selection = this.selectionSource?.current() ?? null;
-    this.frameSelection = selection;
-    this.frameTopRow = scrollbackLength - Math.floor(viewportY);
-    this.frameColumns = dims.cols;
+    const frameTopRow = viewportTop(scrollbackLength, viewportY);
+    const back = scrollbackLength - frameTopRow;
+    const lineAt = (y: number) => y < back
+      ? scrollbackProvider!.getScrollbackLine(frameTopRow + y)
+      : buffer.getPaintLine ? buffer.getPaintLine(y - back, this.paintCells) : buffer.getLine(y - back);
+    // Older renderables supply their own graphemes. Native painted cells already carry the whole cluster.
+    const clusterAt = (y: number, x: number) => y < back
+      ? buffer.getScrollbackGraphemeString?.(frameTopRow + y, x)
+      : buffer.getGraphemeString?.(y - back, x);
+    this.paintedFont = undefined;
     const selectionRows = new Set<number>();
     if (search !== this.search) {
       for (let y = 0; y < dims.rows; y++) if (search?.[y] !== this.search?.[y]) selectionRows.add(y);
@@ -410,8 +402,8 @@ export class CanvasRenderer implements ITerminalRenderer {
     if (!sameRange(selection, this.lastSelection)) {
       for (const range of [selection, this.lastSelection]) {
         if (!range) continue;
-        const first = Math.max(range.start.y - this.frameTopRow, 0);
-        const last = Math.min(range.end.y - this.frameTopRow, dims.rows - 1);
+        const first = Math.max(range.start.y - frameTopRow, 0);
+        const last = Math.min(range.end.y - frameTopRow, dims.rows - 1);
         for (let row = first; row <= last; row++) selectionRows.add(row);
       }
       this.lastSelection = selection;
@@ -432,25 +424,7 @@ export class CanvasRenderer implements ITerminalRenderer {
       // Find rows containing the old or new hovered hyperlink
       // Must check the correct buffer based on viewportY (scrollback vs screen)
       for (let y = 0; y < dims.rows; y++) {
-        let line: GhosttyCell[] | null;
-
-        // Same logic as rendering: fetch from scrollback or screen
-        if (viewportY > 0) {
-          if (y < viewportY && scrollbackProvider) {
-            // This row is from scrollback
-            // Floor viewportY for array access (handles fractional values during smooth scroll)
-            const scrollbackOffset = scrollbackLength - Math.floor(viewportY) + y;
-            line = scrollbackProvider.getScrollbackLine(scrollbackOffset);
-          } else {
-            // This row is from visible screen
-            const screenRow = y - Math.floor(viewportY);
-            line = buffer.getLine(screenRow);
-          }
-        } else {
-          // At bottom - fetch from visible screen
-          line = buffer.getLine(y);
-        }
-
+        const line = lineAt(y);
         if (line) {
           for (const cell of line) {
             if (
@@ -515,32 +489,10 @@ export class CanvasRenderer implements ITerminalRenderer {
         continue;
       }
 
-      // Fetch line from scrollback or visible screen
-      let line: GhosttyCell[] | null;
-      if (viewportY > 0) {
-        // Scrolled up - need to fetch from scrollback + visible screen
-        // When scrolled up N lines, we want to show:
-        // - Scrollback lines (from the end) + visible screen lines
-
-        // Check if this row should come from scrollback or visible screen
-        if (y < viewportY && scrollbackProvider) {
-          // This row is from scrollback (upper part of viewport)
-          // Get from end of scrollback buffer
-          // Floor viewportY for array access (handles fractional values during smooth scroll)
-          const scrollbackOffset = scrollbackLength - Math.floor(viewportY) + y;
-          line = scrollbackProvider.getScrollbackLine(scrollbackOffset);
-        } else {
-          // This row is from visible screen (lower part of viewport)
-          const screenRow = viewportY > 0 ? y - Math.floor(viewportY) : y;
-          line = buffer.getLine(screenRow);
-        }
-      } else {
-        // At bottom - fetch from visible screen
-        line = buffer.getLine(y);
-      }
-
+      const line = lineAt(y);
       if (line) {
-        this.renderLine(line, y, dims.cols);
+        this.selectedColumns = rangeColumns(selection, frameTopRow + y, dims.cols);
+        this.renderLine(line, y, dims.cols, clusterAt);
         start = Math.min(start, y);
         end = y;
       }
@@ -553,7 +505,7 @@ export class CanvasRenderer implements ITerminalRenderer {
 
     // Render cursor (only if we're at the bottom, not scrolled)
     if (viewportY === 0 && cursor.visible && this.cursorVisible) {
-      this.renderCursor(cursor.x, cursor.y);
+      this.renderCursor(cursor.x, cursor.y, lineAt, clusterAt);
       start = Math.min(start, cursor.y);
       end = Math.max(end, cursor.y);
     }
@@ -578,30 +530,6 @@ export class CanvasRenderer implements ITerminalRenderer {
     if (end >= start) return { start, end };
   }
 
-  /**
-   * Render a single line using two-pass approach:
-   * 1. First pass: Draw all cell backgrounds
-   * 2. Second pass: Draw all cell text and decorations
-   *
-   * This two-pass approach is necessary for proper rendering of complex scripts
-   * like Devanagari where diacritics (like vowel sign ि) can extend LEFT of the
-   * base character into the previous cell's visual area. If we draw backgrounds
-   * and text in a single pass (cell by cell), the background of cell N would
-   * cover any left-extending portions of graphemes from cell N-1.
-   */
-  /**
-   * Run `draw` with the context clipped to the grid rect (grid space).
-   *
-   * Glyphs legitimately overhang their cells (antialiasing, italic overhang,
-   * tall scripts). Inside the grid the adjacent-row redraw convention repaints
-   * that spill, but at the grid's outer edge there is no adjacent row — the
-   * spill lands in the gutter where nothing ever repaints it: permanent ghost
-   * specks along the inset boundary. The old grid-sized canvas clipped these
-   * by construction; the pane-sized surface must do it explicitly.
-   *
-   * Surface-space drawing (background fill, the scrollbar, which lives in the
-   * gutter) must run OUTSIDE this bracket or it would be clipped away.
-   */
   /** Columns `x` to `x + count` on device pixels (`deviceSpan`): every fill's horizontal extent. */
   private columns(x: number, count = 1): { start: number; size: number } {
     return deviceSpan(x, count, this.metrics.width, this.devicePixelRatio);
@@ -612,6 +540,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     return deviceSpan(y, count, this.metrics.height, this.devicePixelRatio);
   }
 
+  /** Clip glyph overhang at the grid edge so it never stains the margin or scrollbar. */
   private withGridClip(dims: { cols: number; rows: number }, draw: () => void): void {
     this.ctx.save();
     this.ctx.beginPath();
@@ -624,7 +553,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     }
   }
 
-  private renderLine(line: GhosttyCell[], y: number, cols: number): void {
+  private renderLine(line: GhosttyCell[], y: number, cols: number, clusterAt: ClusterAt): void {
     const row = this.rows(y);
     const lineWidth = this.columns(0, cols).size;
 
@@ -652,6 +581,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // text once, at its first cell, so the browser shapes the font's ligature; its other cells draw no glyph.
     const ranges = this.lineLigatures(line, y);
     let nextRange = 0;
+    this.paintedFill = undefined;
     for (let x = 0; x < line.length; x++) {
       const cell = line[x];
       if (cell.width === 0) continue; // Skip spacer cells for wide characters
@@ -660,7 +590,8 @@ export class CanvasRenderer implements ITerminalRenderer {
         this.renderCellText(cell, x, y, undefined, x === range[0] ? this.joinedText(line, range) : '');
         if (x === range[1] - 1) nextRange++;
       } else {
-        this.renderCellText(cell, x, y);
+        const text = cell.grapheme_len > 0 ? cell.grapheme ?? clusterAt(y, x) : undefined;
+        this.renderCellText(cell, x, y, undefined, text);
       }
     }
   }
@@ -698,67 +629,36 @@ export class CanvasRenderer implements ITerminalRenderer {
    * complex glyphs (like Devanagari) that extend outside their cell bounds.
    */
   private renderCellBackground(cell: GhosttyCell, x: number, y: number): void {
+    const hit = this.search?.[y]?.[x];
+    let fill: string;
+    if (this.isInSelection(x)) fill = this.theme.selectionBackground;
+    else if (hit) fill = hit === 2 ? this.theme.searchSelectedBackground : this.theme.searchBackground;
+    else {
+      const inverse = cell.flags & CellFlags.INVERSE;
+      const r = inverse ? cell.fg_r : cell.bg_r;
+      const g = inverse ? cell.fg_g : cell.bg_g;
+      const b = inverse ? cell.fg_b : cell.bg_b;
+      const bg = this.themeBackgroundRgb;
+      if (r === bg.r && g === bg.g && b === bg.b) return; // Already filled by the row.
+      fill = this.rgbToCSS(r, g, b);
+    }
     const column = this.columns(x, cell.width);
     const row = this.rows(y);
-
-    // Check if this cell is selected
-    const isSelected = this.isInSelection(x, y);
-
-    if (isSelected) {
-      // Draw selection background (solid color, not overlay)
-      this.ctx.fillStyle = this.theme.selectionBackground;
-      this.ctx.fillRect(column.start, row.start, column.size, row.size);
-      return; // Selection background replaces cell background
-    }
-
-    const hit = this.search?.[y]?.[x];
-    if (hit) {
-      this.ctx.fillStyle = hit === 2 ? this.theme.searchSelectedBackground : this.theme.searchBackground;
-      this.ctx.fillRect(column.start, row.start, column.size, row.size);
-      return;
-    }
-
-    // Extract background color and handle inverse
-    let bg_r = cell.bg_r,
-      bg_g = cell.bg_g,
-      bg_b = cell.bg_b;
-
-    if (cell.flags & CellFlags.INVERSE) {
-      // When inverted, background becomes foreground
-      bg_r = cell.fg_r;
-      bg_g = cell.fg_g;
-      bg_b = cell.fg_b;
-    }
-
-    // Skip the per-cell fill when the cell already matches the theme bg —
-    // the line-level theme background drawn earlier covers it. We compare
-    // against the parsed theme bg (`themeBgRgb`) rather than hardcoded
-    // `0,0,0`, so this works for both light and dark themes.
-    const themeBgRgb = this.themeBackgroundRgb;
-    const isDefaultBg = bg_r === themeBgRgb.r && bg_g === themeBgRgb.g && bg_b === themeBgRgb.b;
-    if (!isDefaultBg) {
-      this.ctx.fillStyle = this.rgbToCSS(bg_r, bg_g, bg_b);
-      this.ctx.fillRect(column.start, row.start, column.size, row.size);
-    }
+    this.ctx.fillStyle = fill;
+    this.ctx.fillRect(column.start, row.start, column.size, row.size);
   }
 
-  /**
-   * Render a cell's text and decorations (Pass 2 of two-pass rendering)
-   * Selection foreground color is applied here to match the selection background.
-   */
   /**
    * How a cell's text is drawn: its font, its fill (an override, the selection's foreground, or its own, inverse
    * applied) and whether it is faint; null for an invisible cell.
    */
   private textStyle(cell: GhosttyCell, x: number, y: number, colorOverride?: string): { font: string; fill: string; faint: boolean } | null {
     if (cell.flags & CellFlags.INVISIBLE) return null;
-    let fontStyle = '';
-    if (cell.flags & CellFlags.ITALIC) fontStyle += 'italic ';
-    if (cell.flags & CellFlags.BOLD) fontStyle += 'bold ';
+    const font = this.fonts[cell.flags & (CellFlags.BOLD | CellFlags.ITALIC)];
     let fill: string;
     if (colorOverride) {
       fill = colorOverride;
-    } else if (this.isInSelection(x, y)) {
+    } else if (this.isInSelection(x)) {
       fill = this.theme.selectionForeground;
     } else if (this.search?.[y]?.[x]) {
       fill = this.search[y]![x] === 2 ? this.theme.searchSelectedForeground : this.theme.searchForeground;
@@ -767,7 +667,7 @@ export class CanvasRenderer implements ITerminalRenderer {
       const inverse = (cell.flags & CellFlags.INVERSE) !== 0;
       fill = inverse ? this.rgbToCSS(cell.bg_r, cell.bg_g, cell.bg_b) : this.rgbToCSS(cell.fg_r, cell.fg_g, cell.fg_b);
     }
-    return { font: `${fontStyle}${this.fontSize}px ${this.fontFamily}`, fill, faint: (cell.flags & CellFlags.FAINT) !== 0 };
+    return { font, fill, faint: (cell.flags & CellFlags.FAINT) !== 0 };
   }
 
   /**
@@ -775,32 +675,23 @@ export class CanvasRenderer implements ITerminalRenderer {
    * or `''` for the range's other cells, which draw only their decorations.
    */
   private renderCellText(cell: GhosttyCell, x: number, y: number, colorOverride?: string, text?: string): void {
+    // An empty glyph can still carry an underline, strikethrough or link decoration.
+    const ink = text !== undefined ? text !== '' : cell.codepoint !== 0 && cell.codepoint !== 32;
+    if (!ink && !(cell.flags & (CellFlags.UNDERLINE | CellFlags.STRIKETHROUGH))
+        && !cell.hyperlink_id && !this.hoveredLinkRange) return;
+
+    const style = this.textStyle(cell, x, y, colorOverride);
+    if (!style) return;
     const cellX = x * this.metrics.width;
     const cellY = y * this.metrics.height;
     const cellWidth = this.metrics.width * cell.width;
 
-    const style = this.textStyle(cell, x, y, colorOverride);
-    if (!style) return;
-    this.ctx.font = style.font;
-    this.ctx.fillStyle = style.fill;
-    if (style.faint) this.ctx.globalAlpha = 0.5;
-
-    // Draw text
-    const textX = cellX;
-    const textY = cellY + this.metrics.baseline;
-
-    // Get the character to render - use grapheme lookup for complex scripts
-    let char: string;
-    if (text !== undefined) {
-      char = text;
-    } else if (cell.grapheme_len > 0 && this.currentBuffer?.getGraphemeString) {
-      // Cell has additional codepoints - get full grapheme cluster
-      char = this.currentBuffer.getGraphemeString(y, x);
-    } else {
-      // Simple cell - single codepoint
-      char = String.fromCodePoint(cell.codepoint || 32); // Default to space if null
+    if (this.paintedFill !== style.fill) this.ctx.fillStyle = this.paintedFill = style.fill;
+    if (ink) {
+      if (this.paintedFont !== style.font) this.ctx.font = this.paintedFont = style.font;
+      if (style.faint) this.ctx.globalAlpha = 0.5;
+      this.ctx.fillText(text ?? String.fromCodePoint(cell.codepoint), cellX, cellY + this.metrics.baseline);
     }
-    if (char !== '') this.ctx.fillText(char, textX, textY);
 
     // Reset alpha
     if (style.faint) {
@@ -869,7 +760,7 @@ export class CanvasRenderer implements ITerminalRenderer {
   /**
    * Render cursor
    */
-  private renderCursor(x: number, y: number): void {
+  private renderCursor(x: number, y: number, lineAt: (y: number) => GhosttyCell[] | null, clusterAt: ClusterAt): void {
     const column = this.columns(x);
     const row = this.rows(y);
 
@@ -881,13 +772,15 @@ export class CanvasRenderer implements ITerminalRenderer {
         this.ctx.fillRect(column.start, row.start, column.size, row.size);
         // Re-draw character under cursor with cursorAccent color
         {
-          const line = this.currentBuffer?.getLine(y);
-          if (line?.[x]) {
+          const cell = lineAt(y)?.[x];
+          if (cell) {
             this.ctx.save();
             this.ctx.beginPath();
             this.ctx.rect(column.start, row.start, column.size, row.size);
             this.ctx.clip();
-            this.renderCellText(line[x], x, y, this.theme.cursorAccent);
+            this.paintedFill = undefined;
+            const text = cell.grapheme_len > 0 ? cell.grapheme ?? clusterAt(y, x) : undefined;
+            this.renderCellText(cell, x, y, this.theme.cursorAccent, text);
             this.ctx.restore();
           }
         }
@@ -941,25 +834,6 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.themeBackgroundRgb = parseCssColor(this.theme.background) ?? NO_COLOR;
     this.translucent = themeOpacity(this.theme) < 1;
 
-    // Rebuild palette
-    this.palette = [
-      this.theme.black,
-      this.theme.red,
-      this.theme.green,
-      this.theme.yellow,
-      this.theme.blue,
-      this.theme.magenta,
-      this.theme.cyan,
-      this.theme.white,
-      this.theme.brightBlack,
-      this.theme.brightRed,
-      this.theme.brightGreen,
-      this.theme.brightYellow,
-      this.theme.brightBlue,
-      this.theme.brightMagenta,
-      this.theme.brightCyan,
-      this.theme.brightWhite,
-    ];
     // The rim around the grid belongs to no row, so painting the rows would leave it as it was.
     this.clear();
     return true;
@@ -970,6 +844,7 @@ export class CanvasRenderer implements ITerminalRenderer {
    */
   public setFontSize(size: number): void {
     this.fontSize = size;
+    this.fonts = fontVariants(this.fontSize, this.fontFamily);
   }
 
   /**
@@ -977,6 +852,7 @@ export class CanvasRenderer implements ITerminalRenderer {
    */
   public setFontFamily(family: string): void {
     this.fontFamily = family;
+    this.fonts = fontVariants(this.fontSize, this.fontFamily);
   }
 
   /**
@@ -1068,8 +944,8 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Check if a cell at (x, y) is within the current selection.
    * Uses cached selection coordinates for performance.
    */
-  private isInSelection(x: number, y: number): boolean {
-    const columns = rangeColumns(this.frameSelection, this.frameTopRow + y, this.frameColumns);
+  private isInSelection(x: number): boolean {
+    const columns = this.selectedColumns;
     return columns !== null && x >= columns[0] && x <= columns[1];
   }
 
@@ -1125,6 +1001,8 @@ export class CanvasRenderer implements ITerminalRenderer {
    * Cleanup resources
    */
   public dispose(): void {
+    this.paintCells.length = 0;
+    this.selectionSource = this.search = undefined;
     this.stopCursorBlink();
   }
 }

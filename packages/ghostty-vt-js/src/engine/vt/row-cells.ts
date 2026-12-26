@@ -90,6 +90,14 @@ export class RowCells {
     this.graphemeLengths[column] = length;
     this.graphemeCount += length;
   }
+
+  /** Extra codepoints belong to this row's snapshot, even while another update is in progress. */
+  grapheme(x: number): string {
+    let text = "";
+    const start = this.graphemeStarts[x];
+    for (let i = 0; i < this.graphemeLengths[x]; i++) text += String.fromCodePoint(this.graphemeCodepoints[start + i]);
+    return text;
+  }
 }
 
 export function cellWidth(wide: number): 0 | 1 | 2 {

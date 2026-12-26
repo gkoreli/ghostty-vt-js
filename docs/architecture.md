@@ -106,15 +106,11 @@ Browser output passes through a FIFO, time-sliced write queue. A standalone term
 
 ## Memory and render state
 
-Long-lived scalar allocations use a scratch pool. Per-frame transient allocations use a resettable arena. Memory views are recreated after calls that may grow WASM memory.
+Each engine terminal owns its scalar scratch space and its input buffer. A render state owns one fixed-size frame header and lazily creates its row reader. Memory views are recreated after calls that may grow WebAssembly memory. The [working memory decision](adr/045-terminal-working-memory.md) explains the limits, who owns returned values and what `memoryUsage()` measures.
 
-Rendering is snapshot-based:
+A frame starts with `beginFrame()` or the GPU's `updateInto()`. A synchronized output hold can supply an already captured frame. Renderers read its cursor, colors, cells and graphemes together. A successful paint acknowledges damage with `endFrame()` or `clearDirty()`.
 
-1. `beginFrame()` refreshes Ghostty render state;
-2. renderer reads use that one snapshot;
-3. `endFrame()` clears dirty state.
-
-A row is read from the snapshot in one call (`ROW_DATA_CELLS_RAW`) by one reader, `engine/vt/row-cells.ts`, for both renderers and for `HeadlessTerminal.screen()`. Its packed cells are decoded with the bit positions the loaded module's manifest gives, since the ABI does not freeze them; only a style's colors, a background-only cell and extra codepoints cost further calls ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md), Decision 5).
+Both renderers use [RowCellsReader](../packages/ghostty-vt-js/src/engine/vt/row-cells.ts) for a row's packed cells (`ROW_DATA_CELLS_RAW`). Canvas reuses one paint row. WebGL copies dirty rows into typed arrays. [ScreenLinesReader](../packages/ghostty-vt-js/src/engine/vt/screen-lines.ts) also reads row metadata and retains immutable spans for headless consumers. All three use the loaded module's bit positions and share the extra-codepoint reader. The ABI leaves the packed layout open to change ([ADR-029](adr/029-track-libghostty-vt-stable-releases.md), Decision 5).
 
 A theme can change at any time. The engine keeps what the program chose apart from it, and a renderer that can't show a transparent background on its canvas says so and gets a new one ([ADR-042](adr/042-appearance-is-a-value.md)).
 
