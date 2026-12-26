@@ -15,7 +15,7 @@ for (const page of pages) {
   const html = await Bun.file(`${demo}/${page}.html`).text();
   await Bun.write(`${output}/${page === "landing" ? "index" : page}.html`, html.replace(`./${page}.ts`, `./${page}.js`));
 }
-await copyFile(`${demo}/landing.css`, `${output}/landing.css`);
+for (const file of ["landing.css", "favicon.svg"]) await copyFile(`${demo}/${file}`, `${output}/${file}`);
 await copyFile("packages/ghostty-vt-js/wasm/ghostty-vt.wasm", `${output}/ghostty-vt.wasm`);
 for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) await copyFile(file, `${output}/${file}`);
 await Bun.write(`${output}/.nojekyll`, "");
