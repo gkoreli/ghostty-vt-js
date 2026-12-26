@@ -54,6 +54,7 @@ export function summarizeCadence(records) {
         return { median: percentile(values, 0.5), p95: percentile(values, 0.95) };
       };
       summaries.push({
+        id,
         name,
         version,
         workload,
