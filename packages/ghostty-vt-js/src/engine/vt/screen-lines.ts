@@ -16,13 +16,13 @@ import {
   GhosttyRenderStateData,
   GhosttyRenderStateRowCellsData as CellsData,
   GhosttyRenderStateRowData as RowData,
-  GhosttyResult,
   GhosttyRowData,
   GhosttySgrUnderline,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
-import { createHandle, withMemory } from "../../wasm/conventions.ts";
+import { GRAPHEME_BYTES, GraphemeBuffer } from "../../wasm/graphemes.ts";
+import { createHandle } from "../../wasm/conventions.ts";
 import { cellFields, readBits, type BitField } from "../../wasm/manifest.ts";
 import { offsetOf, readU16, readU32, readU64, readU8, sizeOf, writeU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
@@ -44,7 +44,8 @@ const BATCH = STYLE + sizeOf("GhosttyStyle");
 const ROW_KEYS = [[RowData.RAW, VALUE], [RowData.CELLS_RAW, VIEW]] as const;
 const BATCH_VALUES = BATCH + ROW_KEYS.length * 4;
 const BATCH_WRITTEN = BATCH_VALUES + ROW_KEYS.length * 4;
-const SCRATCH_SIZE = BATCH_WRITTEN + 4;
+const GRAPHEMES = BATCH_WRITTEN + 4;
+const SCRATCH_SIZE = GRAPHEMES + GRAPHEME_BYTES;
 
 const underlines = new Map<number, Underline>(
   Object.entries(GhosttySgrUnderline).filter(([name]) => name !== "NONE").map(([name, value]) => [value, name.toLowerCase() as Underline]),
@@ -99,6 +100,7 @@ export class ScreenLinesReader {
   private readonly rows: number;
   private readonly cells: number;
   private readonly scratch: number;
+  private readonly graphemes: GraphemeBuffer;
   private readonly fields;
   /** The bits two cells of one {@link Run} have in common. */
   private readonly rest: readonly [low: number, high: number];
@@ -125,6 +127,7 @@ export class ScreenLinesReader {
       exports.ghostty_render_state_row_iterator_free(this.rows);
       throw error;
     }
+    this.graphemes = new GraphemeBuffer(exports, this.scratch + GRAPHEMES);
     ROW_KEYS.forEach(([key, at], i) => {
       writeU32(exports.memory, this.scratch + BATCH + i * 4, key);
       writeU32(exports.memory, this.scratch + BATCH_VALUES + i * 4, this.scratch + at);
@@ -155,6 +158,7 @@ export class ScreenLinesReader {
   }
 
   dispose(): void {
+    this.graphemes.dispose();
     this.exports.ghostty_render_state_row_cells_free(this.cells);
     this.exports.ghostty_render_state_row_iterator_free(this.rows);
     freeBytes(this.exports, this.scratch, SCRATCH_SIZE);
@@ -179,7 +183,7 @@ export class ScreenLinesReader {
     const count = readU32(ex.memory, scratch + VIEW + offsetOf("GhosttyCellsView", "len"));
 
     // A style id is a page's, and a row is on one page.
-    const styles = new Map<number, CellAttributes>([[0, PLAIN]]);
+    let styles: Map<number, CellAttributes> | undefined;
     const runs: Run[] = [];
     this.length = 0;
     let bound = false;
@@ -211,10 +215,10 @@ export class ScreenLinesReader {
       const hasText = tag === ContentTag.CODEPOINT || tag === ContentTag.CODEPOINT_GRAPHEME;
       const codepoint = hasText ? readBits(low, high, fields.codepoint) : 0;
 
-      let attributes = styles.get(styleId);
+      let attributes = styleId === 0 ? PLAIN : styles?.get(styleId);
       if (!attributes) {
         select(x);
-        styles.set(styleId, attributes = { style: this.readStyle() });
+        (styles ??= new Map()).set(styleId, attributes = { style: this.readStyle() });
       }
       if (!hasText) {
         const background = tag === ContentTag.BG_COLOR_PALETTE
@@ -233,7 +237,10 @@ export class ScreenLinesReader {
       const run: Run = { x, cellWidth: width, attributes, start: this.length, end: 0, count: 1 };
       if (tag === ContentTag.CODEPOINT_GRAPHEME) {
         select(x);
-        for (const character of this.readCluster()) this.push(character.codePointAt(0)!);
+        const length = this.graphemes.read(this.cells);
+        if (words.buffer !== ex.memory.buffer) words = new Uint32Array(ex.memory.buffer);
+        const start = this.graphemes.start;
+        for (let i = 0; i < length; i++) this.push(words[start + i]);
       } else {
         this.push(codepoint || SPACE);
       }
@@ -300,28 +307,5 @@ export class ScreenLinesReader {
     const style = Object.freeze(textStyle(readStyle(memory, at)));
     this.styles[place] = { bytes, style };
     return style;
-  }
-
-  /** The selected cell's characters. */
-  private readCluster(): string {
-    const ex = this.exports;
-    let capacity = 64;
-    for (;;) {
-      const text = withMemory(ex, sizeOf("GhosttyBuffer") + capacity, (buffer) => {
-        const bytes = buffer + sizeOf("GhosttyBuffer");
-        const view = new DataView(ex.memory.buffer);
-        view.setUint32(buffer + offsetOf("GhosttyBuffer", "ptr"), bytes, true);
-        view.setUint32(buffer + offsetOf("GhosttyBuffer", "cap"), capacity, true);
-        const result = ex.ghostty_render_state_row_cells_get(this.cells, CellsData.GRAPHEMES_UTF8, buffer);
-        const length = readU32(ex.memory, buffer + offsetOf("GhosttyBuffer", "len"));
-        if (result === GhosttyResult.OUT_OF_SPACE && length > capacity) {
-          capacity = length;
-          return null;
-        }
-        check("ghostty_render_state_row_cells_get(GRAPHEMES_UTF8)", result);
-        return new TextDecoder().decode(new Uint8Array(ex.memory.buffer, bytes, length));
-      });
-      if (text !== null) return text;
-    }
   }
 }

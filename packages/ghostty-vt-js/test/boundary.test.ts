@@ -1,3 +1,4 @@
+import { HeadlessTerminal } from "../src/headless/terminal.ts";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -200,5 +201,27 @@ test("find again batches the selection with its count but refreshes live results
   expect(counts.needles).toBe(4);
   search.free();
   t.dispose();
+  expect(live.size).toBe(0);
+});
+
+test("headless Unicode reads reuse the codepoint window across long clusters and WASM growth", async () => {
+  const { ghostty, ex, counts, live } = await fixture();
+  const t = new HeadlessTerminal(ghostty, { columns: 120, rows: 2 });
+  try {
+    const read = (text: string) => {
+      t.write("\x1b[H\x1b[2K" + text);
+      const before = counts.alloc;
+      expect(t.screen().lines[0]!.text).toBe(text);
+      return counts.alloc - before;
+    };
+    read("a");
+    const plain = read("b");
+    const many = "e\u0301".repeat(100);
+    expect(read(many)).toBe(plain);
+    const long = "x" + "\u0301".repeat(40);
+    expect(read(long)).toBe(plain + 1);
+    ex.memory.grow(1);
+    expect(read(long + many)).toBe(plain);
+  } finally { t.dispose(); }
   expect(live.size).toBe(0);
 });

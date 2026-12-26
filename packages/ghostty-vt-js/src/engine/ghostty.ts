@@ -486,7 +486,7 @@ export class Terminal {
   private getString(kind: number): string {
     this.assertAlive();
     const ex = this.ghostty.exports;
-    return withMemory(ex, sizeOf("GhosttyString"), (outPtr) => {
+    return this.work.with(sizeOf("GhosttyString"), (outPtr) => {
       checkResult("ghostty_terminal_get", ex.ghostty_terminal_get(this.handle, kind, outPtr));
       return readString(ex.memory, outPtr);
     });

@@ -47,7 +47,7 @@ export function readU64(memory: WebAssembly.Memory, ptr: number): bigint {
 // Primitive writes
 // =============================================================================
 
-/** Write a u16 at `ptr`. */
+/** Write one byte at `ptr`. */
 export function writeU8(memory: WebAssembly.Memory, ptr: number, value: number): void {
   new DataView(memory.buffer).setUint8(ptr, value);
 }
@@ -114,7 +114,7 @@ export function readString(memory: WebAssembly.Memory, pointer: number): string 
 /** Read a NUL-terminated UTF-8 string the module returned, such as `ghostty_version()` or `ghostty_type_json()`. */
 export function readCString(memory: WebAssembly.Memory, pointer: number): string {
   const view = new Uint8Array(memory.buffer);
-  let end = pointer;
-  while (view[end] !== 0) end++;
+  const end = view.indexOf(0, pointer);
+  if (pointer < 0 || end < 0) throw new RangeError("Invalid or unterminated native string");
   return new TextDecoder().decode(view.subarray(pointer, end));
 }

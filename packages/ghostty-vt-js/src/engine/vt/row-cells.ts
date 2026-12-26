@@ -22,6 +22,7 @@ import {
   GhosttyResult,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
+import { GRAPHEME_BYTES, GraphemeBuffer } from "../../wasm/graphemes.ts";
 import { createHandle } from "../../wasm/conventions.ts";
 import { cellFields, readBits, type CellFields } from "../../wasm/manifest.ts";
 import { offsetOf, sizeOf } from "../../wasm/memory.ts";
@@ -101,8 +102,7 @@ const CELLS_SLOT = 8;
 const FOREGROUND = 12;
 const BACKGROUND = 16;
 const STYLE = 20;
-const INLINE_CAPACITY = 16;
-const INLINE = STYLE + sizeOf("GhosttyStyle") + sizeOf("GhosttyCodepointBuffer");
+const GRAPHEMES = STYLE + sizeOf("GhosttyStyle");
 
 /** Reads the row a render-state row iterator is on into a {@link RowCells}. */
 export class RowCellsReader {
@@ -110,8 +110,7 @@ export class RowCellsReader {
   private readonly rowCells: number;
   private readonly scratch: number;
   private readonly scratchSize: number;
-  private readonly codepointBuffer: number;
-  private graphemes: { pointer: number; capacity: number };
+  private readonly graphemes: GraphemeBuffer;
   private disposed = false;
 
   private readonly fields: CellFields;
@@ -132,10 +131,9 @@ export class RowCellsReader {
     this.exports = exports;
     this.fields = cellFields(exports);
 
-    this.scratchSize = INLINE + INLINE_CAPACITY * 4;
+    this.scratchSize = GRAPHEMES + GRAPHEME_BYTES;
     this.scratch = allocZeroedBytes(exports, this.scratchSize);
-    this.codepointBuffer = this.scratch + STYLE + sizeOf("GhosttyStyle");
-    this.graphemes = { pointer: this.scratch + INLINE, capacity: INLINE_CAPACITY };
+    this.graphemes = new GraphemeBuffer(exports, this.scratch + GRAPHEMES);
     try {
       this.rowCells = createHandle(exports, "ghostty_render_state_row_cells_new", slot => exports.ghostty_render_state_row_cells_new(0, slot));
     } catch (error) {
@@ -194,9 +192,10 @@ export class RowCellsReader {
       }
       if (!text) this.readColors(x, styleId !== 0, into);
       else if (styleId !== 0) this.applyStyle(x, styleId, into);
-      if (grapheme) this.readGraphemes(x, into);
+      const length = grapheme ? this.graphemes.read(this.rowCells) : 0;
       // A call may have grown memory, which replaces the buffer the views read; the cells stay where they were.
       this.refreshViews();
+      if (length) into.addGrapheme(x, this.words, this.graphemes.start, length);
     }
     for (let x = count; x < columns; x++) {
       into.codepoints[x] = 0;
@@ -215,7 +214,7 @@ export class RowCellsReader {
     this.disposed = true;
     this.exports.ghostty_render_state_row_cells_free(this.rowCells);
     freeBytes(this.exports, this.scratch, this.scratchSize);
-    if (this.graphemes.capacity > INLINE_CAPACITY) freeBytes(this.exports, this.graphemes.pointer, this.graphemes.capacity * 4);
+    this.graphemes.dispose();
   }
 
   /** A styled text cell: its style's colors and flags, read for the first cell of that style in the row. */
@@ -257,31 +256,6 @@ export class RowCellsReader {
     into.backgrounds[x] = background === GhosttyResult.SUCCESS ? packRgb(this.bytes, this.scratch + BACKGROUND) : 0;
     into.ownColors[x] = (foreground === GhosttyResult.SUCCESS ? OWN_FOREGROUND : 0) | (background === GhosttyResult.SUCCESS ? OWN_BACKGROUND : 0);
     into.styles[x] = flags;
-  }
-
-  /** The selected cell's codepoints (`GRAPHEMES_BUF`), retried once with room for all of them. */
-  private readGraphemes(x: number, into: RowCells): void {
-    const ex = this.exports;
-    const buffer = this.codepointBuffer;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      this.refreshViews();
-      this.data.setUint32(buffer + offsetOf("GhosttyCodepointBuffer", "ptr"), this.graphemes.pointer, true);
-      this.data.setUint32(buffer + offsetOf("GhosttyCodepointBuffer", "cap"), this.graphemes.capacity, true);
-      this.data.setUint32(buffer + offsetOf("GhosttyCodepointBuffer", "len"), 0, true);
-      const result = ex.ghostty_render_state_row_cells_get(this.rowCells, RowCellsData.GRAPHEMES_BUF, buffer);
-      this.refreshViews();
-      const length = this.data.getUint32(buffer + offsetOf("GhosttyCodepointBuffer", "len"), true);
-      if (result === GhosttyResult.OUT_OF_SPACE && attempt === 0) {
-        const capacity = Math.max(length, this.graphemes.capacity * 2);
-        const pointer = allocZeroedBytes(ex, capacity * 4);
-        if (this.graphemes.capacity > INLINE_CAPACITY) freeBytes(ex, this.graphemes.pointer, this.graphemes.capacity * 4);
-        this.graphemes = { pointer, capacity };
-        continue;
-      }
-      check("ghostty_render_state_row_cells_get(GRAPHEMES_BUF)", result);
-      into.addGrapheme(x, this.words, this.graphemes.pointer >>> 2, length);
-      return;
-    }
   }
 
   private refreshViews(): void {
