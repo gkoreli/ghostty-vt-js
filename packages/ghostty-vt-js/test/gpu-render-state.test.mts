@@ -355,6 +355,31 @@ test('the GPU frame and the Canvas rows read every cell at its column (wide, gra
   terminal.dispose();
 });
 
+test('an explicit background survives color resolution, erasure, and scrolling into history', async () => {
+  const term = (await makeGhostty()).createTerminal({ cols: 8, rows: 2, maxScrollback: 100 });
+  const frame = new GpuFrame();
+  try {
+    const green = { r: 0, g: 200, b: 0 };
+    term.setForegroundColor({ r: 255, g: 255, b: 255 });
+    term.setBackgroundColor(green);
+    term.setPalette(Array.from({ length: 256 }, (_, i) => i === 4 ? green : defaultIndexedColor(i)));
+    term.write('A\x1b[44mB\x1b[48;2;0;200;0mC\x1b[K\x1b[0m');
+    const check = (flags: number, x: number) => {
+      assert.equal(!!(flags & CellFlags.EXPLICIT_BACKGROUND), x !== 0, 'column ' + x);
+    };
+    term.renderState.updateInto(term.handle, frame);
+    const line = term.getLine(0)!;
+    for (let x = 0; x < 8; x++) {
+      assert.equal(frame.backgrounds[x], frame.defaultBackground);
+      check(frame.styles[x], x);
+      check(line[x].flags, x);
+    }
+    term.write('\r\n\r\n');
+    const history = term.getScrollbackLine(0)!;
+    for (let x = 0; x < 8; x++) check(history[x].flags, x);
+  } finally { term.dispose(); }
+});
+
 test('indexed palette colors agree across typed and Canvas extraction', async () => {
   const ghostty = await makeGhostty();
   const terminal = ghostty.createTerminal({ cols: 4, rows: 1, maxScrollback: 0 });

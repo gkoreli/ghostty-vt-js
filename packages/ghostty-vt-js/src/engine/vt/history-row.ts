@@ -16,7 +16,7 @@ import type { ScratchBuffer } from "../../wasm/conventions.ts";
 import { type CellFields, readBits } from "../../wasm/manifest.ts";
 import { readU32 } from "../../wasm/memory.ts";
 import { check } from "../../wasm/result.ts";
-import { cellWidth, PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
+import { CellFlags, cellWidth, PointTag, styleToFlags, type GhosttyCell, type RenderStateColors, type RGB } from "../types.ts";
 import { rowWrap, WRAP_BYTES, type RowWrap } from "./row-wrap.ts";
 import { readStyle, resolveStyleColor } from "./style.ts";
 
@@ -150,7 +150,8 @@ export function historyRow(
         codepoint,
         fg_r: fg.r, fg_g: fg.g, fg_b: fg.b,
         bg_r: bg.r, bg_g: bg.g, bg_b: bg.b,
-        flags, width: cellWidth(readBits(low, high, fields.wide)),
+        flags: tag === Tag.BG_COLOR_RGB || tag === Tag.BG_COLOR_PALETTE ? flags | CellFlags.EXPLICIT_BACKGROUND : flags,
+        width: cellWidth(readBits(low, high, fields.wide)),
         hyperlink_id: readBits(low, high, fields.hyperlink), grapheme_len: graphemeLength,
       });
       if (otherNativeRead) refreshViews();

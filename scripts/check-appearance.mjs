@@ -97,6 +97,10 @@ const checks = {
     const { read } = await open(renderer, { theme: { ...PLAIN, background: "rgba(0, 0, 255, 0.2)" } });
     return [await read(), pixels("128,0,0", "0,0,128", "204,0,51")];
   },
+  async "the program's background stays solid even when its RGB matches the translucent theme"(renderer) {
+    const { read } = await open(renderer, { theme: { ...PLAIN, background: "rgba(0, 200, 0, 0.2)", blue: "#00c800" } });
+    return [await read(), pixels("128,0,0", "0,200,0", "204,40,0")];
+  },
   async "a background becomes transparent and solid again"(renderer) {
     const { read, set, backend } = await open(renderer, { theme: PLAIN });
     const before = await backend();

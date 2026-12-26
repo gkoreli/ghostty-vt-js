@@ -16,6 +16,7 @@
  * is the first thing to update.
  */
 
+import { CellFlags } from "../domain/cell-flags.ts";
 import {
   GHOSTTY_KITTY_KEY_ALL,
   GHOSTTY_KITTY_KEY_DISABLED,
@@ -216,28 +217,10 @@ export interface Style {
   underline: number;
 }
 
-/**
- * A flat boolean bitmask over the {@link Style} flags, used by the canvas
- * renderer for fast per-cell flag checks. The bit positions match the legacy
- * upstream `CellFlags` enum so the renderer's flag tests don't need rewriting.
- *
- * VT_NOTE: this is a renderer-side convenience; it is not part of the C ABI.
- * Build it from {@link Style} via {@link styleToFlags}.
- */
-export const CellFlags = {
-  BOLD: 1 << 0,
-  ITALIC: 1 << 1,
-  UNDERLINE: 1 << 2,
-  STRIKETHROUGH: 1 << 3,
-  INVERSE: 1 << 4,
-  INVISIBLE: 1 << 5,
-  BLINK: 1 << 6,
-  FAINT: 1 << 7,
-} as const;
-export type CellFlags = number;
+export { CellFlags } from "../domain/cell-flags.ts";
 
 export function styleToFlags(style: Style): number {
-  let flags = 0;
+  let flags = style.bgColor.tag === StyleColorTag.NONE ? 0 : CellFlags.EXPLICIT_BACKGROUND;
   if (style.bold) flags |= CellFlags.BOLD;
   if (style.italic) flags |= CellFlags.ITALIC;
   if (style.underline > 0) flags |= CellFlags.UNDERLINE;

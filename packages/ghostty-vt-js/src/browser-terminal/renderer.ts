@@ -638,7 +638,8 @@ export class CanvasRenderer implements ITerminalRenderer {
       const g = inverse ? cell.fg_g : cell.bg_g;
       const b = inverse ? cell.fg_b : cell.bg_b;
       const bg = this.themeBackgroundRgb;
-      if (r === bg.r && g === bg.g && b === bg.b) return; // Already filled by the row.
+      const opaque = this.translucent && (inverse || (cell.flags & CellFlags.EXPLICIT_BACKGROUND));
+      if (!opaque && r === bg.r && g === bg.g && b === bg.b) return; // Already filled by the row.
       fill = this.rgbToCSS(r, g, b);
     }
     const column = this.columns(x, cell.width);

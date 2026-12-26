@@ -8,17 +8,7 @@
 
 import { rangeColumns, type ScreenRange } from '../../../domain/screen-range.ts';
 
-export const GpuCellFlags = {
-  BOLD: 1 << 0,
-  ITALIC: 1 << 1,
-  UNDERLINE: 1 << 2,
-  STRIKETHROUGH: 1 << 3,
-  INVERSE: 1 << 4,
-  INVISIBLE: 1 << 5,
-  BLINK: 1 << 6,
-  FAINT: 1 << 7,
-} as const;
-export type GpuCellFlags = number;
+export { CellFlags as GpuCellFlags } from '../../../domain/cell-flags.ts';
 
 export interface GpuCursor {
   x: number;

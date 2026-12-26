@@ -864,7 +864,8 @@ export class WebGl2RendererCore {
     if ((style & GpuCellFlags.FAINT) !== 0) foreground = withAlpha(foreground, 128);
     out.foreground = foreground;
     out.background = background;
-    out.covered = selected || blockCursor || !!hit;
+    out.covered = selected || blockCursor || !!hit || (frame.backgroundOpacity < 1 &&
+      (style & (GpuCellFlags.INVERSE | GpuCellFlags.EXPLICIT_BACKGROUND)) !== 0);
     return out;
   }
 

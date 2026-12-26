@@ -27,7 +27,7 @@ import { GRAPHEME_BYTES, GraphemeBuffer } from "../../wasm/graphemes.ts";
 import { createHandle } from "../../wasm/conventions.ts";
 import { cellFields, readBits, type CellFields } from "../../wasm/manifest.ts";
 import { check } from "../../wasm/result.ts";
-import { cellWidth, packRgb } from "../types.ts";
+import { CellFlags, cellWidth, packRgb } from "../types.ts";
 import { readStyleFlagsFromView } from "./style.ts";
 
 /** `ownColors` bit: the cell has a foreground color of its own; otherwise draw the default foreground. */
@@ -255,7 +255,7 @@ export class RowCellsReader {
     into.foregrounds[x] = foreground === GhosttyResult.SUCCESS ? packRgb(this.bytes, this.scratch + FOREGROUND) : 0;
     into.backgrounds[x] = background === GhosttyResult.SUCCESS ? packRgb(this.bytes, this.scratch + BACKGROUND) : 0;
     into.ownColors[x] = (foreground === GhosttyResult.SUCCESS ? OWN_FOREGROUND : 0) | (background === GhosttyResult.SUCCESS ? OWN_BACKGROUND : 0);
-    into.styles[x] = flags;
+    into.styles[x] = background === GhosttyResult.SUCCESS ? flags | CellFlags.EXPLICIT_BACKGROUND : flags;
   }
 
   private refreshViews(): void {
