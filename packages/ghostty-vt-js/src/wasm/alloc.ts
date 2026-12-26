@@ -35,7 +35,27 @@
  * scratch pool slots map 1:1 to the underlying allocator pairs.
  */
 
-import type { GhosttyExports } from "./abi.ts";
+import { GhosttyResult, type GhosttyExports } from "./abi.ts";
+import { GhosttyError } from "./result.ts";
+
+/** Caller-owned storage. A failed request must never turn into a write at address zero. */
+export function allocateBytes(ex: GhosttyExports, size: number): number {
+  if (size === 0) return 0;
+  if (!Number.isInteger(size) || size < 0 || size > 0xffff_ffff) throw new RangeError("Invalid wasm32 allocation size");
+  const ptr = ex.ghostty_wasm_alloc(size);
+  if (!ptr) throw new GhosttyError("ghostty_wasm_alloc", GhosttyResult.OUT_OF_MEMORY);
+  return ptr;
+}
+
+/** Only expose bytes the caller overwrites. For partial structs use withMemory instead. */
+export function withAllocation<T>(ex: GhosttyExports, size: number, use: (ptr: number) => T): T {
+  const ptr = allocateBytes(ex, size);
+  try {
+    return use(ptr);
+  } finally {
+    freeBytes(ex, ptr, size);
+  }
+}
 
 // =============================================================================
 // View helpers — never cache, always re-derive
@@ -101,28 +121,28 @@ export class ScratchPool {
 
   /** Borrow the single-byte slot, zeroed. */
   u8(): number {
-    if (this.slotU8 === undefined) this.slotU8 = this.exports.ghostty_wasm_alloc(1);
+    if (this.slotU8 === undefined) this.slotU8 = allocateBytes(this.exports, 1);
     new Uint8Array(this.exports.memory.buffer)[this.slotU8] = 0;
     return this.slotU8;
   }
 
   /** Borrow the 2-byte slot, zeroed. */
   u16(): number {
-    if (this.slotU16 === undefined) this.slotU16 = this.exports.ghostty_wasm_alloc(2);
+    if (this.slotU16 === undefined) this.slotU16 = allocateBytes(this.exports, 2);
     new DataView(this.exports.memory.buffer).setUint16(this.slotU16, 0, true);
     return this.slotU16;
   }
 
   /** Borrow the 4-byte slot, zeroed. */
   u32(): number {
-    if (this.slotU32 === undefined) this.slotU32 = this.exports.ghostty_wasm_alloc(4);
+    if (this.slotU32 === undefined) this.slotU32 = allocateBytes(this.exports, 4);
     new DataView(this.exports.memory.buffer).setUint32(this.slotU32, 0, true);
     return this.slotU32;
   }
 
   /** Borrow the 8-byte slot, zeroed. Used for u64 reads via `getBigUint64`. */
   u64(): number {
-    if (this.slotU64 === undefined) this.slotU64 = this.exports.ghostty_wasm_alloc(8);
+    if (this.slotU64 === undefined) this.slotU64 = allocateBytes(this.exports, 8);
     const view = new DataView(this.exports.memory.buffer);
     view.setUint32(this.slotU64, 0, true);
     view.setUint32(this.slotU64 + 4, 0, true);
@@ -131,7 +151,7 @@ export class ScratchPool {
 
   /** Borrow the pointer-sized slot for `usize` out-parameters, zeroed. */
   usize(): number {
-    if (this.slotUsize === undefined) this.slotUsize = this.exports.ghostty_wasm_alloc(4);
+    if (this.slotUsize === undefined) this.slotUsize = allocateBytes(this.exports, 4);
     // wasm32: usize is 4 bytes.
     new DataView(this.exports.memory.buffer).setUint32(this.slotUsize, 0, true);
     return this.slotUsize;
@@ -265,7 +285,7 @@ export class FrameArena {
     if (this.capacity > 0) {
       this.exports.ghostty_wasm_free(this.base, this.capacity);
     }
-    this.base = this.exports.ghostty_wasm_alloc(newCapacity);
+    this.base = allocateBytes(this.exports, newCapacity);
     this.capacity = newCapacity;
     // Cursor stays at its current value — anything previously borrowed is
     // already gone. Callers that survive growth must `reset()` first.
@@ -283,33 +303,12 @@ export class FrameArena {
  * within a single frame, prefer {@link FrameArena.borrow}.
  */
 export function allocZeroedBytes(exports: GhosttyExports, size: number): number {
-  const ptr = exports.ghostty_wasm_alloc(size);
+  const ptr = allocateBytes(exports, size);
   new Uint8Array(exports.memory.buffer, ptr, size).fill(0);
   return ptr;
 }
 
-/** Free a buffer previously returned by {@link allocZeroedBytes}. */
+/** Free storage obtained from the WASM ABI allocator using its exact original size. */
 export function freeBytes(exports: GhosttyExports, ptr: number, size: number): void {
-  exports.ghostty_wasm_free(ptr, size);
-}
-
-/**
- * Run `fn` with a freshly-allocated zero-filled u8 buffer of the given size,
- * freeing the buffer afterwards (success or throw).
- *
- * Use sparingly — for sub-frame work prefer the arena. Reserved for
- * lifecycle-tied allocations (`createTerminal` options, palette setters)
- * where the buffer's lifetime is naturally a single function call.
- */
-export function withBytes<T>(
-  exports: GhosttyExports,
-  size: number,
-  fn: (ptr: number) => T,
-): T {
-  const ptr = allocZeroedBytes(exports, size);
-  try {
-    return fn(ptr);
-  } finally {
-    freeBytes(exports, ptr, size);
-  }
+  if (ptr) exports.ghostty_wasm_free(ptr, size);
 }

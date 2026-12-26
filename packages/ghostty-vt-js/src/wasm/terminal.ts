@@ -7,11 +7,15 @@
 import { GHOSTTY_MODE_GRAPHEME_CLUSTER, GhosttyResult, GhosttyTerminalBoundary, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
 import { offsetOf, readU32, sizeOf, writeU32, writeU16, writeU8 } from "./memory.ts";
-import { check, GhosttyError } from "./result.ts";
+import { allocateBytes, withAllocation } from "./alloc.ts";
+import { check } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
 
 const encoder = new TextEncoder();
 const INPUT_BYTES = 4096;
+// Large writes share one temporary window for the duration of the call. The engine tracks
+// unfinished VT sequences and UTF-8 between windows just as it does between PTY reads.
+const WINDOW_BYTES = 64 * 1024;
 const STOP_BYTES = sizeOf("GhosttyTerminalWriteStop");
 
 /**
@@ -30,36 +34,51 @@ export class TerminalInput {
   write(terminal: number, data: string | Uint8Array, afterOsc?: () => void): void {
     if (!data.length) return;
     const ex = this.exports;
-    // An embedder may pass a view into this instance. Allocation can detach that view.
-    if (typeof data !== "string" && data.buffer === ex.memory.buffer) data = new Uint8Array(data);
-
-    // Capture borrows an aligned prefix of the same allocation. No second allocation per write.
     const prefix = afterOsc ? STOP_BYTES : 0;
-    // A UTF-16 code unit needs at most three UTF-8 bytes, including lone surrogates.
-    // Give larger writes a temporary allocation without growing every pane permanently.
-    if ((typeof data === "string" ? data.length * 3 : data.length) > INPUT_BYTES - prefix) {
-      const bytes = typeof data === "string" ? encoder.encode(data) : data;
-      withMemory(ex, prefix + bytes.length, (base) => {
-        const ptr = base + prefix;
-        new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
-        this.feed(terminal, ptr, bytes.length, afterOsc);
-      });
+    // Allocation can detach a caller's view into this instance. An in-parser callback
+    // could also transfer or change a byte array before the next window copies it.
+    if (typeof data !== "string" && (data.buffer === ex.memory.buffer || data.length > WINDOW_BYTES - prefix)) {
+      data = new Uint8Array(data);
+    }
+
+    // Three bytes per UTF-16 code unit covers lone surrogates too. The common path
+    // never retains a large buffer just because the pane once received a large log.
+    const size = prefix + (typeof data === "string" ? data.length * 3 : data.length);
+    if (size <= INPUT_BYTES) {
+      if (!this.pointer) this.pointer = allocateBytes(ex, INPUT_BYTES);
+      const ptr = this.pointer + prefix;
+      const target = new Uint8Array(ex.memory.buffer, ptr, INPUT_BYTES - prefix);
+      if (typeof data === "string") this.feed(terminal, ptr, encoder.encodeInto(data, target).written, afterOsc);
+      else {
+        target.set(data);
+        this.feed(terminal, ptr, data.length, afterOsc);
+      }
       return;
     }
-    if (!this.pointer) {
-      this.pointer = ex.ghostty_wasm_alloc(INPUT_BYTES);
-      if (!this.pointer) throw new GhosttyError("ghostty_wasm_alloc", GhosttyResult.OUT_OF_MEMORY);
-    }
-    // Both paths overwrite the entire prefix we pass to the engine, including after a shorter write.
-    const target = new Uint8Array(ex.memory.buffer, this.pointer + prefix, INPUT_BYTES - prefix);
-    let length: number;
-    if (typeof data === "string") {
-      length = encoder.encodeInto(data, target).written;
-    } else {
-      target.set(data);
-      length = data.length;
-    }
-    this.feed(terminal, this.pointer + prefix, length, afterOsc);
+
+    const capacity = Math.min(size, WINDOW_BYTES) - prefix;
+    withAllocation(ex, prefix + capacity, base => {
+      const ptr = base + prefix;
+      for (let at = 0; at < data.length;) {
+        // Parsing and command capture can both grow memory. Rebind on each pass.
+        const target = new Uint8Array(ex.memory.buffer, ptr, capacity);
+        if (typeof data === "string") {
+          // Bound the *source* slice too. Repeatedly handing an encoder the whole
+          // remaining string can make a long Unicode write quadratic. A high
+          // surrogate at a cut belongs to the next slice, never encode it alone.
+          let end = at + capacity;
+          if (end < data.length && (data.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+          const { read, written } = encoder.encodeInto(data.slice(at, end), target);
+          this.feed(terminal, ptr, written, afterOsc);
+          at += read;
+        } else {
+          const length = Math.min(capacity, data.length - at);
+          target.set(length === data.length ? data : data.subarray(at, at + length));
+          this.feed(terminal, ptr, length, afterOsc);
+          at += length;
+        }
+      }
+    });
   }
 
   private feed(terminal: number, ptr: number, length: number, afterOsc?: () => void): void {

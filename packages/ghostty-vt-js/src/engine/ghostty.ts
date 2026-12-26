@@ -31,7 +31,7 @@
 import type { ColorScheme } from "../domain/color.ts";
 import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
-import { ScratchPool, allocZeroedBytes, withBytes } from "../wasm/alloc.ts";
+import { ScratchPool, allocZeroedBytes } from "../wasm/alloc.ts";
 import {
   GHOSTTY_MODE_REVERSE_COLORS,
   GhosttyColorScheme,
@@ -424,7 +424,7 @@ export class Terminal {
    */
   setTitleReport(enabled: boolean): void {
     this.assertAlive();
-    withBytes(this.ghostty.exports, 1, (ptr) => {
+    this.work.with(1, (ptr) => {
       new Uint8Array(this.ghostty.exports.memory.buffer)[ptr] = enabled ? 1 : 0;
       checkResult(
         "ghostty_terminal_set(OPT_TITLE_REPORT)",

@@ -18,6 +18,7 @@
  */
 
 import { GhosttyResult, type GhosttyExports } from "./abi.ts";
+import { allocateBytes, withAllocation } from "./alloc.ts";
 import { offsetOf, sizeOf } from "./memory.ts";
 import { check, GhosttyError } from "./result.ts";
 
@@ -88,15 +89,10 @@ export function createHandle(exports: GhosttyExports, functionName: string, crea
  * `ghostty_wasm_alloc(0)` does, which every C function given a zero length accepts.
  */
 export function withMemory<T>(exports: GhosttyExports, size: number, fn: (pointer: number) => T): T {
-  if (size === 0) return fn(0);
-  const pointer = exports.ghostty_wasm_alloc(size);
-  if (pointer === 0) throw new GhosttyError("ghostty_wasm_alloc", GhosttyResult.OUT_OF_MEMORY);
-  new Uint8Array(exports.memory.buffer, pointer, size).fill(0);
-  try {
+  return withAllocation(exports, size, pointer => {
+    new Uint8Array(exports.memory.buffer, pointer, size).fill(0);
     return fn(pointer);
-  } finally {
-    exports.ghostty_wasm_free(pointer, size);
-  }
+  });
 }
 
 const encoder = new TextEncoder();
@@ -120,10 +116,7 @@ export class ScratchBuffer {
   with<T>(size: number, fn: (pointer: number) => T): T {
     const ex = this.exports;
     if (this.busy || size > this.capacity || size === 0) return withMemory(ex, size, fn);
-    if (!this.pointer) {
-      this.pointer = ex.ghostty_wasm_alloc(this.capacity);
-      if (!this.pointer) throw new GhosttyError("ghostty_wasm_alloc", GhosttyResult.OUT_OF_MEMORY);
-    }
+    if (!this.pointer) this.pointer = allocateBytes(ex, this.capacity);
     new Uint8Array(ex.memory.buffer, this.pointer, size).fill(0);
     this.busy = true;
     try {
