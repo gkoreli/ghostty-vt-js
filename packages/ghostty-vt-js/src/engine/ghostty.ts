@@ -42,7 +42,7 @@ import {
 } from "../wasm/abi.ts";
 import { createHandle, getScalar, readOutput, ScratchBuffer, setScalar, withMemory } from "../wasm/conventions.ts";
 import { offsetOf, readU8, readU16, readU32, readU64, sizeOf } from "../wasm/memory.ts";
-import { DEFAULT_GRAPHEME_WIDTH_METHOD, newTerminal, TerminalInput, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, newTerminal, setHistoryLimit, TerminalInput, type GraphemeWidthMethod } from "../wasm/terminal.ts";
 import { decodeSnapshot, engineVersion } from "../wasm/snapshot.ts";
 import { check } from "../wasm/result.ts";
 import { ptyString } from "./encoding.ts";
@@ -204,6 +204,8 @@ export class Terminal {
   readonly handle: number;
   private _disposed = false;
 
+  private historyTarget = 0;
+
   /** Cached cols/rows. Re-read from the terminal after `resize()`. */
   private _cols: number;
   private _rows: number;
@@ -236,6 +238,7 @@ export class Terminal {
 
     assertGrid(opts.cols, opts.rows);
     // ghostty_terminal_new with the scrollback in lines, the same rule as the headless emulator's (wasm/terminal.ts).
+    this.historyTarget = opts.maxScrollback;
     this.handle = newTerminal(ghostty.exports, opts.cols, opts.rows, opts.maxScrollback, opts.graphemeWidthMethod);
   }
 
@@ -250,6 +253,14 @@ export class Terminal {
     // The size of its cells is not known here, so the first resize always reaches the engine.
     probe._cellWidthPx = probe._cellHeightPx = NaN;
     return probe;
+  }
+
+  /** @internal A restored terminal takes the destination's history policy. */
+  configureScrollback(target: number): void {
+    this.assertAlive();
+    this.invalidateScrollbackCache();
+    keepScrollback(this.ghostty.exports, this.handle, this._cols, target);
+    this.historyTarget = target;
   }
 
   /** Viewport width in cells. Reflects the most recent constructor/resize call. */
@@ -290,16 +301,20 @@ export class Terminal {
     this.assertAlive();
     if (cols === this._cols && rows === this._rows && cellPixels.width === this._cellWidthPx && cellPixels.height === this._cellHeightPx) return;
     assertGrid(cols, rows);
+    const previousCols = this._cols;
     if (cols !== this._cols || rows !== this._rows) {
       // Resize reflows history (rewrap changes what each row contains) and the
       // cached rows carry the old width — drop the memo.
       this.invalidateScrollbackCache();
     }
+    // Narrowing needs more history during reflow. Widening can release it only afterwards.
+    if (this.historyTarget >= 1 && cols < previousCols) setHistoryLimit(this.ghostty.exports, this.handle, cols, this.historyTarget);
+    checkResult("ghostty_terminal_resize", this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height));
+    if (this.historyTarget >= 1 && cols > previousCols) setHistoryLimit(this.ghostty.exports, this.handle, cols, this.historyTarget);
     this._cols = cols;
     this._rows = rows;
     this._cellWidthPx = cellPixels.width;
     this._cellHeightPx = cellPixels.height;
-    checkResult("ghostty_terminal_resize", this.ghostty.exports.ghostty_terminal_resize(this.handle, cols, rows, cellPixels.width, cellPixels.height));
   }
 
   /**

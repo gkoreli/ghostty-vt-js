@@ -30,7 +30,7 @@ import { TerminalSearch } from "../wasm/search.ts";
 import { pasteText } from "../wasm/paste.ts";
 import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
 import { encodeSnapshot, trackContinuation } from "../wasm/snapshot.ts";
-import { DEFAULT_GRAPHEME_WIDTH_METHOD, keepScrollback, measureText, setModeDefault, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+import { DEFAULT_GRAPHEME_WIDTH_METHOD, measureText, setModeDefault, type GraphemeWidthMethod } from "../wasm/terminal.ts";
 
 /** One cell in device pixels. */
 export interface CellPixels {
@@ -522,7 +522,7 @@ export class HeadlessTerminal {
     if (restored) {
       // A snapshot brings the limits and defaults of the terminal that made it. This one's replace them, but a mode
       // the program set stays as it is until the next reset.
-      keepScrollback(exports, vt.handle, this.options.scrollback ?? 10_000);
+      vt.configureScrollback(this.options.scrollback ?? 10_000);
       keepingMode(vt, VtModes.GRAPHEME_CLUSTER, () =>
         measureText(exports, vt.handle, this.options.graphemeWidthMethod ?? DEFAULT_GRAPHEME_WIDTH_METHOD));
       keepingMode(vt, GHOSTTY_MODE_LINEFEED, () => setModeDefault(exports, vt.handle, GHOSTTY_MODE_LINEFEED, this.convertsEol));

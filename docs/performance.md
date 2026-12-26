@@ -208,6 +208,9 @@ clamps to the oldest surviving row. Following live output needs no tracked refer
 
 The `scrollback` option is a target in physical rows. Zero disables history. A positive target is approximate because
 Ghostty [prunes complete pages](https://github.com/ghostty-org/ghostty/blob/vt-1.1.0/include/ghostty/vt/terminal.h#L2349-L2373).
+The SDK adds room for one page at the current width so a page eviction during sustained output
+does not eat into a small history target. The reserve changes on resize and after snapshot restore.
+It can retain extra rows, especially on narrow terminals. Reflow, explicit clears and resets can reduce history.
 One write can append a row and evict hundreds. Use `buffer.active.baseY` for the actual history depth and
 `buffer.active.viewportY` for the first visible row, both counted from the oldest row. They coincide at the live
 screen. `terminal.viewportY` measures the distance in the opposite direction and can be fractional.

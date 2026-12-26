@@ -95,7 +95,7 @@ export function newTerminal(
 ): number {
   const terminal = createHandle(exports, "ghostty_terminal_new", (slot) => exports.ghostty_terminal_new(0, slot, columns, rows));
   try {
-    keepScrollback(exports, terminal, scrollbackLines);
+    keepScrollback(exports, terminal, columns, scrollbackLines);
     measureText(exports, terminal, widths);
     return terminal;
   } catch (error) {
@@ -129,12 +129,30 @@ export function setModeDefault(exports: GhosttyExports, terminal: number, mode: 
  *
  * @throws {GhosttyError} If an option is refused.
  */
-export function keepScrollback(exports: GhosttyExports, terminal: number, scrollbackLines: number): void {
+export function keepScrollback(exports: GhosttyExports, terminal: number, columns: number, scrollbackLines: number): void {
   const lines = Math.max(0, Math.floor(scrollbackLines));
   setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_BYTES)", "u32", lines > 0 ? NO_BYTE_LIMIT : 0, (pointer) =>
     exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_BYTES, pointer));
-  if (lines > 0) {
-    setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", lines, (pointer) =>
-      exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
-  }
+  if (lines > 0) setHistoryLimit(exports, terminal, columns, lines);
+}
+
+/**
+ * PageList.Limits.enforce drops a whole historical page as soon as the line limit is exceeded.
+ * Leave room for one such eviction. At width 80 a page can hold 573 rows, so passing 100
+ * straight through lets history fall to a single row. This is a limit, not an allocation.
+ *
+ * Bound the standard page at the pinned vt-1.1.0 (src/terminal/page.zig, std_capacity and
+ * Capacity.fitRows). Each row costs one u64 header and one u64 per cell. Allow the full
+ * 64-byte cell alignment and one wasm page of rounding beyond the 215 × 215 grid.
+ * Pages trading rows for extra styles or graphemes only hold fewer rows.
+ */
+export function setHistoryLimit(exports: GhosttyExports, terminal: number, columns: number, target: number): void {
+  const words = 215 * (215 + 1) + (64 + 65_536) / 8;
+  // PageList.initialCapacity falls back to the standard row count when even one
+  // row cannot fit the standard allocation. Cover that case at extreme widths.
+  const standardRows = Math.floor(words / (columns + 1));
+  const pageRows = columns >= 215 * 216 ? 215 : standardRows;
+  const limit = Math.min(0xffff_ffff, Math.floor(target) + pageRows - 1);
+  setScalar(exports, "ghostty_terminal_set(OPT_SCROLLBACK_MAX_LINES)", "u32", limit, (pointer) =>
+    exports.ghostty_terminal_set(terminal, GhosttyTerminalOption.SCROLLBACK_MAX_LINES, pointer));
 }
