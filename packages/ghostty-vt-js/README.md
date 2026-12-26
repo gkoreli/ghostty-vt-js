@@ -1,6 +1,22 @@
-# @gkoreli/ghostty-vt-js
+<h1 align="center">
+  <a href="https://gkoreli.github.io/ghostty-vt-js/"><img src="https://gkoreli.github.io/ghostty-vt-js/favicon.svg" width="96" height="96" alt="Ghostty VT.js demo"></a>
+  <br>
+  Ghostty VT.js
+</h1>
 
-**A programmable terminal runtime for humans and agents, powered by Ghostty.**
+<p align="center">A programmable terminal runtime for humans and agents, powered by Ghostty.</p>
+
+<p align="center">
+  <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md"><strong>Get started</strong></a> ·
+  <a href="https://gkoreli.github.io/ghostty-vt-js/">Live demo</a> ·
+  <a href="https://gkoreli.github.io/ghostty-vt-js/playground.html">Playground</a> ·
+  <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/performance.md">Benchmarks</a> ·
+  <a href="#know-the-limits">Limitations</a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@gkoreli/ghostty-vt-js"><img src="https://img.shields.io/npm/v/@gkoreli/ghostty-vt-js?label=npm&amp;color=503ee4" alt="Latest version on npm"></a>
+</p>
 
 At its core is a terminal without a screen. It runs [libghostty-vt 1.1.0](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0), the WebAssembly module Ghostty builds and signs, and keeps what a program shows as data. Read that from code, draw it on a page, or keep it on a server for people to join. The browser terminal and the session host both run on this one terminal.
 
@@ -15,8 +31,6 @@ bun add @gkoreli/ghostty-vt-js
 ```
 
 It works with npm too, and includes the WebAssembly module and TypeScript types. You don't need Zig or the Ghostty app. Your application starts the processes and decides who may use them.
-
-[Live demo](https://gkoreli.github.io/ghostty-vt-js/) · [Playground](https://gkoreli.github.io/ghostty-vt-js/playground.html) · [Getting started](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/getting-started.md) · [What is missing](#know-the-limits)
 
 Why does Pika keep a terminal beside the shell? [See how projects use ghostty-vt-js](https://gkoreli.com/ghostty-vt-js), including how xiaok-cli tests its prompt across resizes and how terminus handles a slow renderer. Two interactive examples show what plain text leaves out.
 
