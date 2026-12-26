@@ -103,6 +103,26 @@ for (const row of sdk.rounds) {
   assert.equal(row.snapshotBytes, sdk.rounds[0].snapshotBytes);
   assert.equal(row.cache.history, 2161);
   assert.equal(row.cache.cachedCells, row.version === prior ? 400000 : 16000);
+  assert.equal(row.commands.length, 6);
+  for (const [i, capture] of row.commands.entries()) {
+    for (const field of ["columns", "rows", "lines", "limit", "prompt", "bytes", "inputSha256", "outputSha256"])
+      assert.equal(capture[field], sdk.rounds[0].commands[i][field]);
+    assert.equal(capture.prompt, i % 2 === 1);
+    assert.equal(capture.rows, 32);
+    assert.equal(capture.columns, [120, 512, 8192][i >> 1]);
+    assert.equal(capture.lines, i < 4 ? 10000 : 256);
+    digest(capture.inputSha256);
+    digest(capture.outputSha256);
+    assert.equal(capture.ms.length, sdk.trials);
+    assert.equal(capture.median, median(capture.ms));
+    assert.equal(capture.capacityGrowth.length, sdk.warmups + sdk.trials);
+    assert(capture.capacityGrowth.every((bytes) => Number.isSafeInteger(bytes) && bytes >= 0));
+    assert.equal(capture.capacityGrowth[0], row.version === prior ? [2, 8, 4][i >> 1] * 1024 ** 2 : 0);
+  }
+}
+for (let i = 0; i < 6; i += 2) {
+  for (const key of ["inputSha256", "outputSha256"])
+    assert.equal(sdk.rounds[0].commands[i][key], sdk.rounds[0].commands[i + 1][key]);
 }
 for (const version of [prior, current]) assert.equal(sdk.rounds.filter((r) => r.version === version).length, 4);
 for (const field of ["wasmGrowthBytes", "restoreGrowthBytes"]) {

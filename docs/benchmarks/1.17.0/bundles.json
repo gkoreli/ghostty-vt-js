@@ -113,31 +113,31 @@
       "name": "@gkoreli/ghostty-vt-js",
       "version": "1.17.0",
       "terminal": {
-        "raw": 257441,
-        "gzip": 76637,
-        "brotli": 66135,
-        "sha256": "685ae75e891b4cf6607d6863c07fd8cae76138bcd0a91b5ddf3fe4e07ec3376f",
+        "raw": 258459,
+        "gzip": 77043,
+        "brotli": 66470,
+        "sha256": "527e1ac8264fadd35720490f22959a31a7d78d8c9699fb7f4b4b3b233e7d93e1",
         "engineCode": true
       },
       "canvas": {
-        "raw": 215040,
-        "gzip": 63782,
-        "brotli": 55618,
-        "sha256": "91e6bd4ef06fa1ae6a41da39d2939368acd0b80e038570b1867ad23aa3ed4e8e",
+        "raw": 216058,
+        "gzip": 64171,
+        "brotli": 55940,
+        "sha256": "c88b5818268c4f1f97e0a8d4bee1f5f746b32a23ba90c95b6f16a0a6168c881f",
         "engineCode": true
       },
       "adapter": {
-        "raw": 264189,
-        "gzip": 78823,
-        "brotli": 67736,
-        "sha256": "d811b8544c414a12f6fd66975e720735bf4b1cf3cb227c398d32fb4c9b29be58",
+        "raw": 265207,
+        "gzip": 79192,
+        "brotli": 68033,
+        "sha256": "8b09b1d365ffbfa0688447057d13ec53684aa0434ade36e92c0ed0e6b1b6bc98",
         "engineCode": true
       },
       "headless": {
-        "raw": 107792,
-        "gzip": 34794,
-        "brotli": 30587,
-        "sha256": "2414dea81a78fbc00711f8adfc19b6c4f93573ec74c6ea0c06b2ea0a6af3a480",
+        "raw": 108278,
+        "gzip": 35002,
+        "brotli": 30829,
+        "sha256": "4538d8b32203f10f73e7e37ce44621374eaefb52f1007f17e4da6d6789ebb3a0",
         "engineCode": true
       },
       "client": {

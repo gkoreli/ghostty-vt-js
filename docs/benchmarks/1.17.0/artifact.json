@@ -1,6 +1,6 @@
 {
-  "started": "2026-12-26T15:53:57.330Z",
-  "finished": "2026-12-26T16:01:17.218Z",
+  "started": "2026-12-26T16:27:58.840Z",
+  "finished": "2026-12-26T16:33:09.429Z",
   "node": "v24.22.2",
   "bun": "1.5.0",
   "artifact": {
@@ -8,13 +8,13 @@
     "version": "1.17.0",
     "javascript": {
       "count": 141,
-      "bytes": 969863,
-      "sha256": "deabb9e769405af3366c1a062c22c6436d946a140301855bf372f0e1e4fafc25"
+      "bytes": 974128,
+      "sha256": "79b8e85b1f04493117819724862dff61cf69db85e052e122aced9e6bb21ac4db"
     },
     "declarations": {
       "count": 141,
-      "bytes": 662488,
-      "sha256": "5992eb90b50ca70bbd3c1170b259a1b813986551f7800ca25e0e1a0317f3943a"
+      "bytes": 663940,
+      "sha256": "cd4ab91eb1f1c900702dae7e7772b56594f1901345e326d998cf30332d3351f7"
     },
     "wasm": {
       "version": "1.1.0",

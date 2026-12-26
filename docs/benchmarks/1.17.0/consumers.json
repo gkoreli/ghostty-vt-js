@@ -93,36 +93,36 @@
     "results": {
       "browser": {
         "esbuild": {
-          "bytes": 254260,
+          "bytes": 255284,
           "engine": true,
           "warnings": []
         },
         "rollup": {
-          "bytes": 253322,
+          "bytes": 254407,
           "engine": true,
           "warnings": []
         }
       },
       "canvas": {
         "esbuild": {
-          "bytes": 212277,
+          "bytes": 213301,
           "engine": true,
           "warnings": []
         },
         "rollup": {
-          "bytes": 211000,
+          "bytes": 212085,
           "engine": true,
           "warnings": []
         }
       },
       "headless": {
         "esbuild": {
-          "bytes": 106732,
+          "bytes": 107218,
           "engine": true,
           "warnings": []
         },
         "rollup": {
-          "bytes": 104343,
+          "bytes": 104853,
           "engine": true,
           "warnings": [
             "THIS_IS_UNDEFINED",
