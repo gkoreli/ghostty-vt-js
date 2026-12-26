@@ -1,0 +1,114 @@
+import { expect, test } from "bun:test";
+import { CommandOutputTail } from "../src/domain/command-output.ts";
+import { loadEngine } from "../src/headless/index.ts";
+import { Ghostty } from "../src/engine/ghostty.ts";
+import { HeadlessTerminal } from "../src/headless/terminal.ts";
+import { GhosttyResult, LIBRARY_VERSION } from "../src/wasm/abi.ts";
+import { instantiateModule } from "../src/wasm/compile.ts";
+import { readOutput, withMemory } from "../src/wasm/conventions.ts";
+import { offsetOf, readU32 } from "../src/wasm/memory.ts";
+import { decodeSnapshot } from "../src/wasm/snapshot.ts";
+import { writeTo } from "../src/wasm/writer.ts";
+
+test("streamed snapshots match fixed buffers byte for byte and resume a split character", async () => {
+  const engine = await loadEngine();
+  const { exports: ex } = await instantiateModule(engine.module);
+  let passes = 0;
+  const terminal = new HeadlessTerminal(Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_snapshot_encode(...args) { passes++; return ex.ghostty_snapshot_encode(...args); },
+  } }));
+  const restored = engine.createTerminal();
+  try {
+    terminal.write("\x1b[1;35mstyled e\u0301 漢字\x1b[0m\r\n".repeat(4000));
+    terminal.write(Uint8Array.of(0xf0, 0x9f));
+    const bytes = terminal.snapshot();
+    expect(bytes.length).toBeGreaterThan(65536);
+    expect(passes).toBe(1);
+    const fixed = readOutput(ex, "ghostty_snapshot_encode_buf", (ptr, len, written) =>
+      ex.ghostty_snapshot_encode_buf(terminal.vt.handle, ptr, len, written), bytes.length);
+    expect(Buffer.from(fixed).equals(bytes)).toBe(true);
+    restored.restore(bytes);
+    for (const t of [terminal, restored]) t.write(Uint8Array.of(0x98, 0x80, 33));
+    expect(restored.screen()).toEqual(terminal.screen());
+    expect(restored.screen().lines.at(-1)?.text).toBe("😀!");
+  } finally { terminal.dispose(); restored.dispose(); }
+});
+
+test("a writer refuses a failed sink, releases it, then serves a healthy caller even after growth", async () => {
+  const { exports: ex } = await instantiateModule((await loadEngine()).module);
+  const produce = (writer: number) => {
+    const slot = readU32(ex.memory, writer + offsetOf("GhosttyWriter", "write"));
+    const write = ex.__indirect_function_table.get(slot) as (user: number, ptr: number, len: number) => number;
+    ex.memory.grow(1);
+    const value = ex.ghostty_version();
+    return write(0, value, LIBRARY_VERSION.length) ? GhosttyResult.SUCCESS : GhosttyResult.IO_ERROR;
+  };
+  expect(() => writeTo(ex, "test", produce, () => { throw new Error("reader"); })).toThrow(/IO_ERROR/);
+  const slots = ex.__indirect_function_table.length;
+  const results: string[] = [];
+  for (let i = 0; i < 3; i++) writeTo(ex, "test", produce, bytes => results.push(new TextDecoder().decode(bytes)));
+  expect(results).toEqual(Array(3).fill(LIBRARY_VERSION));
+  expect(ex.__indirect_function_table.length).toBe(slots);
+});
+
+test("a decoder cannot leak a completed terminal on a failed consumed-byte read", async () => {
+  const t = (await loadEngine()).createTerminal();
+  try {
+    const bytes = t.snapshot();
+    const ex = t.vt._ghostty.exports;
+    let freed = 0;
+    withMemory(ex, bytes.length, ptr => {
+      const borrowed = new Uint8Array(ex.memory.buffer, ptr, bytes.length);
+      borrowed.set(bytes);
+      expect(() => decodeSnapshot({
+        ...ex,
+        ghostty_wasm_alloc(size) { ex.memory.grow(1); return ex.ghostty_wasm_alloc(size); },
+        ghostty_snapshot_decoder_get() { return GhosttyResult.INVALID_VALUE; },
+        ghostty_terminal_free(handle) { freed++; ex.ghostty_terminal_free(handle); },
+      }, borrowed)).toThrow(/SOURCE_OFFSET/);
+    });
+    expect(freed).toBe(1);
+    t.write("still alive");
+    expect(t.screen().lines[0].text).toBe("still alive");
+  } finally { t.dispose(); }
+});
+
+test("UTF-8 formatting survives an arbitrary split, even inside a grapheme", async () => {
+  const { exports: ex } = await instantiateModule((await loadEngine()).module);
+  const source = "😀漢字e\u0301\n";
+  const bytes = new TextEncoder().encode(source);
+  const t = new HeadlessTerminal(Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_formatter_format(_, writer) {
+      const slot = readU32(ex.memory, writer + offsetOf("GhosttyWriter", "write"));
+      const write = ex.__indirect_function_table.get(slot) as (user: number, ptr: number, len: number) => number;
+      return withMemory(ex, 1, ptr => {
+        for (const byte of bytes) {
+          new Uint8Array(ex.memory.buffer)[ptr] = byte;
+          if (!write(0, ptr, 1)) return GhosttyResult.IO_ERROR;
+        }
+        return GhosttyResult.SUCCESS;
+      });
+    },
+  } }));
+  try { expect(t.format()).toBe(source); } finally { t.dispose(); }
+});
+
+test("streamed command tails agree with trimming the complete value at every scalar split", () => {
+  const values = ["", "\n", "a\n\n\n", "x\n\ny\n\n", "abc😀\n漢\n\n\n😀", "\n".repeat(50) + "test", "x".repeat(100) + "\ufeffend"];
+  for (const source of values) {
+    for (const limit of [1, 2, 3, 4, 8, 32]) {
+      const text = source.replace(/\n+$/, "");
+      const expected = text.slice(-limit).replace(/^[\udc00-\udfff]/, "");
+      const scalars = [...source];
+      for (let cut = 0; cut <= scalars.length; cut++) {
+        const tail = new CommandOutputTail(limit);
+        tail.append(scalars.slice(0, cut).join(""));
+        for (const scalar of scalars.slice(cut)) tail.append(scalar);
+        expect(tail.empty).toBe(!text);
+        expect(tail.finish(true)).toEqual({ kind: "text", text: expected, complete: text.length <= limit });
+      }
+    }
+  }
+});

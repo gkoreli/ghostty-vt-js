@@ -1,12 +1,12 @@
 import {
   CommandIndex, type CommandHistory, type CommandId, type CommandIndexOptions, type CommandOutput,
 } from "../../domain/command-index.ts";
-import { outputArea, outputTail, planOutput } from "../../domain/command-output.ts";
+import { CommandOutputTail, outputArea, planOutput } from "../../domain/command-output.ts";
 import type { ScreenCell } from "../../domain/screen-range.ts";
 import type { Command, CommandState, ShellStep } from "../../domain/shell.ts";
 import { GhosttyCellData, GhosttyCellSemanticContent, GhosttyPointTag } from "../../wasm/abi.ts";
 import { getScalar } from "../../wasm/conventions.ts";
-import { rangeHasText, rangeText } from "../../wasm/formatter.ts";
+import { rangeHasText, readRangeText } from "../../wasm/formatter.ts";
 import { selectOutput } from "../../wasm/selection.ts";
 import { trackCell, type TrackedCell } from "../../wasm/tracked-row.ts";
 import type { Terminal } from "../ghostty.ts";
@@ -143,9 +143,10 @@ export class CommandTracker implements CommandHistory {
     // A clear can erase the prompt, then print past the old pin. Coordinates alone look valid.
     if (this.marked && pin && (pin.y || pin.x) && !shellAnchor(vt, pin)) return REDRAWN;
     // Some shells draw and erase an end-of-line marker by printing a row of spaces.
-    const text = rangeText(exports, vt.handle, plan.range).replace(/\n+$/, "");
-    if (!text && (!plan.complete || !pin || !followsInput(vt, pin.x, pin.y))) return REDRAWN;
-    return outputTail(text, limit, plan.complete);
+    const tail = new CommandOutputTail(limit);
+    if (!readRangeText(exports, vt.handle, plan.range, chunk => tail.append(chunk))) return FAILED;
+    if (tail.empty && (!plan.complete || !pin || !followsInput(vt, pin.x, pin.y))) return REDRAWN;
+    return tail.finish(plan.complete);
   }
 }
 

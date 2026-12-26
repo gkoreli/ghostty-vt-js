@@ -222,8 +222,8 @@ test("capture pays for boundaries only while enabled, frees pins and survives a 
     ghostty_terminal_vt_write_until(...args) { observed++; return ex.ghostty_terminal_vt_write_until(...args); },
     ghostty_terminal_grid_ref_track(...args) { pins++; return ex.ghostty_terminal_grid_ref_track(...args); },
     ghostty_tracked_grid_ref_free(ref) { freed++; ex.ghostty_tracked_grid_ref_free(ref); },
-    ghostty_formatter_format_alloc(...args) {
-      if (!fail) return ex.ghostty_formatter_format_alloc(...args);
+    ghostty_formatter_format(...args) {
+      if (!fail) return ex.ghostty_formatter_format(...args);
       fail = false;
       return GhosttyResult.OUT_OF_MEMORY;
     },

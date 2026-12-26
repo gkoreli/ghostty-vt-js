@@ -87,7 +87,7 @@ test("an escape sequence a write left unfinished finishes in the restored termin
 test("past what the mirror keeps of an unfinished sequence, the client gets the replay", async () => {
   const screen = await createTerminalScreen({ columns: 10, rows: 4 });
   screen.write("\x1b]52;c;" + "A".repeat(CONTINUATION_MAX_BYTES + 1));
-  expect(() => screen.snapshot()).toThrow(/ghostty_snapshot_encode_buf/);
+  expect(() => screen.snapshot()).toThrow(/ghostty_snapshot_encode/);
   screen.dispose();
   const attached = await attachTo("\x1b]52;c;" + "A".repeat(CONTINUATION_MAX_BYTES + 1), ghostty.version);
   expect(attached.snapshot).toBeUndefined();

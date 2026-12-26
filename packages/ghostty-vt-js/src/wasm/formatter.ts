@@ -6,10 +6,11 @@
  */
 
 import { GHOSTTY_FORMATTER_EXTRA_PALETTE, GhosttyResult, GhosttyFormatterFormat, GhosttyFormatterOption, type GhosttyExports } from "./abi.ts";
-import { createHandle, setScalar, takeAllocated, withMemory } from "./conventions.ts";
+import { createHandle, setScalar, withMemory } from "./conventions.ts";
 import { readU32, sizeOf } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
+import { writeTo } from "./writer.ts";
 import { writeRange } from "./selection.ts";
 
 /** One format call: the `GHOSTTY_FORMATTER_OPT_*` values. */
@@ -26,20 +27,22 @@ export interface FormatRequest {
   readonly range?: ScreenRange;
 }
 
-/**
- * Format the terminal's active screen: create a formatter for it, set the options, format into a buffer the library
- * allocates, and free both. A range whose ends are not on the screen formats nothing.
- *
- * @throws {GhosttyError} If any call fails.
- */
+/** Format the whole screen or one range. A missing endpoint formats nothing. */
 export function formatTerminal(exports: GhosttyExports, terminal: number, request: FormatRequest): string {
-  return withFormatter(exports, terminal, request, "", formatter => {
-    const bytes = withMemory(exports, 8, (out) => {
-      check("ghostty_formatter_format_alloc", exports.ghostty_formatter_format_alloc(formatter, 0, out, out + 4));
-      const view = new DataView(exports.memory.buffer);
-      return takeAllocated(exports, view.getUint32(out, true), view.getUint32(out + 4, true));
-    });
-    return new TextDecoder().decode(bytes);
+  let text = "";
+  formatChunks(exports, terminal, request, chunk => { text += chunk; });
+  return text;
+}
+
+/** Decode while Ghostty still owns the bytes. A callback can end inside a UTF-8 character. */
+function formatChunks(ex: GhosttyExports, terminal: number, request: FormatRequest, append: (text: string) => void): boolean {
+  return withFormatter(ex, terminal, request, false, formatter => {
+    const decoder = new TextDecoder();
+    writeTo(ex, "ghostty_formatter_format", writer => ex.ghostty_formatter_format(formatter, writer),
+      bytes => append(decoder.decode(bytes, { stream: true })));
+    const tail = decoder.decode();
+    if (tail) append(tail);
+    return true;
   });
 }
 
@@ -80,9 +83,16 @@ function withFormatter<T>(exports: GhosttyExports, terminal: number, request: Fo
   }
 }
 
-/** A range's text as Ghostty copies it: plain, soft wraps joined, trailing blanks dropped. */
+/** Read a range in formatter order. Return false when either endpoint cannot be resolved. */
+export function readRangeText(ex: GhosttyExports, terminal: number, range: ScreenRange, append: (text: string) => void): boolean {
+  return formatChunks(ex, terminal, { format: GhosttyFormatterFormat.PLAIN, unwrap: true, trim: true, range }, append);
+}
+
+/** A range's text as Ghostty copies it, with soft wraps joined and trailing blanks dropped. */
 export function rangeText(exports: GhosttyExports, terminal: number, range: ScreenRange): string {
-  return formatTerminal(exports, terminal, { format: GhosttyFormatterFormat.PLAIN, unwrap: true, trim: true, range });
+  let text = "";
+  readRangeText(exports, terminal, range, chunk => { text += chunk; });
+  return text;
 }
 
 /**

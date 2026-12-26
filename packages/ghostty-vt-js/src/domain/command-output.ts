@@ -8,17 +8,47 @@ export type CommandOutput =
   | { readonly kind: 'text'; readonly text: string; readonly complete: boolean; readonly reason?: never }
   | { readonly kind: 'unavailable'; readonly reason: 'not-captured' | 'redrawn' | 'interrupted' | 'capture-failed' };
 
-/** Keep the tail, without leaving half a surrogate pair or exceeding the requested limit. */
-export function outputTail(text: string, limit: number, complete: boolean): CommandOutput {
-  if (text.length > limit) {
-    let offset = text.length - limit;
-    if (text.charCodeAt(offset) >= 0xdc00 && text.charCodeAt(offset) <= 0xdfff) offset++;
-    // A sliced JS string can keep the entire formatter result alive. Retain only the chosen tail.
-    const tail = text.slice(offset);
-    text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(new TextEncoder().encode(tail));
-    complete = false;
+/**
+ * The formatter can emit a long history in chunks. Hold trailing line feeds as a
+ * count until more text proves they are internal. Compact at twice the limit so
+ * a long capture copies at most a linear amount of text. No chunk is a PTY record.
+ */
+export class CommandOutputTail {
+  private readonly limit: number;
+  private kept = "";
+  private newlines = 0;
+  private clipped = false;
+
+  /** The command index has validated this positive UTF-16 length. */
+  constructor(limit: number) { this.limit = limit; }
+
+  append(chunk: string): void {
+    let end = chunk.length;
+    while (end > 0 && chunk.charCodeAt(end - 1) === 10) end--;
+    if (end) {
+      if (this.newlines > this.limit) this.clipped = true;
+      this.kept += "\n".repeat(Math.min(this.newlines, this.limit)) + chunk.slice(0, end);
+      this.newlines = 0;
+      if (this.kept.length > 2 * this.limit) this.compact();
+    }
+    this.newlines += chunk.length - end;
   }
-  return Object.freeze({ kind: 'text', text, complete });
+
+  get empty(): boolean { return !this.kept && !this.clipped; }
+
+  finish(complete: boolean): CommandOutput {
+    if (this.kept.length > this.limit) this.compact();
+    return Object.freeze({ kind: "text", text: this.kept, complete: complete && !this.clipped });
+  }
+
+  private compact(): void {
+    let start = this.kept.length - this.limit;
+    if ((this.kept.charCodeAt(start) & 0xfc00) === 0xdc00) start++;
+    // A substring can retain the entire backing store. Copy only the wanted tail.
+    const bytes = new TextEncoder().encode(this.kept.slice(start));
+    this.kept = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+    this.clipped = true;
+  }
 }
 
 /** The only region that can be attributed to this command without a previous owner's text.

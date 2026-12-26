@@ -1,0 +1,52 @@
+/** Synchronous GhosttyWriter (io.h). A callback borrows bytes only until it returns.
+ * Never call the terminal or user code from the sink, or expose a partial result on error.
+ */
+import type { GhosttyExports } from "./abi.ts";
+import { withMemory } from "./conventions.ts";
+import { fnTableFor } from "./fn-table.ts";
+import { offsetOf, sizeOf, writeU32 } from "./memory.ts";
+import { check } from "./result.ts";
+
+type Sink = (bytes: Uint8Array) => void;
+interface Writer {
+  index: number;
+  sink?: Sink;
+}
+
+const writers = new WeakMap<WebAssembly.Table, Writer>();
+
+/** One slot per instance. Keep neither a sink nor a borrowed view between calls. */
+function writerFor(ex: GhosttyExports): Writer {
+  const { __indirect_function_table: table, memory } = ex;
+  let writer = writers.get(table);
+  if (!writer) {
+    const state: Writer = { index: 0 };
+    state.index = fnTableFor(ex).installCallback("GhosttyWriterFn", (_, ptr, len) => {
+      if (!state.sink) return 0;
+      try {
+        state.sink(new Uint8Array(memory.buffer, ptr, len));
+        return 1;
+      } catch {
+        // Refuse the write. Ghostty unwinds with IO_ERROR before JavaScript throws.
+        return 0;
+      }
+    }).index;
+    writer = state;
+    writers.set(table, state);
+  }
+  return writer;
+}
+
+export function writeTo(ex: GhosttyExports, name: string, produce: (writer: number) => number, sink: Sink): void {
+  const writer = writerFor(ex);
+  withMemory(ex, sizeOf("GhosttyWriter"), ptr => {
+    writeU32(ex.memory, ptr + offsetOf("GhosttyWriter", "write"), writer.index);
+    const previous = writer.sink;
+    writer.sink = sink;
+    try {
+      check(name, produce(ptr));
+    } finally {
+      writer.sink = previous;
+    }
+  });
+}

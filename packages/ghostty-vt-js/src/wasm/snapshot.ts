@@ -6,6 +6,9 @@
  */
 
 import { GhosttyBuildInfo, GhosttyResult, GhosttySnapshotDecoderData, GhosttyTerminalOption, type GhosttyExports } from "./abi.ts";
+import { joinBytes } from "../domain/bytes.ts";
+import { withAllocation } from "./alloc.ts";
+import { writeTo } from "./writer.ts";
 import { createHandle, getScalar, readOutput, setScalar, withMemory } from "./conventions.ts";
 import { offsetOf, sizeOf } from "./memory.ts";
 import { check, GhosttyError } from "./result.ts";
@@ -43,14 +46,16 @@ export function continuationOf(exports: GhosttyExports, terminal: number): Uint8
 }
 
 /**
- * Encode the terminal's complete state (`ghostty_snapshot_encode_buf`). The terminal must hold still for the call,
+ * Encode the terminal's complete state once through Ghostty’s buffered writer. The terminal must hold still for the call,
  * which a synchronous caller guarantees.
  *
  * @throws {GhosttyError} With `GHOSTTY_INVALID_VALUE` when the parser is in the middle of input it did not keep.
  */
 export function encodeSnapshot(exports: GhosttyExports, terminal: number): Uint8Array {
-  return readOutput(exports, "ghostty_snapshot_encode_buf", (buffer, length, written) =>
-    exports.ghostty_snapshot_encode_buf(terminal, buffer, length, written), 64 * 1024);
+  const parts: Uint8Array[] = [];
+  writeTo(exports, "ghostty_snapshot_encode", writer => exports.ghostty_snapshot_encode(terminal, writer),
+    bytes => parts.push(bytes.slice()));
+  return joinBytes(parts);
 }
 
 /**
@@ -62,15 +67,20 @@ export function encodeSnapshot(exports: GhosttyExports, terminal: number): Uint8
 export function decodeSnapshot(exports: GhosttyExports, bytes: Uint8Array): { readonly terminal: number; readonly consumed: number } {
   if (bytes.length === 0) throw new Error("decodeSnapshot: empty snapshot");
   // The decoder borrows the bytes until FINISH or free.
-  return withMemory(exports, bytes.length, (data) => {
+  if (bytes.buffer === exports.memory.buffer) bytes = new Uint8Array(bytes);
+  return withAllocation(exports, bytes.length, (data) => {
     new Uint8Array(exports.memory.buffer).set(bytes, data);
     const decoder = createHandle(exports, "ghostty_snapshot_decoder_new_buf", (slot) => exports.ghostty_snapshot_decoder_new_buf(0, slot, data, bytes.length));
     try {
       const terminal = createHandle(exports, "ghostty_snapshot_decoder_decode", (slot) => exports.ghostty_snapshot_decoder_decode(decoder, slot));
-      // size_t is 32 bits on wasm32.
-      const consumed = getScalar(exports, "ghostty_snapshot_decoder_get(SOURCE_OFFSET)", "u32", (out) =>
-        exports.ghostty_snapshot_decoder_get(decoder, GhosttySnapshotDecoderData.SOURCE_OFFSET, out));
-      return { terminal, consumed };
+      try {
+        const consumed = getScalar(exports, "ghostty_snapshot_decoder_get(SOURCE_OFFSET)", "u32", out =>
+          exports.ghostty_snapshot_decoder_get(decoder, GhosttySnapshotDecoderData.SOURCE_OFFSET, out));
+        return { terminal, consumed };
+      } catch (error) {
+        exports.ghostty_terminal_free(terminal);
+        throw error;
+      }
     } finally {
       exports.ghostty_snapshot_decoder_free(decoder);
     }

@@ -9,8 +9,7 @@
  *   {@link setScalar} and {@link getScalar} put the value in memory, make the call and check it.
  * - **Output buffers.** A function that writes bytes takes a buffer, its length and `out_written`, and answers
  *   `GHOSTTY_OUT_OF_SPACE` with the size it needs; {@link readOutput} asks once and retries once at that size.
- * - **Library allocations.** A buffer the library allocates is the caller's to free with `ghostty_free`;
- *   {@link takeAllocated} copies it out and frees it.
+ * - **Streaming output.** For snapshots and formatted text, `writer.ts` consumes borrowed slices synchronously.
  *
  * Every helper reads `memory.buffer` again after the call it makes, since any call can grow memory (`wasm.h`).
  *
@@ -194,12 +193,4 @@ export function readOutput(
     if (copy) return copy;
   }
   throw new GhosttyError(functionName, GhosttyResult.OUT_OF_SPACE);
-}
-
-/** Copy out a buffer the library allocated (`ptr`, `len`) and free it with `ghostty_free` and the default allocator. */
-export function takeAllocated(exports: GhosttyExports, pointer: number, length: number): Uint8Array {
-  if (pointer === 0 || length === 0) return new Uint8Array(0);
-  const copy = new Uint8Array(exports.memory.buffer, pointer, length).slice();
-  exports.ghostty_free(0, pointer, length);
-  return copy;
 }

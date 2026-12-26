@@ -1,3 +1,4 @@
+import { joinBytes } from "../domain/bytes.ts";
 import { ProgramStatuses, type ProgramStatus } from "../domain/program.ts";
 import { TerminalAnchors } from "../engine/vt/anchors.ts";
 import { SelectionOwner } from "../engine/vt/selection.ts";
@@ -425,7 +426,7 @@ export class HeadlessTerminal {
       const written: Uint8Array[] = (this.pasted = []);
       try {
         const outcome = pasteText(this.ghostty.exports, vt.handle, { text, source: "clipboard", allowUnsafe });
-        return outcome === "refused" ? null : concat(written);
+        return outcome === "refused" ? null : joinBytes(written);
       } finally {
         this.pasted = undefined;
       }
@@ -856,14 +857,4 @@ function keepingMode(vt: EngineTerminal, mode: Parameters<EngineTerminal["setMod
   const set = vt.getMode(mode);
   change();
   vt.setMode(mode, set);
-}
-
-function concat(parts: readonly Uint8Array[]): Uint8Array {
-  const whole = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    whole.set(part, at);
-    at += part.length;
-  }
-  return whole;
 }
