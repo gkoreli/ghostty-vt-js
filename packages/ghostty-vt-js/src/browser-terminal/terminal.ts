@@ -1184,13 +1184,11 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (typeof data === 'string') {
       this.write(data + '\r\n', callback);
     } else {
-      this.assertOpen();
-      // The new array already belongs to the queue.
       const newData = new Uint8Array(data.length + 2);
       newData.set(data);
       newData[data.length] = 0x0d; // \r
       newData[data.length + 1] = 0x0a; // \n
-      this.writeBuffer.write(newData, callback);
+      this.write(newData, callback);
     }
   }
 

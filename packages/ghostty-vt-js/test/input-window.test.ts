@@ -43,6 +43,25 @@ test("one bounded borrow stages a long write, even across growth and transferred
   }
 });
 
+test("a clipboard decision can transfer the input without losing the write notification", async () => {
+  for (const length of [0, windowSize - 6, windowSize + 8]) {
+    const data = encoder.encode("\0".repeat(length) + "\x1b]52;c;YQ==\x07after");
+    const t = new HeadlessTerminal(Ghostty.fromInstance(await instantiateEmulator()), {
+      clipboardWrite() {
+        structuredClone(data, { transfer: [data.buffer] });
+        return "success";
+      },
+    });
+    try {
+      const seen: string[] = [];
+      t.onActivity(change => { if (change === "write") seen.push(t.screen().lines[0]!.text); });
+      t.write(data);
+      expect(data.length).toBe(0);
+      expect(seen).toEqual(["after"]);
+    } finally { t.dispose(); }
+  }
+});
+
 test("a staged OSC boundary is still one activity and captures before a same-write redraw", async () => {
   const ghostty = Ghostty.fromInstance(await instantiateEmulator());
   const capacity = windowSize - sizeOf("GhosttyTerminalWriteStop");

@@ -128,6 +128,17 @@ test("cached history resolves current colors before paint and held buffer lines 
   }
 });
 
+test("writeln dispatches both byte and text input through the same write override", async () => {
+  const t = await headlessTerminal();
+  try {
+    const seen: (string | Uint8Array)[] = [];
+    t.write = data => { seen.push(data); };
+    t.writeln("A");
+    t.writeln(Uint8Array.of(65));
+    expect(seen).toEqual(["A\r\n", Uint8Array.of(65, 13, 10)]);
+  } finally { t.dispose(); }
+});
+
 test("the browser owns queued subarrays, lines and snapshots before a transport reuses or transfers them", async () => {
   const t = await headlessTerminal({ cols: 24, rows: 2 });
   const source = await createHeadlessTerminal({ columns: 24, rows: 2 });

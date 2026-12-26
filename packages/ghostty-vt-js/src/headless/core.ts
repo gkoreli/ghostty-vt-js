@@ -172,6 +172,8 @@ export class HeadlessTerminalCore {
   /** Output of the program: text (as UTF-8) or bytes. A sequence or a character may be split between two writes. */
   write(data: string | Uint8Array): void {
     this.call((vt) => {
+      // A clipboard callback may transfer the caller's buffer while the engine reads its own copy.
+      const hasData = data.length > 0;
       const tracker = this.commandIndex;
       const afterOsc = !this.programEnded && tracker?.active ? tracker.afterOsc : undefined;
       const selection = this.selection;
@@ -181,7 +183,7 @@ export class HeadlessTerminalCore {
         try { vt.writeObserved(data, afterOsc); }
         finally { if (this.selection === selection) selection.afterWrite(vt); }
       }
-      if (data.length && this.activity.observed) this.outbox.push(() => this.activity.fire("write"));
+      if (hasData && this.activity.observed) this.outbox.push(() => this.activity.fire("write"));
     });
   }
 
