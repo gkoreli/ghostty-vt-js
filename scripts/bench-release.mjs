@@ -59,11 +59,12 @@ if (values.tools)
   store("consumers.json", JSON.parse(run([process.execPath, "scripts/bench-consumers.mjs", pkg, values.tools])));
 
 if (!values["no-browser"]) {
-  for (const trace of [false, true]) {
-    const name = trace ? "trace.jsonl" : "cadence.jsonl";
+  for (const name of ["cadence.jsonl", "trace.jsonl", "same-engine.jsonl"]) {
+    const trace = name === "trace.jsonl";
     const data = run(["bun", "scripts/bench-cadence.mjs", pkg], {
       CADENCE_TRACE: trace ? "1" : "0",
       CADENCE_ROUNDS: trace ? "3" : "6",
+      CADENCE_NEXT: name === "same-engine.jsonl" ? "1" : "0",
     });
     writeFileSync(file(name), data);
     run([process.execPath, "scripts/summarize-cadence.mjs", file(name), "--json"]);

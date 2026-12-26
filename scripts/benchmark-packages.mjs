@@ -21,6 +21,11 @@ const controls = {
     "0.4.0",
     "sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg==",
   ],
+  next: [
+    "ghostty-web",
+    "0.4.0-next.66.gf027daf",
+    "sha512-Ay7k2DcYlby42n430GKy/efPF8eTahjtU9yExIiEaazU+2HThEw5S6DFn98hF03Ht24SUfhJCmfWc60QiR3lAA==",
+  ],
   xterm: [
     "@xterm/xterm",
     "6.0.0",

@@ -86,9 +86,10 @@ async function measure(root, candidate = false) {
 
 try {
   const results = [];
-  for (const id of ["vt", "coder", "xterm"]) results.push(await measure(await published(scratch, id)));
+  for (const id of ["vt", "coder", "next", "xterm"]) results.push(await measure(await published(scratch, id)));
   const candidate = await measure(resolve(process.argv[2] ?? "packages/ghostty-vt-js"), true);
   assert.equal(candidate.setGhosttyWasmUrl.engineCode, false);
+  assert.equal(results[2].embeddedWasm.sha256, candidate.wasm.sha256);
   results.push(candidate);
   console.log(JSON.stringify({ bun: Bun.version, gzipLevel: 9, brotliQuality: 11, results }, null, 2));
 } finally {

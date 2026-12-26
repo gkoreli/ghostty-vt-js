@@ -2,6 +2,7 @@
 // bun scripts/bench-cadence.mjs [path-to-built-ghostty-vt-js-package ...]
 // Build a checkout package first with bun --filter './packages/ghostty-vt-js' build.
 // CADENCE_ROUNDS defaults to 6. CADENCE_TRACE=1 runs an instrumented diagnostic.
+// CADENCE_NEXT=1 swaps the published stable peer for its same-WASM prerelease.
 // The retained and paced workloads differ only by between-batch scrollback readback.
 // The phase workload schedules writes in timer tasks and reports their actual arrival offsets.
 import assert from "node:assert/strict";
@@ -194,7 +195,10 @@ async function measure({ coder, workload, trace }) {
       if (workload === "retained") {
         const buf = term.buffer.active;
         retainedDepths.push(buf.length);
-        if (buf.length < 120 || buf.length > 4096) throw Error("Unexpected retained depth: " + buf.length);
+        // The row target is approximate. Validate every returned row, report the
+        // actual depth and count shortfalls separately from content mismatches.
+        if (!Number.isInteger(buf.length) || buf.length < 20 || buf.length > retained.length)
+          throw Error("Unexpected retained depth: " + buf.length);
         for (let row = 0; row < buf.length; row++) {
           if (buf.getLine(row)?.translateToString(true) !== retained.at(row - buf.length))
             throw Error(`Retained row mismatch at batch ${batch}, row ${row}, depth ${buf.length}`);
@@ -236,10 +240,17 @@ async function measure({ coder, workload, trace }) {
         const tail = encoder.encode("\r\n" + marker(red, label) + "\x1b[6n");
         const result = await sample([...chunks, tail], red, label);
         const { active } = term.buffer;
-        const current = Array.from({ length: 20 }, (_, i) =>
-          active.getLine(active.length - 20 + i)?.translateToString(true),
-        );
-        if (current[19] !== label) throw Error("Burst marker missing");
+        // A missing cell, a blank and a wide spacer must stay distinguishable.
+        // Convenience string readers disagree on null cells and explicit trailing spaces.
+        const current = Array.from({ length: 20 }, (_, i) => {
+          const line = active.getLine(active.length - 20 + i);
+          return Array.from({ length: 80 }, (_, x) => {
+            const cell = line?.getCell(x);
+            if (!cell) throw Error("Missing column " + x + " in row " + i);
+            return cell.getWidth() === 0 ? null : cell.getChars() || " ";
+          });
+        });
+        if (current[19].join("") !== label.padEnd(80)) throw Error("Burst marker missing");
         current.pop();
         if (batch && JSON.stringify(current) !== JSON.stringify(screen))
           throw Error("Burst content changed across iterations");
@@ -259,14 +270,17 @@ async function measure({ coder, workload, trace }) {
 
 async function main() {
   assert(Number.isSafeInteger(rounds) && rounds > 0);
-  const coder = await published(scratch, "coder");
+  const next = process.env.CADENCE_NEXT === "1";
+  const coder = await published(scratch, next ? "next" : "coder");
   const vt = await published(scratch, "vt");
   const sets = [
-    await artifact("coder", coder, "ghostty-web", "0.4.0"),
+    await artifact("coder", coder, "ghostty-web", next ? "0.4.0-next.66.gf027daf" : "0.4.0"),
     await artifact("vt", vt, "@gkoreli/ghostty-vt-js", "1.16.0"),
   ];
   for (const [i, dir] of process.argv.slice(2).entries())
     sets.push(await artifact("local" + (i + 1), resolve(dir), "@gkoreli/ghostty-vt-js"));
+  if (next)
+    for (const set of sets.slice(1)) assert.equal(hash(set.wasm), hash(sets[0].wasm), "Expected the same engine");
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   const expected = new Map();
   const device = await browser.newPage();
@@ -319,7 +333,7 @@ async function main() {
             const result = await page.evaluate(measure, { coder: set.coder, workload, trace });
             assert.deepEqual(errors, []);
             for (const [name, burst] of Object.entries(result.bursts)) {
-              assert(burst.screen.every((line) => typeof line === "string" && line.trim().length));
+              assert(burst.screen.every((line) => line.length === 80 && line.join("").trim().length));
               const digest = hash(JSON.stringify(burst.screen));
               if (expected.has(name)) assert.equal(digest, expected.get(name), `${set.id}: ${name} visible rows`);
               expected.set(name, digest);
