@@ -547,6 +547,16 @@ export function checkSeries(header, rows, controlsManifest) {
   }
 }
 
+// Read complete recordings directly from bytes. JSONL.parse can return a
+// valid prefix after malformed input. A partial recording must never pass.
+export function parseRecords(bytes) {
+  if (typeof Bun === "undefined") return bytes.toString("utf8").trim().split("\n").map(JSON.parse);
+  const { values, done, error } = Bun.JSONL.parseChunk(bytes);
+  if (error) throw error;
+  if (!done) throw new SyntaxError("Incomplete benchmark recording");
+  return values;
+}
+
 export function readStudy(dir, { smoke = false, only = suites } = {}) {
   const info = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   assert.equal(info.smoke, smoke);
@@ -560,10 +570,7 @@ export function readStudy(dir, { smoke = false, only = suites } = {}) {
     records[suite] = [];
     const name = engineFor(suite);
     for (let cycle = 0; cycle < (smoke ? 1 : seeds.length); cycle++) {
-      const lines = readFileSync(join(dir, suite + "-" + (cycle + 1) + ".jsonl"), "utf8")
-        .trim()
-        .split("\n");
-      const [header, ...data] = lines.map(JSON.parse);
+      const [header, ...data] = parseRecords(readFileSync(join(dir, suite + "-" + (cycle + 1) + ".jsonl")));
       assert.equal(header.suite, suite);
       assert.equal(header.cycle, cycle);
       assert.equal(header.smoke, smoke);

@@ -10,7 +10,15 @@ import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
 import { archive, blockComparison, captureTargets, collect, distribution, paired } from "./peers/summarize.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
-import { checkDispatch, checkPaneRuns, checkSeries, checkSurface, verifyEcho, verifyMarker } from "./peers/verify.mjs";
+import {
+  checkDispatch,
+  checkPaneRuns,
+  checkSeries,
+  checkSurface,
+  parseRecords,
+  verifyEcho,
+  verifyMarker,
+} from "./peers/verify.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
 const json = (name) => JSON.parse(read(name + ".json"));
@@ -21,6 +29,14 @@ const records = (name) =>
     .map(JSON.parse);
 const { artifact } = json("artifact");
 const prior = "1.17.0";
+
+test("a valid JSONL prefix cannot conceal a malformed or unfinished final observation", () => {
+  const lines = '{"text":"λ"}\n{"time":1.25}\n';
+  expect(parseRecords(Buffer.from(lines))).toEqual([{ text: "λ" }, { time: 1.25 }]);
+  for (const suffix of ['{"sample":', "{", "not-json\n", "}\n"]) {
+    expect(() => parseRecords(Buffer.from(lines + suffix))).toThrow(SyntaxError);
+  }
+});
 
 test("a missing recipient or a different launch order invalidates a reply comparison", () => {
   const data = json("replies");
