@@ -170,6 +170,23 @@ test("unseen updates stay in the denominator and paired differences retain input
   expect(distribution(a[0]).median).toBeGreaterThan(distribution(b[0]).median);
 });
 
+test("equal paired times remain ties after subtraction and JSON publication", () => {
+  // In binary floating point these equal and opposite differences do not cancel exactly.
+  const pair = paired(
+    [
+      [0.3, 0.1],
+      [0.3, 0.1],
+    ],
+    [
+      [0.2, 0.2],
+      [0.2, 0.2],
+    ],
+  );
+  expect(pair.lower).toBe(0);
+  expect(pair.median).toBe(0);
+  expect(pair).toStrictEqual(JSON.parse(JSON.stringify(pair)));
+});
+
 function recording(suite) {
   const [header, ...rows] = readFileSync(archive + "/" + suite + "-1.jsonl", "utf8")
     .trim()

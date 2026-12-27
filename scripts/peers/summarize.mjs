@@ -38,7 +38,10 @@ export const resourceLabels = {
   heap: "JavaScript heap",
   backing: "V8 backing storage",
 };
-const round = (v) => Number(v.toFixed(6));
+function round(v) {
+  const n = Number(v.toFixed(6));
+  return Object.is(n, -0) ? 0 : n;
+}
 export function median(values) {
   assert(values.length && values.every(Number.isFinite));
   const sorted = values.toSorted((a, b) => a - b);
@@ -76,7 +79,9 @@ export function paired(a, b) {
       if (value !== null && peer !== null) differences.push(value - peer);
     }
     kept += differences.length;
-    return differences.length ? median(differences) : null;
+    // The source clocks record at most three decimal places of milliseconds.
+    // Remove cancellation error before counting strict wins and ties.
+    return differences.length ? round(median(differences)) : null;
   });
   const n = perBlock.length;
   const available = perBlock.filter((x) => x !== null);
