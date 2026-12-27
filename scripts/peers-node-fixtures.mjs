@@ -207,3 +207,103 @@ export function expectedEvidence(profile) {
   records.reuse = { outputSha256: sha256(bytes), bytes: bytes.length, cursor, depth, alternate };
   return records;
 }
+
+export const steadyProfiles = {
+  steady: { blockCount: 24, messages: 128, targetMessageBytes: 65536 },
+  "steady-smoke": { blockCount: 1, messages: 3, targetMessageBytes: 65536 },
+};
+
+export const steadyWorkloads = {
+  plain: "Plain logs",
+  styled: "Styled logs",
+  unicode: "UTF-8 logs",
+  tui: "Full-screen redraws",
+};
+
+export const steadyMethod = {
+  order:
+    "Fresh timing worker for each library and runtime per block, with three Williams cycles in the full profile. Separate fresh RSS workers run after the timing phase.",
+  bulk: "Time from submitting the first message through public completion of the last message. The short control sends one message. The long trial starts with the same message and continues to the configured count. Each timed terminal opens on the alternate screen before timing and gets its own instance. Each workload gets a separate one-message warmup.",
+  evidence:
+    "Check all rows, cursor coordinates, alternate-screen state and zero scrollback after each timed trial. Check that primary history is empty after leaving the alternate screen. Check the foreground cell on the styled logs.",
+  memory:
+    "Collect RSS in a fresh worker before and after opening and populating the panes, with forced garbage collection at both points. Coder shares one instance for its concurrently open panes. This reports incremental process RSS, including allocator and lazy initialization effects.",
+  summary:
+    "Median and nearest-rank p95 across independent block observations. The amortization ratio divides long-trial throughput by short-trial throughput within the same block.",
+};
+
+function steadyLogMessage(kind, i, target) {
+  const text = Array.from({ length: grid.rows }, (_, y) => {
+    const content = log(y, i * grid.rows + y);
+    return kind === "unicode" ? content + " 日本語 café e\u0301" : content;
+  });
+  const wire = (kind === "styled" ? text.map(styledLog) : text).join("\r\n");
+  const copies = Math.floor(target / (encode(wire).length + 2));
+  const chunk = encode((i ? "\r\n" : "") + (wire + "\r\n").repeat(copies - 1) + wire);
+  const expected = expectation(text, {
+    alternate: true,
+    column: text.at(-1).length + (kind === "unicode" ? 2 : 0),
+    foreground: kind === "styled" ? rgbColor : null,
+  });
+  return { chunk, expected };
+}
+
+function steadyTuiMessage(i, target) {
+  const size = encode(
+    frame(
+      Array.from({ length: grid.rows }, (_, y) => line(0, y)),
+      false,
+    ),
+  ).length;
+  const count = Math.floor(target / size);
+  const frames = [];
+  let text;
+  for (let frameIndex = 0; frameIndex < count; frameIndex++) {
+    text = Array.from({ length: grid.rows }, (_, y) => line(i * count + frameIndex, y));
+    frames.push(frame(text, false));
+  }
+  return { chunk: encode(frames.join("")), expected: expectation(text, { alternate: true }) };
+}
+
+export function steadyJobs(profile, kind) {
+  const { messages, targetMessageBytes: target } = steadyProfiles[profile];
+  const stream = Array.from({ length: messages }, (_, i) =>
+    kind === "tui" ? steadyTuiMessage(i, target) : steadyLogMessage(kind, i, target),
+  );
+  const prepare = [encode(`${ansi}?1049h`)];
+  return {
+    short: { prepare, chunks: [stream[0].chunk], expected: stream[0].expected },
+    long: { prepare, chunks: stream.map(({ chunk }) => chunk), expected: stream.at(-1).expected },
+  };
+}
+
+export function steadyInput(chunks) {
+  const input = createHash("sha256");
+  let inputBytes = 0;
+  for (const bytes of chunks) {
+    input.update(`${bytes.length}:`).update(bytes);
+    inputBytes += bytes.length;
+  }
+  return { inputSha256: input.digest("hex"), inputBytes, messages: chunks.length };
+}
+
+export function steadyEvidence(profile) {
+  const result = {};
+  for (const kind of Object.keys(steadyWorkloads)) {
+    result[kind] = {};
+    for (const [size, { chunks, expected }] of Object.entries(steadyJobs(profile, kind))) {
+      const hash = createHash("sha256");
+      addProof(hash, expected);
+      result[kind][size] = { ...steadyInput(chunks), outputSha256: hash.digest("hex"), primaryDepth: 0 };
+    }
+  }
+  const occupied = createHash("sha256");
+  for (const { expected } of memoryFixtures) addProof(occupied, expected);
+  return { workloads: result, memory: occupied.digest("hex") };
+}
+
+export function steadyOrder(block) {
+  const keys = Object.keys(steadyWorkloads);
+  const offset = block % keys.length;
+  return keys.slice(offset).concat(keys.slice(0, offset));
+}

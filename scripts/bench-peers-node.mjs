@@ -1,5 +1,5 @@
 // Run with the pinned Bun and Node on PATH: bun scripts/bench-peers-node.mjs <new-json-file>
-// Add --smoke before the output path to verify one short block.
+// Add --steady for the longer write profile. Add --smoke or --steady-smoke to verify one short block.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -8,7 +8,7 @@ import { cpus, release, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { published } from "./benchmark-packages.mjs";
-import { summarizePeerNode, verifyPeerNode } from "./check-peers-node.mjs";
+import { summarizePeerNode, summarizeSteadyPeerNode, verifyPeerNode } from "./check-peers-node.mjs";
 import {
   addProof,
   encode,
@@ -25,6 +25,12 @@ import {
   reuseProbe,
   runtimes,
   sha256,
+  steadyEvidence,
+  steadyInput,
+  steadyJobs,
+  steadyMethod,
+  steadyOrder,
+  steadyProfiles,
 } from "./peers-node-fixtures.mjs";
 
 const { columns, rows, scrollback } = grid;
@@ -381,9 +387,117 @@ async function run(profile, output) {
   }
 }
 
+async function steadyTrial(create, { prepare, chunks, expected }, label) {
+  const terminal = await create();
+  try {
+    await terminal.write(prepare);
+    const start = performance.now();
+    const pending = terminal.write(chunks);
+    if (pending) await pending;
+    const elapsedMs = performance.now() - start;
+    const proof = createHash("sha256");
+    check(terminal, terminal.read(false), expected, proof, label);
+    await terminal.write([encode("\x1b[?1049l")]);
+    const primary = terminal.state(false);
+    assert.equal(primary.alternate, false, label);
+    assert.equal(primary.depth, 0, label);
+    const input = steadyInput(chunks);
+    return {
+      ...input,
+      elapsedMs,
+      throughputMiBs: input.inputBytes / 2 ** 20 / (elapsedMs / 1000),
+      outputSha256: proof.digest("hex"),
+      primaryDepth: primary.depth,
+    };
+  } finally {
+    terminal.dispose?.();
+  }
+}
+
+async function steadyWorker(id, dir, profile, block, memoryOnly) {
+  const runtime = process.versions.bun ? "bun" : "node";
+  const version = process.versions[runtime];
+  assert.equal(version, runtimes[runtime]);
+  const identity = { id, runtime, version };
+  if (memoryOnly) {
+    const create = await factory(id, dir, id === "coder");
+    return { ...identity, memory: await memorySample(create, runtime) };
+  }
+
+  const create = await factory(id, dir);
+  const results = {};
+  for (const kind of steadyOrder(Number(block))) {
+    const cases = steadyJobs(profile, kind);
+    await steadyTrial(create, cases.short, `${kind} warmup`);
+    const order = Number(block) % 2 ? ["long", "short"] : ["short", "long"];
+    results[kind] = {};
+    for (const size of order) {
+      results[kind][size] = await steadyTrial(create, cases[size], `${kind} ${size}`);
+    }
+  }
+  return { ...identity, results };
+}
+
+function steadyChild({ id, runtime }, dirs, profile, index, memoryOnly) {
+  const exe = runtime === "bun" ? process.execPath : "node";
+  const flags = runtime === "node" && memoryOnly ? ["--expose-gc"] : [];
+  const mode = memoryOnly ? "--steady-memory-worker" : "--steady-worker";
+  const child = spawnSync(exe, [...flags, fileURLToPath(import.meta.url), mode, id, dirs[id], profile, String(index)], {
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  if (child.error) throw child.error;
+  assert.equal(child.status, 0, `${id} on ${runtime}: ${child.stderr}`);
+  return JSON.parse(child.stdout);
+}
+
+async function runSteady(profile, output) {
+  assert(
+    output && !existsSync(output),
+    "Provide a new output file: bun scripts/bench-peers-node.mjs --steady <new-json-file>",
+  );
+  assert.equal(process.versions.bun, runtimes.bun);
+  const scratch = mkdtempSync(join(tmpdir(), "peer-node-steady-"));
+  try {
+    const dirs = {};
+    for (const id of Object.keys(packages)) dirs[id] = await published(scratch, id);
+    const sampling = steadyProfiles[profile];
+    const runBlocks = (memoryOnly) =>
+      Array.from({ length: sampling.blockCount }, (_, index) => ({
+        index,
+        observations: getOrder(index).map((entry) => steadyChild(entry, dirs, profile, index, memoryOnly)),
+      }));
+    const timingBlocks = runBlocks(false);
+    const memoryBlocks = runBlocks(true);
+    const data = {
+      schema: 2,
+      profile,
+      sampling,
+      environment: { os: process.platform, release: release(), arch: process.arch, cpu: cpus()[0].model },
+      packages,
+      runtimes,
+      grid,
+      panes,
+      method: steadyMethod,
+      fixtures: steadyEvidence(profile),
+      timingBlocks,
+      memoryBlocks,
+      summary: summarizeSteadyPeerNode(timingBlocks, memoryBlocks),
+    };
+    verifyPeerNode(data);
+    writeFileSync(resolve(output), JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 const [first, ...args] = process.argv.slice(2);
 if (first === "--worker") {
   console.log(JSON.stringify(await worker(...args)));
+} else if (first === "--steady-worker" || first === "--steady-memory-worker") {
+  console.log(JSON.stringify(await steadyWorker(...args, first === "--steady-memory-worker")));
+} else if (first === "--steady" || first === "--steady-smoke") {
+  await runSteady(first.slice(2), args[0]);
 } else if (first === "--smoke") {
   await run("smoke", args[0]);
 } else {
