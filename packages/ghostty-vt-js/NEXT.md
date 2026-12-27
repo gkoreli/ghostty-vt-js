@@ -30,6 +30,13 @@ include both signed engine profiles. For future comparisons keep the original cu
 the paired frame phases and the callback control. Check the next write after a transfer or resize.
 Report time inside native writes separately from queue delay and pixel readback.
 
+**[Unreleased session input](../../docs/getting-started.md#send-input-from-the-session-host).**
+The host encodes local actions from the live mirror. A [single byte writer](../../docs/getting-started.md#connect-a-pty)
+can carry every action, viewer packet and reply. [ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md#input-at-the-pty-boundary)
+records when the host can acknowledge a write. Keep the [host tests](test/hosted-input.test.ts)
+and the raw PTY check in [check-sessions](../../scripts/check-sessions.mjs) together. Compare what the
+program received before and after a viewer attaches, including a legacy coordinate outside UTF-8.
+
 **[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Keep both runs and
 distinguish render events from renderer calls, GPU queries and pixel readback. Use the
 archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
