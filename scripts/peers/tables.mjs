@@ -1,6 +1,10 @@
 // Produce publication tables directly from the checked logs.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { agentLabels, browserNames, defaults, nodeNames, paired, pathLabels, verifiedReport } from "./summarize.mjs";
 import { profiles, visible, workloadNames } from "./profiles.mjs";
+import { plan } from "./pty.mjs";
+import { engineFor, programSuites } from "./manifest.mjs";
 
 const formats = [0, 1, 2, 3].map(
   (digits) => new Intl.NumberFormat("en", { minimumFractionDigits: digits, maximumFractionDigits: digits }),
@@ -16,23 +20,63 @@ const rows = (keys, labels, values, ids = defaults, show = metric) =>
   keys.map((key) => [labels[key], ...ids.map((id) => show(values[key][id]))]);
 const suiteNames = { chromium: "Chrome", firefox: "Firefox", webkit: "WebKit", alternate: "Chrome alternate" };
 const cases = ["open", "quiet", "busy", "neighbors", ...workloadNames];
-const coverage = [...cases, "stream30", "stream120"];
-const loadLabels = { ...pathLabels, busy: "Same pane streaming" };
+const captureCases = ["echo", ...cases];
+const coverage = [...captureCases, "stream30", "stream120"];
+const loadLabels = { ...pathLabels, quiet: "Quiet status response", busy: "Same pane streaming" };
+const writeLabels = { ...pathLabels, redraw: "Full-screen redraws" };
 const publicTable = (name, rows) => table([name, ...titles(defaults)], rows);
 
-export function tables({ publicData: d, byBlock }) {
+// These intervals share a controller clock. Arithmetic means of the
+// consecutive intervals can be added, unlike quantiles from different trials.
+export function stageRows(records, keys, stop) {
+  const rows = [];
+  for (const key of keys)
+    for (const id of defaults) {
+      const samples = [];
+      for (const run of records) {
+        if (run.arm !== id) continue;
+        const group = plan(run.block, false, stop === "ack").find((g) => g.name === key);
+        for (const entry of group.entries) {
+          const sample = run.samples[entry.id];
+          if (sample[stop] !== null) samples.push(sample);
+        }
+      }
+      const mean = (fn) => (samples.length ? samples.reduce((sum, s) => sum + fn(s), 0) / samples.length : null);
+      rows.push([
+        loadLabels[key] + " · " + profiles[id].name,
+        String(samples.length),
+        ...[
+          mean((s) => s.start),
+          mean((s) => s.sent - s.start),
+          mean((s) => s[stop] - s.sent),
+          mean((s) => s[stop]),
+        ].map((n) => f(n)),
+      ]);
+    }
+  return table(["Mean time, ms", "Results", "Input", "PTY through last send", "After last send", "Total"], rows);
+}
+
+export function tables({ publicData: d, byBlock, study, dispatch }) {
   const b = d.browser;
   const out = {};
   const med = (s) => f(s.median);
   const pc = (part, n) => f((100 * part) / n, 1) + "%";
+  out["program-stages"] = stageRows(study.records.program, cases.slice(1), "ack");
+  out["capture-stages"] = stageRows(study.records.capture, cases.slice(1), "captured");
   out.overview = publicTable(
     "Key to captured output, ms",
-    rows(["quiet", "busy", "neighbors", "plain", "styled", "unicode", "redraw"], loadLabels, b.capture, defaults, med),
+    rows(
+      ["echo", "quiet", "busy", "neighbors", "plain", "styled", "unicode", "redraw"],
+      loadLabels,
+      b.capture,
+      defaults,
+      med,
+    ),
   );
   out.host = publicTable("Node.js task", [
     ...rows(
       ["plain", "styled", "unicode", "redraw"],
-      loadLabels,
+      writeLabels,
       d.headless.node.long.elapsedMs,
       defaults,
       (s) => med(s) + " ms",
@@ -45,10 +89,13 @@ export function tables({ publicData: d, byBlock }) {
       (s) => med(s) + " µs",
     ),
   ]);
-  out.capture = publicTable("Captured output, ms", rows(cases, loadLabels, b.capture));
-  out.program = publicTable("Program reply, ms", rows(cases, loadLabels, b.program));
+  out.capture = publicTable("Captured output, ms", rows(captureCases, loadLabels, b.capture));
+  for (const endpoint of programSuites) {
+    const title = suiteNames[engineFor(endpoint)] + " program reply, ms";
+    out[endpoint] = publicTable(title, rows(cases, loadLabels, b[endpoint]));
+  }
   out.coverage = publicTable(
-    "Markers received / offered",
+    "Captured / offered",
     rows(coverage, loadLabels, b.capture, defaults, (s) => (s.observed ?? s.n) + "/" + s.n),
   );
   out.deadline = publicTable(
@@ -62,8 +109,15 @@ export function tables({ publicData: d, byBlock }) {
     canvas: ["canvas", "coder"],
   };
   for (const [view, ids] of Object.entries(options)) {
+    out[view + "-coverage"] = table(
+      ["Captured / offered", ...titles(ids)],
+      rows(coverage, loadLabels, b.capture, ids, (s) => (s.observed ?? s.n) + "/" + s.n),
+    );
     for (const panel of ["capture", "program"]) {
-      out[view + "-" + panel] = table(["Workload, ms", ...titles(ids)], rows(cases, loadLabels, b[panel], ids));
+      out[view + "-" + panel] = table(
+        ["Workload, ms", ...titles(ids)],
+        rows(panel === "capture" ? captureCases : cases, loadLabels, b[panel], ids),
+      );
     }
   }
   for (const name of browserNames) {
@@ -78,11 +132,11 @@ export function tables({ publicData: d, byBlock }) {
     for (const size of ["long", "short"]) {
       out[rt + "-" + size] = publicTable(
         "Wall time, ms",
-        rows(workloadNames, pathLabels, h[size].elapsedMs, defaults, (s) => metric(s, 3)),
+        rows(workloadNames, writeLabels, h[size].elapsedMs, defaults, (s) => metric(s, 3)),
       );
       out[rt + "-" + size + "-rate"] = publicTable(
         "Throughput, MiB/s",
-        rows(workloadNames, pathLabels, h[size].throughputMiBs, defaults, med),
+        rows(workloadNames, writeLabels, h[size].throughputMiBs, defaults, med),
       );
     }
     out[rt + "-agent"] = publicTable("Write through UTF-8, µs", rows(Object.keys(agentLabels), agentLabels, h.agent));
@@ -117,12 +171,21 @@ export function tables({ publicData: d, byBlock }) {
     "Update probe",
     Object.entries(d.hold).map(([key, v]) => [suiteNames[key], ...defaults.map((id) => v[id])]),
   );
+  out.dispatch = table(
+    ["Browser and terminal", "Idle", "After key", "Idle, split", "After key, split"],
+    Object.entries(dispatch).flatMap(([browser, observations]) =>
+      visible.map((id) => [
+        suiteNames[browser] + " · " + profiles[id].name,
+        ...Object.values(observations[id]).map(({ inline, n }) => inline + "/" + n),
+      ]),
+    ),
+  );
   out.reuse = publicTable("Reused factory", [
     ["Exact outputs", ...defaults.map((id) => d.reuse[id].exact + "/" + d.reuse[id].n)],
   ]);
-  for (const panel of ["capture", "program", "chromium-reply", "firefox-reply", "webkit-reply", "alternate-reply"]) {
+  for (const panel of ["capture", ...programSuites, ...browserNames.map((name) => name + "-reply")]) {
     const ids = ["xterm", "coder", "wterm", "duplicate"];
-    const keys = panel.endsWith("reply") ? workloadNames : cases;
+    const keys = panel.endsWith("reply") ? workloadNames : panel === "capture" ? captureCases : cases;
     out[panel + "-pairs"] = table(
       ["VT.js minus peer, ms", "xterm.js", "ghostty-web", "wterm", "Same build"],
       keys.map((key) => {
@@ -138,6 +201,27 @@ export function tables({ publicData: d, byBlock }) {
     );
   }
   return out;
+}
+
+export function verifyPublication() {
+  const report = verifiedReport();
+  const documents = ["docs/benchmarks/terminals.md", "docs/benchmarks/terminals/results.md"].map((file) =>
+    readFileSync(file, "utf8"),
+  );
+  const readmes = ["README.md", "packages/ghostty-vt-js/README.md"].map((file) => readFileSync(file, "utf8"));
+  const pkg = JSON.parse(readFileSync("packages/ghostty-vt-js/package.json", "utf8"));
+  for (const [name, expected] of Object.entries(tables(report))) {
+    const message = "Stale comparison table " + name + ". Run bun scripts/peers/tables.mjs";
+    if (name === "overview" || name === "host") {
+      if (pkg.version === report.publicData.profiles.vt.version)
+        for (const readme of readmes) assert(readme.includes(expected), message);
+    } else
+      assert(
+        documents.some((doc) => doc.includes(expected)),
+        message,
+      );
+  }
+  return report.publicData;
 }
 
 if (import.meta.main) {

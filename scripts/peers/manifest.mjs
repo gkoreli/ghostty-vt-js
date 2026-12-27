@@ -3,9 +3,16 @@ import { packagePin } from "../benchmark-packages.mjs";
 import { corpora, marker, packetSize, banner, report, update } from "./fixtures.mjs";
 import { grid, visible } from "./profiles.mjs";
 
-export const suites = ["chromium", "firefox", "webkit", "alternate", "program", "capture"];
-export const session = (suite) => suite === "program" || suite === "capture";
-export const engineFor = (suite) => (session(suite) || suite === "alternate" ? "chromium" : suite);
+const programs = { program: "chromium", "program-firefox": "firefox", "program-webkit": "webkit" };
+export const browsers = Object.values(programs);
+export const directSuites = [...browsers, "alternate"];
+export const programSuites = Object.keys(programs);
+export const suites = [...directSuites, ...programSuites, "capture", "echo"];
+export const session = (suite) => programSuites.includes(suite) || suite === "capture";
+export function engineFor(suite) {
+  if (browsers.includes(suite)) return suite;
+  return programs[suite] ?? "chromium";
+}
 export const viewport = { width: 1000, height: 760 };
 export const pins = ["vt118", "xterm", "webgl", "coder", "wterm", "wcore", "headless"];
 

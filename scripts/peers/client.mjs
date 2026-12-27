@@ -30,7 +30,7 @@ function output(s) {
     active.answer = at;
   } else if (query && s.startsWith("\x1b[")) {
     socket.send(s);
-  } else if (/^[apsut]$/.test(s)) {
+  } else if (/^[apsut]$/.test(s) || s === " ") {
     const key = keys.at(-1);
     if (!key?.trusted || key.key !== s || key.emitted !== undefined) errors.push("Unexpected keyboard input");
     else key.emitted = now();

@@ -40,6 +40,14 @@ export function plan(block, small = false, ask = false) {
   return groups;
 }
 
+// Use the same fixed key deadlines as the quiet application response, but
+// send one space through the raw PTY instead of running a status command.
+export function echoPlan(block, small = false) {
+  return plan(block, small)
+    .filter((g) => g.name === "warm" || g.name === "quiet")
+    .map(({ name, entries }) => ({ name, entries: entries.map(({ offset }) => ({ offset })) }));
+}
+
 export function fixturesFor(groups, ask = false) {
   const fixture = program(ask);
   const expected = groups.flatMap((g) => g.entries.map(({ key, id }) => fixture(key, id)));
@@ -50,9 +58,25 @@ export function fixturesFor(groups, ask = false) {
   return { expected, background, neighbors, ask };
 }
 
+export function rawTerminal(mode, data) {
+  const childPath = fileURLToPath(new URL("./child.mjs", import.meta.url));
+  const child = Bun.spawn(
+    ["sh", "-c", 'stty raw -echo && exec "$@"', "terminal-bench", process.execPath, childPath, mode],
+    { terminal: { ...grid, data } },
+  );
+  const pty = child.terminal;
+  async function close() {
+    if (child.exitCode === null) pty.write("\x04");
+    const stopped = await Promise.race([child.exited, Bun.sleep(800).then(() => null)]);
+    if (stopped === null) child.kill();
+    pty.close();
+    await child.exited;
+  }
+  return { child, pty, close };
+}
+
 export async function connect(groups, fixtures) {
   const { expected, ask } = fixtures;
-  const childPath = fileURLToPath(new URL("./child.mjs", import.meta.url));
   const commands = groups.flatMap((g) => g.entries);
   const completed = [];
   const started = [];
@@ -121,11 +145,7 @@ export async function connect(groups, fixtures) {
       fail(e);
     }
   }
-  const child = Bun.spawn(
-    ["sh", "-c", 'stty raw -echo && exec "$@"', "terminal-bench", process.execPath, childPath, ask ? "query" : "paint"],
-    { terminal: { ...grid, data } },
-  );
-  const pty = child.terminal;
+  const { child, pty, close } = rawTerminal(ask ? "query" : "paint", data);
   function input(key) {
     try {
       if (ask && key.startsWith("\x1b[")) {
@@ -153,13 +173,6 @@ export async function connect(groups, fixtures) {
       await Bun.sleep(2);
     }
     if (error) throw error;
-  }
-  async function close() {
-    if (child.exitCode === null) pty.write("\x04");
-    const stopped = await Promise.race([child.exited, Bun.sleep(800).then(() => null)]);
-    if (stopped === null) child.kill();
-    pty.close();
-    await child.exited;
   }
   try {
     await wait(() => ready);

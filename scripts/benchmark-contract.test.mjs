@@ -7,8 +7,9 @@ import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
 import { controls, profileFor, schedule, seeds } from "./peers/profiles.mjs";
 import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
-import { distribution, paired } from "./peers/summarize.mjs";
-import { verifyMarker } from "./peers/verify.mjs";
+import { archive, collect, distribution, paired } from "./peers/summarize.mjs";
+import { engineFor, manifest } from "./peers/manifest.mjs";
+import { checkSeries, verifyMarker } from "./peers/verify.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
 const json = (name) => JSON.parse(read(name + ".json"));
@@ -163,4 +164,59 @@ test("unseen updates stay in the denominator and paired differences retain input
   expect(result.lower).toBe(2);
   expect(result.kept).toBe(5);
   expect(distribution(a[0]).median).toBeGreaterThan(distribution(b[0]).median);
+});
+
+function recording(suite) {
+  const [header, ...rows] = readFileSync(archive + "/" + suite + "-1.jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const inputs = manifest();
+  const check = (row) => checkSeries(header, [row, ...rows.slice(1)], inputs);
+  expect(() => check(rows[0])).not.toThrow();
+  return {
+    header,
+    rows,
+    rejects(mutate) {
+      const row = globalThis.structuredClone(rows[0]);
+      mutate(row);
+      expect(() => check(row)).toThrow();
+    },
+  };
+}
+
+test("the alternate screen must have zero depth before and after restoring the primary screen", () => {
+  const series = recording("alternate");
+  series.rejects((r) => r.samples[3].history++);
+  series.rejects((r) => r.primaryDepth++);
+});
+
+test("a program result requires the right PTY reply, traffic, key schedule and actual overlap", () => {
+  const series = recording("program");
+  series.rejects((r) => (r.samples[1].answer = r.samples[2].answer));
+  series.rejects((r) => (r.samples[3].ack = r.samples[3].sent - 1));
+  series.rejects((r) => r.transport.bytes--);
+  series.rejects((r) => r.transport.trustedKeys--);
+  series.rejects((r) => r.samples[4].late++);
+  series.rejects((r) => (r.panes[0].first = "0000"));
+  for (const column of [2, 4])
+    series.rejects((r) => {
+      for (const message of r.transport.background) message[column] = 1;
+    });
+  series.rejects((r) => (r.cost.messages = 0));
+});
+
+test("a program suite can use other browser engines without manufacturing Chrome counters", () => {
+  const { rows } = recording("program");
+  const subset = rows.slice(0, controls.length);
+  const records = { "program-firefox": subset, "program-webkit": subset };
+  const { tables } = collect({ info: { smoke: false }, records });
+  for (const name of ["firefox", "webkit"]) {
+    expect(engineFor("program-" + name)).toBe(name);
+    expect(tables["program-" + name].quiet.vt.n).toBe(16);
+    expect(tables["sent-" + name].quiet.vt.n).toBe(16);
+    expect(tables["afterSend-" + name].quiet.vt.n).toBe(16);
+  }
+  expect(tables.resources).toBeUndefined();
+  expect(tables.program).toBeUndefined();
 });

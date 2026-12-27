@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyPeerNode } from "../check-peers-node.mjs";
-import { checkRendering, readStudy } from "./verify.mjs";
+import { checkDispatch, checkRendering, readStudy } from "./verify.mjs";
 import { controls, grid, visible, profiles, workloadNames, workloadLabels } from "./profiles.mjs";
-import { plan } from "./pty.mjs";
+import { echoPlan, plan } from "./pty.mjs";
+import { directSuites, programSuites } from "./manifest.mjs";
 
 export const archive = "docs/benchmarks/terminals/2026-12-27";
 export const defaults = visible.filter((id) => !profiles[id].option);
@@ -14,6 +15,7 @@ export const headIds = { vt: "vt118", xterm: "headless", coder: "coder", wterm: 
 export const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 export const mapping = (items, map) => Object.fromEntries(items.map((key) => [key, map(key)]));
 export const pathLabels = {
+  echo: "One-byte echo",
   open: "Fresh page",
   quiet: "Quiet terminal",
   busy: "Output in the same terminal",
@@ -22,7 +24,7 @@ export const pathLabels = {
   stream30: "30 updates/s",
   stream120: "120 updates/s",
 };
-export const browserNames = ["chromium", "firefox", "webkit", "alternate"];
+export const browserNames = directSuites;
 export const nodeNames = ["node", "bun"];
 export const agentLabels = {
   sparse: "One changed cell",
@@ -148,9 +150,9 @@ export function collect(study) {
         add(name + "-" + measure, key, rows);
       }
   }
-  for (const suite of ["program", "capture"]) {
+  for (const suite of [...programSuites, "capture"]) {
     if (!records[suite]) continue;
-    const ask = suite === "program";
+    const ask = suite !== "capture";
     const pages = records[suite].map((row) => {
       const groups = plan(row.block, info.smoke, ask);
       const groupsByName = Object.fromEntries(groups.map((g) => [g.name, g.entries.map((e) => row.samples[e.id])]));
@@ -166,13 +168,14 @@ export function collect(study) {
         !ask,
       );
       if (ask) {
+        const suffix = suite.slice("program".length);
         add(
-          "sent",
+          "sent" + suffix,
           key,
           measurements((s) => s.sent),
         );
         add(
-          "afterSend",
+          "afterSend" + suffix,
           key,
           measurements((s) => s.ack - s.sent),
         );
@@ -185,7 +188,7 @@ export function collect(study) {
         }
       }
     }
-    if (ask) {
+    if (suite === "program") {
       for (const key of Object.keys(resourceLabels)) {
         const rows = pages.map(({ arm, cost }) => ({
           arm,
@@ -201,6 +204,24 @@ export function collect(study) {
       }
     }
   }
+  if (records.echo) {
+    const pages = records.echo.map((row) => {
+      const [warm] = echoPlan(row.block, info.smoke);
+      return { arm: row.arm, values: row.samples.slice(warm.entries.length) };
+    });
+    add(
+      "capture",
+      "echo",
+      pages.map((p) => ({ arm: p.arm, values: p.values.map((s) => s.captured) })),
+      true,
+    );
+    for (const id of visible) {
+      const samples = pages.filter((p) => p.arm === id).flatMap((p) => p.values);
+      tables.capture.echo[id].scheduledWithin = samples.filter(
+        (s) => s.captured !== null && s.captured + s.late <= 1000 / 30,
+      ).length;
+    }
+  }
   return { tables, byBlock };
 }
 
@@ -212,6 +233,22 @@ export function downloadTables(assets) {
       const css = files["terminal.css"]?.[encoding] ?? 0;
       const wasm = files["ghostty-vt.wasm"]?.[encoding] ?? 0;
       return { js, css, wasm, total: js + css + wasm };
+    }),
+  );
+}
+
+export function comparisons(byBlock) {
+  // Pair identical workload positions before taking medians. Retain
+  // the duplicate only as a noise control, outside the library chart.
+  const panels = Object.keys(byBlock).filter(
+    (k) => programSuites.includes(k) || k === "capture" || k.endsWith("-reply"),
+  );
+  return mapping(panels, (panel) =>
+    mapping(Object.keys(byBlock[panel]), (key) => {
+      const arms = byBlock[panel][key];
+      return mapping(["xterm", "coder", "wterm", "addon", "wgpu", "duplicate", "canvas"], (id) =>
+        id === "canvas" ? paired(arms.canvas, arms.coder) : paired(arms.vt, arms[id]),
+      );
     }),
   );
 }
@@ -235,6 +272,7 @@ export function summary(study, host) {
     grid,
     downloads: downloadTables(assets),
     browser: tables,
+    pairs: comparisons(byBlock),
     headless: headlessTables(host),
     reuse: host.reuse,
   };
@@ -245,7 +283,8 @@ export function verifiedReport(dir = archive) {
   const study = readStudy(dir);
   assert(study.info.latest, "Missing check against npm latest");
   const hold = checkRendering(readJson(join(dir, "rendering.json")), study);
+  const dispatch = checkDispatch(readJson(join(dir, "dispatch.json")), study);
   const host = headless(dir);
   const result = summary(study, host);
-  return { study, host, ...result, publicData: { ...result.publicData, hold } };
+  return { study, host, ...result, dispatch, publicData: { ...result.publicData, hold } };
 }

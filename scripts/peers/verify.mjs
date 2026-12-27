@@ -5,10 +5,22 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expectedVisibleHashes } from "../check-canvas-cells.mjs";
 import { expectedRows, checkpoints } from "./proof.mjs";
+import { dispatchPlan, variants } from "./dispatch.mjs";
 import { packages as headless } from "../peers-node-fixtures.mjs";
-import { banner, code, label, marker, number, packetSize, expectedReply, question, update } from "./fixtures.mjs";
+import {
+  banner,
+  code,
+  label,
+  marker,
+  number,
+  packetSize,
+  expectedReply,
+  question,
+  report,
+  update,
+} from "./fixtures.mjs";
 import { engineFor, manifest, session, suites, viewport } from "./manifest.mjs";
-import { plan } from "./pty.mjs";
+import { echoPlan, plan } from "./pty.mjs";
 import { controls, grid, profiles, profileFor, schedule, seeds, visible, workloadNames } from "./profiles.mjs";
 
 const hashes = expectedVisibleHashes(false);
@@ -78,17 +90,50 @@ export function verifyMarker(rgb, id) {
   assert.equal(markerWord(rgb), code(id), "Captured a different terminal update");
 }
 
-export function checkRendering(proof, study) {
+function checkEnvironments(proof, study) {
   assert.deepEqual(proof.assets, study.info.assets);
   assert.deepEqual(Object.keys(proof.browsers).sort(), ["chromium", "firefox", "webkit"]);
-  const expected = expectedRows();
-  const outcomes = {};
   for (const [name, { version, results }] of Object.entries(proof.browsers)) {
     assert.equal(version, study.versions[name]);
     assert.deepEqual(
       results.map((r) => r.id),
       visible,
     );
+  }
+}
+
+export function checkDispatch(proof, study) {
+  checkEnvironments(proof, study);
+  const order = dispatchPlan();
+  const messages = order.flatMap((kind) => (kind.startsWith("afterKey") ? ["a", report] : [report]));
+  const outcome = {};
+  for (const [name, { results }] of Object.entries(proof.browsers)) {
+    outcome[name] = {};
+    for (const { id, view: actual, trustedKeys, observations, forwarded } of results) {
+      view(actual, id);
+      assert.deepEqual(
+        observations.map((r) => r.kind),
+        order,
+      );
+      assert.deepEqual(forwarded, messages);
+      assert.equal(trustedKeys, messages.length - observations.length);
+      assert(observations.every((r) => typeof r.inline === "boolean"));
+      outcome[name][id] = Object.fromEntries(
+        variants.map((kind) => {
+          const group = observations.filter((r) => r.kind === kind);
+          return [kind, { inline: group.filter((r) => r.inline).length, n: group.length }];
+        }),
+      );
+    }
+  }
+  return outcome;
+}
+
+export function checkRendering(proof, study) {
+  checkEnvironments(proof, study);
+  const expected = expectedRows();
+  const outcomes = {};
+  for (const [name, { results }] of Object.entries(proof.browsers)) {
     outcomes[name] = {};
     for (const { id, checks, loaded, markers, model } of results) {
       const wasm = proof.assets[id].engine;
@@ -150,7 +195,12 @@ function work(block, ask, smoke, inputs) {
   return { groups, bytes, packets, keys, background, endings };
 }
 
-function path(row, task, ask) {
+function checkRegion({ left, right, y, w, h }) {
+  assert(w > 0 && h > 0 && left >= 0 && right > left && right < w && y >= 0 && y < h);
+}
+
+function path(row, task, suite) {
+  const ask = suite !== "capture";
   const { groups, bytes, packets, keys, background, endings } = task;
   const { samples, checks, transport, panes, capture, cost } = row;
   assert.equal(
@@ -183,8 +233,8 @@ function path(row, task, ask) {
     view(pane, profileFor(row.arm), true);
     assert.equal(pane.first, endings.neighbors);
   }
-  if (ask) {
-    assert(!capture);
+  if (ask) assert(!capture);
+  if (suite === "program") {
     positive(cost.elapsed);
     positive(cost.tasks);
     positive(cost.usedSize);
@@ -193,12 +243,11 @@ function path(row, task, ask) {
     assert.deepEqual(cost.panes, Array(6).fill("0155"));
     assert(cost.gaps.length > 0);
     cost.gaps.forEach(finite);
-  } else {
-    assert(!cost);
+  } else assert(!cost);
+  if (!ask) {
     positive(capture.frames);
     count(capture.invalid);
-    const { left, right, y, w, h } = capture.region;
-    assert(w > 0 && h > 0 && left >= 0 && right > left && right < w && y >= 0 && y < h);
+    checkRegion(capture.region);
     assert(samples[0].captured !== null);
     assert(capture.frames >= samples.filter((s) => s.captured !== null).length);
   }
@@ -253,6 +302,58 @@ function path(row, task, ask) {
   }
 }
 
+export function verifyEcho(row, smoke) {
+  const groups = echoPlan(row.block, smoke);
+  const { samples, images } = row;
+  const n = groups.reduce((sum, g) => sum + g.entries.length, 0);
+  assert.equal(samples.length, n);
+  assert.equal(samples[0].at, 0);
+  assert.deepEqual(row.transport, { trustedKeys: n, echoedSpaces: n, bytes: n });
+  assert.deepEqual(row.cursor, [n, 19]);
+  verifyMarker(row.calibration, 0);
+  checkRegion(row.region);
+  count(row.invalid);
+  count(row.frames);
+  assert(row.frames >= images.length + 2);
+  const readStripe = ({ green, cells }) => {
+    count(green);
+    assert(green <= n);
+    assert.match(cells, /^[0-9a-f]+$/);
+    assert.equal(cells.length, (n + 1) * 6);
+    const stripe = Buffer.from(cells, "hex");
+    for (let x = 0; x <= n; x++) {
+      const k = x * 3;
+      const lit = stripe[k + 1] > Math.max(stripe[k], stripe[k + 2]) + 80;
+      assert(stripe[k + 1] + 80 >= Math.min(stripe[k], stripe[k + 2]), "Calibration is still visible");
+      assert.equal(lit, x < green, "Incorrect cell in the captured echo");
+    }
+  };
+  readStripe({ green: 0, cells: row.baseline });
+  for (const [i, image] of images.entries()) {
+    positive(image.at);
+    if (i) assert(image.at >= images[i - 1].at);
+    readStripe(image);
+  }
+  let index = 0;
+  for (const { entries } of groups) {
+    const base = samples[index].at - samples[index].late - entries[0].offset;
+    for (const { offset } of entries) {
+      const sample = samples[index];
+      [sample.at, sample.start, sample.sent, sample.dispatch].forEach(finite);
+      assert(index === 0 || sample.at > samples[index - 1].at);
+      assert(sample.sent >= sample.start);
+      assert(Math.abs(sample.at - sample.late - offset - base) < 0.004);
+      const match = images.find((f) => f.green > index);
+      if (match) {
+        positive(sample.captured);
+        assert(Math.abs(match.at - sample.at - sample.captured) < 0.002);
+        assert(sample.captured >= sample.sent);
+      } else assert.equal(sample.captured, null);
+      index++;
+    }
+  }
+}
+
 export function checkSeries(header, rows, controlsManifest) {
   const { suite, cycle, smoke } = header;
   assert(suites.includes(suite));
@@ -271,9 +372,10 @@ export function checkSeries(header, rows, controlsManifest) {
     assert(start >= t);
     t = start;
     view(row.view, profileFor(row.arm));
-    if (session(suite)) {
-      if (i % controls.length === 0) task = work(block, suite === "program", smoke, controlsManifest.inputs);
-      path(row, task, suite === "program");
+    if (suite === "echo") verifyEcho(row, smoke);
+    else if (session(suite)) {
+      if (i % controls.length === 0) task = work(block, suite !== "capture", smoke, controlsManifest.inputs);
+      path(row, task, suite);
     } else {
       direct(row, smoke);
       if (suite === "alternate") {

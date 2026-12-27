@@ -1,4 +1,4 @@
-// bun scripts/bench-peers.mjs <directory> [--only chromium,firefox,webkit,alternate,program,capture] [--smoke] [--latest]
+// bun scripts/bench-peers.mjs <directory> [--only suite1,suite2] [--smoke] [--latest]
 // Published packages with pinned integrity. Browser requests stay on loopback.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -11,6 +11,7 @@ import { assetsOf, engineFor, manifest, session, suites } from "./peers/manifest
 import { schedule, seeds } from "./peers/profiles.mjs";
 import { fixturesFor, plan } from "./peers/pty.mjs";
 import { directTrial, pathTrial } from "./peers/trial.mjs";
+import { echoTrial } from "./peers/echo.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -57,8 +58,9 @@ async function series(builds, suite, cycle) {
   let browserVersion;
   for (const [index, order] of design.entries()) {
     const block = index + design.length * cycle;
-    const groups = session(suite) ? plan(block, smoke, suite === "program") : null;
-    const fixtures = groups ? fixturesFor(groups, suite === "program") : null;
+    const ask = suite !== "capture";
+    const groups = session(suite) ? plan(block, smoke, ask) : null;
+    const fixtures = groups ? fixturesFor(groups, ask) : null;
     const browser = await engine.launch({ executablePath });
     try {
       if (!index) {
@@ -80,9 +82,12 @@ async function series(builds, suite, cycle) {
       for (const arm of order) {
         const start = new Date().toISOString();
         console.log(start, suite, block, arm);
-        const result = session(suite)
-          ? await pathTrial(browser, builds, arm, groups, fixtures)
-          : await directTrial(browser, builds, arm, block, smoke, suite === "alternate");
+        const result =
+          suite === "echo"
+            ? await echoTrial(browser, builds, arm, block, smoke)
+            : session(suite)
+              ? await pathTrial(browser, builds, arm, groups, fixtures)
+              : await directTrial(browser, builds, arm, block, smoke, suite === "alternate");
         appendFileSync(file, JSON.stringify({ block, start, ...result }) + "\n");
       }
     } finally {

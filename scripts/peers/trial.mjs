@@ -145,7 +145,12 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
         });
       }
     assert.equal(pressed, keys.length);
-    const cost = fixtures.ask ? await streamingCost(page, pty, bridge.packets) : undefined;
+    // Chrome DevTools counters are available on Chromium only. Keep this
+    // separate window outside the common three-browser latency test.
+    const cost =
+      fixtures.ask && browser.browserType().name() === "chromium"
+        ? await streamingCost(page, pty, bridge.packets)
+        : undefined;
     assert.deepEqual(errors, []);
     return {
       arm,

@@ -5,7 +5,7 @@ import { code } from "./fixtures.mjs";
 // find the startup marker without using renderer internals, and retain the
 // 16 RGB observations for each distinct marker. Different renderers can
 // place the last row at different offsets, even on an identical grid.
-export async function scan({ images, region }) {
+export async function scan({ images, region, echoCells = 0 }) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const records = [];
@@ -45,6 +45,28 @@ export async function scan({ images, region }) {
     if (region.w !== w || region.h !== h) throw Error("Capture size changed");
     const { left, right, y } = region;
     const stripe = ctx.getImageData(left, y, right - left + 1, 1).data;
+    if (echoCells) {
+      // The one-byte control leaves an expanding run of green spaces. A
+      // partial prefix can be read only when the next cell is also sampled.
+      let cells = "",
+        green = 0,
+        valid = true;
+      for (let n = 0; n <= echoCells; n++) {
+        const at = 4 * Math.floor(((right - left + 1) * (n + 0.5)) / 64);
+        const rgb = stripe.subarray(at, at + 3);
+        const shade = bit(...rgb);
+        if (shade === 0 || (shade === 1 && n !== green)) {
+          valid = false;
+          break;
+        }
+        if (shade === 1) green++;
+        cells += new Uint8Array(rgb).toHex();
+      }
+      if (valid && green <= echoCells) {
+        records.push({ cells, green });
+        continue;
+      }
+    }
     let word = 0,
       hex = "";
     for (let n = 0; n < 16; n++) {
@@ -63,7 +85,7 @@ export async function scan({ images, region }) {
   return { records, region };
 }
 
-export async function capture(page) {
+export async function capture(page, echoCells = 0) {
   const session = await page.context().newCDPSession(page);
   const frames = [],
     errors = [];
@@ -79,12 +101,21 @@ export async function capture(page) {
     await session.detach();
     let region = null;
     const found = new Map();
+    const echoes = [];
     let invalid = 0;
     for (let begin = 0; begin < frames.length; begin += 30) {
-      const result = await page.evaluate(scan, { images: frames.slice(begin, begin + 30).map((f) => f.png), region });
+      const result = await page.evaluate(scan, {
+        images: frames.slice(begin, begin + 30).map((f) => f.png),
+        region,
+        echoCells,
+      });
       region = result.region;
       for (const [i, sample] of result.records.entries()) {
         if (!sample) continue;
+        if (sample.cells) {
+          if (echoes.at(-1)?.green !== sample.green) echoes.push({ ...sample, at: frames[begin + i].at });
+          continue;
+        }
         const id = (sample.word >> 3) & 1023;
         if (code(id) !== sample.word) {
           invalid++;
@@ -94,6 +125,6 @@ export async function capture(page) {
       }
     }
     assert(found.has(0), "Missing boot marker in " + frames.length + " captured frames");
-    return { region, invalid, count: frames.length, found };
+    return { region, invalid, count: frames.length, found, echoes };
   };
 }
