@@ -57,7 +57,7 @@ async function sample(dir) {
     try {
       const samples = [];
       const replies = [];
-      t.onReply((bytes) => replies.push(new TextDecoder().decode(bytes)));
+      t.onReply((bytes) => replies.push(new globalThis.TextDecoder().decode(bytes)));
       let checked = 0;
       for (let trial = -method.warmups; trial < method.trials; trial++) {
         let elapsed = 0;

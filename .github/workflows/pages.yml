@@ -6,7 +6,11 @@ on:
     paths:
       - "packages/ghostty-vt-js/**"
       - "scripts/build-pages.ts"
+      - "scripts/bench-replies.mjs"
+      - "scripts/bench-screens.mjs"
+      - "scripts/benchmark-pairs.mjs"
       - "scripts/benchmark-canvas.mjs"
+      - "scripts/canvas-instrumentation.mjs"
       - "scripts/benchmark-packages.mjs"
       - "scripts/canvas-workloads.mjs"
       - "scripts/check-benchmarks.mjs"

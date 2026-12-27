@@ -10,6 +10,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { identity, published, vtControl } from "./benchmark-packages.mjs";
 
+assert(!process.versions.bun, "Run the release driver with Node so its Node-only benchmarks use the intended runtime");
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -69,6 +71,7 @@ if (!values["no-browser"]) {
     const data = run(["bun", "scripts/bench-cadence.mjs", pkg], {
       CADENCE_BASE: prior.version,
       CADENCE_NATIVE: "0",
+      CADENCE_DELIVERY: "default",
       CADENCE_FAST_WASM: "",
       CADENCE_PROBE_FIRST: "0",
       CADENCE_TRACE: trace ? "1" : "0",
@@ -98,4 +101,8 @@ if (!values["no-browser"]) {
 }
 assert.deepEqual(identity(pkg), artifact, "The candidate changed during measurement");
 store("artifact.json", { started, finished: new Date().toISOString(), node: process.version, bun, artifact });
+// The wide-screen follow-up has its own timestamps. Keep it after the main
+// matrix so it does not change the order or warm-up of the recorded workloads.
+if (prior.id === "vt117") store("screens.json", JSON.parse(run([process.execPath, "scripts/bench-screens.mjs", pkg])));
+assert.deepEqual(identity(pkg), artifact);
 console.log("Completed measurements in", out);

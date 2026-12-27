@@ -1,5 +1,5 @@
 // node scripts/bench-consumers.mjs <unpacked VT directory> <optional tools directory>
-// Keep esbuild, Rollup and its Node resolver outside both SDKs. See docs/benchmarks/1.17.0.md.
+// Keep esbuild, Rollup and its Node resolver outside both SDKs. See docs/benchmarks/1.18.0.md.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire, findPackageJSON } from "node:module";

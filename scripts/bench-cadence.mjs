@@ -3,10 +3,11 @@
 // Build a checkout package first with bun --filter './packages/ghostty-vt-js' build.
 // CADENCE_ROUNDS defaults to 6. CADENCE_TRACE=1 runs an instrumented diagnostic.
 // CADENCE_NEXT=1 swaps the published stable peer for its same-WASM prerelease.
-// CADENCE_BASE=1.17.0 compares a checkout to the latest recorded release.
+// CADENCE_BASE=1.17.0 selects the published control used for 1.18.0.
 // CADENCE_PROBE_FIRST=1 registers the first in-frame poll before either writer.
 // CADENCE_NATIVE=1 records queue and ABI stages separately on an isolated page.
 // CADENCE_FAST_WASM=<file> selects the verified speed build for every participant.
+// CADENCE_DELIVERY=callback or parsed requests a completion signal on bursts.
 // The retained and paced workloads differ only by between-batch scrollback readback.
 // The phase workload schedules writes in timer tasks and reports their actual arrival offsets.
 import assert from "node:assert/strict";
@@ -24,11 +25,14 @@ const native = process.env.CADENCE_NATIVE === "1";
 const trace = native || process.env.CADENCE_TRACE === "1";
 const speedBuild = process.env.CADENCE_FAST_WASM;
 const probeFirst = process.env.CADENCE_PROBE_FIRST === "1";
+const delivery = process.env.CADENCE_DELIVERY || "default";
+assert(["default", "callback", "parsed"].includes(delivery));
+if (delivery !== "default") assert(process.env.CADENCE_NEXT === "1" && !speedBuild && !trace && !probeFirst);
 const print = (data) => console.log(JSON.stringify(data));
 
 // Canvas backing-store reads can see a draw before the compositor presents it.
 // Keep the polling order visible by comparing a read in rAF to a task posted from it.
-async function measure({ id, coder, workload, trace, probeFirst, native, wasm }) {
+async function measure({ id, coder, workload, trace, probeFirst, native, wasm, delivery }) {
   const { openCanvas, logBatch, burstCases, burstTail, visibleCells } = await import("./fixtures.js");
   const { term, seen } = await openCanvas({ id, coder });
   if (wasm && (window.modules.digests.length !== 1 || window.modules.digests[0] !== wasm))
@@ -100,14 +104,30 @@ async function measure({ id, coder, workload, trace, probeFirst, native, wasm })
         if (profile) calls = window.modules.stop();
       }
     });
-    // Moving this observer changes neither terminal. With the original order a
-    // synchronous write can register its own animation frame ahead of the poll.
+    // Preserve the preceding stream and the original observer order. Register
+    // the same completion signal for all builds, outside the timed interval.
+    const signal = chunks.length > 2 ? delivery : "default";
+    let notices = 0;
+    let ordered = true;
+    const parsed = signal === "parsed" ? term.onWriteParsed(() => notices++) : undefined;
+    const callbacks =
+      signal === "callback"
+        ? chunks.map((_, i) => () => {
+            if (notices++ !== i) ordered = false;
+          })
+        : undefined;
+    // A synchronous writer can register its own frame ahead of the poll.
     const pending = probeFirst ? raf() : undefined;
     if (profile) window.modules.start(0);
     const start = performance.now();
     record("enqueue");
-    for (const chunk of chunks) term.write(chunk);
+    if (callbacks) {
+      for (let i = 0; i < chunks.length; i++) term.write(chunks[i], callbacks[i]);
+    } else {
+      for (const chunk of chunks) term.write(chunk);
+    }
     record("returned");
+    if (signal !== "default" && reply !== undefined) throw Error("Unexpected synchronous burst reply");
     let rafPixel, afterRafPixel, rafFrame, afterRafFrame;
     for (let frame = 1; rafPixel === undefined || afterRafPixel === undefined; frame++) {
       const timestamp = await (frame === 1 && pending ? pending : raf());
@@ -127,6 +147,9 @@ async function measure({ id, coder, workload, trace, probeFirst, native, wasm })
       if (performance.now() - start > 5000) throw Error("Canvas marker timeout");
     }
     subscription.dispose();
+    parsed?.dispose();
+    if (callbacks && (!ordered || notices !== chunks.length)) throw Error("Missing or out-of-order completion");
+    if (parsed && !notices) throw Error("No parsed-output event");
     if (reply === undefined) throw Error("Missing cursor reply");
     if (profile) {
       if (calls.input !== chunks.reduce((n, b) => n + b.byteLength, 0)) throw Error("Wrong native input length");
@@ -138,6 +161,7 @@ async function measure({ id, coder, workload, trace, probeFirst, native, wasm })
       phase,
       arrivalMs: reference === null ? undefined : elapsed(start, reference),
       replyMs: elapsed(reply, start),
+      notices: signal === "default" ? undefined : notices,
       rafPixelMs: elapsed(rafPixel, start),
       afterRafPixelMs: elapsed(afterRafPixel, start),
       rafFrame,
@@ -251,6 +275,7 @@ async function main() {
     probeFirst,
     native,
     speedBuild: !!speedBuild,
+    delivery: delivery === "default" ? undefined : delivery,
     cols: 80,
     rows: 20,
     scrollback: 100,
@@ -271,6 +296,7 @@ async function main() {
               trace,
               probeFirst,
               native,
+              delivery,
               wasm: next ? set.metadata.wasm : undefined,
             });
             assert.deepEqual(errors, []);

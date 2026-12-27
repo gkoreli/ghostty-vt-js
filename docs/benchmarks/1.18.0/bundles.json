@@ -1,0 +1,187 @@
+{
+  "bun": "1.5.0",
+  "gzipLevel": 9,
+  "brotliQuality": 11,
+  "results": [
+    {
+      "name": "@gkoreli/ghostty-vt-js",
+      "version": "1.17.0",
+      "terminal": {
+        "raw": 258459,
+        "gzip": 77043,
+        "brotli": 66470,
+        "sha256": "527e1ac8264fadd35720490f22959a31a7d78d8c9699fb7f4b4b3b233e7d93e1",
+        "engineCode": true
+      },
+      "canvas": {
+        "raw": 216058,
+        "gzip": 64171,
+        "brotli": 55940,
+        "sha256": "c88b5818268c4f1f97e0a8d4bee1f5f746b32a23ba90c95b6f16a0a6168c881f",
+        "engineCode": true
+      },
+      "adapter": {
+        "raw": 265207,
+        "gzip": 79192,
+        "brotli": 68033,
+        "sha256": "8b09b1d365ffbfa0688447057d13ec53684aa0434ade36e92c0ed0e6b1b6bc98",
+        "engineCode": true
+      },
+      "headless": {
+        "raw": 108278,
+        "gzip": 35002,
+        "brotli": 30829,
+        "sha256": "4538d8b32203f10f73e7e37ce44621374eaefb52f1007f17e4da6d6789ebb3a0",
+        "engineCode": true
+      },
+      "client": {
+        "raw": 5900,
+        "gzip": 2481,
+        "brotli": 2275,
+        "sha256": "fd13371aaebf00ee49f52f81de6073198fa095109812ac4f1d6ef49cbf23240d",
+        "engineCode": false
+      },
+      "setGhosttyWasmUrl": {
+        "raw": 61,
+        "gzip": 81,
+        "brotli": 65,
+        "sha256": "7bd7bdc05197739b7d9739d4cd17af52d5055347af6d4290089634b6d15128d6",
+        "engineCode": false
+      },
+      "cellsOf": {
+        "raw": 338,
+        "gzip": 236,
+        "brotli": 200,
+        "sha256": "ed1dec934ba9856226f83410f1866e39f382440f9a8e9e7f7972444d93e2644e",
+        "engineCode": false
+      },
+      "textOf": {
+        "raw": 186,
+        "gzip": 165,
+        "brotli": 132,
+        "sha256": "ccf41447cf9fe380dbf8eb57568c72590db3aef2adcab9c58a231457b18c5d0f",
+        "engineCode": false
+      },
+      "wasm": {
+        "version": "1.1.0",
+        "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+        "raw": 875305,
+        "gzip": 306046,
+        "brotli": 244682
+      }
+    },
+    {
+      "name": "ghostty-web",
+      "version": "0.4.0",
+      "terminal": {
+        "raw": 635927,
+        "gzip": 180281,
+        "brotli": 148964,
+        "sha256": "54ccf390d3c22dd2bafd0a2a352f017781203816139d2864105fd644bea3927a",
+        "engineCode": false
+      },
+      "embeddedWasm": {
+        "raw": 423045,
+        "sha256": "d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a"
+      }
+    },
+    {
+      "name": "ghostty-web",
+      "version": "0.4.0-next.66.gf027daf",
+      "terminal": {
+        "raw": 1479067,
+        "gzip": 487381,
+        "brotli": 392406,
+        "sha256": "804dbc26b1cb630fdd4f03a2626f1f10c5cc66c5d8d8420e1c87bb79343d5b88",
+        "engineCode": false
+      },
+      "embeddedWasm": {
+        "raw": 875305,
+        "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+      }
+    },
+    {
+      "name": "@xterm/xterm",
+      "version": "6.0.0",
+      "terminal": {
+        "raw": 343691,
+        "gzip": 86605,
+        "brotli": 74267,
+        "sha256": "c90fde14f25bcc3eb589bec76bfff648c8deecef377d4a8c8307dff5a7c52cc8",
+        "engineCode": false
+      },
+      "css": {
+        "raw": 3576,
+        "gzip": 977,
+        "brotli": 764
+      }
+    },
+    {
+      "name": "@gkoreli/ghostty-vt-js",
+      "version": "1.18.0",
+      "terminal": {
+        "raw": 262080,
+        "gzip": 78300,
+        "brotli": 67619,
+        "sha256": "035103e3945a1737c3380f2665f3527702cf278b0a5f9dc4d622ad9db92d61e5",
+        "engineCode": true
+      },
+      "canvas": {
+        "raw": 220043,
+        "gzip": 65624,
+        "brotli": 57247,
+        "sha256": "53c81ff9009d321d6dd9ea7caecd1f2f0b7f66f09cefae9c98ade195d248dd50",
+        "engineCode": true
+      },
+      "adapter": {
+        "raw": 268828,
+        "gzip": 80430,
+        "brotli": 69179,
+        "sha256": "26fa9494785d8be7a46675adee0ffd89fd5de26014346a8e001497a5dee54a2c",
+        "engineCode": true
+      },
+      "headless": {
+        "raw": 110688,
+        "gzip": 35835,
+        "brotli": 31545,
+        "sha256": "16b681e77e65cc684bd1419d7f248f5680e4a5820fa1047e9f9aca8c58e18593",
+        "engineCode": true
+      },
+      "client": {
+        "raw": 5900,
+        "gzip": 2481,
+        "brotli": 2275,
+        "sha256": "fd13371aaebf00ee49f52f81de6073198fa095109812ac4f1d6ef49cbf23240d",
+        "engineCode": false
+      },
+      "setGhosttyWasmUrl": {
+        "raw": 61,
+        "gzip": 81,
+        "brotli": 65,
+        "sha256": "7bd7bdc05197739b7d9739d4cd17af52d5055347af6d4290089634b6d15128d6",
+        "engineCode": false
+      },
+      "cellsOf": {
+        "raw": 291,
+        "gzip": 214,
+        "brotli": 186,
+        "sha256": "17c1d9194de6f46f5f7fd2527d188fc2f030df0e2c706031d29e57c2b5f4ae61",
+        "engineCode": false
+      },
+      "textOf": {
+        "raw": 139,
+        "gzip": 136,
+        "brotli": 107,
+        "sha256": "2ef73367ed4d43bf13b2e867a494ea0e85ce374637fbcb5fc5feebc540510da5",
+        "engineCode": false
+      },
+      "wasm": {
+        "version": "1.1.0",
+        "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+        "raw": 875305,
+        "gzip": 306046,
+        "brotli": 244682
+      }
+    }
+  ]
+}

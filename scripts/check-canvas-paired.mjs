@@ -1,6 +1,7 @@
 // bun scripts/check-canvas-paired.mjs [measurements directory] [unpacked candidate] [--json]
 // Rebuild the corpus and check invariants. Timings and winner counts are observations.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { artifact, hash, speedHash } from "./benchmark-canvas.mjs";
@@ -152,15 +153,27 @@ function verifyImages(pixels, artifacts, keys) {
 
 // Derive the intervals for each individual burst before taking quantiles.
 // The peer can reply while the producer is still on the stack.
-function replyStages(rows, synchronous, bytes) {
+export function replyStages(rows, synchronous, bytes) {
   const events = (row, key) => row.events.filter(([event]) => event === key);
   const first = (row, key) => events(row, key)[0][1];
   for (const row of rows) {
     const { calls, replyMs } = row;
     assert.equal(calls.input, bytes + burstTail(0).tail.length);
     assert.equal(calls.writes, 33);
-    assert(calls.native >= 0 && calls.first >= 0 && calls.first <= replyMs);
+    // The 33 non-overlapping calls have returned before the public reply.
+    // Allow rounding of the three timestamps to the nearest microsecond.
+    assert(calls.native >= 0 && calls.first >= 0 && calls.first + calls.native <= replyMs + 0.002);
+    for (const count of [calls.allocations, calls.bytes, calls.queries, calls.captures])
+      assert(Number.isSafeInteger(count) && count >= 0);
+    assert(Number.isSafeInteger(calls.capacity) && calls.capacity > 0);
+    assert.equal(row.events[0][0], "enqueue");
+    let last = 0;
+    for (const [, time] of row.events) {
+      assert(Number.isFinite(time) && time >= last);
+      last = time;
+    }
     for (const key of ["enqueue", "returned", "reply"]) assert.equal(events(row, key).length, 1);
+    assert(first(row, "reply") >= replyMs);
     const drains = events(row, "drainStart").length;
     assert.equal(events(row, "drainEnd").length, drains);
     assert.equal(drains === 0, synchronous);
@@ -184,7 +197,11 @@ function replyStages(rows, synchronous, bytes) {
   };
 }
 
-export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
+export async function verifyCanvas(dir = "docs/benchmarks/1.18.0/canvas", candidate) {
+  // Checking a tarball also rebuilds its browser entry with the pinned Bun.
+  // Preserve the Node release driver's verification path and its digest check.
+  if (candidate && !globalThis.Bun)
+    return JSON.parse(execFileSync("bun", [import.meta.filename, dir, candidate, "--json"], { encoding: "utf8" }));
   const workloads = burstCases(Array.from({ length: 32 }, (_, i) => logBatch(i + 1).chunk));
   const keys = Object.keys(workloads);
   const read = (name) => jsonl(join(dir, name + ".jsonl"));
@@ -207,6 +224,7 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
   const variants = ["cadence", "probe-first"];
   if (artifacts[2].version !== "1.17.0" || existsSync(join(dir, "native.jsonl"))) variants.push("native");
   if (existsSync(join(dir, "fast.jsonl"))) variants.push("fast");
+  for (const kind of ["callback", "parsed"]) if (existsSync(join(dir, kind + ".jsonl"))) variants.push(kind);
   for (const name of variants) {
     const records = read(name);
     const wasm = name === "fast" ? speedHash : signed;
@@ -220,6 +238,8 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
     assert.equal(records[3].trace, name === "native");
     assert.equal(records[3].native ?? false, name === "native");
     assert.equal(records[3].speedBuild ?? false, name === "fast");
+    const signal = name === "callback" || name === "parsed";
+    assert.equal(records[3].delivery, signal ? name : undefined);
     assert.equal(records[3].probeFirst, name === "probe-first");
     assert.deepEqual([records[3].cols, records[3].rows, records[3].scrollback, records[3].dpr], [80, 20, 100, 1]);
     const samples = records.slice(4);
@@ -237,10 +257,17 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
       }
     }
     for (const sample of samples) {
-      if (records[3].native !== undefined) assert.equal(sample.module, wasm);
+      if (artifacts[2].version !== "1.17.0" || records[3].native !== undefined) assert.equal(sample.module, wasm);
+      assert.deepEqual(Object.keys(sample.bursts), sample.workload === "paced" ? keys : ["plain"]);
+      for (const event of sample.samples) assert.equal(event.notices, undefined);
       for (const [key, burst] of Object.entries(sample.bursts)) {
         assert.equal(burst.screen, baseline[key].screen);
         assert.equal(burst.bytes, baseline[key].bytes);
+        for (const { notices } of burst.samples) {
+          if (!signal) assert.equal(notices, undefined);
+          else if (name === "callback") assert.equal(notices, 33);
+          else assert(Number.isSafeInteger(notices) && notices >= 1 && notices <= 33);
+        }
       }
     }
     const summary = summarizeCadence(records);

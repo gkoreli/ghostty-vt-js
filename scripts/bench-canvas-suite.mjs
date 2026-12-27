@@ -36,13 +36,14 @@ for (const mode of ["draw", "pixel", "trace", "match"]) {
   });
 }
 const fast = process.env.VT_FAST_WASM;
-for (const variant of ["cadence", "probe-first", "native", ...(fast ? ["fast"] : [])]) {
+for (const variant of ["cadence", "probe-first", "native", ...(fast ? ["fast"] : []), "callback", "parsed"]) {
   run(variant + ".jsonl", "bench-cadence.mjs", {
     CADENCE_BASE: "1.17.0",
     CADENCE_NEXT: "1",
     CADENCE_ROUNDS: "6",
     CADENCE_TRACE: "0",
     CADENCE_NATIVE: variant === "native" ? "1" : "0",
+    CADENCE_DELIVERY: variant === "callback" || variant === "parsed" ? variant : "default",
     CADENCE_FAST_WASM: variant === "fast" ? fast : "",
     CADENCE_PROBE_FIRST: variant === "probe-first" ? "1" : "0",
   });
