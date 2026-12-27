@@ -1,6 +1,7 @@
 // bun scripts/check-peers.mjs [archive] [--json]
 // Check a partial recording with --only chromium,firefox or --smoke.
 import { parseArgs } from "node:util";
+import { identity } from "./benchmark-packages.mjs";
 import { archive, collect, verifiedReport } from "./peers/summarize.mjs";
 import { readStudy } from "./peers/verify.mjs";
 const { values, positionals } = parseArgs({
@@ -9,11 +10,13 @@ const { values, positionals } = parseArgs({
     json: { type: "boolean" },
     smoke: { type: "boolean" },
     only: { type: "string" },
+    candidate: { type: "string" },
   },
 });
 const dir = positionals[0] ?? archive;
-if (values.smoke || values.only) {
-  const study = readStudy(dir, { smoke: Boolean(values.smoke), only: values.only?.split(",") });
+if (values.smoke || values.only || values.candidate) {
+  const candidate = values.candidate ? identity(values.candidate) : undefined;
+  const study = readStudy(dir, { smoke: Boolean(values.smoke), only: values.only?.split(","), candidate });
   if (values.json) console.log(JSON.stringify(collect(study).tables, null, 2));
   else console.log("Verified browser records", Object.keys(study.records).join(", "));
 } else {

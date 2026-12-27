@@ -1,11 +1,12 @@
-// bun scripts/bench-peers.mjs <directory> [--only suite1,suite2] [--smoke] [--latest]
-// Published packages with pinned integrity. Browser requests stay on loopback.
+// bun scripts/bench-peers.mjs <directory> [--only suite1,suite2] [--smoke] [--latest] [--candidate unpacked-package]
+// Pin all published packages by integrity. A local VT.js build has its own identity. Browser requests stay on loopback.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
+import { identity } from "./benchmark-packages.mjs";
 import { browserAssets, prepare } from "./peers/assets.mjs";
 import { assetsOf, engineFor, manifest, session, suites } from "./peers/manifest.mjs";
 import { schedule, seeds } from "./peers/profiles.mjs";
@@ -19,6 +20,7 @@ const { values, positionals } = parseArgs({
     only: { type: "string" },
     smoke: { type: "boolean" },
     latest: { type: "boolean" },
+    candidate: { type: "string" },
   },
 });
 assert.equal(positionals.length, 1, "Provide an output directory");
@@ -27,7 +29,9 @@ const out = resolve(positionals[0]);
 const selected = values.only?.split(",") ?? suites;
 const smoke = values.smoke ?? false;
 assert(selected.every((s) => suites.includes(s)) && new Set(selected).size === selected.length);
-const controls = manifest();
+const candidatePath = values.candidate && resolve(values.candidate);
+const candidate = candidatePath ? identity(candidatePath) : undefined;
+const controls = manifest(candidate);
 const environment = {
   cpu: cpus()[0].model,
   os: platform(),
@@ -100,8 +104,8 @@ async function series(builds, suite, cycle) {
 const root = mkdtempSync(join(tmpdir(), "stable-terminals-"));
 try {
   const latest = values.latest ? await verifyStable() : null;
-  await prepare(root);
-  const builds = await browserAssets(root);
+  await prepare(root, candidatePath);
+  const builds = await browserAssets(root, candidate);
   const assets = assetsOf(builds);
   const file = join(out, "manifest.json");
   if (!existsSync(out)) mkdirSync(out);

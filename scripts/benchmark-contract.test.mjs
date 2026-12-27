@@ -16,6 +16,7 @@ import {
   checkSeries,
   checkSurface,
   parseRecords,
+  readStudy,
   verifyEcho,
   verifyMarker,
 } from "./peers/verify.mjs";
@@ -29,6 +30,18 @@ const records = (name) =>
     .map(JSON.parse);
 const { artifact } = json("artifact");
 const prior = "1.17.0";
+
+test("local measurements can never use the published VT.js identity, even at an identical version", () => {
+  const stable = manifest();
+  const local = manifest(artifact);
+  expect(local.candidate).toEqual(artifact);
+  expect(local.packages.vt118).toBeUndefined();
+  const { vt118, ...peers } = stable.packages;
+  expect(vt118.version).toBe(artifact.version);
+  expect(local.packages).toEqual(peers);
+  expect(() => readStudy(archive, { only: [] })).not.toThrow();
+  expect(() => readStudy(archive, { only: [], candidate: artifact })).toThrow();
+});
 
 test("a valid JSONL prefix cannot conceal a malformed or unfinished final observation", () => {
   const lines = '{"text":"λ"}\n{"time":1.25}\n';

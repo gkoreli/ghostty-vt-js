@@ -557,10 +557,10 @@ export function parseRecords(bytes) {
   return values;
 }
 
-export function readStudy(dir, { smoke = false, only = suites } = {}) {
+export function readStudy(dir, { smoke = false, only = suites, candidate } = {}) {
   const info = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   assert.equal(info.smoke, smoke);
-  assert.deepEqual(info.controls, manifest());
+  assert.deepEqual(info.controls, manifest(candidate));
   checkBuilds(info.assets);
   assert.equal(info.environment.bun, "1.5.0");
   if (info.latest) assert(Number.isFinite(Date.parse(info.latest)));

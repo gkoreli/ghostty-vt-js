@@ -9,13 +9,15 @@ import { profiles, visible } from "./profiles.mjs";
 import { pins } from "./manifest.mjs";
 const read = (dir, name) => readFileSync(join(dir, name));
 const json = (dir, name) => JSON.parse(read(dir, name));
-export async function prepare(dir) {
+export async function prepare(dir, candidatePath) {
   for (const id of pins) {
-    const pkg = await published(dir, id);
+    const local = candidatePath && id === "vt118";
+    const pkg = local ? candidatePath : await published(dir, id);
+    if (local) symlinkSync(pkg, join(dir, id), "dir");
     const { name, version } = packagePin(id);
     const manifest = json(pkg, "package.json");
     assert.equal(manifest.name, name);
-    assert.equal(manifest.version, version);
+    if (!local) assert.equal(manifest.version, version);
     const path = join(dir, "node_modules", name);
     mkdirSync(dirname(path), { recursive: true });
     symlinkSync(pkg, path, "dir");
@@ -23,9 +25,9 @@ export async function prepare(dir) {
 }
 
 // The exact files whose compressed sizes we count also serve the page.
-export async function browserAssets(dir) {
+export async function browserAssets(dir, candidate) {
   const vt = identity(join(dir, "vt118"));
-  assert.deepEqual(vt, json("docs/benchmarks/1.18.0", "artifact.json").artifact);
+  assert.deepEqual(vt, candidate ?? json("docs/benchmarks/1.18.0", "artifact.json").artifact);
   assert.equal(json(join(dir, "wterm"), "package.json").dependencies["@wterm/core"], packagePin("wcore").version);
   const builds = {};
   for (const id of visible) {

@@ -16,15 +16,20 @@ export function engineFor(suite) {
 export const viewport = { width: 1000, height: 760 };
 export const pins = ["vt118", "xterm", "webgl", "coder", "wterm", "wcore", "headless"];
 
-export function manifest() {
+export function manifest(candidate) {
   const inputs = {};
   for (const [name, chunks] of Object.entries(corpora())) {
     const data = Buffer.concat(chunks);
     inputs[name] = { bytes: data.length, sha256: hash(data), chunks: chunks.map((c) => c.length) };
   }
+  const packages = Object.fromEntries(pins.map((id) => [id, packagePin(id)]));
+  // Candidate runs have one VT.js build and no registry claim for it. Stable reports require
+  // the original complete set of package pins and therefore reject these records.
+  if (candidate) delete packages.vt118;
   return {
     schema: 1,
-    packages: Object.fromEntries(pins.map((id) => [id, packagePin(id)])),
+    packages,
+    ...(candidate ? { candidate } : {}),
     viewport,
     grid,
     scrollback: 1000,
