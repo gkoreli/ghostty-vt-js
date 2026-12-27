@@ -46,8 +46,14 @@ export class TerminalInput {
     this.exports = exports;
   }
 
-  /** Return the width Ghostty actually has after this entire logical write. */
-  write(terminal: number, data: string | Uint8Array, afterOsc?: () => void): number | undefined {
+  /** Own any input that preparation could detach. Return the final native
+   * width, or undefined for an empty write that needed no preparation. */
+  write(
+    terminal: number,
+    data: string | Uint8Array,
+    afterOsc?: () => void,
+    prepare?: () => void,
+  ): number | undefined {
     let units = inputLength(data);
     if (!units) return;
     const ex = this.exports;
@@ -64,6 +70,8 @@ export class TerminalInput {
       }
     }
 
+    // Selection scratch can grow this instance just as input staging can.
+    prepare?.();
     // Three bytes per UTF-16 code unit covers lone surrogates too.
     const size = prefix + (typeof data === "string" ? units * 3 : units);
     if (size > INPUT_BYTES && data instanceof QueuedBytes) {

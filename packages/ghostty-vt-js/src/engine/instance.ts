@@ -15,7 +15,6 @@
 import type { ColorScheme } from "../domain/color.ts";
 import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
-import { inputLength } from "../domain/bytes.ts";
 import { writePoint } from "../wasm/point.ts";
 import { allocZeroedBytes, freeBytes } from "../wasm/alloc.ts";
 import {
@@ -322,13 +321,23 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
     this.writeObserved(data);
   }
 
-  /** @internal Only the owning headless terminal may inspect intermediate OSC boundaries. */
-  writeObserved(data: string | Uint8Array, afterOsc?: () => void, beforeReflow?: () => void): void {
+  /** @internal Return whether the parser accepted any input. Only the owner
+   * may prepare a selection or inspect intermediate OSC boundaries. */
+  writeObserved(
+    data: string | Uint8Array,
+    afterOsc?: () => void,
+    beforeReflow?: () => void,
+    beforeWrite?: () => void,
+  ): boolean {
     this.assertAlive();
-    if (inputLength(data) === 0) return;
-    // Appending and evicting rows can both shift cached offsets.
-    this.invalidateScrollbackCache?.();
-    const columns = this.input.write(this.handle, data, afterOsc);
+    // Appending and evicting rows can both shift cached offsets. Invalidate
+    // only after accepting a nonempty input and before its first effect.
+    const prepare = this.invalidateScrollbackCache ? () => {
+      this.invalidateScrollbackCache?.();
+      beforeWrite?.();
+    } : beforeWrite;
+    const columns = this.input.write(this.handle, data, afterOsc, prepare);
+    if (columns === undefined) return false;
     if (columns !== this._cols) {
       beforeReflow?.();
       this.restoreHostGrid();
@@ -337,6 +346,7 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
     if (this._renderState?.hasHeldFrame && !this.getMode(VtModes.SYNC_OUTPUT)) {
       this._renderState.releaseCachedRows();
     }
+    return true;
   }
 
   /** Ghostty honors DEC mode 3 when a program enables mode 40. Its temporary

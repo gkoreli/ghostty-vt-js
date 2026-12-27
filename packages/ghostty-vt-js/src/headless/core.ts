@@ -1,4 +1,4 @@
-import { inputLength, joinBytes } from "../domain/bytes.ts";
+import { joinBytes } from "../domain/bytes.ts";
 import { ProgramStatuses, type ProgramStatus } from "../domain/program.ts";
 import { TerminalAnchors } from "../engine/vt/anchors.ts";
 import { SelectionOwner } from "../engine/vt/selection.ts";
@@ -178,18 +178,25 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   /** Output of the program: text (as UTF-8) or bytes. A sequence or a character may be split between two writes. */
   write(data: string | Uint8Array): void {
     this.call((vt) => {
-      // A clipboard callback may transfer the caller's buffer while the engine reads its own copy.
-      const hasData = inputLength(data) > 0;
       const tracker = this.commandIndex;
       const afterOsc = !this.programEnded && tracker?.active ? tracker.afterOsc : undefined;
       const selection = this.selection;
-      if (!selection) vt.writeObserved(data, afterOsc, this.beforeReflow);
+      // The input owner knows whether any bytes were accepted, even if
+      // selection scratch or a clipboard decision detached the source.
+      let written: boolean;
+      if (!selection) written = vt.writeObserved(data, afterOsc, this.beforeReflow);
       else {
-        selection.beforeWrite(vt);
-        try { vt.writeObserved(data, afterOsc, this.beforeReflow); }
-        finally { if (this.selection === selection) selection.afterWrite(vt); }
+        let prepared = false;
+        try {
+          written = vt.writeObserved(data, afterOsc, this.beforeReflow, () => {
+            selection.beforeWrite(vt);
+            prepared = true;
+          });
+        } finally {
+          if (prepared && this.selection === selection) selection.afterWrite(vt);
+        }
       }
-      if (hasData && this.activity.observed) this.outbox.push(() => this.activity.fire("write"));
+      if (written && this.activity.observed) this.outbox.push(() => this.activity.fire("write"));
     });
   }
 

@@ -6,6 +6,7 @@ import { instantiateModule } from "../src/wasm/compile.ts";
 import { BrowserSearch } from "../src/browser-terminal/search.ts";
 import { TerminalSearch } from "../src/wasm/search.ts";
 import { terminalSelection } from "../src/wasm/selection.ts";
+import { withAllocation } from "../src/wasm/alloc.ts";
 import { applyServerFrame } from "../src/client/frames.ts";
 import { TerminalSessionHost } from "../src/server/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
@@ -149,6 +150,43 @@ test("failing to borrow selection scratch cannot drop the next PTY write", async
     fail = true;
     t.write("B");
     expect(fail).toBe(false);
+    t.write("C");
+    expect(t.format()).toBe("ABC");
+  } finally { t.dispose(); }
+});
+
+test("selection scratch cannot detach a pending input in the terminal's own memory", async () => {
+  const { exports: ex } = await instantiateModule(engine.module);
+  let grow = false;
+  const t = new Core(Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_wasm_alloc(size) {
+      if (grow) {
+        grow = false;
+        ex.memory.grow(1);
+      }
+      return ex.ghostty_wasm_alloc(size);
+    },
+  } }));
+  try {
+    t.write("A");
+    t.setSelection({ start: { x: 0, y: 0 }, end: { x: 0, y: 0 }, rectangle: false });
+    const seen: string[] = [];
+    t.onReply(bytes => seen.push(decoder.decode(bytes)));
+    t.onActivity(change => seen.push(change));
+    const bytes = new TextEncoder().encode("B\x1b[6n");
+    withAllocation(ex, bytes.length, ptr => {
+      const input = new Uint8Array(ex.memory.buffer, ptr, bytes.length);
+      input.set(bytes);
+      grow = true;
+      t.write(new Uint8Array());
+      expect(grow).toBe(true);
+      expect(seen).toEqual([]);
+      t.write(input);
+      expect(grow).toBe(false);
+      expect(input.byteLength).toBe(0);
+    });
+    expect(seen).toEqual(["\x1b[1;3R", "write"]);
     t.write("C");
     expect(t.format()).toBe("ABC");
   } finally { t.dispose(); }
