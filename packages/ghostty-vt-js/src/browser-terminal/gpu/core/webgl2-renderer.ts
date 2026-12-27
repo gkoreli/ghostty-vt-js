@@ -12,7 +12,8 @@ import { CanvasGlyphRasterizer } from './canvas-glyph-rasterizer.ts';
 import { ContextLossWatchdog } from './context-loss-watchdog.ts';
 import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
 import { createPrograms } from './programs.ts';
-import { GlyphAtlas, type GlyphAtlasUpdate } from './glyph-atlas.ts';
+import { AtlasTexture } from './atlas-texture.ts';
+import { GlyphAtlas } from './glyph-atlas.ts';
 import { GLYPH_WORDS, InstanceList, RECT_WORDS, RowInstances } from './instances.ts';
 import { emitProceduralShape } from './procedural-shapes.ts';
 import { scrollbarShape } from '../../../domain/scrollbar.ts';
@@ -24,11 +25,6 @@ const RECT_STRIDE = RECT_WORDS * 4;
 const MINIMUM_CONTRAST_RATIO = 1.5;
 const LINK_COLOR = packRgba(74, 144, 226);
 export const WEBGL2_CONTEXT_LOSS_TIMEOUT_MS = 10_000;
-
-// Only zeroes are shared. Clear a default RGBA8 page in one upload and larger
-// pages in strips, without retaining a large custom page for the module's life.
-const MAX_CLEAR_BYTES = 1024 * 1024;
-let atlasClearPixels = new Uint8Array(0);
 
 export interface GpuRenderGeometry {
   cssWidth: number;
@@ -185,8 +181,7 @@ export class WebGl2RendererCore {
   private fontSize: number;
   private readonly maxAtlasPages: number;
   private atlas: GlyphAtlas;
-  private atlasTexture?: WebGLTexture;
-  private readonly writtenAtlasLayers: Uint8Array;
+  private atlasTexture?: AtlasTexture;
 
   private rectProgram?: WebGLProgram;
   private glyphProgram?: WebGLProgram;
@@ -283,7 +278,6 @@ export class WebGl2RendererCore {
       1,
       Math.min(options.atlasPages ?? 4, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number),
     );
-    this.writtenAtlasLayers = new Uint8Array(this.maxAtlasPages);
     this.atlas = this.createAtlas(options.atlasPageSize);
     const contextLossTimeoutMs =
       options.contextLossTimeoutMs ?? WEBGL2_CONTEXT_LOSS_TIMEOUT_MS;
@@ -358,7 +352,7 @@ export class WebGl2RendererCore {
     this.buildCursor(frame, view);
     this.surface.clear();
     this.buildScrollbar(this.surface, frame, view);
-    this.uploadAtlasUpdates(this.atlas.drainUpdates());
+    this.uploadGlyphs(frame, view);
 
     const g = this.geometry;
     const dpr = g.devicePixelRatio;
@@ -638,13 +632,12 @@ export class WebGl2RendererCore {
     this.glyphBuffer = gl.createBuffer() ?? undefined;
     this.rectVao = gl.createVertexArray() ?? undefined;
     this.glyphVao = gl.createVertexArray() ?? undefined;
-    this.atlasTexture = gl.createTexture() ?? undefined;
+    this.atlasTexture = new AtlasTexture(gl, this.atlas.pageSize, this.maxAtlasPages);
     if (
       !this.rectBuffer ||
       !this.glyphBuffer ||
       !this.rectVao ||
-      !this.glyphVao ||
-      !this.atlasTexture
+      !this.glyphVao
     ) {
       throw new Error('WebGL2 failed to allocate renderer resources');
     }
@@ -674,19 +667,6 @@ export class WebGl2RendererCore {
     gl.vertexAttribDivisor(3, 1);
     gl.bindVertexArray(null);
 
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlasTexture);
-    gl.texStorage3D(
-      gl.TEXTURE_2D_ARRAY,
-      1,
-      gl.RGBA8,
-      this.atlas.pageSize,
-      this.atlas.pageSize,
-      this.maxAtlasPages,
-    );
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
     gl.enable(gl.BLEND);
@@ -701,7 +681,7 @@ export class WebGl2RendererCore {
     if (this.glyphVao) gl.deleteVertexArray(this.glyphVao);
     if (this.rectBuffer) gl.deleteBuffer(this.rectBuffer);
     if (this.glyphBuffer) gl.deleteBuffer(this.glyphBuffer);
-    if (this.atlasTexture) gl.deleteTexture(this.atlasTexture);
+    this.atlasTexture?.dispose();
     this.forgetResources();
   }
 
@@ -713,46 +693,23 @@ export class WebGl2RendererCore {
     this.rectBuffer = undefined;
     this.glyphBuffer = undefined;
     this.atlasTexture = undefined;
-    this.writtenAtlasLayers.fill(0);
   }
 
-  private uploadAtlasUpdates(updates: readonly GlyphAtlasUpdate[]): void {
-    if (updates.length === 0) return;
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlasTexture!);
-    for (const update of updates) {
-      if (update.kind === 'reset-page') {
-        // WebGL2 texStorage3D zeroes every layer, including after restoration.
-        // A font change restarts atlas generations but keeps the same texture.
-        if (!this.writtenAtlasLayers[update.page]) continue;
-        const rowBytes = update.size * 4;
-        const bytes = Math.min(MAX_CLEAR_BYTES, rowBytes * update.size);
-        if (atlasClearPixels.length < bytes) atlasClearPixels = new Uint8Array(bytes);
-        const rows = Math.floor(bytes / rowBytes);
-        for (let y = 0; y < update.size; y += rows) {
-          gl.texSubImage3D(
-            gl.TEXTURE_2D_ARRAY, 0, 0, y, update.page,
-            update.size, Math.min(rows, update.size - y), 1,
-            gl.RGBA, gl.UNSIGNED_BYTE, atlasClearPixels,
-          );
-        }
-        this.writtenAtlasLayers[update.page] = 0;
-      } else {
-        gl.texSubImage3D(
-          gl.TEXTURE_2D_ARRAY,
-          0,
-          update.x,
-          update.y,
-          update.page,
-          update.width,
-          update.height,
-          1,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          update.pixels,
-        );
-        this.writtenAtlasLayers[update.page] = 1;
-      }
+  private uploadGlyphs(frame: GpuFrame, view: GpuRenderView): void {
+    const texture = this.atlasTexture!;
+    try {
+      if (texture.upload(this.atlas.drainUpdates())) return;
+      // If the GPU cannot copy the first page, regenerate every visible glyph. The texture
+      // now holds the full atlas, so the retry can never need another copy.
+      this.atlas.clear();
+      this.buildRows(frame, view, true);
+      texture.upload(this.atlas.drainUpdates());
+    } catch (error) {
+      // A failed allocation has already consumed its uploads. No cached row can assume
+      // that its glyphs made it into the texture on the next paint.
+      this.atlas.clear();
+      this.restoreNeedsFrame = true;
+      throw error;
     }
   }
 
@@ -773,7 +730,7 @@ export class WebGl2RendererCore {
     gl.useProgram(this.glyphProgram!);
     gl.uniform2f(this.glyphSurface, this.geometry.deviceWidth, this.geometry.deviceHeight);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlasTexture!);
+    this.atlasTexture!.bind();
     gl.uniform1i(this.glyphTexture, 0);
     gl.bindVertexArray(this.glyphVao!);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);

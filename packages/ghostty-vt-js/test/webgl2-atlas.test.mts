@@ -19,11 +19,12 @@ beforeEach(() => {
     configurable: true,
     value: class {
       getContext() {
+        let glyph = 0;
         return {
-          clearRect() {}, fillText() {},
+          clearRect() {}, fillText(text: string) { glyph = text.charCodeAt(0); },
           getImageData(_x: number, _y: number, width: number, height: number) {
             const data = new Uint8ClampedArray(width * height * 4);
-            data.set([30, 40, 50, 255]);
+            data.set([glyph, 40, 50, 255]);
             return { data };
           },
         };
@@ -39,10 +40,23 @@ afterEach(() => {
 
 function surface(atlasPageSize?: number) {
   const uploads: { page: number; x: number; y: number; width: number; height: number; pixels: Uint8Array }[] = [];
-  const state = { fail: false, wakes: 0, timeouts: 0 };
+  const state = { fail: false, wakes: 0, timeouts: 0, incomplete: false, copyError: false,
+    copies: 0, freed: 0, reader: null as object | null, layers: [] as number[] };
   const gl = new Proxy({
     getParameter: () => 8192,
+    FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0, READ_FRAMEBUFFER: 2,
     createTexture: () => state.fail ? null : {},
+    texStorage3D(_target: number, _levels: number, _format: number, _w: number, _h: number, layers: number) {
+      state.layers.push(layers);
+    },
+    bindFramebuffer(target: number, reader: object | null) {
+      expect(target).toBe(2);
+      state.reader = reader;
+    },
+    checkFramebufferStatus: () => state.incomplete ? 0 : 1,
+    copyTexSubImage3D() { state.copies++; },
+    getError: () => state.copyError ? 1 : 0,
+    deleteFramebuffer() { state.freed++; },
     texSubImage3D(_target: number, _level: number, x: number, y: number, page: number,
       width: number, height: number, _depth: number, _format: number, _type: number, pixels: Uint8Array) {
       uploads.push({ page, x, y, width, height, pixels });
@@ -73,16 +87,55 @@ function surface(atlasPageSize?: number) {
 }
 
 test('fresh texture layers only receive glyphs, recycled layers are cleared before writing', () => {
-  const { core, draw, uploads } = surface(3);
+  const { core, draw, uploads, state } = surface(3);
+  expect(state.layers).toEqual([]);
   draw('A');
+  expect(state.layers).toEqual([1]);
   expect(uploads.map(u => [u.page, u.width])).toEqual([[0, 1]]);
   draw('B');
+  expect(state.layers).toEqual([1, 2]);
+  expect([state.copies, state.freed, state.reader]).toEqual([1, 1, null]);
   expect(uploads.map(u => [u.page, u.width])).toEqual([[1, 1]]);
   draw('B');
   expect(uploads).toHaveLength(0);
   draw('C');
   expect(uploads.map(u => [u.page, u.x, u.y, u.width, u.height])).toEqual([[0, 0, 0, 3, 3], [0, 1, 1, 1, 1]]);
   expect(uploads[0].pixels.some(Boolean)).toBe(false);
+  core.dispose();
+});
+
+test.each(['incomplete', 'copyError'] as const)('rebuild clean rows if the GPU copy fails (%s)', (fault) => {
+  const { core, draw, uploads, state, frame } = surface(3);
+  frame.ensureSize(1, 2);
+  frame.codepoints[1] = 65;
+  draw('A');
+  state[fault] = true;
+  frame.beginWrite(false);
+  frame.dirtyRows[0] = 1;
+  draw('B');
+  expect(state.layers).toEqual([1, 2]);
+  expect(state.reader).toBeNull();
+  expect(state.freed).toBe(1);
+  expect(uploads.filter(u => u.width === 1).map(u => u.pixels[0]).sort()).toEqual([65, 66]);
+  frame.beginWrite(false, false);
+  expect(draw('B')).toBe(false);
+  expect(uploads).toEqual([]);
+  core.dispose();
+});
+
+test('a failed texture allocation cannot leave clean rows pointing at missing glyphs', () => {
+  const { core, draw, uploads, state, frame } = surface(3);
+  frame.ensureSize(1, 2);
+  frame.codepoints[1] = 65;
+  draw('A');
+  state.fail = true;
+  frame.beginWrite(false);
+  frame.dirtyRows[0] = 1;
+  expect(() => draw('B')).toThrow('failed to create the glyph texture');
+  state.fail = false;
+  frame.beginWrite(false, false);
+  expect(draw('B')).toBe(true);
+  expect(uploads.filter(u => u.width === 1).map(u => u.pixels[0]).sort()).toEqual([65, 66]);
   core.dispose();
 });
 

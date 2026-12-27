@@ -6,7 +6,15 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const pkg = resolve("packages/ghostty-vt-js");
-const built = await Bun.build({ entrypoints: [join(pkg, "src/browser-terminal/index.ts")], target: "browser" });
+const entry = join(pkg, "check-appearance.ts");
+const built = await Bun.build({
+  entrypoints: [entry],
+  target: "browser",
+  files: {
+    [entry]: `export { init, Terminal } from "./src/browser-terminal/index.ts";
+      export { AtlasTexture } from "./src/browser-terminal/gpu/core/atlas-texture.ts";`,
+  },
+});
 if (!built.success) throw new AggregateError(built.logs, "Browser build failed");
 const script = await built.outputs[0].text();
 /** A font of the machine, served as a web font. */
@@ -209,7 +217,53 @@ const checks = {
   },
 };
 
+// Exercise the real WebGL copy with known RGBA values, including colored glyphs with partial coverage.
+// This runs outside timing. A framebuffer readback can stall the pipeline.
+async function checkAtlasGrowth() {
+  const page = await browser.newPage();
+  try {
+    await page.goto(server.url.href);
+    const pixels = await page.evaluate(async () => {
+      const { AtlasTexture } = await import("/terminal.js");
+      const gl = document.createElement("canvas").getContext("webgl2");
+      const texture = new AtlasTexture(gl, 2, 4);
+      const write = (page, x, y, pixels) => {
+        if (!texture.upload([{ kind: "write", page, x, y, width: 1, height: 1, pixels: Uint8Array.from(pixels) }]))
+          throw Error("Could not copy the first page");
+        return gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY);
+      };
+      const first = write(0, 1, 0, [17, 230, 65, 91]);
+      const grown = write(1, 0, 1, [220, 120, 40, 255]);
+      if (first === grown || gl.isTexture(first) || gl.getParameter(gl.READ_FRAMEBUFFER_BINDING))
+        throw Error("Atlas growth retained a resource");
+      if (write(3, 0, 0, [66, 90, 210, 3]) !== grown) throw Error("Unexpected second allocation");
+      const read = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+      const rows = [];
+      for (let layer = 0; layer < 4; layer++) {
+        gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, grown, 0, layer);
+        const bytes = new Uint8Array(16);
+        gl.readPixels(0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+        rows.push([...bytes]);
+      }
+      gl.deleteFramebuffer(read);
+      texture.dispose();
+      if (gl.getError() !== gl.NO_ERROR) throw Error("WebGL error during atlas growth");
+      return rows;
+    });
+    const expected = Array.from({ length: 4 }, () => Array(16).fill(0));
+    expected[0].splice(4, 4, 17, 230, 65, 91);
+    expected[1].splice(8, 4, 220, 120, 40, 255);
+    expected[3].splice(0, 4, 66, 90, 210, 3);
+    assert.deepEqual(pixels, expected);
+    console.log("ok   gpu: growing the glyph texture preserves every page and its transparent padding");
+  } finally {
+    await page.close();
+  }
+}
+
 try {
+  await checkAtlasGrowth();
   const failed = [];
   await Promise.all(
     ["gpu", "canvas"].flatMap((renderer) =>

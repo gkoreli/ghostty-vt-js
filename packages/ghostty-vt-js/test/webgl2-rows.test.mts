@@ -50,6 +50,8 @@ function surface(atlasPageSize: number, atlasPages: number) {
   let picture: string[] = [];
   let uploaded = new Uint32Array(0);
   const gl = new Proxy({
+    FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0,
+    checkFramebufferStatus: () => 1, getError: () => 0,
     getParameter: () => 8192,
     texSubImage3D(_t: number, _l: number, x: number, y: number, page: number, width: number, _h: number, _d: number, _f: number, _k: number, pixels: Uint8Array) {
       if (width === atlasPageSize) {

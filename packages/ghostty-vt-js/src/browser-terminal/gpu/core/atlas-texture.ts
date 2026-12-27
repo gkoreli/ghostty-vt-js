@@ -1,0 +1,137 @@
+import type { GlyphAtlasUpdate } from "./glyph-atlas.ts";
+
+// Only zeroes are shared. Clear a default RGBA8 page in one upload and larger
+// pages in strips, without retaining a large custom page for the module's life.
+const MAX_CLEAR_BYTES = 1024 * 1024;
+let atlasClearPixels = new Uint8Array(0);
+
+/**
+ * texStorage3D fixes a texture's dimensions. A pane with a small alphabet only needs one page.
+ * Allocate on the first glyph upload and grow once to the atlas limit if a second page is needed.
+ * Page numbers, UVs and the glyphs used by clean rows must survive this transition.
+ */
+export class AtlasTexture {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly size: number;
+  private readonly limit: number;
+  private texture: WebGLTexture;
+  private layers = 0;
+  private readonly written: Uint8Array;
+
+  constructor(gl: WebGL2RenderingContext, size: number, limit: number) {
+    this.gl = gl;
+    this.size = size;
+    this.limit = limit;
+    this.texture = this.create();
+    this.written = new Uint8Array(limit);
+  }
+
+  bind(): void {
+    this.gl.bindTexture(this.gl.TEXTURE_2D_ARRAY, this.texture);
+  }
+
+  dispose(): void {
+    this.gl.deleteTexture(this.texture);
+  }
+
+  private create(): WebGLTexture {
+    const texture = this.gl.createTexture();
+    if (!texture) throw new Error("WebGL2 failed to create the glyph texture");
+    return texture;
+  }
+
+  /** False asks the owner to rebuild the image from its current terminal snapshot. */
+  upload(updates: readonly GlyphAtlasUpdate[]): boolean {
+    if (!updates.length) return true;
+    const gl = this.gl;
+    if (this.layers < this.limit) {
+      let required = this.layers;
+      for (const update of updates) {
+        if (update.kind === "write") required = Math.max(required, update.page + 1);
+      }
+      if (!required) return true;
+      if (required > this.layers && !this.allocate(required === 1 ? 1 : this.limit)) return false;
+    }
+    this.bind();
+    for (const update of updates) {
+      if (update.kind === "reset-page") {
+        // WebGL2 texStorage3D zeroes every layer, including after restoration.
+        // A font change restarts atlas generations but keeps the same texture.
+        if (!this.written[update.page]) continue;
+        const rowBytes = update.size * 4;
+        const bytes = Math.min(MAX_CLEAR_BYTES, rowBytes * update.size);
+        if (atlasClearPixels.length < bytes) atlasClearPixels = new Uint8Array(bytes);
+        const rows = Math.floor(bytes / rowBytes);
+        for (let y = 0; y < update.size; y += rows) {
+          gl.texSubImage3D(
+            gl.TEXTURE_2D_ARRAY,
+            0,
+            0,
+            y,
+            update.page,
+            update.size,
+            Math.min(rows, update.size - y),
+            1,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            atlasClearPixels,
+          );
+        }
+        this.written[update.page] = 0;
+      } else {
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          update.x,
+          update.y,
+          update.page,
+          update.width,
+          update.height,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          update.pixels,
+        );
+        this.written[update.page] = 1;
+      }
+    }
+    return true;
+  }
+
+  private allocate(layers: number): boolean {
+    const gl = this.gl;
+    const previous = this.layers ? this.texture : undefined;
+    if (previous) this.texture = this.create();
+    this.bind();
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, this.size, this.size, layers);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    this.layers = layers;
+    if (!previous) return true;
+    try {
+      return this.copyFirstPage(previous);
+    } finally {
+      gl.deleteTexture(previous);
+    }
+  }
+
+  /** One GPU copy on growth. The draw framebuffer remains the canvas throughout. */
+  private copyFirstPage(previous: WebGLTexture): boolean {
+    const gl = this.gl;
+    const reader = gl.createFramebuffer();
+    if (!reader) return false;
+    try {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, reader);
+      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, previous, 0, 0);
+      if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
+      gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 0, 0, this.size, this.size);
+      return gl.getError() === gl.NO_ERROR;
+    } finally {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.deleteFramebuffer(reader);
+    }
+  }
+}
