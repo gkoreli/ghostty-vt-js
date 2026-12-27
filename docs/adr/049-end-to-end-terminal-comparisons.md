@@ -95,6 +95,30 @@ Use the identical response bytes and a drained terminal each time. This
 establishes which calls can reply before returning. It cannot apportion
 elapsed time to that behavior.
 
+### Follow up on incomplete image capture
+
+In the first image blocks the screencast sometimes omitted a command's
+final marker even with roughly 211 ms between commands. Restricting the
+analysis to the images we received can favor a terminal with more omissions.
+Keep both the original results and the fraction captured. Also report
+nearest-rank times against **all** issued inputs. For example, when 118 of
+128 answers arrive, there is no time at which capture reached 95%.
+
+Run a separate control with the same commands and bytes. Request an explicit
+[surface screenshot](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-captureScreenshot)
+125 ms after launching each command and before issuing the next. Count
+which markers arrived on the screencast before the request and which appear
+in the requested image. A request itself can [trigger compositor work](https://github.com/chromium/chromium/blob/main/components/viz/service/frame_sinks/compositor_frame_sink_support.cc).
+That later image can establish the state at inspection only.
+
+Repeat the control with motion outside the terminal. Compare a fixed square
+and an animated square in separate pages, alternating their order. Verify
+its position in the images. [Chromium's capturer](https://github.com/chromium/chromium/blob/main/components/viz/service/frame_sinks/video_capture/frame_sink_video_capturer_impl.cc)
+decides whether to sample a compositor update and when to retry. Continuing
+damage can offer further opportunities to capture a completed update.
+This control can also affect scheduling. Keep its results separate from
+the timings and do not infer physical visibility from either observation.
+
 ### Separate timing variation from broken work
 
 Use [blocks](https://www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm) so each

@@ -55,6 +55,14 @@ export function distribution(values) {
   };
 }
 
+// A missing capture cannot silently remove an offered update from a
+// service-level question. Use the entire population to choose the rank.
+export function captureTargets(values) {
+  const seen = values.filter((v) => v !== null).sort((a, b) => a - b);
+  const at = (fraction) => seen[Math.ceil(fraction * values.length) - 1] ?? null;
+  return { half: at(0.5), ninetyFive: at(0.95) };
+}
+
 // Differences are measured in pairs. The difference of two separately
 // sorted values may refer to different positions within a frame.
 export function paired(a, b) {
@@ -174,7 +182,7 @@ export function collect(study) {
     const table = mapping(visible, (id) => {
       const values = perArm[id].flat();
       const d = distribution(values);
-      if (deadline) d.within = values.filter((v) => v !== null && v <= 1000 / 30).length;
+      if (deadline) Object.assign(d, captureTargets(values));
       return d;
     });
     (tables[panel] ??= {})[key] = table;

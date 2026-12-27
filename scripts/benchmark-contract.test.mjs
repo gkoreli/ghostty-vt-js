@@ -7,7 +7,7 @@ import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
 import { controls, profileFor, schedule, seeds } from "./peers/profiles.mjs";
 import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
-import { archive, blockComparison, collect, distribution, paired } from "./peers/summarize.mjs";
+import { archive, blockComparison, captureTargets, collect, distribution, paired } from "./peers/summarize.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
 import { checkSeries, verifyEcho, verifyMarker } from "./peers/verify.mjs";
@@ -152,6 +152,9 @@ test("each PTY query and marker identifies one transaction", () => {
 test("unseen updates stay in the denominator and paired differences retain input order", () => {
   expect(distribution([3, null, 1, 8])).toEqual({ n: 4, observed: 3, median: 3, p95: 8 });
   expect(distribution([null])).toEqual({ n: 1, observed: 0, median: null, p95: null });
+  expect(captureTargets([5, null, 1, 3])).toEqual({ half: 3, ninetyFive: null });
+  expect(captureTargets([5, null, null, null])).toEqual({ half: null, ninetyFive: null });
+  expect(captureTargets([null, ...Array.from({ length: 19 }, (_, i) => i + 1)])).toEqual({ half: 10, ninetyFive: 19 });
   const a = [
       [1, 4, 5],
       [4, null, 7],

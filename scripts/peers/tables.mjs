@@ -112,7 +112,7 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering }) {
       loadLabels,
       b.capture,
       defaults,
-      med,
+      (s) => med(s) + " (" + (s.observed ?? s.n) + "/" + s.n + ")",
     ),
   );
   out.host = publicTable("Node.js task", [
@@ -132,6 +132,10 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering }) {
     ),
   ]);
   out.capture = publicTable("Captured output, ms", rows(captureCases, loadLabels, b.capture));
+  out.targets = publicTable(
+    "Time to cover 50% / 95%, ms",
+    rows(coverage, loadLabels, b.capture, defaults, (s) => f(s.half) + " / " + f(s.ninetyFive)),
+  );
   for (const endpoint of programSuites) {
     const title = suiteNames[engineFor(endpoint)] + " program reply, ms";
     out[endpoint] = publicTable(title, rows(cases, loadLabels, b[endpoint]));
