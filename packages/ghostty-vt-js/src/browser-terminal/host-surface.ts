@@ -19,6 +19,8 @@ export function watchHostSurface(
   const page = root.ownerDocument;
   const read = readHostContentBox(root);
   let box = initial;
+  // open() has already sized a visible canvas. ResizeObserver also reports that box on first delivery.
+  let applied = !page.hidden && hasArea(initial) ? initial : undefined;
   let frame: number | undefined;
   let stopped = false;
   let growthStreak = 0;
@@ -32,9 +34,17 @@ export function watchHostSurface(
     box = next;
     if (page.hidden || !hasArea(box)) {
       growthStreak = 0;
+      // A suspended surface needs a new backing store even when it returns at the same size.
+      applied = undefined;
       // Background documents can stop delivering frames altogether.
       cancel();
       suspend();
+      return;
+    }
+
+    if (applied && box.width === applied.width && box.height === applied.height) {
+      growthStreak = 0;
+      cancel();
       return;
     }
 
@@ -50,7 +60,9 @@ export function watchHostSurface(
     if (frame !== undefined) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      if (!stopped && !page.hidden && hasArea(box)) layout(box);
+      if (stopped || page.hidden || !hasArea(box)) return;
+      applied = box;
+      layout(box);
     });
   }
 

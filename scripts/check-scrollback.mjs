@@ -168,10 +168,10 @@ try {
       const usage = term.memoryUsage();
       if (!usage.primary.pages || usage.totalBytes !== usage.primary.residentBytes)
         throw Error("Unexpected native page counters");
-      // Opening ends with a paint of its own: ResizeObserver's first report, the layout it defers by a frame, and the
-      // paint after that, which runs behind this clock's callback in frame three. A quick first write exposes it.
+      // Opening sizes the surface synchronously. The observer has time to report that same box,
+      // schedule layout and request another paint. Only the first write should need one.
       await frames(4);
-      sample();
+      const initial = sample();
       await frames(60);
       const idleLive = sample();
       term.scrollLines(-100);
@@ -249,13 +249,14 @@ try {
       listener.dispose();
       term.dispose();
       window.requestAnimationFrame = raf;
-      return { idleLive, scroll, idleHistory, selection, text, output, live, offset, back, completed };
+      return { initial, idleLive, scroll, idleHistory, selection, text, output, live, offset, back, completed };
     }, renderer);
   for (const renderer of ["canvas", "gpu"]) {
     await checkSearch(page, renderer);
     const result = await exercise(renderer);
     console.log("Chromium", browser.version(), renderer, result);
     assert.deepEqual(errors, []);
+    assert.equal(result.initial.renders, 1, renderer + " duplicate layout after open");
     for (const metric of Object.keys(result.idleLive)) {
       assert.equal(result.idleLive[metric], 0, `${renderer} idle live screen ${metric}`);
       assert.equal(result.idleHistory[metric], 0, `${renderer} idle scrollback ${metric}`);
