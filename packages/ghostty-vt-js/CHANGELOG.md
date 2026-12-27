@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- [`TerminalSessionHost.sendInput()`](../../docs/getting-started.md#send-input-from-the-session-host)
+  sends keys, pastes, mouse, wheel and focus events using the running program's current modes,
+  even with no viewer attached. The result distinguishes PTY acceptance, an uncertain write
+  and actions that produced no write.
+
 ### Fixed
 
 - The session host acknowledges numbered typing only after the PTY adapter accepts it.

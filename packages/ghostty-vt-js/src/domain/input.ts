@@ -54,6 +54,12 @@ export interface FocusInput {
 
 export type TerminalInput = KeyInput | MouseInput | WheelInput | FocusInput;
 
+/** Text to paste. Permission to bypass paste protection belongs to the caller. */
+export interface PasteInput {
+  readonly type: "paste";
+  readonly text: string;
+}
+
 /** What each key of a US keyboard types, plain and with Shift, by W3C code. Letters and digits follow from their codes. */
 const US_KEYS: Readonly<Record<string, readonly [string, string]>> = {
   Space: [" ", " "],

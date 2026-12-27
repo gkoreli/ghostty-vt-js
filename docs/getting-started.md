@@ -284,6 +284,51 @@ for consistent color reports, and give the host a new one with `host.setTheme(th
 
 Pass each frame on as it is. A server that merges or leaves out frames must remove `position` and `inputApplied` from all of them, or the viewer takes the missing numbers for lost output.
 
+#### Send input from the session host
+
+An agent or test can drive the program with no browser attached. Keep feeding output to
+`host.ingest()`. Each `sendInput` call uses the modes the program has set so far. For example,
+Up sends the normal or application cursor sequence depending on the program currently running.
+
+```ts
+import { parseKey } from "@gkoreli/ghostty-vt-js/headless";
+import type { SessionInput } from "@gkoreli/ghostty-vt-js/server";
+
+const input: SessionInput = parseKey("up");
+const result = host.sendInput(input);
+if (result.kind === "uncertain") {
+  throw new Error("The program may already have received the key", { cause: result.cause });
+}
+```
+
+`SessionInput` accepts every [`TerminalInput`](#send-input) and a `PasteInput`. Choose one action per call.
+
+| Action | What the host does |
+| --- | --- |
+| `host.sendInput(parseKey("ctrl+c"))` | Uses the current keyboard protocol. |
+| `host.sendInput({ type: "paste", text: "hello" })` | Applies paste protection and the program's bracketed paste mode. |
+| `host.sendInput({ type: "mouse", action: "press", button: "left", x: 2, y: 3 })` | Reports the button at a zero-based cell on the live screen when tracking is enabled. |
+| `host.sendInput({ type: "wheel", x: 2, y: 3, rows: -2 })` | Sends two steps up as mouse reports or alternate-screen cursor keys. Local history stays put. |
+| `host.sendInput({ type: "focus", focused: true })` | Reports focus if the program requested it. |
+
+Check `result.kind` on the returned `HostedInputResult` before sending the next action.
+`accepted` means the PTY adapter took the bytes.
+Use [the session's screen](#read-an-existing-session) or `host.until()` to observe what the program did.
+If the adapter throws, `uncertain` carries its `cause`. Stop the sequence and inspect the session.
+An automatic retry could run a command twice.
+
+The other outcomes write nothing. `ignored` means the terminal produced no bytes. If a paste is
+`refused`, ask the user to confirm the text. With their approval, call
+`host.sendInput(paste, { allowUnsafe: true })`. The input value itself cannot grant permission.
+`unsupported` means a legacy mouse report needs
+`pty.writeBytes`. `busy` means a synchronous callback is still running. `closed` means the process
+exited or the host was disposed. The host never queues these actions for later.
+
+Keep this method with the session owner. Local actions share one pointer and logical focus.
+Your application decides who controls them. They leave viewer sizing and typing acknowledgements
+alone. Continue to pass remote viewer frames through `host.handle(client, frame)` so watcher
+restrictions and reconnects apply.
+
 #### Viewers that are too slow
 
 You don't need to count bytes, watch `bufferedAmount` or drop output yourself. A viewer says how far its terminal is. One that is more than 2 seconds or about 1 MB behind gets no more output, and once it has caught up with what was already on its way, it gets the screen as it is then. So a flood of output can't fill the server's memory, Ctrl+C shows its effect at once, and no viewer waits for a slower one.
@@ -535,6 +580,9 @@ Counts during incremental search are provisional. A match omitted by both scans 
 An empty result alone cannot establish that a program never printed a message.
 
 ### Send input
+
+For an existing PTY session, [send the action through its host](#send-input-from-the-session-host).
+For a standalone headless terminal, write the returned bytes to the program yourself.
 
 `encode` takes a key, a mouse or wheel event in cells, or a change of focus. The result is empty when the program did not ask to hear of it.
 

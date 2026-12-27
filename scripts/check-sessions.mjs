@@ -61,7 +61,7 @@ try {
 }
 
 /** A session whose program repeats what it is sent, and a network this script can break. */
-async function session(processPty) {
+async function session(processPty, initialGeometry = { cols: 80, rows: 24 }) {
   const typed = [];
   const network = { refuse: false, deaf: false, mute: false, held: null };
   let host;
@@ -76,7 +76,7 @@ async function session(processPty) {
   host = await TerminalSessionHost.create({
     sessionId: "s",
     pty: processPty ?? pty,
-    initialGeometry: { cols: 80, rows: 24 },
+    initialGeometry,
   });
   return { host, network, typed: () => typed.join(""), sockets: new Set(), attaches: 0, sent: 0, screens: 0 };
 }
@@ -200,24 +200,55 @@ async function open(client, name, { width = 800, beside } = {}) {
 async function checkPointerAndWheel() {
   const writes = [],
     received = [];
-  const child = Bun.spawn(["sh", "-c", "stty raw -echo && printf R && exec cat"], {
-    terminal: { cols: 80, rows: 24, data: (_, bytes) => received.push(Buffer.from(bytes)) },
+  const grid = { cols: 200, rows: 150 };
+  const ready = "\x1b[?1;1000;1004;2004hR";
+  const child = Bun.spawn(["sh", "-c", 'stty raw -echo && printf "%s" "$1" && exec cat', "pty", ready], {
+    terminal: { ...grid, data: (_, bytes) => received.push(Buffer.from(bytes)) },
   });
   const send = (data) => {
     writes.push(Buffer.from(data));
     child.terminal.write(data);
   };
-  const at = await session({ write: send, writeBytes: send, resize() {}, kill() {} });
+  const at = await session({ write: send, writeBytes: send, resize() {}, kill() {} }, grid);
   try {
-    const s = await open("plain", "wheel", { width: 1600, beside: { at } });
     const waitFor = async (length) => {
       for (const until = Date.now() + 5000; Buffer.concat(received).length < length;) {
         if (Date.now() > until) throw Error("Timed out waiting for input at the PTY");
         await Bun.sleep(10);
       }
     };
-    await waitFor(1);
-    assert.equal(Buffer.concat(received).toString(), "R");
+    // The program sets the modes. No viewer has connected to interpret them.
+    await waitFor(ready.length);
+    assert.equal(Buffer.concat(received).toString(), ready);
+    at.host.ingest(Buffer.concat(received).toString());
+    const point = { x: 162, y: 136 }; // Two legacy coordinate bytes that also spell é in UTF-8.
+    for (const input of [
+      { type: "key", code: "ArrowUp" },
+      { type: "paste", text: "ok" },
+      { type: "mouse", action: "press", button: "left", ...point },
+      { type: "wheel", rows: -2, ...point },
+      { type: "focus", focused: true },
+      { type: "focus", focused: false },
+    ]) {
+      assert.equal(at.host.sendInput(input).kind, "accepted");
+    }
+    const step = [27, 91, 77, 96, 195, 169];
+    const local = [
+      Buffer.from(ready),
+      Buffer.from("\x1bOA"),
+      Buffer.from("\x1b[200~ok\x1b[201~"),
+      Buffer.from([27, 91, 77, 32, 195, 169]),
+      Buffer.from([...step, ...step]),
+      Buffer.from("\x1b[I"),
+      Buffer.from("\x1b[O"),
+    ];
+    await waitFor(Buffer.concat(local).length);
+    assert.deepEqual(Buffer.concat(received), Buffer.concat(local));
+    assert.equal(at.host.clientCount, 0);
+    console.log("ok  raw PTY received all five hosted inputs without a viewer");
+
+    at.host.ingest("\x1bc");
+    const s = await open("plain", "wheel", { width: 1600, beside: { at } });
     at.host.ingest("\x1b[?1000;1006h");
     await s.page.waitForFunction(() => window.terminal.wasmTerm.hasMouseTracking());
     const trace = await s.page.evaluate(() => {
@@ -290,7 +321,7 @@ async function checkPointerAndWheel() {
     await mouse.up();
     await keyboard.type("z");
     const expected = [
-      Buffer.from("R"),
+      ...local,
       ...trace.map((e) => Buffer.from(e.data)),
       packet,
       legacyPress,

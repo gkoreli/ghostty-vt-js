@@ -9,6 +9,8 @@
  *   (Decision 1, tmux model).
  * - **A mirror engine.** Every byte the pty emits is also fed to a headless VT
  *   engine, so the host knows the *current screen*, not just a byte log.
+ * - **Local input.** The owner can send an action through the mirror's live
+ *   encoders without attaching a viewer or claiming a size.
  * - **The terminal as a value.** On attach, a client that runs the host's
  *   libghostty-vt version gets the mirror's snapshot, its complete state
  *   (ADR-032 decision 4); any other gets the screen serialized to a
@@ -39,6 +41,7 @@ import {
   type TerminalGrid,
   type TerminalServerFrame,
 } from "../protocol/index.ts";
+import type { PasteInput } from "../domain/input.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import type { ITheme } from "../domain/theme.ts";
 import { loadEngine, type Engine } from "../headless/engine.ts";
@@ -47,13 +50,16 @@ import type { CommandIndexOptions } from "../domain/command-index.ts";
 import type { WaitCondition } from "../domain/conditions.ts";
 import { until, type WaitOptions } from "../headless/until.ts";
 import { CONFIRM_EVERY, Delivery } from "./delivery.ts";
+import { inputText, type HostedInputResult, type SessionInput } from "./input.ts";
 import { SessionLifecycle } from "./lifecycle.ts";
 import { QueryReplies } from "./queries.ts";
 import { decideSize, type SizePolicy } from "./size.ts";
 import { Viewers, type Viewer } from "./viewers.ts";
 
+export type { PasteInput, TerminalInput } from "../domain/input.ts";
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
 export type { FormatOptions, ScreenOptions, TerminalReader } from "../headless/terminal.ts";
+export type { HostedInputResult, SessionInput } from "./input.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
@@ -64,7 +70,7 @@ export interface PtyHandle {
    * A throw leaves delivery uncertain. The host cannot await asynchronous writes.
    */
   write(data: string): void;
-  /** Raw legacy mouse coordinates can exceed ASCII. Write these bytes without UTF-8 conversion. */
+  /** As for write, accepting bytes directly. Used for local input and viewers' raw legacy mouse reports. */
   writeBytes?(data: Uint8Array): void;
   /** Apply a new `winsize`. Called ONLY by this host (single writer). */
   resize(size: TerminalGrid): void;
@@ -164,6 +170,7 @@ export class TerminalSessionHost implements TerminalReader {
   private readonly lifecycle = new SessionLifecycle();
   private readonly onClientError: TerminalSessionHostOptions["onClientError"];
   private broadcasting = false;
+  private callbackDepth = 0;
   private readonly queued: { position: number; frame: Broadcast; exclude?: TerminalClient | undefined }[] = [];
   private lostClient = false;
 
@@ -206,6 +213,45 @@ export class TerminalSessionHost implements TerminalReader {
 
   until<C extends WaitCondition>(condition: C, options?: WaitOptions) {
     return until(this.mirror, condition, options);
+  }
+
+  /** After confirming a refused paste, the owner may explicitly allow it. */
+  sendInput(input: PasteInput, options: { readonly allowUnsafe: boolean }): HostedInputResult;
+  /**
+   * Send one local action in the program's current modes, even without viewers.
+   * Coordinates are zero-based live cells. Calls share one pointer and logical focus.
+   * No viewer is resized or credited for this input. Nothing is queued or retried.
+   * Check the result before sending the next action, especially after an uncertain write.
+   * @throws {RangeError} For invalid wheel coordinates or travel, as in HeadlessTerminal.encode.
+   */
+  sendInput(input: SessionInput): HostedInputResult;
+  sendInput(input: SessionInput, options?: { readonly allowUnsafe: boolean }): HostedInputResult {
+    if (!this.lifecycle.running) return { kind: "closed" };
+    if (this.callbackDepth) return { kind: "busy" };
+    return this.callback(() => {
+      const bytes = input.type === "paste"
+        ? this.mirror.paste(input.text, { allowUnsafe: options?.allowUnsafe === true })
+        : this.mirror.encode(input);
+      if (bytes === null) return { kind: "refused" };
+      if (!bytes.length) return { kind: "ignored" };
+      const writeBytes = this.pty.writeBytes;
+      if (writeBytes) return this.writeLocal(writeBytes, bytes);
+      const text = inputText(input, bytes);
+      if (text === undefined) return { kind: "unsupported" };
+      return this.writeLocal(this.pty.write, text);
+    });
+  }
+
+  /** Resolve the adapter's writer before the final exit check. Only a throw from
+   * that write leaves delivery uncertain. Never fall back to a second attempt. */
+  private writeLocal<T>(write: (data: T) => void, data: T): HostedInputResult {
+    if (!this.lifecycle.running) return { kind: "closed" };
+    try {
+      write.call(this.pty, data);
+      return { kind: "accepted" };
+    } catch (cause) {
+      return { kind: "uncertain", cause };
+    }
   }
 
   /** The decided grid — authoritative for the pty, the mirror, and all clients. */
@@ -378,9 +424,9 @@ export class TerminalSessionHost implements TerminalReader {
         if (frame.binary) {
           // eslint-disable-next-line no-control-regex -- Binary mouse data represents one byte per code unit, including NUL.
           if (frame.seq !== undefined || typeof frame.data !== "string" || /[^\x00-\xff]/.test(frame.data)) return;
-          if (this.pty.writeBytes) this.pty.writeBytes(Uint8Array.from(frame.data, c => c.charCodeAt(0)));
+          if (this.pty.writeBytes) this.callback(() => this.pty.writeBytes!(Uint8Array.from(frame.data, c => c.charCodeAt(0))));
           // eslint-disable-next-line no-control-regex -- Only ASCII bytes survive the string transport unchanged.
-          else if (/^[\x00-\x7f]*$/.test(frame.data)) this.pty.write(frame.data);
+          else if (/^[\x00-\x7f]*$/.test(frame.data)) this.callback(() => this.pty.write(frame.data));
           else this.send(client, { kind: "error", message: "Legacy mouse coordinates require a PTY with writeBytes." });
           return;
         }
@@ -390,7 +436,7 @@ export class TerminalSessionHost implements TerminalReader {
         }
         // Older clients don't number their typing. Their mouse, focus and replies start with an escape.
         if ((frame.seq !== undefined || !frame.data.startsWith("\x1b")) && this.viewers.use(attached.viewer)) this.rearbitrate();
-        if (this.lifecycle.running) this.pty.write(frame.data);
+        if (this.lifecycle.running) this.callback(() => this.pty.write(frame.data));
         return;
       }
       case "applied": {
@@ -404,7 +450,7 @@ export class TerminalSessionHost implements TerminalReader {
         return;
       }
       case "kill":
-        if (this.clients.get(client)?.watch === false) this.pty.kill();
+        if (this.clients.get(client)?.watch === false) this.callback(() => this.pty.kill());
         return;
     }
   }
@@ -467,7 +513,7 @@ export class TerminalSessionHost implements TerminalReader {
     // A proposal comes from another machine. One that is no terminal's size does not count, so it cannot stop the others.
     const proposing = active.filter(({ viewport }) => isTerminalSize(viewport.cols, viewport.rows))
       .sort((a, b) => a.viewer.used - b.viewer.used);
-    const decision = decideSize(proposing, this.policy);
+    const decision = this.callback(() => decideSize(proposing, this.policy));
     if (!decision || !this.lifecycle.running) return;
 
     const decided = decision.grid;
@@ -477,7 +523,7 @@ export class TerminalSessionHost implements TerminalReader {
     if (!changed && cell.width === before.width && cell.height === before.height) return;
     // The mirror first: a pty that answers a resize at once writes for the new size.
     this.mirror.resize(decided.cols, decided.rows, cell);
-    if (changed) this.pty.resize(decided);
+    if (changed) this.callback(() => this.pty.resize(decided));
     // Exit inside resize closes the PTY, but the mirror already has the new
     // grid. Viewers still need it for the last screen and any trailing output.
     if (changed && !this.lifecycle.disposed) this.broadcast({ kind: "geometry", geometry: this.geometry }, exclude);
@@ -519,7 +565,7 @@ export class TerminalSessionHost implements TerminalReader {
     if (this.viewers.use(viewer)) this.rearbitrate();
     if (!this.lifecycle.running || this.clients.get(client) !== attachment) return;
     try {
-      this.pty.write(data);
+      this.callback(() => this.pty.write(data));
     } catch (error) {
       // A throw before accepting input is indistinguishable from a throw after
       // accepting it. Neither replaying it nor sending the suffix is safe.
@@ -533,12 +579,20 @@ export class TerminalSessionHost implements TerminalReader {
     viewer.typing = "ready";
   }
 
+  /** An adapter or client can call back into the host synchronously. A local action
+   * cannot overtake the write, resize or query response that triggered the callback. */
+  private callback<T>(operation: () => T): T {
+    this.callbackDepth++;
+    try { return operation(); }
+    finally { this.callbackDepth--; }
+  }
+
   /** A failed transport loses only its own attachment. Defer geometry changes until every
    * surviving viewer has received the frame that caused the failure. */
   private send(client: TerminalClient, frame: TerminalServerFrame): void {
     const attached = this.clients.get(client);
     try {
-      client.send(frame);
+      this.callback(() => client.send(frame));
     } catch (error) {
       if (attached && this.clients.get(client) === attached) {
         if (!this.broadcasting) this.detach(client);
@@ -553,7 +607,7 @@ export class TerminalSessionHost implements TerminalReader {
   }
 
   private flushReplies(): void {
-    if (!this.broadcasting && this.lifecycle.running) this.replies.flush(this.pty);
+    if (!this.broadcasting && this.lifecycle.running) this.callback(() => this.replies.flush(this.pty));
   }
 
   /** Only reentrant deliveries need queue entries. A viewer can end the process while
@@ -644,7 +698,6 @@ export class TerminalSessionHost implements TerminalReader {
     }
     if (wait === this.paused) return;
     this.paused = wait;
-    if (wait) pty.pause();
-    else pty.resume();
+    this.callback(() => wait ? pty.pause!() : pty.resume!());
   }
 }
