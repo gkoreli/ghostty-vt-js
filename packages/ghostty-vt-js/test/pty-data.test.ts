@@ -161,5 +161,14 @@ test("legacy coordinates that happen to form valid UTF-8 remain two distinct byt
     await new Promise<void>(done => t.write("\x1b[?1005l\x1b[?1006h", done));
     click(162, 136);
     expect(events[6]).toEqual({ source: "mouse", data: "\x1b[<0;163;137M" });
+    // Resetting SGR can restore the legacy encoder while the mode 1005 bit is still set.
+    await new Promise<void>(done => t.write("\x1b[?1005h\x1b[?1006h\x1b[?1006l", done));
+    click(110, 2);
+    click(162, 136);
+    expect(events[8]).toEqual({ source: "mouse", data: "\x1b[M \x8f#", binary: true });
+    expect(events[10]).toEqual(events[0]);
+    await new Promise<void>(done => t.write("\x1b[?1005h", done));
+    click(162, 136);
+    expect(events[12]).toEqual({ source: "mouse", data: "\x1b[M \xc3\xa9" });
   } finally { input.dispose(); t.dispose(); }
 });

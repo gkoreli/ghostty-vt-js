@@ -507,11 +507,14 @@ export class InputHandler {
     return true;
   }
 
-  private sendMouseReport(report: Uint8Array | null): void {
+  private sendMouseReport(report: Uint8Array | null, count = 1): void {
     if (!report) return;
-    // Only the engine's mouse encoder reaches here. X10 encodes CSI M + three raw bytes.
-    // Mode 1005 uses the same prefix with UTF-8 coordinates, even for a six-byte event.
-    if (report[2] === 0x4d && !this.options.terminal()?.getMode(GHOSTTY_MODE_MOUSE_FORMAT_UTF8)) {
+    // X10 has six bytes per report (CSI M, button, x, y). Mode 1005 expands
+    // every non-ASCII coordinate. Its flag can stay set after a reset of SGR
+    // restores X10, so consult it only when both formats give identical ASCII.
+    // Every step in one wheel event has the same coordinates.
+    const fixed = report[2] === 0x4d && report.length === count * 6;
+    if (fixed && (report[4] >= 128 || report[5] >= 128 || !this.options.terminal()?.getMode(GHOSTTY_MODE_MOUSE_FORMAT_UTF8))) {
       let data = '';
       for (const byte of report) data += String.fromCharCode(byte);
       this.options.onData(data, 'mouse', true);
@@ -530,7 +533,10 @@ export class InputHandler {
     const pos = this.surfacePixels(event);
     if (!pos) return;
     const encoder = this.prepareMouse();
-    if (encoder) this.sendMouseReport(encoder.encodeWheel({ ...pos, mods: this.getMouseMods(event) }, rows, columns));
+    if (encoder) {
+      const report = encoder.encodeWheel({ ...pos, mods: this.getMouseMods(event) }, rows, columns);
+      this.sendMouseReport(report, Math.abs(rows) + Math.abs(columns));
+    }
   }
 
   /**

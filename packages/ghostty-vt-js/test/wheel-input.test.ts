@@ -111,6 +111,13 @@ test('one synchronous write per event, with the original position, modifiers, or
     await write('\x1b[?1000l');
     input.reportWheel(point, 4, 0);
     expect(events).toHaveLength(5);
+    await write('\x1b[?1000;1005h');
+    input.reportWheel(point, 2, 1);
+    await write('\x1b[?1006h\x1b[?1006l');
+    input.reportWheel(point, 2, 1);
+    const data = '\x1b[Ma\xc3\xa9'.repeat(2) + '\x1b[Mc\xc3\xa9';
+    expect(events[5]).toEqual({ source: 'mouse', data });
+    expect(events[6]).toEqual({ source: 'mouse', data, binary: true });
   } finally { input.dispose(); t.dispose(); }
 });
 
