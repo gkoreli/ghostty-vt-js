@@ -10,7 +10,7 @@ import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
 import { archive, blockComparison, captureTargets, collect, distribution, paired } from "./peers/summarize.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
-import { checkSeries, verifyEcho, verifyMarker } from "./peers/verify.mjs";
+import { checkDispatch, checkPaneRuns, checkSeries, verifyEcho, verifyMarker } from "./peers/verify.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
 const json = (name) => JSON.parse(read(name + ".json"));
@@ -320,4 +320,45 @@ test("capture evidence must match the request, the sent bytes and the scheduled 
     ninetyFive: null,
     scheduledWithin: 13,
   });
+});
+
+test("the scheduling control verifies response order and leaves the inline count observational", () => {
+  const proof = JSON.parse(readFileSync(archive + "/dispatch.json", "utf8"));
+  const info = JSON.parse(readFileSync(archive + "/manifest.json", "utf8"));
+  const versions = Object.fromEntries(Object.entries(proof.browsers).map(([key, entry]) => [key, entry.version]));
+  const check = () => checkDispatch(proof, { info, versions });
+  const sample = proof.browsers.chromium.results[0];
+  const first = sample.observations[0];
+  const before = check().chromium[sample.id][first.kind].inline;
+  first.inline = !first.inline;
+  expect(check().chromium[sample.id][first.kind].inline).toBe(before + (first.inline ? 1 : -1));
+  sample.forwarded[0] = "\x1b[1;1R";
+  expect(check).toThrow();
+});
+
+function observationFile(name) {
+  const lines = readFileSync(archive + "/" + name + ".jsonl", "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const info = JSON.parse(readFileSync(archive + "/manifest.json", "utf8"));
+  const { browser } = JSON.parse(readFileSync(archive + "/chromium-1.jsonl", "utf8").split("\n", 1)[0]);
+  return { lines, study: { info, versions: { chromium: browser } } };
+}
+
+test("all seven pane backends and the render event for the matching row must agree", () => {
+  const { lines, study } = observationFile("panes");
+  const check = (changed) => checkPaneRuns([lines[0], changed, ...lines.slice(2)], study);
+  expect(check(lines[1])["auto/auto/capture"].neighbors.keys).toHaveLength(256);
+  for (const mutate of [
+    (r) => (r.panes[5].backend = "dom"),
+    (r) => (r.observation.events.at(-1)[1] = 1),
+    (r) => r.observation.events.pop(),
+    (r) => r.observation.arrivals.pop(),
+    (r) => (r.observation.mode = "other"),
+  ]) {
+    const row = globalThis.structuredClone(lines[1]);
+    mutate(row);
+    expect(() => check(row)).toThrow();
+  }
 });
