@@ -176,7 +176,7 @@ export class CanvasRenderer implements ITerminalRenderer {
   // Cursor blinking state
   private cursorVisible: boolean = true;
   private cursorBlinkInterval?: number;
-  private lastCursorPosition = { x: 0, y: 0, visible: false };
+  private readonly lastCursorPosition = { x: -1, y: -1, visible: false };
 
   // Viewport tracking (for scrolling)
   private lastViewportY: number = 0;
@@ -338,6 +338,11 @@ export class CanvasRenderer implements ITerminalRenderer {
     const dims = buffer.getDimensions();
     this.joinCursor = viewportY === 0 && cursor.visible ? cursor : null;
     const showCursor = this.joinCursor !== null && this.cursorVisible;
+    // A blink hides the paint but keeps the text split. Hiding the cursor in the
+    // terminal rejoins that text even if the cells and the blink phase did not change.
+    const activeCursor = showCursor || this.ligatures.byFirst.size ? this.joinCursor : null;
+    const cursorX = activeCursor?.x ?? -1;
+    const cursorY = activeCursor?.y ?? -1;
     if (this.ligaturesChanged) {
       forceAll = true;
       this.ligaturesChanged = false;
@@ -386,7 +391,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // Erase the previous cursor and paint its new row in the regular pass. This avoids
     // decoding a row twice and keeps selection, overflow and reported damage consistent.
     const cursorMoved =
-      cursor.x !== this.lastCursorPosition.x || cursor.y !== this.lastCursorPosition.y;
+      cursorX !== this.lastCursorPosition.x || cursorY !== this.lastCursorPosition.y;
     const repaintCursor = cursorMoved || showCursor !== this.lastCursorPosition.visible;
 
     // The engine's selection, once per frame. Displayed row y is screen row frameTopRow + y, on both branches of
@@ -481,7 +486,7 @@ export class CanvasRenderer implements ITerminalRenderer {
         viewportY > 0
           ? true
           : forceAll || buffer.isRowDirty(y) || selectionRows.has(y) || hyperlinkRows.has(y) ||
-            (repaintCursor && (y === cursor.y || y === this.lastCursorPosition.y));
+            (repaintCursor && (y === cursorY || y === this.lastCursorPosition.y));
 
       if (needsRender) {
         rowsToRender.add(y);
@@ -523,7 +528,9 @@ export class CanvasRenderer implements ITerminalRenderer {
     this.surfaceCleared = false;
 
     // Update last cursor position
-    this.lastCursorPosition = { x: cursor.x, y: cursor.y, visible: showCursor };
+    this.lastCursorPosition.x = cursorX;
+    this.lastCursorPosition.y = cursorY;
+    this.lastCursorPosition.visible = showCursor;
 
     // Frame contract: `endFrame()` clears global + per-row dirty flags. Even
     // after a full redraw — without this the next snapshot would still report

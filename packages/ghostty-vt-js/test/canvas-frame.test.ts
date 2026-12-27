@@ -91,6 +91,42 @@ test("Canvas joins only matching text with the same effective paint and no curso
   }
 });
 
+test("a hidden cursor rejoins the text even during the off phase of a blink", async () => {
+  const t = await headlessTerminal({ cols: 8, rows: 2 });
+  const { renderer, glyphs } = canvasFrame();
+  const browser = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let blink!: () => void;
+  try {
+    try {
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: { setInterval(tick: () => void) { blink = tick; return 0; } },
+      });
+      renderer.setCursorBlink(true);
+    } finally {
+      if (browser) Object.defineProperty(globalThis, "window", browser);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+    renderer.setLigatures(ligatureSequences(["->"]));
+    const paint = async (input: string) => {
+      if (input) await new Promise<void>(done => t.write(input, done));
+      glyphs.length = 0;
+      renderer.render(t.wasmTerm!, false, 0, t);
+      return glyphs.map(([text]) => text);
+    };
+    await paint("->\r");
+    blink();
+    expect(await paint("")).toEqual(["-", ">"]);
+    expect(await paint("\x1b[?25l")).toEqual(["->"]);
+    expect(await paint("\x1b[1;2H")).toEqual([]);
+    expect(await paint("\x1b[?25h")).toEqual(["-", ">"]);
+    expect(await paint("")).toEqual([]);
+  } finally {
+    renderer.dispose();
+    t.dispose();
+  }
+});
+
 test("a custom renderable can still supply clusters for a separate history provider", async () => {
   const t = await headlessTerminal({ cols: 8, rows: 2, scrollback: 10 });
   const { renderer, glyphs } = canvasFrame();
