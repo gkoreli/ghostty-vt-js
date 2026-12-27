@@ -235,6 +235,14 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering, sur
     const title = suiteNames[engineFor(endpoint)] + " program reply, ms";
     out[endpoint] = publicTable(title, rows(cases, loadLabels, b[endpoint]));
   }
+  out["command-pairs"] = table(
+    ["Compared with", "Chrome", "Firefox", "WebKit", "All workload and block pairs"],
+    ["xterm", "coder", "wterm", "addon", "wgpu"].map((id) => {
+      const counts = programSuites.map((suite) => workloadNames.map((key) => d.pairs[suite][key][id]));
+      const total = (group) => group.reduce((n, r) => n + r.lower, 0) + "/" + group.reduce((n, r) => n + r.blocks, 0);
+      return [profiles[id].name, ...counts.map(total), total(counts.flat())];
+    }),
+  );
   out.coverage = publicTable(
     "Captured / offered",
     rows(coverage, loadLabels, b.capture, defaults, (s) => (s.observed ?? s.n) + "/" + s.n),

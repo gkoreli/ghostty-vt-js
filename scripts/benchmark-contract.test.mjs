@@ -377,3 +377,14 @@ test("a later surface copy cannot fill in a missing latency or pass for motion",
   for (const sample of moving.samples) sample.position = 10;
   expect(() => checkSurface(lines, study)).toThrow();
 });
+
+test("the context diagnostic checks actual alpha attributes and counts mismatched settled pixels", () => {
+  const { lines, study } = observationFile("contexts");
+  const check = () => checkPaneRuns(lines, study, false, true);
+  const row = lines.find((r) => r.observation?.mode === "auto/6/capture");
+  const before = check();
+  row.observation.pixels.sha256 = "0".repeat(64);
+  expect(check().identical).toBe(before.identical - 1);
+  row.panes[5].alpha = true;
+  expect(check).toThrow();
+});
