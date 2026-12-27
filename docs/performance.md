@@ -8,6 +8,12 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ## The numbers
 
+### Canvas on main
+
+[Same-engine comparison](benchmarks/canvas.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas) · [ADR-047](adr/047-queued-output-and-canvas.md)
+
+The comparison varies the arrival time of each burst across a frame and records time to return, reply, draw and read back a marker. A separate control changes only the order of the animation callbacks. The release numbers below remain a record of the published packages.
+
 ### Version 1.17.0 on an Apple M5
 
 [Explore the measurements](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Tables, raw samples, controls and commands](benchmarks/1.17.0.md)
@@ -216,6 +222,8 @@ The [write queue](../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts
 The queue copies each byte view before returning. It reuses only private storage from a finished parse, including when a listener enqueues more output. Each queue keeps a [weak reference](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakRef) to at most 2 MiB of spare arrays between 4 and 64 KiB. A collection can drop all spares between tasks. Pending output stays strongly owned regardless of its size.
 
 Within a drain, queued byte chunks over 4 KiB can share a temporary [WebAssembly input window](../packages/ghostty-vt-js/src/wasm/terminal.ts). It grows on demand and is freed in a microtask or on disposal. The [signed allocator probe](../packages/ghostty-vt-js/test/input-window.test.ts) checks why the largest queued window is 65,528 bytes. In libghostty-vt 1.1.0 that request grows fresh linear memory by one 64 KiB page. A request for one more byte grows it by two. Freeing the window lets the allocator reuse storage. The instance's linear memory stays at its high-water mark.
+
+The browser reserves an animation callback at enqueue so host overlays registered after `write()` can see the new screen when parsing finishes in time. A callback that arrives too soon leaves the queue alone. For a reliable completion signal use the write callback. For actual paint damage use `onRender`.
 
 Ghostty's [render-state wrapper](../packages/ghostty-vt-js/src/engine/vt/render-state.ts) provides a shared snapshot for the renderer. The [frame scheduler](../packages/ghostty-vt-js/src/browser-terminal/terminal.ts) respects synchronized output (`DEC 2026`) so an application can finish a logical update before it appears. A [150 ms safety limit](../packages/ghostty-vt-js/src/browser-terminal/frame-hold.ts) releases a stuck hold.
 

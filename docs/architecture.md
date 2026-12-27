@@ -112,6 +112,8 @@ DECCOLM can also end synchronized output silently, even without a width change. 
 
 ## Memory and render state
 
+[ADR-047](adr/047-queued-output-and-canvas.md) records how the browser queue owns its input until parsing finishes, how a drain shares native staging, and when an animation frame is ready to draw.
+
 Each engine terminal owns its scalar scratch space and its input buffer. A render state owns one fixed-size frame header and lazily creates its row reader. Memory views are recreated after calls that may grow WebAssembly memory. The [working memory decision](adr/045-terminal-working-memory.md) explains the limits, who owns returned values and what `memoryUsage()` measures.
 
 A frame starts with `beginFrame()` or the GPU's `updateInto()`. A synchronized output hold can supply an already captured frame. Renderers read its cursor, colors, cells and graphemes together. A successful paint acknowledges damage with `endFrame()` or `clearDirty()`.

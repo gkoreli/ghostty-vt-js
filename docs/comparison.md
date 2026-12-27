@@ -67,6 +67,8 @@ How far each is checked:
 
 ## Performance evidence
 
+The [follow-up on main](benchmarks/canvas.md) compares the development build, VT.js 1.17.0 and the same-engine ghostty-web prerelease on one page. It separates the time a caller is blocked, cursor replies, work in the renderer and Canvas readback. The [interactive chart](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas) lets you switch between default writes and completion callbacks.
+
 The [1.17.0 report](benchmarks/1.17.0.md) measures public writes and agent reads against xterm.js, Canvas replies and pixel readback against two ghostty-web builds, and complete downloads with the engine included. [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) let you switch runtimes, statistics and encodings. The [engineering notes](performance.md) cover earlier engine startup, session and frame measurements. To run the Canvas and WebGL2 scrolling comparison, start the demo with the performance workload.
 
 ```bash

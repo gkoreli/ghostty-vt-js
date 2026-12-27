@@ -76,10 +76,18 @@ These are median times to finish parsing. Each run checked all 10,000 visible co
   for the same-engine ghostty-web prerelease, **149 kB** for ghostty-web 0.4.0 and **75 kB**
   for xterm.js with CSS.
 
-Browser results vary by workload. A faster reply can still land in the same animation frame.
-[Explore the charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) or
-[check the browser timings, p95, raw samples and reproduction steps](docs/benchmarks/1.17.0.md).
-The runs used Node 24.22.2, Bun 1.5.0 and Chrome 159 on macOS.
+The [release results and reproduction steps](docs/benchmarks/1.17.0.md) cover Node 24.22.2,
+Bun 1.5.0 and Chrome 159 on macOS.
+
+### Canvas on main · unreleased
+
+Across four workloads in Chrome 159 on an Apple M5, median draw time fell **18–26%
+from 1.17.0**. With default writes and identical Ghostty WebAssembly, VT.js spent
+**51–63% less time drawing** than `ghostty-web@0.4.0-next.66.gf027daf`. The paired
+test also found the changed pixel sooner in **366 of 384** bursts. The original
+schedule still favored ghostty-web for cursor replies on plain, styled and CJK text.
+[Compare the stages](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas)
+or [inspect the paired results, controls and raw samples](docs/benchmarks/canvas.md).
 
 ## Choose an entry point
 

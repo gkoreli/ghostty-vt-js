@@ -9,6 +9,26 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 > 2026-07-24 (the 0.1.0/0.2.0 entries below shipped under that name; the
 > AppleScript/MCP bridge kept the old package and now depends on this one).
 
+## [Unreleased]
+
+### Fixed
+
+- After a program switches between 80 and 132 columns, a completed write leaves the engine, host and
+  rendered grid at the host width. A query within the write can still describe the temporary grid.
+  Synchronized updates survive silent mode resets and width corrections. Text before the first
+  hold in a chunk can appear while the following update is still in progress.
+- An explicit background stays opaque on both Canvas and WebGL, including in history, when its RGB
+  matches a translucent theme. The new `CellFlags.EXPLICIT_BACKGROUND` bit preserves this distinction.
+  Check individual flag bits when reading low-level cells.
+
+### Changed
+
+- The [browser queue](../../docs/adr/047-queued-output-and-canvas.md) reuses bounded storage while
+  preserving byte ownership, ordered completion and a 12 ms cooperative time slice. It can schedule
+  a paint before a host overlay requested after `write`. The write callback still signals parsing.
+- Both renderers resolve styles in batches and check ligature text before paint. Canvas shares one
+  geometry snapshot per paint and merges adjacent equal background fills.
+
 ## [1.17.0] - 2026-12-26
 
 A smaller terminal for agents and browsers, with a shared API for reading a running session.
