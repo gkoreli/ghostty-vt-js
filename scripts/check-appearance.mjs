@@ -84,6 +84,31 @@ const PLAIN = { background: "#102030", red: "#800000", blue: "#000080" };
 const pixels = (red, blue, background) => `${red} ${blue} 0,200,0 ${background} ${background} ${background}`;
 
 const checks = {
+  async "a steady cursor moves, hides and returns without any cell writes"(renderer) {
+    const matched = [];
+    for (const cursorStyle of ["block", "bar", "underline"]) {
+      const { page } = await open(renderer, { cursorStyle, cursorBlink: false, theme: PLAIN });
+      try {
+        const picture = async (command) => {
+          await page.evaluate(async (command) => {
+            await new Promise((done) => window.terminal.write(command, done));
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          }, command);
+          return page.screenshot({ clip: { x: 0, y: 0, width: 180, height: 90 } });
+        };
+        const hidden = await picture("\x1b[2;4H");
+        const left = await picture("\x1b[?25h");
+        const right = await picture("\x1b[2;9H");
+        const moved = !hidden.equals(left) && !left.equals(right) && !right.equals(hidden);
+        const erased = hidden.equals(await picture("\x1b[?25l"));
+        const restored = left.equals(await picture("\x1b[2;4H\x1b[?25h"));
+        if (moved && erased && restored) matched.push(cursorStyle);
+      } finally {
+        await page.close();
+      }
+    }
+    return [matched.join(" "), "block bar underline"];
+  },
   async "another theme recolors what is on the screen, and not the program's own colors"(renderer) {
     const { read, set } = await open(renderer, { theme: PLAIN });
     const before = await read();

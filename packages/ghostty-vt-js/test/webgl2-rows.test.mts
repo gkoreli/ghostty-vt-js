@@ -199,7 +199,7 @@ test('a character typed rebuilds its row, and an unchanged frame draws nothing',
   // The cursor leaves row 3 for row 5. A blink is its row alone.
   frame.beginWrite(false, false);
   frame.cursor = { x: 0, y: 5, visible: true };
-  core.render(frame, view, 'view');
+  expect(core.render(frame, view)).toBe(true);
   expect(built.splice(0)).toEqual([3, 5]);
   view.cursorVisible = false;
   core.render(frame, view, 'view');
@@ -211,5 +211,33 @@ test('a character typed rebuilds its row, and an unchanged frame draws nothing',
   expect(built.splice(0)).toEqual([]);
   core.render(frame, view, 'all');
   expect(built).toHaveLength(ROWS);
+  core.dispose();
+});
+
+test.each(['block', 'bar', 'underline'] as const)('%s cursor changes can arrive without row damage', (cursorStyle) => {
+  const { frame, view } = session();
+  view.cursorStyle = cursorStyle;
+  const { core, picture } = surface(512, 4);
+  frame.codepoints.set([61, 62, 65]);
+  frame.cursor = { x: 0, y: 0, visible: true };
+  core.render(frame, view);
+  const first = picture();
+  frame.beginWrite(false, false);
+  for (const change of [{ x: 1 }, { y: 1 }, { visible: false }, { visible: true }, { x: 0, y: 0 }]) {
+    Object.assign(frame.cursor, change);
+    expect(core.render(frame, view)).toBe(true);
+    const after = picture();
+    expect(core.render(frame, view)).toBe(false);
+    core.render(frame, view, 'all');
+    expect(after).toEqual(picture());
+  }
+  expect(picture()).toEqual(first);
+  frame.cursorColor = packRgba(0, 255, 0);
+  expect(core.render(frame, view)).toBe(true);
+  expect(picture()).not.toEqual(first);
+  frame.cursor.visible = false;
+  expect(core.render(frame, view)).toBe(true);
+  frame.cursor.x++;
+  expect(core.render(frame, view)).toBe(false);
   core.dispose();
 });

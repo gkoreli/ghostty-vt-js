@@ -149,7 +149,7 @@ export class GpuRenderer implements ITerminalRenderer {
     // state first when the user is holding still, before our own scroll can create damage.
     if (scrolledRows > 0 && !forceAll && !this.visualDirty && scrollbackLength === this.lastScrollbackLength) {
       renderState.updateInto(terminal.handle, this.frame);
-      if (this.core.canReuseFrame(this.frame)) return;
+      if (this.core.canReuseFrame(this.frame, viewportY)) return;
     }
     this.lastScrollbackLength = scrollbackLength;
 

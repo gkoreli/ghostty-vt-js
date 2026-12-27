@@ -254,6 +254,11 @@ export class WebGl2RendererCore {
   private builtColumns = -1;
   private builtAppearance: readonly number[] = [];
   private builtLigatures: LigatureSequences | undefined;
+  // The engine can move or hide the cursor without changing a single cell. The adapter overwrites
+  // the same frame on the next update, so remember the values submitted to the canvas.
+  private cursorX = -1;
+  private cursorY = -1;
+  private cursorColor = 0;
 
   private contextLost = false;
   private restorationFailed = false;
@@ -364,8 +369,15 @@ export class WebGl2RendererCore {
   }
 
   /** Whether the last GPU image is still usable when the view itself hasn't changed. */
-  canReuseFrame(frame: GpuFrame): boolean {
-    return this.contextAvailable && !this.restoreNeedsFrame && !frame.fullRedraw && !frame.dirtyRows.some(Boolean);
+  canReuseFrame(frame: GpuFrame, viewportY: number): boolean {
+    if (!this.contextAvailable || this.restoreNeedsFrame || frame.fullRedraw || frame.dirtyRows.some(Boolean)) {
+      return false;
+    }
+    // History has no cursor. On the live screen a cursor breaks ligatures even during the hidden phase of a blink.
+    if (viewportY !== 0) return true;
+    const { x, y, visible } = frame.cursor;
+    if (!visible) return this.cursorX === -1;
+    return x === this.cursorX && y === this.cursorY && frame.cursorColor === this.cursorColor;
   }
 
   /** Draw the frame. False when the last image still stands, or there is no context to draw with. */
@@ -373,7 +385,7 @@ export class WebGl2RendererCore {
     this.assertLive();
     if (this.contextLost) return false;
     if (this.restorationFailed && !this.restoreResources()) return false;
-    if (redraw === 'damage' && this.canReuseFrame(frame)) {
+    if (redraw === 'damage' && this.canReuseFrame(frame, view.viewportY)) {
       return false;
     }
 
@@ -405,6 +417,9 @@ export class WebGl2RendererCore {
     gl.disable(gl.SCISSOR_TEST);
     this.drawRects(this.surfacePass);
 
+    this.cursorX = frame.cursor.visible ? frame.cursor.x : -1;
+    this.cursorY = frame.cursor.y;
+    this.cursorColor = frame.cursorColor;
     // A glyph that found no room gets another try with the next frame's pages.
     this.restoreNeedsFrame = this.atlas.exhausted;
     return true;
