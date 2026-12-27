@@ -1,6 +1,5 @@
-// bun scripts/bench-peers.mjs <new-directory> [--only chromium,firefox,webkit,program,capture] [--smoke] [--latest]
-// No source build, prereleases, user data or live shell. The signed VT.js
-// package ships its own engine. All browser requests stay on loopback.
+// bun scripts/bench-peers.mjs <directory> [--only chromium,firefox,webkit,alternate,program,capture] [--smoke] [--latest]
+// Published packages with pinned integrity. Browser requests stay on loopback.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
@@ -8,7 +7,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { browserAssets, prepare } from "./peers/assets.mjs";
-import { assetsOf, manifest, session, suites } from "./peers/manifest.mjs";
+import { assetsOf, engineFor, manifest, session, suites } from "./peers/manifest.mjs";
 import { schedule, seeds } from "./peers/profiles.mjs";
 import { fixturesFor, plan } from "./peers/pty.mjs";
 import { directTrial, pathTrial } from "./peers/trial.mjs";
@@ -50,7 +49,7 @@ async function verifyStable() {
 }
 
 async function series(builds, suite, cycle) {
-  const browserName = session(suite) ? "chromium" : suite;
+  const browserName = engineFor(suite);
   const engine = { chromium, firefox, webkit }[browserName];
   const executablePath = process.env["PLAYWRIGHT_" + browserName.toUpperCase() + "_EXECUTABLE"];
   const file = join(out, suite + "-" + (cycle + 1) + ".jsonl");
@@ -83,7 +82,7 @@ async function series(builds, suite, cycle) {
         console.log(start, suite, block, arm);
         const result = session(suite)
           ? await pathTrial(browser, builds, arm, groups, fixtures)
-          : await directTrial(browser, builds, arm, block, smoke);
+          : await directTrial(browser, builds, arm, block, smoke, suite === "alternate");
         appendFileSync(file, JSON.stringify({ block, start, ...result }) + "\n");
       }
     } finally {

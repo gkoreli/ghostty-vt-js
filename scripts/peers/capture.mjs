@@ -5,7 +5,7 @@ import { code } from "./fixtures.mjs";
 // find the startup marker without using renderer internals, and retain the
 // 16 RGB observations for each distinct marker. Different renderers can
 // place the last row at different offsets, even on an identical grid.
-async function scan({ images, region }) {
+export async function scan({ images, region }) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const records = [];

@@ -13,6 +13,15 @@ export const commands = {
 };
 export const number = (n) => String(n).padStart(4, "0");
 export const report = "\x1b[20;75R";
+// Give each full-duplex trial a distinct expected response. Restore the
+// marker cursor before the next input. The direct write test uses report.
+export function expectedReply(id) {
+  if (!Number.isSafeInteger(id) || id < 0 || id >= 80 * 20) throw Error("Unknown PTY transaction");
+  return "\x1b[" + (1 + Math.floor(id / 80)) + ";" + (1 + (id % 80)) + "R";
+}
+export function question(id) {
+  return expectedReply(id).slice(0, -1) + "H\x1b[6n\x1b[20;75H";
+}
 export const packetSize = 16384;
 export const banner =
   "\x1b[?25l\x1b[2J\x1b[H" +
@@ -74,6 +83,6 @@ export function program(ask = false) {
             ? update(id)
             : large[name];
     if (!body) throw Error("Unknown PTY command");
-    return Buffer.concat([Buffer.from(body), marker(id, ask)]);
+    return Buffer.concat([Buffer.from(body), marker(id), ...(ask ? [Buffer.from(question(id))] : [])]);
   };
 }

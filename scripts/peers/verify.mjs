@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expectedVisibleHashes } from "../check-canvas-cells.mjs";
+import { expectedRows, checkpoints } from "./proof.mjs";
 import { packages as headless } from "../peers-node-fixtures.mjs";
-import { banner, code, marker, number, packetSize, update } from "./fixtures.mjs";
-import { manifest, session, suites, viewport } from "./manifest.mjs";
+import { banner, code, marker, number, packetSize, expectedReply, question, update } from "./fixtures.mjs";
+import { engineFor, manifest, session, suites, viewport } from "./manifest.mjs";
 import { plan } from "./pty.mjs";
 import { controls, grid, profiles, profileFor, schedule, seeds, visible, workloadNames } from "./profiles.mjs";
 
@@ -60,7 +61,7 @@ function direct(row, smoke) {
   }
 }
 
-export function verifyMarker(rgb, id) {
+function markerWord(rgb) {
   assert.match(rgb, /^[a-f0-9]{96}$/);
   const b = Buffer.from(rgb, "hex");
   let bits = 0;
@@ -70,7 +71,46 @@ export function verifyMarker(rgb, id) {
     assert(green || magenta, "Indeterminate marker color");
     bits = (bits << 1) | Number(green);
   }
-  assert.equal(bits, code(id), "Captured a different terminal update");
+  return bits;
+}
+
+export function verifyMarker(rgb, id) {
+  assert.equal(markerWord(rgb), code(id), "Captured a different terminal update");
+}
+
+export function checkRendering(proof, study) {
+  assert.deepEqual(proof.assets, study.info.assets);
+  assert.deepEqual(Object.keys(proof.browsers).sort(), ["chromium", "firefox", "webkit"]);
+  const expected = expectedRows();
+  const outcomes = {};
+  for (const [name, { version, results }] of Object.entries(proof.browsers)) {
+    assert.equal(version, study.versions[name]);
+    assert.deepEqual(
+      results.map((r) => r.id),
+      visible,
+    );
+    outcomes[name] = {};
+    for (const { id, checks, loaded, markers } of results) {
+      const wasm = proof.assets[id].engine;
+      assert.deepEqual(loaded, wasm ? [wasm] : [], "Unexpected engine in " + name + " " + id);
+      for (const [kind, total] of Object.entries(checkpoints)) {
+        assert.equal(checks[kind].count, total);
+        assert.equal(checks[kind].sha256, expected[kind], "Unexpected " + kind + " rows in " + name + " " + id);
+        count(checks[kind].currentAtCompletion);
+        assert(checks[kind].currentAtCompletion <= total);
+        digest(checks[kind].completionSha256);
+        assert.equal(checks[kind].completionSha256 === expected[kind], checks[kind].currentAtCompletion === total);
+      }
+      assert.equal(checks.styled.bold, checkpoints.styled * grid.rows);
+      assert.equal(checks.styled.colors, 8);
+      assert.equal(markers.length, 3);
+      verifyMarker(markers[0], 1);
+      verifyMarker(markers[2], 2);
+      const during = markers[1] === null ? null : markerWord(markers[1]);
+      outcomes[name][id] = during === code(1) ? "held" : during === code(2) ? "changed" : "unresolved";
+    }
+  }
+  return outcomes;
 }
 
 function work(block, ask, smoke, inputs) {
@@ -85,7 +125,7 @@ function work(block, ask, smoke, inputs) {
       const body = inputs[name]
         ? inputs[name].bytes + 2
         : Buffer.byteLength(key === "!" ? banner : key === "m" ? update(id) : "\x1b[19;1H$ a " + number(id) + "\x1b[K");
-      const n = body + marker(id, ask).length;
+      const n = body + marker(id).length + (ask ? question(id).length : 0);
       bytes += n;
       packets += Math.ceil(n / packetSize);
       if (key !== "m" && key !== "!") keys++;
@@ -117,8 +157,14 @@ function path(row, task, ask) {
   count(transport.peak);
   assert(transport.peak <= 4 * 1024 * 1024);
   assert.deepEqual(
-    transport.background.map(([name, i, at, len]) => {
+    transport.background.map(([name, i, at, len, began, returned], j) => {
       positive(at);
+      positive(began);
+      assert(returned >= began);
+      if (j) {
+        assert(transport.background[j - 1][2] <= at);
+        assert(transport.background[j - 1][4] <= began);
+      }
       return [name, i, len];
     }),
     background,
@@ -154,6 +200,22 @@ function path(row, task, ask) {
     count(checks[i].history);
     if (name === "busy") assert.equal(checks[i].first, endings.busy);
     const first = samples[entries[0].id];
+    if (name === "busy" || name === "neighbors") {
+      const packets = transport.background.filter((r) => r[0] === name);
+      const last = samples[entries.at(-1).id];
+      // Compare timestamps on the same clock: browser delivery against
+      // keydown and controller sends against play requests.
+      for (const [col, from, to] of [
+        [4, first.keyAt, last.keyAt],
+        [2, first.at, last.at],
+      ]) {
+        assert(packets[0][col] < from && packets.at(-1)[col] > to, "Load did not span the keys");
+        assert(
+          packets.some((row) => row[col] > from && row[col] < to),
+          "No concurrent output",
+        );
+      }
+    }
     const origin = first.at - first.late - entries[0].offset;
     for (const { id, offset, key } of entries) {
       const s = samples[id];
@@ -161,9 +223,15 @@ function path(row, task, ask) {
       assert(s.start <= s.output && s.output <= s.sent);
       assert(id === 0 || s.at >= samples[id - 1].at);
       assert(Number.isFinite(s.late) && Math.abs(s.at - s.late - offset - origin) < 0.004, "Changed offered schedule");
-      if (key === "m" || key === "!") assert.equal(s.dispatch, null);
-      else finite(s.dispatch);
+      if (key === "m" || key === "!") {
+        assert.equal(s.dispatch, null);
+        assert.equal(s.keyAt, null);
+      } else {
+        finite(s.dispatch);
+        positive(s.keyAt);
+      }
       if (ask) {
+        assert.equal(s.answer, expectedReply(id));
         assert(s.sent <= s.reply && s.reply <= s.ack && Number.isFinite(s.ack));
         assert.equal(s.captured, undefined);
       } else if (s.captured === null) {
@@ -198,7 +266,13 @@ export function checkSeries(header, rows, controlsManifest) {
     if (session(suite)) {
       if (i % controls.length === 0) task = work(block, suite === "program", smoke, controlsManifest.inputs);
       path(row, task, suite === "program");
-    } else direct(row, smoke);
+    } else {
+      direct(row, smoke);
+      if (suite === "alternate") {
+        assert.equal(row.primaryDepth, 0);
+        for (const sample of row.samples) assert.equal(sample.history, 0);
+      } else assert.equal(row.primaryDepth, undefined);
+    }
   }
 }
 
@@ -213,7 +287,7 @@ export function readStudy(dir, { smoke = false, only = suites } = {}) {
   const versions = {};
   for (const suite of only) {
     records[suite] = [];
-    const name = session(suite) ? "chromium" : suite;
+    const name = engineFor(suite);
     for (let cycle = 0; cycle < (smoke ? 1 : seeds.length); cycle++) {
       const lines = readFileSync(join(dir, suite + "-" + (cycle + 1) + ".jsonl"), "utf8")
         .trim()

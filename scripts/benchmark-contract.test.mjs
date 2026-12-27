@@ -5,6 +5,10 @@ import { verifyScreens } from "./bench-screens.mjs";
 import { replyStages } from "./check-canvas-paired.mjs";
 import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
+import { controls, profileFor, schedule, seeds } from "./peers/profiles.mjs";
+import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
+import { distribution, paired } from "./peers/summarize.mjs";
+import { verifyMarker } from "./peers/verify.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
 const json = (name) => JSON.parse(read(name + ".json"));
@@ -109,4 +113,54 @@ test("WebGL2 controls reject changed pixels, missing GPU results and unchanged a
     mutate(data[1]);
     expect(check).toThrow();
   }
+});
+
+test("each stable browser setup has every predecessor and position exactly once per cycle", () => {
+  expect(profileFor("duplicate")).toBe("vt");
+  expect(schedule(seeds[0])).not.toEqual(schedule(seeds[1]));
+  for (const seed of seeds) {
+    const design = schedule(seed);
+    const edges = new Set();
+    for (const [i, row] of design.entries()) {
+      expect(row.toSorted()).toEqual(controls.toSorted());
+      expect(design.map((order) => order[i]).sort()).toEqual(controls.toSorted());
+      for (let j = 1; j < row.length; j++) edges.add(row[j - 1] + "/" + row[j]);
+    }
+    expect(edges.size).toBe(controls.length * (controls.length - 1));
+  }
+});
+
+test("each PTY query and marker identifies one transaction", () => {
+  const ids = Array.from({ length: 256 }, (_, i) => i);
+  expect(new Set(ids.map(expectedReply)).size).toBe(ids.length);
+  expect(new Set(ids.map(code)).size).toBe(ids.length);
+  expect(question(80)).toBe("\x1b[2;1H\x1b[6n\x1b[20;75H");
+  expect(expectedReply(80)).toBe("\x1b[2;1R");
+  expect(Buffer.from(marker(80)).toString()).toContain("DONE-0080");
+  const rgb = code(80)
+    .toString(2)
+    .split("")
+    .map((bit) => (bit === "1" ? "00f040" : "f000d0"))
+    .join("");
+  expect(() => verifyMarker(rgb, 80)).not.toThrow();
+  expect(() => verifyMarker(rgb, 79)).toThrow();
+  expect(() => verifyMarker("888888" + rgb.slice(6), 80)).toThrow();
+});
+
+test("unseen updates stay in the denominator and paired differences retain input order", () => {
+  expect(distribution([3, null, 1, 8])).toEqual({ n: 4, observed: 3, median: 3, p95: 8 });
+  expect(distribution([null])).toEqual({ n: 1, observed: 0, median: null, p95: null });
+  const a = [
+      [1, 4, 5],
+      [4, null, 7],
+    ],
+    b = [
+      [2, 100, 3],
+      [5, 8, 8],
+    ];
+  const result = paired(a, b);
+  expect(result.median).toBe(-1);
+  expect(result.lower).toBe(2);
+  expect(result.kept).toBe(5);
+  expect(distribution(a[0]).median).toBeGreaterThan(distribution(b[0]).median);
 });

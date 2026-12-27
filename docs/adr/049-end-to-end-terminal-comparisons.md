@@ -38,6 +38,8 @@ Record actual history and surface geometry since libraries implement these diffe
   to a foreground process with echo disabled. The process writes the response and a
   [cursor request](https://ghostty.org/docs/vt/csi/dsr). The timer ends when the
   controller receives confirmation that the process read the correct answer.
+  Give each transaction a distinct queried position so a late duplicate cannot
+  substitute for a missing answer. Restore the final cursor after the query.
 - **A person looking for output.** In a separate pass, omit the query. Encode a unique
   marker using terminal background cells. End the timer on receipt of the first
   [captured page frame](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-startScreencast)
@@ -53,7 +55,9 @@ Record actual history and surface geometry since libraries implement these diffe
   no completion callbacks, no renderer hooks and no capture. Target eight points in
   the measured frame interval. Retain the actual arrival offsets and keep each browser
   separate. The [rendering opportunities](https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering)
-  can differ even on one machine.
+  can differ even on one machine. Check a second path with no retained history
+  on the alternate screen. Check intermediate rows and synchronized holds in an
+  untimed replay, since a correct last row alone cannot establish either.
 - **An agent consuming output.** Run each library in its own Node or Bun process.
   Measure writing a fixed corpus through actual completion, then separate tasks from
   a screen change through an owned UTF-8 answer. Check the exact bytes and cursor.
@@ -63,7 +67,8 @@ Record actual history and surface geometry since libraries implement these diffe
 
 Use fixed deadlines for input within each scenario. Record launch lateness. For the
 background tests send output at a fixed rate independently of the observed terminal.
-Check the last update in every pane. Use finite workloads, a bounded local bridge
+Check actual delivery against keydown timestamps on the browser clock and the
+last update in every pane. Use finite workloads, a bounded local bridge
 and explicit byte accounting. Reject lost input and transport overflow. A real
 unbounded producer needs [flow control](https://xtermjs.org/docs/guides/flowcontrol/).
 Keep the same message boundaries for all implementations regardless of operating

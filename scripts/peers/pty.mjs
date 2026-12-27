@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { packetSize, program, report, update } from "./fixtures.mjs";
+import { packetSize, program, expectedReply, update } from "./fixtures.mjs";
 import { grid } from "./profiles.mjs";
 const now = () => performance.now();
 
@@ -58,6 +58,7 @@ export async function connect(groups, fixtures) {
   const started = [];
   const arrivals = [];
   const responses = [];
+  const answers = [];
   const acknowledgements = [];
   const background = [];
   const sizes = [];
@@ -127,8 +128,11 @@ export async function connect(groups, fixtures) {
   const pty = child.terminal;
   function input(key) {
     try {
-      if (ask && key === report) {
+      if (ask && key.startsWith("\x1b[")) {
+        assert(responses.length < completed.length, "Unexpected reply");
+        assert.equal(key, expectedReply(responses.length));
         responses.push(now());
+        answers.push(key);
         pty.write(key);
         return;
       }
@@ -178,7 +182,7 @@ export async function connect(groups, fixtures) {
     pulse: () => input("m"),
     load: (name, i) => {
       const message = fixtures[name === "busy" ? "background" : "neighbors"][i];
-      background.push([name, i, now(), message.length]);
+      background.push([name, i, now(), message.length, sizes.length]);
       send(message);
     },
     stream: (i) => send(fixtures.neighbors[i]),
@@ -195,7 +199,17 @@ export async function connect(groups, fixtures) {
       );
       for (const [index, buffer] of received.entries())
         assert(buffer.equals(expected[index]), "Wrong PTY output " + index);
-      return { started, arrivals, completed, responses, acknowledgements, background, peak, packets: sizes.length };
+      return {
+        started,
+        arrivals,
+        completed,
+        responses,
+        answers,
+        acknowledgements,
+        background,
+        peak,
+        packets: sizes.length,
+      };
     },
     close,
   };

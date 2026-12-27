@@ -1,0 +1,251 @@
+// Keep computation in the evidence pipeline. Browsers get distributions,
+// not trial logs or a copy of any terminal implementation.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { verifyPeerNode } from "../check-peers-node.mjs";
+import { checkRendering, readStudy } from "./verify.mjs";
+import { controls, grid, visible, profiles, workloadNames, workloadLabels } from "./profiles.mjs";
+import { plan } from "./pty.mjs";
+
+export const archive = "docs/benchmarks/terminals/2026-12-27";
+export const defaults = visible.filter((id) => !profiles[id].option);
+export const headIds = { vt: "vt118", xterm: "headless", coder: "coder", wterm: "wcore" };
+export const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+export const mapping = (items, map) => Object.fromEntries(items.map((key) => [key, map(key)]));
+export const pathLabels = {
+  open: "Fresh page",
+  quiet: "Quiet terminal",
+  busy: "Output in the same terminal",
+  neighbors: "Six streaming neighbors",
+  ...Object.fromEntries(workloadNames.map((key, i) => [key, workloadLabels[i]])),
+  stream30: "30 updates/s",
+  stream120: "120 updates/s",
+};
+export const browserNames = ["chromium", "firefox", "webkit", "alternate"];
+export const nodeNames = ["node", "bun"];
+export const agentLabels = {
+  sparse: "One changed cell",
+  dense: "Full redraw",
+  colored: "Styled redraw",
+  history: "Append and read history",
+};
+export const resourceLabels = {
+  tasks: "Main thread busy",
+  gap: "Animation callback gap",
+  heap: "JavaScript heap",
+  backing: "V8 backing storage",
+};
+const round = (v) => Number(v.toFixed(6));
+export function median(values) {
+  assert(values.length && values.every(Number.isFinite));
+  const sorted = values.toSorted((a, b) => a - b);
+  return (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
+}
+export function distribution(values) {
+  const seen = values.filter((v) => v !== null).sort((a, b) => a - b);
+  const n = values.length;
+  return {
+    median: seen.length ? round(median(seen)) : null,
+    p95: seen.length ? round(seen[Math.ceil(0.95 * seen.length) - 1]) : null,
+    n,
+    ...(n === seen.length ? {} : { observed: seen.length }),
+  };
+}
+
+// Differences are measured in pairs. The difference of two separately
+// sorted values may refer to different positions within a frame.
+export function paired(a, b) {
+  assert.equal(a.length, b.length);
+  let kept = 0;
+  const perBlock = a.map((values, i) => {
+    assert.equal(values.length, b[i].length);
+    const differences = [];
+    for (const [j, value] of values.entries()) {
+      const peer = b[i][j];
+      if (value !== null && peer !== null) differences.push(value - peer);
+    }
+    kept += differences.length;
+    return differences.length ? median(differences) : null;
+  });
+  const n = perBlock.length;
+  const available = perBlock.filter((x) => x !== null);
+  const mid = (arr) => (arr.some((x) => x !== null) ? round(median(arr.filter((x) => x !== null))) : null);
+  return {
+    median: mid(perBlock),
+    low: available.length ? round(Math.min(...available)) : null,
+    high: available.length ? round(Math.max(...available)) : null,
+    halves: [mid(perBlock.slice(0, n / 2)), mid(perBlock.slice(n / 2))],
+    lower: available.filter((v) => v < 0).length,
+    blocks: available.length,
+    kept,
+  };
+}
+
+export function headless(dir) {
+  const short = readJson(join(dir, "headless.json"));
+  const steady = readJson(join(dir, "steady.json"));
+  assert.equal(short.profile, "full");
+  assert.equal(steady.profile, "steady");
+  assert.deepEqual(steady.environment, short.environment);
+  const agent = verifyPeerNode(short);
+  const long = verifyPeerNode(steady);
+  const reuse = mapping(defaults, (id) => {
+    const rows = short.blocks.flatMap((b) => b.observations.filter((x) => x.id === headIds[id]).map((x) => x.reuse));
+    return { n: rows.length, exact: rows.filter((x) => x.status === "exact").length };
+  });
+  return { short, steady, agent, long, reuse };
+}
+
+function fromHeadless(series, runtime) {
+  return mapping(defaults, (id) => {
+    const { median, p95, n } = series[runtime][headIds[id]];
+    return { median: round(median), p95: round(p95), n };
+  });
+}
+
+export function headlessTables({ agent, long }) {
+  const result = {};
+  for (const runtime of nodeNames) {
+    result[runtime] = {
+      agent: mapping(Object.keys(agentLabels), (key) => fromHeadless(agent[key].series, runtime)),
+      memory: fromHeadless(long.memory.series, runtime),
+      ...mapping(["short", "long"], (size) =>
+        mapping(["elapsedMs", "throughputMiBs"], (metric) =>
+          mapping(workloadNames, (key) =>
+            fromHeadless(long[key === "redraw" ? "tui" : key][size][metric].series, runtime),
+          ),
+        ),
+      ),
+    };
+  }
+  return result;
+}
+
+export function collect(study) {
+  const { info, records } = study;
+  const byBlock = {},
+    tables = {};
+  const add = (panel, key, samples, deadline = false) => {
+    const perArm = mapping(controls, (id) => samples.filter((s) => s.arm === id).map((s) => s.values));
+    const table = mapping(visible, (id) => {
+      const values = perArm[id].flat();
+      const d = distribution(values);
+      if (deadline) d.within = values.filter((v) => v !== null && v <= 1000 / 30).length;
+      return d;
+    });
+    (tables[panel] ??= {})[key] = table;
+    (byBlock[panel] ??= {})[key] = perArm;
+  };
+  for (const name of browserNames) {
+    if (!records[name]) continue;
+    for (const measure of ["reply", "returned"])
+      for (const key of workloadNames) {
+        const rows = records[name].map((r) => ({
+          arm: r.arm,
+          values: r.samples.filter((s) => s.name === key).map((sample) => sample[measure]),
+        }));
+        add(name + "-" + measure, key, rows);
+      }
+  }
+  for (const suite of ["program", "capture"]) {
+    if (!records[suite]) continue;
+    const ask = suite === "program";
+    const pages = records[suite].map((row) => {
+      const groups = plan(row.block, info.smoke, ask);
+      const groupsByName = Object.fromEntries(groups.map((g) => [g.name, g.entries.map((e) => row.samples[e.id])]));
+      return { arm: row.arm, groupsByName, cost: row.cost };
+    });
+    for (const key of Object.keys(pathLabels)) {
+      if (!pages[0].groupsByName[key]) continue;
+      const measurements = (fn) => pages.map((p) => ({ arm: p.arm, values: p.groupsByName[key].map(fn) }));
+      add(
+        suite,
+        key,
+        measurements((s) => (ask ? s.ack : s.captured)),
+        !ask,
+      );
+      if (ask) {
+        add(
+          "sent",
+          key,
+          measurements((s) => s.sent),
+        );
+        add(
+          "afterSend",
+          key,
+          measurements((s) => s.ack - s.sent),
+        );
+      } else {
+        for (const id of visible) {
+          const observations = pages.filter((p) => p.arm === id).flatMap((p) => p.groupsByName[key]);
+          tables.capture[key][id].scheduledWithin = observations.filter(
+            (s) => s.captured !== null && s.captured + s.late <= 1000 / 30,
+          ).length;
+        }
+      }
+    }
+    if (ask) {
+      for (const key of Object.keys(resourceLabels)) {
+        const rows = pages.map(({ arm, cost }) => ({
+          arm,
+          values: [
+            key === "tasks"
+              ? (100 * cost.tasks) / cost.elapsed
+              : key === "gap"
+                ? median(cost.gaps)
+                : (key === "heap" ? cost.usedSize : cost.backingStorageSize) / 2 ** 20,
+          ],
+        }));
+        add("resources", key, rows);
+      }
+    }
+  }
+  return { tables, byBlock };
+}
+
+export function downloadTables(assets) {
+  return mapping(["brotli", "gzip", "raw"], (encoding) =>
+    mapping(visible, (id) => {
+      const files = assets[id].assets;
+      const js = files["terminal.js"][encoding];
+      const css = files["terminal.css"]?.[encoding] ?? 0;
+      const wasm = files["ghostty-vt.wasm"]?.[encoding] ?? 0;
+      return { js, css, wasm, total: js + css + wasm };
+    }),
+  );
+}
+
+export function summary(study, host) {
+  const { info, versions } = study;
+  const { smoke, environment, controls, assets } = info;
+  assert(!smoke);
+  for (const [key, value] of Object.entries(host.short.environment)) assert.equal(environment[key], value);
+  const { tables, byBlock } = collect(study);
+  const publicData = {
+    date: info.latest.slice(0, 10),
+    cpu: environment.cpu,
+    versions: { ...versions, ...host.short.runtimes },
+    profiles: mapping(visible, (id) => {
+      const { name, pkg, backend } = profiles[id];
+      const { version } = controls.packages[pkg];
+      return { name, version, backend };
+    }),
+    addon: controls.packages.webgl.version,
+    grid,
+    downloads: downloadTables(assets),
+    browser: tables,
+    headless: headlessTables(host),
+    reuse: host.reuse,
+  };
+  return { publicData, byBlock };
+}
+
+export function verifiedReport(dir = archive) {
+  const study = readStudy(dir);
+  assert(study.info.latest, "Missing check against npm latest");
+  const hold = checkRendering(readJson(join(dir, "rendering.json")), study);
+  const host = headless(dir);
+  const result = summary(study, host);
+  return { study, host, ...result, publicData: { ...result.publicData, hold } };
+}

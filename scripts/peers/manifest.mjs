@@ -3,8 +3,9 @@ import { packagePin } from "../benchmark-packages.mjs";
 import { corpora, marker, packetSize, banner, report, update } from "./fixtures.mjs";
 import { grid, visible } from "./profiles.mjs";
 
-export const suites = ["chromium", "firefox", "webkit", "program", "capture"];
+export const suites = ["chromium", "firefox", "webkit", "alternate", "program", "capture"];
 export const session = (suite) => suite === "program" || suite === "capture";
+export const engineFor = (suite) => (session(suite) || suite === "alternate" ? "chromium" : suite);
 export const viewport = { width: 1000, height: 760 };
 export const pins = ["vt118", "xterm", "webgl", "coder", "wterm", "wcore", "headless"];
 

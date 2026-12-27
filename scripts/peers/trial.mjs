@@ -129,13 +129,18 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
         const pixel = captureResult?.found.get(serial);
         samples.push({
           at: ms(at - times[0].at),
+          keyAt: typed ? ms(event.at) : null,
           late,
           dispatch: typed ? ms(event.emitted - event.at) : null,
           start: ms(bridge.started[serial] - at),
           output: ms(bridge.arrivals[serial] - at),
           sent: ms(bridge.completed[serial] - at),
           ...(fixtures.ask
-            ? { reply: ms(bridge.responses[serial] - at), ack: ms(bridge.acknowledgements[serial] - at) }
+            ? {
+                answer: bridge.answers[serial],
+                reply: ms(bridge.responses[serial] - at),
+                ack: ms(bridge.acknowledgements[serial] - at),
+              }
             : { captured: pixel ? ms(pixel.at - at) : null, rgb: pixel?.hex ?? null }),
         });
       }
@@ -155,7 +160,12 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
         trustedKeys: keys.length,
         packets: bridge.packets,
         peak: bridge.peak,
-        background: bridge.background.map(([name, i, at, len]) => [name, i, ms(at - times[0].at), len]),
+        background: bridge.background.map(([name, i, at, len, packet]) => {
+          const [bytes, began, returned, multi] = incoming[packet];
+          assert.equal(multi, Number(name === "neighbors"));
+          assert.equal(bytes, len);
+          return [name, i, ms(at - times[0].at), len, began, returned];
+        }),
       },
       ...(captureResult
         ? { capture: { region: captureResult.region, frames: captureResult.count, invalid: captureResult.invalid } }
@@ -171,7 +181,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
   }
 }
 
-export async function directTrial(browser, builds, arm, block, small = false) {
+export async function directTrial(browser, builds, arm, block, small = false, alternate = false) {
   const id = profileFor(arm);
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   const errors = listen(page);
@@ -179,7 +189,7 @@ export async function directTrial(browser, builds, arm, block, small = false) {
   try {
     await page.goto(server.url);
     await page.waitForFunction(() => Boolean(window.study), undefined, { timeout: 8000 });
-    const result = await page.evaluate((args) => window.study.direct(args), { block, small });
+    const result = await page.evaluate((args) => window.study.direct(args), { block, small, alternate });
     assert.deepEqual(result.screens, hashes);
     assert.deepEqual(errors, []);
     assert.deepEqual(server.requests.toSorted(), Object.keys(builds[id].files).sort());

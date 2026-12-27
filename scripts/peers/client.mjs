@@ -28,7 +28,7 @@ function output(s) {
     if (s !== report || active.answer !== undefined)
       errors.push("Invalid or duplicate cursor response " + JSON.stringify(s));
     active.answer = at;
-  } else if (query && s === report) {
+  } else if (query && s.startsWith("\x1b[")) {
     socket.send(s);
   } else if (/^[apsut]$/.test(s)) {
     const key = keys.at(-1);
@@ -162,8 +162,14 @@ const round = (x) => Math.round(x * 1000) / 1000;
 
 // No screencast, no renderer instrumentation. Schedule the writes at each
 // phase of a measured frame and wait for the application-visible cursor report.
-async function direct({ block, small }) {
+async function direct({ block, small, alternate }) {
   const bodies = corpora();
+  const inAlt = () => (isWterm ? term.bridge.usingAltScreen() : term.buffer.active.type === "alternate");
+  if (alternate) {
+    term.write("\x1b[?1049h");
+    await settle();
+    verify(inAlt(), "Failed to enter alternate screen");
+  }
   const frames = [];
   for (let i = 0; i < 9; i++) frames.push(await frame());
   const interval = frames
@@ -190,6 +196,7 @@ async function direct({ block, small }) {
       await frame();
       active = undefined;
       const { history, screen } = await check(serial, true);
+      if (alternate) verify(inAlt() && history === 0, "Unexpected alternate-screen history");
       screens[name] ??= screen;
       verify(screens[name] === screen, "Changed visible rows for " + name);
       if (k >= 0)
@@ -203,7 +210,20 @@ async function direct({ block, small }) {
         });
     }
   }
-  return { interval: round(interval), samples, screens, view: main.status() };
+  const view = main.status();
+  if (alternate) {
+    term.write("\x1b[?1049l");
+    await settle();
+    const depth = isWterm ? term.bridge.getScrollbackCount() : term.buffer.active.length - grid.rows;
+    verify(!inAlt() && depth === 0, "Primary screen changed during alternate-screen control");
+  }
+  return {
+    interval: round(interval),
+    samples,
+    screens,
+    view,
+    ...(alternate ? { primaryDepth: 0 } : {}),
+  };
 }
 
 async function neighbors() {
@@ -261,6 +281,7 @@ async function endMonitor() {
   return { stamps, panes: others.map((o) => row(0, o.term).join("").slice(0, 4)), messages: incoming.length, errors };
 }
 window.study = { direct, finish, state, settle, neighbors, startMonitor, endMonitor };
+if (location.search.includes("proof")) window.study.inspect = { term, row };
 if (location.search.includes("socket")) {
   socket = new WebSocket("ws://" + location.host + "/pty");
   socket.binaryType = "arraybuffer";
