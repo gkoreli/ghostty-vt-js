@@ -21,6 +21,16 @@ const controls = {
     "1.17.0",
     "sha512-/HcSl3XPFsDywVggqv0gsHCgAelCtAl0bk3oYeU0q5LvqDynvtBnLmQvrQhsVzaXbxvuwWFLfHnR9DlRRjcH3Q==",
   ],
+  vt118: [
+    "@gkoreli/ghostty-vt-js",
+    "1.18.0",
+    "sha512-ubY9QzhKw5DFBbD5voRSrzdnD1EAps/FUMnFcDZHgv7fxBrhb7zmb6qtpKz7bOBl0t7ACbxTcCSE+g9cqTSi/w==",
+  ],
+  webgl: [
+    "@xterm/addon-webgl",
+    "0.19.0",
+    "sha512-b3fMOsyLVuCeNJWxolACEUED0vm7qC0cy4wRvf3oURSzDTYVQiGPhTnhWZwIHdvC48Y+oLhvYXnY4XDXPoJo6A==",
+  ],
   coder: [
     "ghostty-web",
     "0.4.0",
