@@ -240,21 +240,33 @@ if (import.meta.main) {
   const report = verifyWebgl(arg);
   if (process.argv.includes("--json")) console.log(JSON.stringify(report, null, 2));
   else {
-    console.log("Median / p95 in milliseconds. GPU queries in microseconds.");
+    const labels = {
+      returned: "Return to caller",
+      reply: "Cursor reply",
+      submitted: "Time to render event",
+      draw: "Renderer calls",
+      gpuMs: "GPU timer",
+      pixel: "Pixel readback",
+    };
+    console.log("Median / p95 for VT.js 1.17.0, VT.js 1.18.0 and xterm.js 6.0.0 + WebGL addon");
     for (const [metric, rows] of Object.entries(report.cases.original)) {
-      console.log(metric);
+      const micros = ["returned", "draw", "gpuMs"].includes(metric);
+      console.log(labels[metric], micros ? "(µs)" : "(ms)");
+      const digits = micros ? 1 : 2;
+      const nf = new Intl.NumberFormat("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
       console.table(
         rows.map(({ workload, measurements }) => ({
           workload,
           ...Object.fromEntries(
             measurements.map(({ median, p95 }, i) => {
-              const show = (n) => +(n * (metric === "gpuMs" ? 1000 : 1)).toFixed(3);
+              const show = (n) => nf.format(n * (micros ? 1000 : 1));
               return [ids[i], show(median) + " / " + show(p95)];
             }),
           ),
         })),
       );
     }
+    console.log("Sessions for VT.js 1.17.0 and 1.18.0. Times in ms.");
     console.log(report.sessions);
   }
 }

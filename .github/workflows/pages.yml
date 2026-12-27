@@ -18,6 +18,7 @@ on:
       - "scripts/check-canvas-paired.mjs"
       - "scripts/check-path.mjs"
       - "scripts/check-webgl.mjs"
+      - "scripts/webgl-tables.mjs"
       - "scripts/summarize-cadence.mjs"
       - "docs/benchmarks/**"
       - ".github/workflows/pages.yml"

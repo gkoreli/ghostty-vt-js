@@ -10,6 +10,7 @@ import { verifyReplies } from "./bench-replies.mjs";
 import { median, p95, verifyPath } from "./check-path.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
 import { verifyWebglArchive } from "./check-webgl.mjs";
+import { webglTables } from "./webgl-tables.mjs";
 
 const previous = new Map([
   ["1.17.0", "1.16.0"],
@@ -335,6 +336,19 @@ async function verifyRelease(dir, unpacked, archived) {
         assert.equal(run.meta.v118.wasm, artifact.wasm.sha256);
         assert.equal(run.browser, paired.chromium);
         assert.equal(run.cpu, json("agent").cpu);
+      }
+      if (archived) {
+        const tables = webglTables(runs);
+        const report = readFileSync(dir + ".md", "utf8");
+        const followup = read("webgl/README.md");
+        for (const [key, table] of Object.entries(tables)) {
+          if (key === "readme") continue;
+          const source = key === "report" ? report : followup;
+          assert(source.includes(table), "Stale WebGL2 table " + key + ". Run bun scripts/webgl-tables.mjs");
+        }
+        const { base, terminal } = runs[0].bundle;
+        const bytes = ["raw", "gzip", "brotli"].map((k) => (terminal[k] + base.css[k]).toLocaleString("en"));
+        assert(report.includes("| @xterm/xterm 6.0.0 + @xterm/addon-webgl 0.19.0 | " + bytes.join(" | ") + " |"));
       }
       console.log("Verified", runs.length, "WebGL2 comparisons, their session runs and the addon bundle");
     }
