@@ -98,11 +98,35 @@ h1 {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-#paired-canvas {
+#paired-canvas,
+#cursor-replies {
   scroll-margin-top: 16px;
 }
-#paired-canvas .workload {
+#paired-canvas .workload,
+#cursor-replies .workload {
   max-width: 90ch;
+}
+.panel details {
+  margin: 20px 0 14px;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+.panel details summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+}
+.comparisons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 244px), 1fr));
+  gap: 0 18px;
+}
+.comparisons th {
+  font-weight: 500;
+}
+.comparisons td {
+  white-space: nowrap;
 }
 .methods {
   display: inline-block;

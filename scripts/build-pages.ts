@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import type { BenchmarkData } from "../packages/ghostty-vt-js/demo/benchmarks.ts";
 import { summarizeCadence } from "./summarize-cadence.mjs";
 import { verifyCanvas } from "./check-canvas-paired.mjs";
+import { verifyReplies } from "./bench-replies.mjs";
+import { verifyScreens } from "./bench-screens.mjs";
 
 const output = resolve("dist/pages");
 const demo = "packages/ghostty-vt-js/demo";
@@ -51,7 +53,7 @@ function median(values: number[]): number {
 
 /** Project the recorded measurements into chart values. Never publish the full samples in the Pages payload. */
 async function benchmarks(): Promise<BenchmarkData> {
-  const dir = "docs/benchmarks/1.17.0";
+  const dir = "docs/benchmarks/1.18.0";
   const [parse, agent, bundles, artifact] = await Promise.all([
     Bun.file(`${dir}/parse.json`).json() as Promise<{
       machine: { cpu: string };
@@ -85,7 +87,31 @@ async function benchmarks(): Promise<BenchmarkData> {
   assert(vt.canvas && vt.wasm && xterm.css, "Missing a measured browser asset");
   assert.equal(vt.wasm.sha256, release.wasm.sha256, "Bundle and package WASM differ");
 
-  const previous = { name: release.name, version: "1.16.0" };
+  const previous = { name: release.name, version: "1.17.0" };
+  const screens = verifyScreens(await Bun.file(`${dir}/screens.json`).json(), release, previous.version);
+  const replies = verifyReplies(await Bun.file(`${dir}/replies.json`).json(), release, previous.version);
+  const screenLabels = new Map([
+    ["sparse", "Sparse rows"],
+    ["dense", "Dense rows"],
+    ["color", "Colored spans"],
+  ]);
+  const direct = parse.results.map(({ runtime }) => {
+    const costs: BenchmarkData["reads"]["direct"][number]["costs"] = [];
+    for (const row of screens) {
+      if (row.runtime !== runtime) continue;
+      const label = screenLabels.get(row.name);
+      assert(label);
+      costs.push({ label, unit: "µs", prior: row.priorNs / 1000, current: row.candidateNs / 1000 });
+    }
+    for (const row of replies) {
+      if (row.runtime !== runtime) continue;
+      const label =
+        row.perWrite === 1 ? (row.listeners === 1 ? "One listener" : "Three listeners") : "128 queries/write";
+      costs.push({ label, unit: "ns", prior: row.priorNs, current: row.candidateNs });
+    }
+    assert.equal(costs.length, 6);
+    return { runtime, costs };
+  });
   const headless = { name: "@xterm/headless", version: "6.0.0" };
   const vtLabel = `Ghostty VT.js ${vt.version}`;
   const xtermLabel = `xterm.js ${headless.version}`;
@@ -133,7 +159,23 @@ async function benchmarks(): Promise<BenchmarkData> {
     ["unicode", "CJK text"],
     ["redraw", "Synchronized redraws"],
   ];
-  const comparison = await verifyCanvas();
+  const comparison = await verifyCanvas(`${dir}/canvas`);
+  const stages = canvasCases.map(([key, label]) => {
+    const measurements = ["candidate", "coder"].map((id) => {
+      const row = comparison.native.find(
+        (r: { id: string; workload: string }) => r.id === id && r.workload === "burst " + key,
+      );
+      assert(row?.stages, "Missing cursor reply trace");
+      return {
+        returned: row.stages.returned.median,
+        wait: row.stages.wait?.median ?? null,
+        firstNative: row.stages.firstNative.median,
+        native: row.stages.native.median,
+        outsideNative: row.stages.outsideNative.median,
+      };
+    });
+    return { label, measurements };
+  });
   const summaryOf = ({ median, p95 }: { median: number; p95: number }) => ({ median, p95 });
   function pairedCases(kind: "default" | "queued") {
     return canvasCases.map(([key, label]) => ({
@@ -161,7 +203,8 @@ async function benchmarks(): Promise<BenchmarkData> {
       .split("\n")
       .map((line) => JSON.parse(line));
     const summary = summarizeCadence(records);
-    const sameEngine = records[0].wasm === release.wasm.sha256;
+    const sameEngine = records[0].wasm === records[2].wasm;
+    const speedBuild = records[3].speedBuild === true;
     const packages = [
       ghosttyPackage,
       { label: sameEngine ? "ghostty-web next" : "ghostty-web 0.4.0", tone: "coder" as const },
@@ -174,7 +217,15 @@ async function benchmarks(): Promise<BenchmarkData> {
       });
       return { label, measurements };
     });
-    return { version: peer.version, browser: records[3].chromium, sameEngine, packages, workloads };
+    return {
+      version: peer.version,
+      browser: records[3].chromium,
+      sameEngine,
+      speedBuild,
+      delivery: records[3].delivery ?? "default",
+      packages,
+      workloads,
+    };
   }
   return {
     release: release.version,
@@ -198,6 +249,7 @@ async function benchmarks(): Promise<BenchmarkData> {
         measurements: readOrder.map((rounds) => median(rounds.map((entry) => entry.results[key].median))),
       })),
       panes: agent.panes,
+      direct,
       memory: readOrder.map((rounds) => {
         const delta = (k: "rss" | "external") => median(rounds.map(({ memory }) => memory.after[k] - memory.before[k]));
         return { resident: delta("rss"), external: delta("external") };
@@ -206,13 +258,20 @@ async function benchmarks(): Promise<BenchmarkData> {
     paired: {
       browser: comparison.chromium,
       packages: [
-        { label: "VT.js on main", tone: "vt" },
-        { label: "VT.js 1.17.0", tone: "prior" },
+        { label: `VT.js ${release.version}`, tone: "vt" },
+        { label: `VT.js ${previous.version}`, tone: "prior" },
         { label: "ghostty-web next", tone: "coder" },
       ],
       cases: { default: pairedCases("default"), queued: pairedCases("queued") },
     },
-    canvas: await Promise.all([canvas("same-engine", next), canvas("cadence", coder)]),
+    stages,
+    canvas: await Promise.all([
+      canvas("same-engine", next),
+      canvas("canvas/callback", next),
+      canvas("canvas/parsed", next),
+      canvas("canvas/fast", next),
+      canvas("cadence", coder),
+    ]),
     downloads: {
       bun: bundles.bun,
       builds: [

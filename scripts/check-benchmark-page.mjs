@@ -43,6 +43,33 @@ try {
     await page.locator("#memory td").allTextContents(),
     data.reads.memory.flatMap(({ resident, external }) => [resident, external].map((b) => format.format(b / 1e6))),
   );
+  const stageFormat = new Intl.NumberFormat("en", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  const direct = page.locator("#headless-costs");
+  await direct.locator("summary").click();
+  assert.deepEqual(
+    await direct.locator("caption").allTextContents(),
+    data.reads.direct.map((row) => row.runtime),
+  );
+  assert.deepEqual(
+    await direct.locator("td").allTextContents(),
+    data.reads.direct.flatMap((row) =>
+      row.costs.flatMap(({ prior, current, unit }) => [prior, current].map((v) => format.format(v) + " " + unit)),
+    ),
+  );
+  const trace = page.locator("#reply-trace");
+  await trace.locator("summary").click();
+  assert.deepEqual(
+    await trace.locator("caption").allTextContents(),
+    data.stages.map((row) => row.label),
+  );
+  assert.deepEqual(
+    await trace.locator("td").allTextContents(),
+    data.stages.flatMap((row) =>
+      ["returned", "wait", "firstNative", "native", "outsideNative"].flatMap((k) =>
+        row.measurements.map((m) => (m[k] === null ? "—" : stageFormat.format(m[k]))),
+      ),
+    ),
+  );
 
   for (const width of [1440, 1000, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
@@ -52,6 +79,10 @@ try {
       await page.locator(".bar").evaluateAll((bars) => bars.length > 0 && bars.every((bar) => bar.offsetWidth > 0)),
     );
     if (process.env.PAGE_SCREENSHOTS) {
+      await direct.screenshot({ path: join(process.env.PAGE_SCREENSHOTS, "headless-" + width + ".png") });
+      await page.locator("#cursor-replies").screenshot({
+        path: join(process.env.PAGE_SCREENSHOTS, "cursor-" + width + ".png"),
+      });
       await page.locator("#paired-canvas").screenshot({
         path: join(process.env.PAGE_SCREENSHOTS, "paired-" + width + ".png"),
       });
@@ -100,8 +131,22 @@ try {
   }
   for (const [index, run] of data.canvas.entries()) {
     await select("canvas-build", { index });
+    assert.equal(await trace.isVisible(), run.sameEngine && !run.speedBuild && run.delivery === "default");
     for (const measure of ["reply", "pixel"]) {
       await select("canvas-measure", measure);
+      const explanation = await page.locator("#canvas-profile").textContent();
+      assert(explanation.includes(run.speedBuild ? "optional speed" : run.sameEngine ? "same signed" : "older engine"));
+      assert(
+        explanation.includes(
+          run.delivery === "callback"
+            ? "33 chunks"
+            : run.delivery === "parsed"
+              ? "onWriteParsed"
+              : "No completion callbacks",
+        ),
+      );
+      assert(explanation.includes(measure === "reply" ? "cursor query" : "changed pixel"));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
       for (const stat of ["median", "p95"]) {
         await select("canvas-statistic", stat);
         await values(
@@ -112,6 +157,14 @@ try {
       }
     }
   }
+  await page.goto(root + "benchmarks.html#cursor-replies");
+  await page.locator("#benchmark-panels").waitFor();
+  const cursorTop = await page.locator("#cursor-replies").evaluate((el) => el.getBoundingClientRect().top);
+  assert(cursorTop >= 0 && cursorTop < 32);
+  await page.goto(root + "benchmarks.html#headless-costs");
+  await page.reload();
+  await direct.locator("table").first().waitFor();
+  assert(await direct.evaluate((el) => el.open && Math.abs(el.getBoundingClientRect().top) < 32));
   await page.route("**/benchmarks.json", (route) => route.fulfill({ status: 404 }));
   await page.reload();
   await page.getByRole("status").filter({ hasText: "could not load" }).waitFor();

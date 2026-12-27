@@ -4,6 +4,14 @@ type PackageTone = "vt" | "prior" | "xterm" | "coder";
 type CanvasMeasure = "reply" | "pixel";
 type PairedMeasure = CanvasMeasure | "draw" | "returned" | "submit";
 type WritePath = "default" | "queued";
+const stageLabels = [
+  ["returned", "Return to caller"],
+  ["wait", "Queue wait"],
+  ["firstNative", "First entry"],
+  ["native", "Inside native writes"],
+  ["outsideNative", "Outside native writes"],
+] as const;
+type Stage = (typeof stageLabels)[number][0];
 type AssetTone = "js" | "wasm" | "css";
 
 interface PackageLabel {
@@ -26,12 +34,19 @@ export interface BenchmarkData {
     packages: PackageLabel[];
     panes: number;
     memory: { resident: number; external: number }[];
+    direct: {
+      runtime: string;
+      costs: { label: string; unit: "µs" | "ns"; prior: number; current: number }[];
+    }[];
     workloads: { label: string; description: string; measurements: number[] }[];
   };
+  stages: { label: string; measurements: Record<Stage, number | null>[] }[];
   canvas: {
     version: string;
     browser: string;
     sameEngine: boolean;
+    speedBuild: boolean;
+    delivery: "default" | "callback" | "parsed";
     packages: PackageLabel[];
     workloads: { label: string; measurements: Record<CanvasMeasure, Record<Statistic, number>>[] }[];
   }[];
@@ -126,6 +141,44 @@ function times(
   );
 }
 
+function comparison(container: string, caption: string, columns: string[], rows: string[][]) {
+  const table = document.createElement("table");
+  table.className = "memory";
+  table.createCaption().textContent = caption;
+  const header = table.createTHead().insertRow();
+  for (const title of columns) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = title;
+    header.append(th);
+  }
+  const body = table.createTBody();
+  for (const [title, ...values] of rows) {
+    const row = body.insertRow();
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.textContent = title;
+    row.append(th);
+    for (const value of values) row.insertCell().textContent = value;
+  }
+  document.getElementById(container)!.append(table);
+}
+
+function replyStages(stages: BenchmarkData["stages"]) {
+  const ms = new Intl.NumberFormat("en", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  for (const { label, measurements } of stages) {
+    comparison(
+      "reply-tables",
+      label,
+      ["Median · ms", "VT.js", "ghostty-web"],
+      stageLabels.map(([key, name]) => [
+        name,
+        ...measurements.map((entry) => (entry[key] === null ? "—" : ms.format(entry[key]))),
+      ]),
+    );
+  }
+}
+
 function show(data: BenchmarkData): void {
   const release = document.getElementById("release")!;
   release.textContent = `Ghostty VT.js ${data.release} · ${data.machine}`;
@@ -164,6 +217,14 @@ function show(data: BenchmarkData): void {
   }
   workload.addEventListener("change", updateReads);
   updateReads();
+  for (const { runtime, costs } of data.reads.direct) {
+    comparison(
+      "headless-tables",
+      runtime,
+      ["Operation", "1.17.0", data.release],
+      costs.map(({ label, unit, prior, current }) => [label, format(prior, unit), format(current, unit)]),
+    );
+  }
   document.getElementById("memory-title")!.textContent = `Memory with ${data.reads.panes} live terminals`;
   const body = document.getElementById("memory")!;
   for (const [i, { resident, external }] of data.reads.memory.entries()) {
@@ -230,10 +291,43 @@ function show(data: BenchmarkData): void {
   const build = select("canvas-build");
   const measure = select("canvas-measure");
   const canvasStat = select("canvas-statistic");
-  for (const run of data.canvas) build.add(new Option(run.sameEngine ? "Same engine (next)" : run.version));
+  replyStages(data.stages);
+  for (const run of data.canvas) {
+    const label =
+      run.delivery === "callback"
+        ? "Chunk callbacks"
+        : run.delivery === "parsed"
+          ? "Parsed listener"
+          : run.speedBuild
+            ? "Both · ReleaseFast"
+            : run.sameEngine
+              ? "Both · ReleaseSmall"
+              : "Stable 0.4.0";
+    build.add(new Option(label));
+  }
   function updateCanvas() {
     const run = data.canvas[build.selectedIndex];
     const metric = measure.value as CanvasMeasure;
+    document.getElementById("reply-trace")!.hidden = !run.sameEngine || run.speedBuild || run.delivery !== "default";
+    const profile = run.speedBuild
+      ? "Both use the optional speed build. It is 399,949 bytes larger before compression."
+      : run.sameEngine
+        ? "Both use the same signed libghostty-vt 1.1.0 WebAssembly module."
+        : "Stable ghostty-web ships a different, older engine.";
+    const signal =
+      run.delivery === "callback"
+        ? "Both queue the burst and acknowledge each of 33 chunks."
+        : run.delivery === "parsed"
+          ? "Both queue the burst with an onWriteParsed listener. No per-chunk callbacks."
+          : "No completion callbacks or parsed-output listeners.";
+    document.getElementById("canvas-profile")!.textContent =
+      profile +
+      " " +
+      signal +
+      " " +
+      (metric === "reply"
+        ? "The clock stops when the terminal answers the final cursor query."
+        : "The clock stops when a task after animation callbacks reads the changed pixel. Display can happen later.");
     const workloads = run.workloads.map(({ label, measurements }) => ({
       label,
       measurements: measurements.map((m) => m[metric]),
@@ -256,7 +350,10 @@ try {
   if (!response.ok) throw new Error("Benchmark data could not be loaded");
   show((await response.json()) as BenchmarkData);
   status.hidden = true;
-  if (window.location.hash === "#paired-canvas") document.getElementById("paired-canvas")!.scrollIntoView();
+  const section = window.location.hash.slice(1);
+  if (section === "headless-costs") (document.getElementById(section) as HTMLDetailsElement).open = true;
+  if (["headless-costs", "paired-canvas", "cursor-replies"].includes(section))
+    document.getElementById(section)!.scrollIntoView();
 } catch {
   status.textContent = "The charts could not load. The methods and raw samples are linked above.";
 }
