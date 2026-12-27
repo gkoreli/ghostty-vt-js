@@ -2,12 +2,10 @@
 // Contrast the time for the query itself with the longer browser bursts. Only
 // the synchronous public headless entry runs here. No DOM or mocked engine.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { arch, cpus, platform, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { identity, orders, published, vtControl } from "./benchmark-packages.mjs";
+import { identity } from "./benchmark-packages.mjs";
+import { runPairs, verifyPairs } from "./benchmark-pairs.mjs";
 
 const query = "\x1b[6n";
 const encoder = new TextEncoder();
@@ -22,12 +20,6 @@ const method = {
     { perWrite: 1, listeners: 3 },
     { perWrite: 128, listeners: 1 },
   ],
-};
-const median = (values) => {
-  const sorted = values.toSorted((a, b) => a - b);
-  const n = values.length;
-  assert(n && sorted.every((n) => Number.isFinite(n) && n > 0));
-  return (sorted[n >> 1] + sorted[(n - 1) >> 1]) / 2;
 };
 
 async function sample(dir) {
@@ -73,83 +65,9 @@ async function sample(dir) {
 }
 
 export function verifyReplies(data, candidate, prior) {
-  assert.deepEqual(data.method, method);
-  assert.deepEqual(data.artifact, candidate);
-  assert.equal(data.prior, prior);
-  assert.equal(data.results.length, 2);
-  const summary = [];
-  for (const { runtime, pairs } of data.results) {
-    assert.equal(pairs.length, method.pairs);
-    const order = orders([prior, candidate.version], method.pairs);
-    for (const [i, pair] of pairs.entries()) {
-      assert.deepEqual(
-        pair.map((r) => r.version),
-        order[i],
-      );
-      for (const row of pair) {
-        assert.equal(row.cases.length, method.cases.length);
-        for (const [index, c] of row.cases.entries()) {
-          assert.equal(c.samples.length, method.trials);
-          assert.equal(c.delivered, method.requests * method.cases[index].listeners);
-        }
-      }
-    }
-    for (const [index, setting] of method.cases.entries()) {
-      const times = (version) => pairs.map((p) => median(p.find((r) => r.version === version).cases[index].samples));
-      const before = times(prior),
-        after = times(candidate.version);
-      summary.push({
-        runtime,
-        ...setting,
-        priorNs: median(before),
-        candidateNs: median(after),
-        fasterPairs: after.filter((v, i) => v < before[i]).length,
-      });
-    }
-  }
-  return summary;
+  return verifyPairs(data, candidate, prior, method, (row, { listeners }) => {
+    assert.equal(row.delivered, method.requests * listeners);
+  });
 }
 
-async function run(pkg) {
-  const scratch = mkdtempSync(join(tmpdir(), "vt-replies-"));
-  try {
-    const prior = vtControl(pkg);
-    const old = await published(scratch, prior.id);
-    const artifact = identity(pkg);
-    assert.deepEqual(artifact.wasm, identity(old).wasm);
-    const data = {
-      method,
-      artifact,
-      prior: prior.version,
-      cpu: cpus()[0].model,
-      os: platform(),
-      arch: arch(),
-      results: [],
-    };
-    for (const [name, command] of [
-      ["Node", process.execPath],
-      ["Bun", "bun"],
-    ]) {
-      const runtime = name + " " + execFileSync(command, ["--version"], { encoding: "utf8" }).trim();
-      const pairs = orders([old, pkg], method.pairs).map((pair) =>
-        pair.map((dir) =>
-          JSON.parse(execFileSync(command, [import.meta.filename, "--sample", dir], { encoding: "utf8" })),
-        ),
-      );
-      data.results.push({ runtime, pairs });
-    }
-    assert.deepEqual(identity(pkg), artifact);
-    verifyReplies(data, artifact, prior.version);
-    return data;
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-}
-
-if (import.meta.main) {
-  if (process.argv[2] === "--sample") console.log(JSON.stringify(await sample(process.argv[3])));
-  else {
-    assert.equal(process.argv.length, 3, "Supply an unpacked candidate package");
-    console.log(JSON.stringify(await run(resolve(process.argv[2])), null, 2));
-  }
-}
+if (import.meta.main) await runPairs(import.meta.filename, method, sample, verifyReplies);
