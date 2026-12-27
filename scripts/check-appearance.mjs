@@ -112,7 +112,7 @@ const checks = {
         };
         t.blur();
         let moves = 0;
-        const changes = new MutationObserver((records) => (moves += records.length));
+        const changes = new window.MutationObserver((records) => (moves += records.length));
         changes.observe(input, { attributes: true, attributeFilter: ["style"] });
         await move(7);
         await move(11);
@@ -123,10 +123,10 @@ const checks = {
         await move(9);
         at(8, 1);
         for (const type of ["compositionstart", "compositionupdate"])
-          input.dispatchEvent(new CompositionEvent(type, { data: "あ", bubbles: true }));
+          input.dispatchEvent(new window.CompositionEvent(type, { data: "あ", bubbles: true }));
         await move(6);
         at(5, 1);
-        input.dispatchEvent(new CompositionEvent("compositionend", { data: "", bubbles: true }));
+        input.dispatchEvent(new window.CompositionEvent("compositionend", { data: "", bubbles: true }));
         input.blur();
         await move(12);
         const menu = new MouseEvent("contextmenu", { clientX: 70, clientY: 80, bubbles: true, cancelable: true });
