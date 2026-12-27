@@ -98,7 +98,9 @@ export class AtlasTexture {
     const gl = this.gl;
     const previous = this.texture;
     const next = gl.createTexture();
-    if (!next) throw new AtlasStorageError("WebGL2 failed to create the glyph texture");
+    // A null handle can leave OUT_OF_MEMORY pending. Read it now so that a
+    // successful retry never inherits the previous allocation's error.
+    if (!next) throw new AtlasStorageError(`WebGL2 failed to create the glyph texture (${gl.getError()})`);
     let copied: boolean;
     try {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, next);
@@ -106,7 +108,11 @@ export class AtlasTexture {
       // Storage failure sets a GL error without throwing. Only pay for this round trip at
       // allocation, before publishing the new capacity or losing the previous texture.
       const error = gl.getError();
-      if (error !== gl.NO_ERROR) throw new AtlasStorageError(`WebGL2 failed to allocate the glyph texture (${error})`);
+      if (error !== gl.NO_ERROR) {
+        const message = `WebGL2 failed to allocate the glyph texture (${error})`;
+        if (error === gl.OUT_OF_MEMORY || error === gl.CONTEXT_LOST_WEBGL) throw new AtlasStorageError(message);
+        throw new Error(message);
+      }
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -126,13 +132,16 @@ export class AtlasTexture {
   private copyFirstPage(previous: WebGLTexture): boolean {
     const gl = this.gl;
     const reader = gl.createFramebuffer();
-    if (!reader) return false;
+    if (!reader) {
+      gl.getError();
+      return false;
+    }
     try {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, reader);
       gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, previous, 0, 0);
-      if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
-      gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 0, 0, this.size, this.size);
-      return gl.getError() === gl.NO_ERROR;
+      const complete = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      if (complete) gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 0, 0, this.size, this.size);
+      return gl.getError() === gl.NO_ERROR && complete;
     } finally {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.deleteFramebuffer(reader);

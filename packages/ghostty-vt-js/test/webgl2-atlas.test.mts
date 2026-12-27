@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { GpuFrame } from '../src/browser-terminal/gpu/core/frame.ts';
 import { WebGl2RendererCore } from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
+import { AtlasStorageError } from '../src/browser-terminal/gpu/core/atlas-texture.ts';
 
 const geometry = {
   cssWidth: 8, cssHeight: 16, deviceWidth: 8, deviceHeight: 16, devicePixelRatio: 1,
@@ -42,12 +43,22 @@ function surface(atlasPageSize?: number) {
   const uploads: { page: number; x: number; y: number; width: number; height: number; pixels: Uint8Array }[] = [];
   const state = { fail: false, wakes: 0, timeouts: 0, incomplete: false, copyError: false,
     allocationError: false, error: 0, checked: 0, textures: 0, deleted: [] as number[],
+    failReader: false,
     copies: 0, freed: 0, reader: null as object | null, layers: [] as number[] };
   const gl = new Proxy({
     getParameter: () => 8192,
-    FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0, READ_FRAMEBUFFER: 2,
+    FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0, READ_FRAMEBUFFER: 2, OUT_OF_MEMORY: 0x0505,
     createBuffer: () => state.fail ? null : {},
-    createTexture: () => state.fail ? null : { id: ++state.textures },
+    createTexture() {
+      if (!state.fail) return { id: ++state.textures };
+      state.error = 0x0505;
+      return null;
+    },
+    createFramebuffer() {
+      if (!state.failReader) return {};
+      state.error = 0x0505;
+      return null;
+    },
     deleteTexture(texture: { id: number } | null) { if (texture) state.deleted.push(texture.id); },
     texStorage3D(_target: number, _levels: number, _format: number, _w: number, _h: number, layers: number) {
       state.layers.push(layers);
@@ -141,7 +152,17 @@ test.each([false, true])('a GL storage failure cannot commit missing texels (gro
   expect(state.deleted.sort()).toEqual(growth ? [1, 2, 3] : [1, 2]);
 });
 
-test.each(['incomplete', 'copyError'] as const)('rebuild clean rows if the GPU copy fails (%s)', (fault) => {
+test('a GL programming error is never classified as a storage shortage', () => {
+  const { core, draw, state } = surface();
+  state.error = 0x0502;
+  let issue: unknown;
+  try { draw(); } catch (error) { issue = error; }
+  expect(issue).toBeInstanceOf(Error);
+  expect(issue).not.toBeInstanceOf(AtlasStorageError);
+  core.dispose();
+});
+
+test.each(['incomplete', 'copyError', 'failReader'] as const)('rebuild clean rows if the GPU copy fails (%s)', (fault) => {
   const { core, draw, uploads, state, frame } = surface(3);
   frame.ensureSize(1, 2);
   frame.codepoints[1] = 65;
@@ -152,7 +173,8 @@ test.each(['incomplete', 'copyError'] as const)('rebuild clean rows if the GPU c
   draw('B');
   expect(state.layers).toEqual([1, 2]);
   expect(state.reader).toBeNull();
-  expect(state.freed).toBe(1);
+  expect(state.freed).toBe(fault === 'failReader' ? 0 : 1);
+  expect(state.error).toBe(0);
   expect(uploads.filter(u => u.width === 1).map(u => u.pixels[0]).sort()).toEqual([65, 66]);
   frame.beginWrite(false, false);
   expect(draw('B')).toBe(false);
@@ -169,6 +191,7 @@ test('a failed texture allocation cannot leave clean rows pointing at missing gl
   frame.beginWrite(false);
   frame.dirtyRows[0] = 1;
   expect(() => draw('B')).toThrow('failed to create the glyph texture');
+  expect(state.error).toBe(0);
   state.fail = false;
   frame.beginWrite(false, false);
   expect(draw('B')).toBe(true);
