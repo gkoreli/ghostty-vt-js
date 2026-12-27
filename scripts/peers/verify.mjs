@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expectedVisibleHashes } from "../check-canvas-cells.mjs";
 import { expectedRows, checkpoints } from "./proof.mjs";
 import { packages as headless } from "../peers-node-fixtures.mjs";
-import { banner, code, marker, number, packetSize, expectedReply, question, update } from "./fixtures.mjs";
+import { banner, code, label, marker, number, packetSize, expectedReply, question, update } from "./fixtures.mjs";
 import { engineFor, manifest, session, suites, viewport } from "./manifest.mjs";
 import { plan } from "./pty.mjs";
 import { controls, grid, profiles, profileFor, schedule, seeds, visible, workloadNames } from "./profiles.mjs";
@@ -90,7 +90,7 @@ export function checkRendering(proof, study) {
       visible,
     );
     outcomes[name] = {};
-    for (const { id, checks, loaded, markers } of results) {
+    for (const { id, checks, loaded, markers, model } of results) {
       const wasm = proof.assets[id].engine;
       assert.deepEqual(loaded, wasm ? [wasm] : [], "Unexpected engine in " + name + " " + id);
       for (const [kind, total] of Object.entries(checkpoints)) {
@@ -103,11 +103,19 @@ export function checkRendering(proof, study) {
       }
       assert.equal(checks.styled.bold, checkpoints.styled * grid.rows);
       assert.equal(checks.styled.colors, 8);
-      assert.equal(markers.length, 3);
+      assert.equal(markers.length, 6);
+      assert.equal(model.length, 6);
+      assert.equal(model[0], label(1));
+      assert.equal(model[5], label(3));
       verifyMarker(markers[0], 1);
-      verifyMarker(markers[2], 2);
-      const during = markers[1] === null ? null : markerWord(markers[1]);
-      outcomes[name][id] = during === code(1) ? "held" : during === code(2) ? "changed" : "unresolved";
+      verifyMarker(markers[5], 3);
+      const [, during, release, late, wake] = markers.map((rgb) => (rgb === null ? null : markerWord(rgb)));
+      if (during === code(2)) outcomes[name][id] = "changed during hold";
+      else if (during !== code(1)) outcomes[name][id] = "unresolved";
+      else if (release === code(2) && late === code(2)) outcomes[name][id] = "held and released";
+      else if (late === code(2)) outcomes[name][id] = "delayed";
+      else if (wake === code(2)) outcomes[name][id] = "seen after next write";
+      else outcomes[name][id] = "release not observed";
     }
   }
   return outcomes;

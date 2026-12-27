@@ -127,10 +127,14 @@ export async function audit(browser, id, build) {
     await page.waitForFunction(() => !!window.study?.inspect, undefined, { timeout: 8000 });
     const evidence = await page.evaluate(inspect);
     const shots = [];
-    for (const step of [0, 1, 2]) {
-      await page.evaluate(async (n) => {
+    // Observe release, a delayed frame and an unrelated write. A renderer
+    // can show the old pixels even when its model has already advanced.
+    const model = [];
+    for (const step of [0, 1, 2, 3, 4, 5]) {
+      if (step === 3) await page.waitForTimeout(250);
+      const state = await page.evaluate(async (n) => {
         const { marker } = await import("/peers/fixtures.mjs");
-        const { term } = window.study.inspect;
+        const { term, row } = window.study.inspect;
         if (n === 0) {
           term.write("\x1b[?25l");
           term.write(marker(1));
@@ -140,15 +144,19 @@ export async function audit(browser, id, build) {
           term.write(marker(2));
         }
         if (n === 2) term.write("\x1b[?2026l");
+        if (n === 4) term.write("\x1b[5;1HX");
+        if (n === 5) term.write(marker(3));
         await window.study.settle();
+        return row(19).join("").trim();
       }, step);
+      model.push(state);
       shots.push((await page.screenshot({ type: "png" })).toString("base64"));
     }
     const { records } = await page.evaluate(scan, { images: shots, region: null });
     assert.equal(records[0]?.word, code(1));
-    assert.equal(records[2]?.word, code(2));
+    assert.equal(records[5]?.word, code(3));
     assert.deepEqual(errors, []);
-    return { id, ...evidence, markers: records.map((frame) => frame?.hex ?? null) };
+    return { id, ...evidence, model, markers: records.map((frame) => frame?.hex ?? null) };
   } finally {
     await page.close();
     await server.close();
