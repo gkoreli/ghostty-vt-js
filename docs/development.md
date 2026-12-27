@@ -122,3 +122,36 @@ stylesheet and recorded results. Keep asset URLs relative so the site works unde
 
 The `GitHub Pages` workflow deploys changes on `main`. Repository Pages settings use **GitHub Actions** as
 the source. The site builds without a Ghostty submodule checkout or WASM rebuild.
+
+### Cost of publishing the charts
+
+The full check validates the raw observations, recomputes the public tables
+and [chart data](benchmarks/terminals/charts.json), and rejects a stale copy.
+Pages reads that small projection. This keeps a local preview from loading
+the entire study. When parsing the evidence, use [`Bun.JSONL.parseChunk`](https://bun.com/docs/runtime/jsonl)
+on the original bytes and check both `error` and `done`. The simpler `parse`
+can silently accept a complete prefix if a later record is corrupt.
+
+These are development commands on one Apple M5, Bun 1.5.0, macOS arm64.
+Each cell shows median wall time in milliseconds and maximum resident set
+size in MiB. [Individual runs and output hashes](benchmarks/terminals/tooling.json)
+use `old` for the previous charts, `first` for the first four-library build
+and `current` for the same data with the separate publication check.
+
+| Command | Previous charts | First four-library build | Checked projection |
+| --- | ---: | ---: | ---: |
+| `check-benchmarks.mjs` cold | 101.59 / 104.67 | 291.77 / 217.13 | 288.82 / 195.63 |
+| `check-benchmarks.mjs` warm | 99.72 / 102.84 | 289.59 / 215.72 | 288.77 / 204.19 |
+| `build-pages.ts` cold | 81.68 / 108.39 | 207.32 / 215.22 | 19.19 / 47.86 |
+| `build-pages.ts` warm | 82.79 / 107.39 | 206.03 / 216.45 | 19.44 / 48.03 |
+
+Alternate isolated source trees with the same dependencies. Use three
+fresh Bun transpiler caches, followed by five runs reusing the last cache.
+Leave the operating system file cache alone. Node.js 24.22.2 timed
+`/usr/bin/time -l bun scripts/<command>` and read peak RSS from its output.
+The two four-library builds produced identical chart bytes. The older
+validation output matched across all three trees after removing the new
+study's status line. The new check covers more evidence and costs more
+than the original. With separate Brotli quality 11 compression, the chart
+HTML, JavaScript, stylesheet and JSON went from 11,601 to 26,442 bytes.
+The terminal package and the demo's other pages do not load that data.
