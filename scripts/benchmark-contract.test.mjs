@@ -10,7 +10,7 @@ import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
 import { archive, blockComparison, captureTargets, collect, distribution, paired } from "./peers/summarize.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
-import { checkDispatch, checkPaneRuns, checkSeries, verifyEcho, verifyMarker } from "./peers/verify.mjs";
+import { checkDispatch, checkPaneRuns, checkSeries, checkSurface, verifyEcho, verifyMarker } from "./peers/verify.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
 const json = (name) => JSON.parse(read(name + ".json"));
@@ -361,4 +361,19 @@ test("all seven pane backends and the render event for the matching row must agr
     mutate(row);
     expect(() => check(row)).toThrow();
   }
+});
+
+test("a later surface copy cannot fill in a missing latency or pass for motion", () => {
+  const { lines, study } = observationFile("surface");
+  const first = lines[1];
+  const reality = checkSurface(lines, study)[first.mode][first.arm];
+  const prior = first.samples.find((s) => s.captured !== null && s.captured < s.requested && s.rgb === s.surface);
+  prior.captured = prior.rgb = null;
+  const changed = checkSurface(lines, study)[first.mode][first.arm];
+  expect(changed.exact).toBe(reality.exact);
+  expect(changed.early).toBe(reality.early - 1);
+  expect(changed.later).toBe(reality.later + 1);
+  const moving = lines.find((r) => r.mode === "moving");
+  for (const sample of moving.samples) sample.position = 10;
+  expect(() => checkSurface(lines, study)).toThrow();
 });
