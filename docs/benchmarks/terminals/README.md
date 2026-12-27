@@ -382,6 +382,17 @@ bun scripts/check-peers.mjs
 bun scripts/peers/tables.mjs
 ```
 
+The [chart data](charts.json) are a projection of the verified sample files.
+Pages builds read this small file. Both the publication check and the browser
+test independently compare it with the measurements. After changing an input
+or calculation, generate the chart data again and review the table changes.
+
+```sh
+bun scripts/check-peers.mjs --json > docs/benchmarks/terminals/charts.json
+bun scripts/peers/tables.mjs
+bun run check:benchmarks
+```
+
 For fresh measurements, install the Playwright browsers and use an idle machine
 with WebGL2, loopback sockets and a raw PTY. The published run used macOS arm64
 and system Chrome 159.0.8154.113. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE`,

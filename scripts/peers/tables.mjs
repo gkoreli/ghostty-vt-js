@@ -388,6 +388,11 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering, sur
 
 export function verifyPublication() {
   const report = verifiedReport();
+  assert.deepEqual(
+    JSON.parse(readFileSync("docs/benchmarks/terminals/charts.json", "utf8")),
+    report.publicData,
+    "Stale chart data. Rebuild with bun scripts/check-peers.mjs --json > docs/benchmarks/terminals/charts.json",
+  );
   const documents = ["docs/benchmarks/terminals.md", "docs/benchmarks/terminals/results.md"].map((file) =>
     readFileSync(file, "utf8"),
   );

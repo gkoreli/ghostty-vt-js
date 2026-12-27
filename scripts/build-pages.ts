@@ -1,12 +1,12 @@
 import { mkdir, rename, rm, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { BenchmarkData } from "../packages/ghostty-vt-js/demo/benchmarks.ts";
-import { verifiedReport } from "./peers/summarize.mjs";
 
 const output = resolve("dist/pages");
 const demo = "packages/ghostty-vt-js/demo";
-// Ship only the projection derived from the verified archive.
-const benchmarkData: BenchmarkData = verifiedReport().publicData;
+// The publication check rebuilds this projection from every raw observation.
+// Page builds and local previews only need the chart values.
+const benchmarkData: BenchmarkData = await Bun.file("docs/benchmarks/terminals/charts.json").json();
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 const pages = ["landing", "playground", "showcase", "benchmarks"];
