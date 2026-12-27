@@ -18,7 +18,7 @@ try {
     const url = route.request().url();
     assert(url.startsWith(root), url);
     const name = url.slice(root.length);
-    assert.match(name, /^(?:benchmarks\.(?:html|js|json|css)|favicon\.svg)$/);
+    assert.match(name, /^(?:benchmarks\.(?:html|json)|chunk-[a-z0-9]+\.(?:js|css)|favicon\.svg)$/);
     assets.add(name);
     return route.fulfill({ path: pageFile(name) });
   });
@@ -34,7 +34,10 @@ try {
   await page.locator("#benchmark-panels").waitFor();
   const top = await page.locator("#paired-canvas").evaluate((el) => el.getBoundingClientRect().top);
   assert(top >= 0 && top < 32);
-  assert(assets.has("benchmarks.css") && assets.has("benchmarks.json"));
+  assert(assets.has("benchmarks.json"));
+  // The charts only read the recorded results. A terminal engine chunk would be an extra download.
+  for (const extension of [".css", ".js"])
+    assert.equal([...assets].filter((name) => name.endsWith(extension)).length, 1);
   assert((await page.locator("#release").textContent()).includes(data.release));
   assert.deepEqual(
     await page.locator("#memory td").allTextContents(),

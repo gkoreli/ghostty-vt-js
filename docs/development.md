@@ -97,4 +97,10 @@ separately when measuring a new version. To investigate the browser path,
 [run the paired Canvas suite](benchmarks/canvas.md#reproduce) on an unpacked consumer.
 Normal validation checks the recorded evidence without timing the machine.
 
-`mise run pages:build` bundles the browser entry points, copies the committed WASM and license notices, and writes `dist/pages`. All asset URLs are relative so the build works under the repository's Pages subpath. The `GitHub Pages` workflow deploys changes on `main`; repository Pages settings use **GitHub Actions** as the source. No Ghostty submodule checkout or WASM rebuild is required.
+`mise run pages:build` bundles the HTML pages into `dist/pages` and copies the signed WASM and license notices.
+Bun generates module preload links for the shared JavaScript, so the landing page and its embedded showcase can
+reuse the terminal code. Only the three terminal pages preload the engine. The charts load their own script,
+stylesheet and recorded results. Keep asset URLs relative so the site works under the repository's Pages subpath.
+
+The `GitHub Pages` workflow deploys changes on `main`. Repository Pages settings use **GitHub Actions** as
+the source. The site builds without a Ghostty submodule checkout or WASM rebuild.

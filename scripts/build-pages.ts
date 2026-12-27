@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, rm, copyFile } from "node:fs/promises";
+import { mkdir, rename, rm, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { BenchmarkData } from "../packages/ghostty-vt-js/demo/benchmarks.ts";
 import { summarizeCadence } from "./summarize-cadence.mjs";
@@ -11,22 +11,17 @@ const benchmarkData = await benchmarks();
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 const pages = ["landing", "playground", "showcase", "benchmarks"];
+// The landing page also loads showcase.html in an iframe. HTML entries let Bun preload shared modules in both.
 const build = await Bun.build({
-  entrypoints: pages.map((page) => `${demo}/${page}.ts`),
+  entrypoints: pages.map((page) => `${demo}/${page}.html`),
   outdir: output,
   target: "browser",
+  splitting: true,
+  naming: { asset: "[name].[ext]" },
   minify: true,
 });
 if (!build.success) throw new AggregateError(build.logs, "Pages build failed");
-for (const page of pages) {
-  const html = await Bun.file(`${demo}/${page}.html`).text();
-  await Bun.write(
-    `${output}/${page === "landing" ? "index" : page}.html`,
-    html.replace(`./${page}.ts`, `./${page}.js`),
-  );
-}
-for (const file of ["landing.css", "benchmarks.css", "favicon.svg"])
-  await copyFile(`${demo}/${file}`, `${output}/${file}`);
+await rename(`${output}/landing.html`, `${output}/index.html`);
 await Bun.write(`${output}/benchmarks.json`, JSON.stringify(benchmarkData));
 await copyFile("packages/ghostty-vt-js/wasm/ghostty-vt.wasm", `${output}/ghostty-vt.wasm`);
 for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) await copyFile(file, `${output}/${file}`);

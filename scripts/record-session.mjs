@@ -24,7 +24,7 @@ try {
   });
   await context.route("**/*", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (!/^\/ghostty-vt-js\/(landing\.js|landing\.css|showcase\.html|showcase\.js|ghostty-vt\.wasm)?$/.test(path))
+    if (!/^\/ghostty-vt-js\/(chunk-[a-z0-9]+\.(?:js|css)|showcase\.html|ghostty-vt\.wasm|favicon\.svg)?$/.test(path))
       return route.abort();
     return route.fulfill({ path: join("dist/pages", path.split("/").pop() || "index.html") });
   });
