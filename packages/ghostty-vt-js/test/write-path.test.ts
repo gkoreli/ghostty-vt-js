@@ -254,6 +254,8 @@ test("a write from the same WASM memory survives allocation growing that memory"
       const data = new Uint8Array(ex.memory.buffer, ptr, size);
       data.fill(0);
       data[0] = 65;
+      // The true backing buffer determines whether the allocation can detach it.
+      Object.defineProperty(data, "buffer", { get() { throw Error("shadowed buffer"); } });
       t.write(data);
     }
     grow = false;

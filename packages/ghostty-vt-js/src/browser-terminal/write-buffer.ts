@@ -3,7 +3,7 @@
 // Re-implemented for browser-terminal: same queue/drain/time-slice semantics,
 // without xterm.js's service framework, sync-write escape hatch, or ACK flow control.
 
-import { QueuedBytes } from '../domain/bytes.ts';
+import { inputBuffer, inputLength, QueuedBytes } from '../domain/bytes.ts';
 
 /**
  * WriteBuffer — the inbound half of browser-terminal's re-entrancy safety.
@@ -227,11 +227,11 @@ export class TerminalWriteBuffer extends WriteBuffer<Output> {
   private copy(data: Uint8Array): Uint8Array {
     // TypedArray.set copies the intrinsic element count. A subclass or an
     // own property can report a longer length and expose stale spare bytes.
-    const size = Reflect.get(Uint8Array.prototype, 'length', data);
+    const size = inputLength(data);
     if (size < MIN_REUSE) return new Uint8Array(data);
     // Another worker can grow a shared, length-tracking view before set().
     // Use a single intrinsic snapshot in that case and for cross-realm views.
-    if (size > MAX_REUSE || !(Reflect.get(Uint8Array.prototype, 'buffer', data) instanceof ArrayBuffer)) {
+    if (size > MAX_REUSE || !(inputBuffer(data) instanceof ArrayBuffer)) {
       return new QueuedBytes(data);
     }
     const pool = this.spare?.deref();

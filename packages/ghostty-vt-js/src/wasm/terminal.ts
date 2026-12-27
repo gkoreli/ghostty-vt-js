@@ -19,7 +19,7 @@ import { readU16, readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
 import { allocateBytes, freeBytes, withAllocation, STAGING_BYTES } from "./alloc.ts";
 import { check } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
-import { QueuedBytes } from "../domain/bytes.ts";
+import { inputBuffer, inputLength, QueuedBytes } from "../domain/bytes.ts";
 
 const encoder = new TextEncoder();
 const INPUT_BYTES = 4096;
@@ -46,18 +46,24 @@ export class TerminalInput {
 
   /** Return the width Ghostty actually has after this entire logical write. */
   write(terminal: number, data: string | Uint8Array, afterOsc?: () => void): number | undefined {
-    if (!data.length) return;
+    let units = inputLength(data);
+    if (!units) return;
     const ex = this.exports;
     const prefix = afterOsc ? STOP_BYTES : 0;
     // Allocation can detach a caller's view into this instance. An in-parser callback
     // could also transfer or change a byte array before the next window copies it.
-    if (typeof data !== "string" && (data.buffer === ex.memory.buffer ||
-        (data.length > STAGING_BYTES - prefix && !(data instanceof QueuedBytes)))) {
-      data = new Uint8Array(data);
+    if (typeof data !== "string") {
+      const buffer = inputBuffer(data);
+      // A length-tracking shared view can grow before set(). Own one snapshot.
+      if (!(buffer instanceof ArrayBuffer) || buffer === ex.memory.buffer ||
+          (units > STAGING_BYTES - prefix && !(data instanceof QueuedBytes))) {
+        data = new Uint8Array(data);
+        units = data.length;
+      }
     }
 
     // Three bytes per UTF-16 code unit covers lone surrogates too.
-    const size = prefix + (typeof data === "string" ? data.length * 3 : data.length);
+    const size = prefix + (typeof data === "string" ? units * 3 : units);
     if (size > INPUT_BYTES && data instanceof QueuedBytes) {
       // Only the private FIFO drains consecutive chunks on this stack.
       // The next task (including a time-slice continuation) starts fresh.
@@ -70,22 +76,24 @@ export class TerminalInput {
         this.capacity = capacity;
         if (first) queueMicrotask(() => this.releaseBurst());
       }
-      return this.stage(terminal, data, this.burst, this.capacity, afterOsc);
+      return this.stage(terminal, data, units, this.burst, this.capacity, afterOsc);
     }
     if (size <= INPUT_BYTES) {
       if (!this.pointer) this.pointer = allocateBytes(ex, INPUT_BYTES);
-      return this.stage(terminal, data, this.pointer, INPUT_BYTES, afterOsc);
+      return this.stage(terminal, data, units, this.pointer, INPUT_BYTES, afterOsc);
     }
     const bytes = Math.min(size, STAGING_BYTES);
-    return withAllocation(ex, bytes, base => this.stage(terminal, data, base, bytes, afterOsc));
+    return withAllocation(ex, bytes, base => this.stage(terminal, data, units, base, bytes, afterOsc));
   }
 
-  private stage(terminal: number, data: string | Uint8Array, base: number, size: number, afterOsc?: () => void): number {
+  private stage(terminal: number, data: string | Uint8Array, units: number, base: number, size: number, afterOsc?: () => void): number {
     // The engine tracks unfinished VT sequences and UTF-8 between windows just as it does between PTY reads.
     const prefix = afterOsc ? STOP_BYTES : 0;
     const ptr = base + prefix;
     const capacity = size - prefix;
-    for (let at = 0; at < data.length;) {
+    // Use the extent accepted at entry. A clipboard decision can resize the
+    // caller's buffer in the middle of the final native call.
+    for (let at = 0; at < units;) {
       // Parsing and command capture can both grow memory. Rebind on each pass.
       const target = new Uint8Array(this.exports.memory.buffer, ptr, capacity);
       if (typeof data === "string") {
@@ -93,13 +101,13 @@ export class TerminalInput {
         // remaining string can make a long Unicode write quadratic. A high
         // surrogate at a cut belongs to the next slice, never encode it alone.
         let end = at + capacity;
-        if (end < data.length && (data.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
-        const { read, written } = encoder.encodeInto(!at && end >= data.length ? data : data.slice(at, end), target);
+        if (end < units && (data.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+        const { read, written } = encoder.encodeInto(!at && end >= units ? data : data.slice(at, end), target);
         this.feed(terminal, ptr, written, afterOsc);
         at += read;
       } else {
-        const length = Math.min(capacity, data.length - at);
-        target.set(length === data.length ? data : data.subarray(at, at + length));
+        const length = Math.min(capacity, units - at);
+        target.set(length === units ? data : data.subarray(at, at + length));
         this.feed(terminal, ptr, length, afterOsc);
         at += length;
       }

@@ -1,4 +1,4 @@
-import { joinBytes } from "../domain/bytes.ts";
+import { inputLength, joinBytes } from "../domain/bytes.ts";
 import { ProgramStatuses, type ProgramStatus } from "../domain/program.ts";
 import { TerminalAnchors } from "../engine/vt/anchors.ts";
 import { SelectionOwner } from "../engine/vt/selection.ts";
@@ -179,7 +179,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   write(data: string | Uint8Array): void {
     this.call((vt) => {
       // A clipboard callback may transfer the caller's buffer while the engine reads its own copy.
-      const hasData = data.length > 0;
+      const hasData = inputLength(data) > 0;
       const tracker = this.commandIndex;
       const afterOsc = !this.programEnded && tracker?.active ? tracker.afterOsc : undefined;
       const selection = this.selection;

@@ -10,6 +10,54 @@ import { TerminalInput } from "../src/wasm/terminal.ts";
 const windowSize = 64 * 1024;
 const encoder = new TextEncoder();
 
+test("the parser and observers always agree on the intrinsic extent of an input view", async () => {
+  for (const capture of [false, true]) {
+    const t = new HeadlessTerminal(Ghostty.fromInstance(await instantiateEmulator()), { columns: 40, rows: 3 });
+    try {
+      if (capture) t.trackCommands({ sessionId: "extent", epoch: "1", capacity: 1, maxOutputLength: 64 });
+      const replies: string[] = [];
+      let writes = 0, reads = 0;
+      t.onReply(bytes => replies.push(new TextDecoder().decode(bytes)));
+      t.onActivity(change => { if (change === "write") writes++; });
+      class View extends Uint8Array {
+        override get length() { reads++; return 7; }
+      }
+      t.write("1234567");
+      t.write(new View([65, 66, 67]));
+      const offset = encoder.encode("-Z-").subarray(1, 2);
+      Object.defineProperty(offset, "length", { value: 0 });
+      t.write(offset);
+      const empty = new Uint8Array();
+      Object.defineProperty(empty, "length", { value: 1 });
+      t.write(empty);
+      t.write("\x1b[6n");
+      expect(t.screen().lines[0]?.text).toBe("1234567ABCZ");
+      expect(replies).toEqual(["\x1b[1;12R"]);
+      expect(writes).toBe(4);
+      expect(reads).toBe(0);
+    } finally { t.dispose(); }
+  }
+});
+
+test("a resized caller view cannot append bytes during a synchronous clipboard decision", async () => {
+  const chunk = encoder.encode("\x1b]52;c;YQ==\x07ok");
+  const buffer = new ArrayBuffer(chunk.length, { maxByteLength: 256 });
+  const data = new Uint8Array(buffer);
+  data.set(chunk);
+  const t = new HeadlessTerminal(Ghostty.fromInstance(await instantiateEmulator()), {
+    clipboardWrite() {
+      buffer.resize(chunk.length + 3);
+      data.set(encoder.encode("new"), chunk.length);
+      return "success";
+    },
+  });
+  try {
+    t.write(data);
+    expect(buffer.byteLength).toBe(chunk.length + 3);
+    expect(t.screen().lines[0]?.text).toBe("ok");
+  } finally { t.dispose(); }
+});
+
 test("the signed allocator fits a queued staging window in one WebAssembly page", async () => {
   // Fresh instances prevent a previous allocation from satisfying this request.
   // Re-evaluate the margin on an engine upgrade. It is a tuning choice, not part of the ABI.

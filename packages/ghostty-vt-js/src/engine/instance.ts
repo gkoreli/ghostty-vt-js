@@ -15,6 +15,7 @@
 import type { ColorScheme } from "../domain/color.ts";
 import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
+import { inputLength } from "../domain/bytes.ts";
 import { writePoint } from "../wasm/point.ts";
 import { allocZeroedBytes, freeBytes } from "../wasm/alloc.ts";
 import {
@@ -324,7 +325,7 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
   /** @internal Only the owning headless terminal may inspect intermediate OSC boundaries. */
   writeObserved(data: string | Uint8Array, afterOsc?: () => void, beforeReflow?: () => void): void {
     this.assertAlive();
-    if (data.length === 0) return;
+    if (inputLength(data) === 0) return;
     // Appending and evicting rows can both shift cached offsets.
     this.invalidateScrollbackCache?.();
     const columns = this.input.write(this.handle, data, afterOsc);
