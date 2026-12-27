@@ -203,12 +203,22 @@ test('large custom pages clear every row with at most 1 MiB of shared zeroes', (
   core.dispose();
 });
 
+test('an invalid font leaves the active atlas available for the next draw', () => {
+  const { core, draw, uploads } = surface();
+  draw();
+  expect(() => core.setFont('other', 0, geometry)).toThrow();
+  expect(draw('B')).toBe(true);
+  expect(uploads).toHaveLength(1);
+  core.dispose();
+});
+
 test('restoration wakes an idle renderer and uploads glyphs again into fresh storage', () => {
   const { core, draw, uploads, frame, lose, restore, state } = surface();
   draw();
   frame.beginWrite(false, false);
   expect(draw()).toBe(false);
   expect(lose()).toBe(false);
+  core.setFont('other', 16, geometry);
   expect(draw()).toBe(false);
   restore();
   expect(state.wakes).toBe(1);

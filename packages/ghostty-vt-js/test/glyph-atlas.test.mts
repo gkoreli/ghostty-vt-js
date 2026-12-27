@@ -230,33 +230,39 @@ test('transparent/empty/oversized/malformed glyphs do not corrupt packing', () =
 
 test('canvas rasterizer: geometry-bounded alpha crop + device-pixel bearings', () => {
   const fillCalls: Array<{ text: string; x: number; y: number; font: string; fillStyle: string }> = [];
+  let width = 0, height = 0, resets = 0, contexts = 0;
   const canvas = {
-    width: 0,
-    height: 0,
-    getContext: () => ({
-      font: '',
-      fillStyle: '',
-      textAlign: '',
-      textBaseline: '',
-      clearRect: () => {},
-      fillText(text: string, x: number, y: number) {
-        fillCalls.push({ text, x, y, font: this.font, fillStyle: this.fillStyle });
-      },
-      getImageData: () => {
-        const pixels = new Uint8ClampedArray(canvas.width * canvas.height * 4);
-        const isColorGlyph = fillCalls.at(-1)?.text === '🎨';
-        const isProbe = fillCalls.at(-1)?.fillStyle === '#00ff00';
-        pixels[(3 * canvas.width + 1) * 4] = isColorGlyph ? 40 : isProbe ? 0 : 255;
-        pixels[(3 * canvas.width + 1) * 4 + 1] = isColorGlyph ? 40 : 255;
-        pixels[(3 * canvas.width + 1) * 4 + 2] = isColorGlyph ? 40 : isProbe ? 0 : 255;
-        pixels[(3 * canvas.width + 1) * 4 + 3] = 60;
-        pixels[(4 * canvas.width + 2) * 4] = isColorGlyph ? 80 : isProbe ? 0 : 255;
-        pixels[(4 * canvas.width + 2) * 4 + 1] = isColorGlyph ? 80 : 255;
-        pixels[(4 * canvas.width + 2) * 4 + 2] = isColorGlyph ? 80 : isProbe ? 0 : 255;
-        pixels[(4 * canvas.width + 2) * 4 + 3] = 220;
-        return { data: pixels };
-      },
-    }),
+    get width() { return width; },
+    get height() { return height; },
+    set width(n: number) { resets++; width = n; },
+    set height(n: number) { resets++; height = n; },
+    getContext: () => {
+      contexts++;
+      return {
+        font: '',
+        fillStyle: '',
+        textAlign: '',
+        textBaseline: '',
+        clearRect: () => {},
+        fillText(text: string, x: number, y: number) {
+          fillCalls.push({ text, x, y, font: this.font, fillStyle: this.fillStyle });
+        },
+        getImageData: () => {
+          const pixels = new Uint8ClampedArray(canvas.width * canvas.height * 4);
+          const isColorGlyph = fillCalls.at(-1)?.text === '🎨';
+          const isProbe = fillCalls.at(-1)?.fillStyle === '#00ff00';
+          pixels[(3 * canvas.width + 1) * 4] = isColorGlyph ? 40 : isProbe ? 0 : 255;
+          pixels[(3 * canvas.width + 1) * 4 + 1] = isColorGlyph ? 40 : 255;
+          pixels[(3 * canvas.width + 1) * 4 + 2] = isColorGlyph ? 40 : isProbe ? 0 : 255;
+          pixels[(3 * canvas.width + 1) * 4 + 3] = 60;
+          pixels[(4 * canvas.width + 2) * 4] = isColorGlyph ? 80 : isProbe ? 0 : 255;
+          pixels[(4 * canvas.width + 2) * 4 + 1] = isColorGlyph ? 80 : 255;
+          pixels[(4 * canvas.width + 2) * 4 + 2] = isColorGlyph ? 80 : isProbe ? 0 : 255;
+          pixels[(4 * canvas.width + 2) * 4 + 3] = 220;
+          return { data: pixels };
+        },
+      };
+    },
   };
   const rasterizer = new CanvasGlyphRasterizer({
     fontFamily: 'Test Mono',
@@ -323,6 +329,13 @@ test('canvas rasterizer: geometry-bounded alpha crop + device-pixel bearings', (
     false,
     'emoji rendered by a monochrome fallback remains foreground-tintable',
   );
+  assert.equal(resets, 2, 'same-size glyphs keep the scratch canvas intact');
+  rasterizer.rasterize(request('漢', { cellSpan: 2 }));
+  assert.deepEqual([canvas.width, canvas.height], [12, 10]);
+  rasterizer.rasterize(request('z'));
+  assert.deepEqual([canvas.width, canvas.height], [8, 10]);
+  assert.equal(resets, 4, 'only the width needs to change for a different cell span');
+  assert.equal(contexts, 1, 'the context belongs to the scratch canvas across resizes');
 
   rasterizer.dispose();
   rasterizer.dispose();
@@ -357,5 +370,3 @@ test('texture cap + clear generation + idempotent disposal', () => {
   assert.deepEqual(atlas.drainUpdates(), []);
   assert.throws(() => atlas.get(request('b')), /after dispose/);
 });
-
-

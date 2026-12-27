@@ -177,8 +177,6 @@ export class WebGl2RendererCore {
   private readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
   private geometry: GpuRenderGeometry;
-  private fontFamily: string;
-  private fontSize: number;
   private readonly maxAtlasPages: number;
   private atlas: GlyphAtlas;
   private atlasTexture?: AtlasTexture;
@@ -272,13 +270,12 @@ export class WebGl2RendererCore {
     this.contextRestoredCallback = options.onContextRestored;
     this.gl = gl;
     this.geometry = options.geometry;
-    this.fontFamily = options.fontFamily;
-    this.fontSize = options.fontSize;
     this.maxAtlasPages = Math.max(
       1,
       Math.min(options.atlasPages ?? 4, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number),
     );
-    this.atlas = this.createAtlas(options.atlasPageSize);
+    this.atlas = this.createAtlas(options.fontFamily, options.fontSize, options.geometry,
+      options.atlasPageSize, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
     const contextLossTimeoutMs =
       options.contextLossTimeoutMs ?? WEBGL2_CONTEXT_LOSS_TIMEOUT_MS;
     const contextLossMessage =
@@ -318,12 +315,12 @@ export class WebGl2RendererCore {
   }
 
   setFont(fontFamily: string, fontSize: number, geometry: GpuRenderGeometry): void {
-    this.fontFamily = fontFamily;
-    this.fontSize = fontSize;
+    // The texture already has a legal page size. A font change can arrive even while
+    // the context is lost. Prepare its rasterizer before releasing the usable one.
+    const next = this.createAtlas(fontFamily, fontSize, geometry, this.atlas.pageSize);
     this.geometry = geometry;
-    const pageSize = this.atlas.pageSize;
     this.atlas.dispose();
-    this.atlas = this.createAtlas(pageSize);
+    this.atlas = next;
     this.restoreNeedsFrame = true;
   }
 
@@ -602,19 +599,24 @@ export class WebGl2RendererCore {
     this.atlas.dispose();
   }
 
-  private createAtlas(pageSize?: number): GlyphAtlas {
-    const g = this.geometry;
+  private createAtlas(
+    fontFamily: string,
+    fontSize: number,
+    g: GpuRenderGeometry,
+    pageSize?: number,
+    maxTextureSize?: number,
+  ): GlyphAtlas {
     return new GlyphAtlas({
       rasterizer: new CanvasGlyphRasterizer({
-        fontFamily: this.fontFamily,
-        fontSize: this.fontSize,
+        fontFamily,
+        fontSize,
         cellWidth: g.cellWidth,
         cellHeight: g.cellHeight,
         baseline: g.baseline,
         devicePixelRatio: g.devicePixelRatio,
       }),
       pageSize,
-      maxTextureSize: this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number,
+      maxTextureSize,
       maxPages: this.maxAtlasPages,
     });
   }

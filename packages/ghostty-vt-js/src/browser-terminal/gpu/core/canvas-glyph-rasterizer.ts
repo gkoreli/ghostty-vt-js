@@ -39,12 +39,13 @@ function createBrowserCanvas(): RasterCanvas {
  * Rasterizes geometry-bounded graphemes into cropped RGBA8 bitmaps.
  *
  * This class deliberately does not call measureText: TerminalGeometry owns
- * cell metrics and hands them in through the constructor. Color emoji need a
- * ordinary glyphs become white masks, while intrinsic color glyphs retain RGB.
+ * cell metrics and hands them in through the constructor. Ordinary glyphs
+ * become white masks, while intrinsic color glyphs retain RGB.
  */
 export class CanvasGlyphRasterizer implements GlyphRasterizer {
   private readonly options: Required<Omit<CanvasGlyphRasterizerOptions, 'createCanvas'>>;
   private readonly canvas: RasterCanvas;
+  private context?: RasterContext;
   private disposed = false;
 
   constructor(options: CanvasGlyphRasterizerOptions) {
@@ -78,14 +79,17 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
       Math.ceil(this.options.cellWidth * request.cellSpan * dpr) + padding * 2,
     );
     const height = Math.max(1, Math.ceil(this.options.cellHeight * dpr) + padding * 2);
-    this.canvas.width = width;
-    this.canvas.height = height;
+    // Even a same-size assignment resets all 2D state. Only a change in span
+    // can resize this font's scratch image after the first glyph.
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
 
-    const context = this.canvas.getContext('2d', {
+    const context = this.context ?? this.canvas.getContext('2d', {
       alpha: true,
       willReadFrequently: true,
     }) as RasterContext | null;
     if (!context) throw new Error('Failed to get 2D context for glyph rasterization');
+    this.context = context;
 
     context.clearRect(0, 0, width, height);
     context.textAlign = 'left';
