@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { orders, published } from "./benchmark-packages.mjs";
+import { orders, published, vtControl } from "./benchmark-packages.mjs";
 
 const columns = 120,
   rows = 32,
@@ -169,11 +169,8 @@ if (process.argv[2] === "--sample") {
 } else {
   const scratch = mkdtempSync(join(tmpdir(), "vt-agent-"));
   try {
-    const dirs = [
-      await published(scratch, "headless"),
-      await published(scratch, "vt"),
-      resolve(process.argv[2] ?? "packages/ghostty-vt-js"),
-    ];
+    const pkg = resolve(process.argv[2] ?? "packages/ghostty-vt-js");
+    const dirs = [await published(scratch, "headless"), await published(scratch, vtControl(pkg).id), pkg];
     const rounds = [];
     for (const order of orders(dirs)) {
       for (const dir of order) {

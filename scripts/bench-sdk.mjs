@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { orders, published } from "./benchmark-packages.mjs";
+import { orders, published, vtControl } from "./benchmark-packages.mjs";
 
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 const grid = { columns: 120, rows: 32 };
@@ -214,7 +214,8 @@ if (process.argv[2] === "--sample") {
 } else {
   const scratch = mkdtempSync(join(tmpdir(), "vt-sdk-"));
   try {
-    const controls = [await published(scratch, "vt"), resolve(process.argv[2] ?? "packages/ghostty-vt-js")];
+    const pkg = resolve(process.argv[2] ?? "packages/ghostty-vt-js");
+    const controls = [await published(scratch, vtControl(pkg).id), pkg];
     const rounds = [];
     for (const order of orders(controls)) {
       for (const dir of order) {

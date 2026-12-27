@@ -35,12 +35,15 @@ for (const mode of ["draw", "pixel", "trace", "match"]) {
     CANVAS_ROUNDS: "6",
   });
 }
-for (const variant of ["cadence", "probe-first"]) {
+const fast = process.env.VT_FAST_WASM;
+for (const variant of ["cadence", "probe-first", "native", ...(fast ? ["fast"] : [])]) {
   run(variant + ".jsonl", "bench-cadence.mjs", {
     CADENCE_BASE: "1.17.0",
     CADENCE_NEXT: "1",
     CADENCE_ROUNDS: "6",
     CADENCE_TRACE: "0",
+    CADENCE_NATIVE: variant === "native" ? "1" : "0",
+    CADENCE_FAST_WASM: variant === "fast" ? fast : "",
     CADENCE_PROBE_FIRST: variant === "probe-first" ? "1" : "0",
   });
 }

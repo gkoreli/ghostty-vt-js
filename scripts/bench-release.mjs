@@ -1,5 +1,6 @@
 // Run from the repository root after a frozen install. The second argument must be a new directory.
-// node scripts/bench-release.mjs <unpacked-package> <results> [--tools <esbuild-and-rollup-project>] [--no-browser]
+// node scripts/bench-release.mjs <unpacked-package> <results> [--tools <project>] [--no-browser]
+// The browser suite also accepts --all-browsers and --fast-wasm <signed ReleaseFast file>.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -7,13 +8,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { identity, published } from "./benchmark-packages.mjs";
+import { identity, published, vtControl } from "./benchmark-packages.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     tools: { type: "string" },
     "no-browser": { type: "boolean" },
+    "all-browsers": { type: "boolean" },
+    "fast-wasm": { type: "string" },
   },
 });
 assert.equal(positionals.length, 2, "Supply an unpacked package and a new results directory");
@@ -22,6 +25,7 @@ const out = resolve(positionals[1]);
 const workspace = resolve("packages/ghostty-vt-js");
 assert(!existsSync(join(pkg, "src")), "Benchmark an extracted tarball");
 const artifact = identity(pkg);
+const prior = vtControl(pkg);
 const started = new Date().toISOString();
 const bun = execFileSync("bun", ["--version"], { encoding: "utf8" }).trim();
 const pin = JSON.parse(readFileSync("package.json", "utf8")).packageManager;
@@ -62,6 +66,10 @@ if (!values["no-browser"]) {
   for (const name of ["cadence.jsonl", "trace.jsonl", "same-engine.jsonl"]) {
     const trace = name === "trace.jsonl";
     const data = run(["bun", "scripts/bench-cadence.mjs", pkg], {
+      CADENCE_BASE: prior.version,
+      CADENCE_NATIVE: "0",
+      CADENCE_FAST_WASM: "",
+      CADENCE_PROBE_FIRST: "0",
       CADENCE_TRACE: trace ? "1" : "0",
       CADENCE_ROUNDS: trace ? "3" : "6",
       CADENCE_NEXT: name === "same-engine.jsonl" ? "1" : "0",
@@ -80,6 +88,12 @@ if (!values["no-browser"]) {
       "--json",
       file("path-" + renderer + ".json"),
     ]);
+  if (prior.id === "vt117") {
+    const browsers = values["all-browsers"] ? ["--all-browsers"] : [];
+    run(["bun", "scripts/bench-canvas-suite.mjs", pkg, file("canvas"), ...browsers], {
+      VT_FAST_WASM: values["fast-wasm"] ? resolve(values["fast-wasm"]) : "",
+    });
+  }
 }
 assert.deepEqual(identity(pkg), artifact, "The candidate changed during measurement");
 store("artifact.json", { started, finished: new Date().toISOString(), node: process.version, bun, artifact });

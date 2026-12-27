@@ -38,6 +38,15 @@ const controls = {
   ],
 };
 
+// Keep each release reproducible after a newer version is published. Never
+// pick a moving registry tag or compare a packed release to itself.
+export function vtControl(pkg) {
+  const { name, version } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+  const id = version === "1.17.0" ? "vt" : "vt117";
+  assert.equal(name, controls[id][0]);
+  return { id, version: controls[id][1] };
+}
+
 export async function published(root, id) {
   const [name, version, integrity] = controls[id];
   const url = `https://registry.npmjs.org/${name}/-/${name.split("/").at(-1)}-${version}.tgz`;

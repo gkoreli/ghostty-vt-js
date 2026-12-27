@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { published } from "./benchmark-packages.mjs";
+import { published, vtControl } from "./benchmark-packages.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "vt-imports-"));
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -79,15 +79,17 @@ async function measure(root, candidate = false) {
     client: await entry("./client", "attachTerminal"),
     setGhosttyWasmUrl: await entry(".", "setGhosttyWasmUrl"),
     cellsOf: await entry("./headless", "cellsOf"),
-    ...(candidate ? { textOf: await entry("./headless", "textOf") } : {}),
+    ...(candidate || version !== "1.16.0" ? { textOf: await entry("./headless", "textOf") } : {}),
     wasm: { version: signed.version, sha256: signed.sha256, ...sizes(wasm) },
   };
 }
 
 try {
   const results = [];
-  for (const id of ["vt", "coder", "next", "xterm"]) results.push(await measure(await published(scratch, id)));
-  const candidate = await measure(resolve(process.argv[2] ?? "packages/ghostty-vt-js"), true);
+  const pkg = resolve(process.argv[2] ?? "packages/ghostty-vt-js");
+  for (const id of [vtControl(pkg).id, "coder", "next", "xterm"])
+    results.push(await measure(await published(scratch, id)));
+  const candidate = await measure(pkg, true);
   assert.equal(candidate.setGhosttyWasmUrl.engineCode, false);
   assert.equal(results[2].embeddedWasm.sha256, candidate.wasm.sha256);
   results.push(candidate);

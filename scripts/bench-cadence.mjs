@@ -5,27 +5,35 @@
 // CADENCE_NEXT=1 swaps the published stable peer for its same-WASM prerelease.
 // CADENCE_BASE=1.17.0 compares a checkout to the latest recorded release.
 // CADENCE_PROBE_FIRST=1 registers the first in-frame poll before either writer.
+// CADENCE_NATIVE=1 records queue and ABI stages separately on an isolated page.
+// CADENCE_FAST_WASM=<file> selects the verified speed build for every participant.
 // The retained and paced workloads differ only by between-batch scrollback readback.
 // The phase workload schedules writes in timer tasks and reports their actual arrival offsets.
 import assert from "node:assert/strict";
 import { orders, published } from "./benchmark-packages.mjs";
 import { artifact, canvasPage, hash } from "./benchmark-canvas.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { observeModules } from "./canvas-instrumentation.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "vt-cadence-"));
 const rounds = Number(process.env.CADENCE_ROUNDS ?? 6);
-const trace = process.env.CADENCE_TRACE === "1";
+const native = process.env.CADENCE_NATIVE === "1";
+const trace = native || process.env.CADENCE_TRACE === "1";
+const speedBuild = process.env.CADENCE_FAST_WASM;
 const probeFirst = process.env.CADENCE_PROBE_FIRST === "1";
 const print = (data) => console.log(JSON.stringify(data));
 
 // Canvas backing-store reads can see a draw before the compositor presents it.
 // Keep the polling order visible by comparing a read in rAF to a task posted from it.
-async function measure({ id, coder, workload, trace, probeFirst }) {
+async function measure({ id, coder, workload, trace, probeFirst, native, wasm }) {
   const { openCanvas, logBatch, burstCases, burstTail, visibleCells } = await import("./fixtures.js");
   const { term, seen } = await openCanvas({ id, coder });
+  if (wasm && (window.modules.digests.length !== 1 || window.modules.digests[0] !== wasm))
+    throw Error("Unexpected instantiated module");
+  if (native && !window.crossOriginIsolated) throw Error("Native tracing needs an isolated page");
   const requestFrame = window.requestAnimationFrame.bind(window);
   const raf = () => new Promise((resolve) => requestFrame(resolve));
   const channel = new MessageChannel();
@@ -80,19 +88,22 @@ async function measure({ id, coder, workload, trace, probeFirst }) {
   async function sample(chunks, red, label, phase) {
     const reference = phase === undefined ? null : await raf();
     if (phase !== undefined) await delay(phase);
-    events = trace ? [] : undefined;
-    let reply, cursor;
+    const profile = native && chunks.length > 2;
+    events = (native ? profile : trace) ? [] : undefined;
+    let reply, cursor, calls;
     const subscription = term.onData((data) => {
       if (data.startsWith("\x1b[") && /^\d+;\d+R$/.test(data.slice(2))) {
         if (reply !== undefined) throw Error("Duplicate cursor reply");
         reply = performance.now();
         cursor = data;
         record("reply");
+        if (profile) calls = window.modules.stop();
       }
     });
     // Moving this observer changes neither terminal. With the original order a
     // synchronous write can register its own animation frame ahead of the poll.
     const pending = probeFirst ? raf() : undefined;
+    if (profile) window.modules.start(0);
     const start = performance.now();
     record("enqueue");
     for (const chunk of chunks) term.write(chunk);
@@ -117,6 +128,11 @@ async function measure({ id, coder, workload, trace, probeFirst }) {
     }
     subscription.dispose();
     if (reply === undefined) throw Error("Missing cursor reply");
+    if (profile) {
+      if (calls.input !== chunks.reduce((n, b) => n + b.byteLength, 0)) throw Error("Wrong native input length");
+      calls.first = elapsed(calls.first, start);
+      calls.native = +calls.native.toFixed(3);
+    }
     if (cursor !== `\x1b[20;${label.length + 1}R`) throw Error("Unexpected cursor reply " + JSON.stringify(cursor));
     return {
       phase,
@@ -126,6 +142,7 @@ async function measure({ id, coder, workload, trace, probeFirst }) {
       afterRafPixelMs: elapsed(afterRafPixel, start),
       rafFrame,
       afterRafFrame,
+      calls,
       events: events?.map(([name, time, frameTime]) =>
         frameTime === undefined
           ? [name, elapsed(time, start)]
@@ -177,7 +194,7 @@ async function measure({ id, coder, workload, trace, probeFirst }) {
       }
       bursts[name] = { samples: rows, screen, bytes: chunks.reduce((total, chunk) => total + chunk.length, 0) };
     }
-    return { samples, bursts, retainedDepths };
+    return { samples, bursts, retainedDepths, module: wasm ? window.modules.digests[0] : undefined };
   } finally {
     term.dispose();
     if (trace) window.requestAnimationFrame = requestFrame;
@@ -189,6 +206,7 @@ async function measure({ id, coder, workload, trace, probeFirst }) {
 async function main() {
   assert(Number.isSafeInteger(rounds) && rounds > 0);
   const next = process.env.CADENCE_NEXT === "1";
+  if (native || speedBuild) assert(next, "Use the same-engine peer for native diagnostics");
   const base = process.env.CADENCE_BASE ?? "1.16.0";
   assert(["1.16.0", "1.17.0"].includes(base));
   const coder = await published(scratch, next ? "next" : "coder");
@@ -199,9 +217,20 @@ async function main() {
   ];
   for (const [i, dir] of process.argv.slice(2).entries())
     sets.push(await artifact("local" + (i + 1), resolve(dir), "@gkoreli/ghostty-vt-js"));
-  for (const set of sets) print(set.metadata);
   if (next)
     for (const set of sets.slice(1)) assert.equal(hash(set.wasm), hash(sets[0].wasm), "Expected the same engine");
+  if (speedBuild) {
+    // The same release as the bundled binary. Verify the signed SHA256SUMS
+    // entry before using a local alternate file for either package.
+    const wasm = readFileSync(speedBuild);
+    const digest = hash(wasm);
+    assert.equal(digest, "9f8d64ca39a1a74391dcf3bfff0eb4f6899c51a613b499581b5566ba64120acf");
+    for (const set of sets) {
+      set.wasm = wasm;
+      set.metadata.wasm = digest;
+    }
+  }
+  for (const set of sets) print(set.metadata);
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   const expected = new Map();
   const device = await browser.newPage();
@@ -220,6 +249,8 @@ async function main() {
     bun: Bun.version,
     trace,
     probeFirst,
+    native,
+    speedBuild: !!speedBuild,
     cols: 80,
     rows: 20,
     scrollback: 100,
@@ -230,9 +261,18 @@ async function main() {
     for (const [round, order] of orders(sets, rounds).entries()) {
       for (const workload of ["retained", "paced", "phase"]) {
         for (const set of order) {
-          const { page, errors } = await canvasPage(browser, [set]);
+          const { page, errors } = await canvasPage(browser, [set], native);
           try {
-            const result = await page.evaluate(measure, { id: set.id, coder: set.coder, workload, trace, probeFirst });
+            if (next) await page.evaluate(observeModules, native);
+            const result = await page.evaluate(measure, {
+              id: set.id,
+              coder: set.coder,
+              workload,
+              trace,
+              probeFirst,
+              native,
+              wasm: next ? set.metadata.wasm : undefined,
+            });
             assert.deepEqual(errors, []);
             for (const [name, burst] of Object.entries(result.bursts)) {
               assert(burst.screen.every((line) => line.length === 80 && line.join("").trim().length));

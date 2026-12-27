@@ -6,7 +6,7 @@ import { createRequire, findPackageJSON } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { published } from "./benchmark-packages.mjs";
+import { published, vtControl } from "./benchmark-packages.mjs";
 
 const base = pathToFileURL(resolve(process.argv[3] ?? ".", "package.json"));
 const tools = createRequire(base);
@@ -77,7 +77,7 @@ async function measure(dir, candidate) {
     ["client", "/client", "attachTerminal"],
     ["url", "", "setGhosttyWasmUrl"],
     ["cells", "/headless", "cellsOf"],
-    ...(candidate ? [["text", "/headless", "textOf"]] : []),
+    ...(candidate || version !== "1.16.0" ? [["text", "/headless", "textOf"]] : []),
   ];
   const results = {};
   for (const [key, path, imports] of matrix) {
@@ -119,8 +119,9 @@ async function measure(dir, candidate) {
 }
 
 try {
-  const control = await measure(await published(scratch, "vt"), false);
-  const candidate = await measure(resolve(process.argv[2] ?? "packages/ghostty-vt-js"), true);
+  const pkg = resolve(process.argv[2] ?? "packages/ghostty-vt-js");
+  const control = await measure(await published(scratch, vtControl(pkg).id), false);
+  const candidate = await measure(pkg, true);
   const versions = {
     node: process.version,
     esbuild: esbuild.version,
