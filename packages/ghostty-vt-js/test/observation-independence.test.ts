@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { loadEngine, commandEnded, until, type Engine, type HeadlessTerminal } from "../src/headless/index.ts";
 import { Ghostty } from "../src/engine/ghostty.ts";
-import { HeadlessTerminal as Core } from "../src/headless/terminal.ts";
+import { HeadlessTerminal as Core, type TerminalActivity } from "../src/headless/terminal.ts";
 import { instantiateModule } from "../src/wasm/compile.ts";
 import { BrowserSearch } from "../src/browser-terminal/search.ts";
 import { TerminalSearch } from "../src/wasm/search.ts";
@@ -171,7 +171,7 @@ test("selection scratch cannot detach a pending input in the terminal's own memo
   try {
     t.write("A");
     t.setSelection({ start: { x: 0, y: 0 }, end: { x: 0, y: 0 }, rectangle: false });
-    const seen: string[] = [];
+    const seen: (string | TerminalActivity)[] = [];
     t.onReply(bytes => seen.push(decoder.decode(bytes)));
     t.onActivity(change => seen.push(change));
     const bytes = new TextEncoder().encode("B\x1b[6n");
