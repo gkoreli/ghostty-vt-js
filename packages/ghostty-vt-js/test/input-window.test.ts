@@ -71,6 +71,61 @@ test("the signed allocator fits a queued staging window in one WebAssembly page"
   }
 });
 
+test("the input window is bounded, reusable and refreshed after either native call grows memory", async () => {
+  const { exports: ex } = await instantiateEmulator();
+  const seen: string[] = [];
+  let grows: "parse" | "columns" | undefined;
+  const input = new TerminalInput({
+    ...ex,
+    ghostty_terminal_vt_write(_, ptr, length) {
+      seen.push(new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ptr, length)));
+      if (grows === "parse") ex.memory.grow(1);
+    },
+    ghostty_terminal_get(_, kind, ptr) {
+      expect(kind).toBe(GhosttyTerminalData.COLS);
+      if (grows === "columns") ex.memory.grow(1);
+      new DataView(ex.memory.buffer).setUint16(ptr, 300 + seen.length, true);
+      return 0;
+    },
+  });
+  try {
+    expect(input.write(1, "one")).toBe(301);
+    const target = input["target"], columns = input["columnView"];
+    expect(target?.byteLength).toBe(4096);
+    expect(input.write(1, encoder.encode("二"))).toBe(302);
+    expect(input["target"]).toBe(target);
+    expect(input["columnView"]).toBe(columns);
+    grows = "parse";
+    expect(input.write(1, "three")).toBe(303);
+    expect(input["columnView"]?.buffer).toBe(ex.memory.buffer);
+    grows = "columns";
+    expect(input.write(1, "four")).toBe(304);
+    expect(input["columnView"]?.buffer).toBe(ex.memory.buffer);
+    grows = undefined;
+    expect(input.write(1, "five")).toBe(305);
+    expect(input["target"]?.buffer).toBe(ex.memory.buffer);
+    expect(seen).toEqual(["one", "二", "three", "four", "five"]);
+  } finally { input.dispose(); }
+  expect(input["target"]).toBeUndefined();
+  expect(input["columnView"]).toBeUndefined();
+});
+
+test("a reused window follows command capture as its native stop record comes and goes", async () => {
+  const t = new HeadlessTerminal(Ghostty.fromInstance(await instantiateEmulator()), { columns: 20, rows: 3 });
+  const replies: string[] = [];
+  try {
+    t.onReply(bytes => replies.push(new TextDecoder().decode(bytes)));
+    t.write("before\r\n");
+    const history = t.trackCommands({ sessionId: "test", epoch: "1", capacity: 1, maxOutputLength: 128 });
+    t.write(encoder.encode("\x1b]133;C\x07during\x1b[6n\x1b]133;D;0\x07"));
+    expect(history.last()?.output).toEqual({ kind: "text", text: "during", complete: true });
+    history.dispose();
+    t.write("\r\nafter\x1b[6n");
+    expect(replies).toEqual(["\x1b[2;7R", "\x1b[3;6R"]);
+    expect(t.format()).toBe("before\nduring\nafter");
+  } finally { t.dispose(); }
+});
+
 test("burst staging grows to fit and releases on return to the event loop, failure or disposal", async () => {
   const { exports: ex } = await instantiateEmulator();
   const live = new Map<number, number>();

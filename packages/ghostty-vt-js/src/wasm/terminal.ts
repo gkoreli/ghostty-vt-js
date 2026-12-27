@@ -15,7 +15,7 @@ import {
   type GhosttyExports,
 } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";
-import { readU16, readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
+import { readU32, writeU32, writeU16, writeU8 } from "./memory.ts";
 import { allocateBytes, freeBytes, withAllocation, STAGING_BYTES } from "./alloc.ts";
 import { check } from "./result.ts";
 import { validateScrollbackBytes } from "../domain/scrollback.ts";
@@ -32,12 +32,14 @@ const WINDOW_MARGIN = 8;
 /**
  * Scratch space owned by one terminal. Ordinary writes make one parser call. Only command capture
  * pauses at OSC ends, without delivering effects or returning to the application mid-write.
- * Keep only pointers and sizes between calls. Parsing or another terminal can grow memory (wasm.h).
+ * A view is reusable only while the backing buffer and the window still match (wasm.h).
  */
 export class TerminalInput {
   private pointer = 0;
   private burst = 0;
   private capacity = 0;
+  private target?: Uint8Array<ArrayBuffer>;
+  private columnView?: DataView<ArrayBuffer>;
   private readonly exports: GhosttyExports;
 
   constructor(exports: GhosttyExports) {
@@ -83,7 +85,20 @@ export class TerminalInput {
       return this.stage(terminal, data, units, this.pointer, INPUT_BYTES, afterOsc);
     }
     const bytes = Math.min(size, STAGING_BYTES);
-    return withAllocation(ex, bytes, base => this.stage(terminal, data, units, base, bytes, afterOsc));
+    return withAllocation(ex, bytes, base => {
+      try { return this.stage(terminal, data, units, base, bytes, afterOsc); }
+      finally { this.target = undefined; }
+    });
+  }
+
+  /** Keep set() and encodeInto() bounded by the actual allocation. Tracking
+   * commands moves the start past the stop record even without memory growth. */
+  private window(ptr: number, capacity: number): Uint8Array<ArrayBuffer> {
+    const buffer = this.exports.memory.buffer;
+    const last = this.target;
+    if (last?.buffer === buffer && last.byteOffset === ptr && last.byteLength === capacity) return last;
+    this.target = new Uint8Array(buffer, ptr, capacity);
+    return this.target;
   }
 
   private stage(terminal: number, data: string | Uint8Array, units: number, base: number, size: number, afterOsc?: () => void): number {
@@ -95,7 +110,7 @@ export class TerminalInput {
     // caller's buffer in the middle of the final native call.
     for (let at = 0; at < units;) {
       // Parsing and command capture can both grow memory. Rebind on each pass.
-      const target = new Uint8Array(this.exports.memory.buffer, ptr, capacity);
+      const target = this.window(ptr, capacity);
       if (typeof data === "string") {
         // Bound the *source* slice too. Repeatedly handing an encoder the whole
         // remaining string can make a long Unicode write quadratic. A high
@@ -120,7 +135,9 @@ export class TerminalInput {
   private columns(terminal: number, scratch: number): number {
     const ex = this.exports;
     check("ghostty_terminal_get(COLS)", ex.ghostty_terminal_get(terminal, GhosttyTerminalData.COLS, scratch));
-    return readU16(ex.memory, scratch);
+    const buffer = ex.memory.buffer;
+    if (this.columnView?.buffer !== buffer) this.columnView = new DataView(buffer);
+    return this.columnView.getUint16(scratch, true);
   }
 
   private feed(terminal: number, ptr: number, length: number, afterOsc?: () => void): void {
@@ -142,6 +159,7 @@ export class TerminalInput {
   }
 
   private releaseBurst(): void {
+    this.target = undefined;
     freeBytes(this.exports, this.burst, this.capacity);
     this.burst = 0;
     this.capacity = 0;
@@ -149,6 +167,7 @@ export class TerminalInput {
 
   dispose(): void {
     this.releaseBurst();
+    this.columnView = undefined;
     freeBytes(this.exports, this.pointer, INPUT_BYTES);
     this.pointer = 0;
   }
