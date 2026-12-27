@@ -124,7 +124,9 @@ export interface Screen {
 }
 
 /** Text in the default colors with nothing to it. */
-export const PLAIN: CellAttributes = Object.freeze({ style: Object.freeze({}) });
+// Both objects are new. A consumer of only textOf or cellsOf can omit them
+// without weakening the immutable default used by actual line builders.
+export const PLAIN: CellAttributes = /* @__PURE__ */ Object.freeze({ style: /* @__PURE__ */ Object.freeze({}) });
 
 const SPACE = 0x20;
 

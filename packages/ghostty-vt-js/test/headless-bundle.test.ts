@@ -69,8 +69,10 @@ test("a bundle of the headless terminal has nothing of the browser's and builds 
 });
 
 test.each(["cellsOf", "textOf", "text"])("a program that takes %s does not carry the terminal", async (name) => {
-  const { inputs } = await bundle(`import { ${name} } from "./headless/index.ts"; console.log(${name});`);
+  const { inputs, code } = await bundle(`import { ${name} } from "./headless/index.ts"; console.log(${name});`);
   expect(inputs.filter((path) => /^(?:wasm|engine|headless)\b/.test(path))).toEqual([]);
+  // Reading an existing screen must not initialize the line builder's default style.
+  if (name !== "text") expect(code).not.toContain("Object.freeze");
 });
 
 test.each([
