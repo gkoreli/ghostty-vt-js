@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { verifyReplies } from "./bench-replies.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
 import { replyStages } from "./check-canvas-paired.mjs";
@@ -10,12 +13,14 @@ import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
 import { archive, blockComparison, captureTargets, collect, distribution, paired } from "./peers/summarize.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
+import { traceOrder, traced } from "./peers/frame-trace.mjs";
 import {
   checkDispatch,
   checkPaneRuns,
   checkSeries,
   checkSurface,
   parseRecords,
+  readRecords,
   readStudy,
   verifyEcho,
   verifyMarker,
@@ -48,6 +53,36 @@ test("a valid JSONL prefix cannot conceal a malformed or unfinished final observ
   expect(parseRecords(Buffer.from(lines))).toEqual([{ text: "λ" }, { time: 1.25 }]);
   for (const suffix of ['{"sample":', "{", "not-json\n", "}\n"]) {
     expect(() => parseRecords(Buffer.from(lines + suffix))).toThrow(SyntaxError);
+  }
+});
+
+test("compressed recordings enforce the same complete input and reject competing sources", () => {
+  const dir = mkdtempSync(join(tmpdir(), "recording-"));
+  const path = join(dir, "observations.jsonl");
+  const line = '{"text":"λ"}\n';
+  try {
+    writeFileSync(path + ".gz", gzipSync(line + "{"));
+    expect(() => readRecords(path)).toThrow(SyntaxError);
+    writeFileSync(path + ".gz", gzipSync(line));
+    expect(readRecords(path)).toEqual([{ text: "λ" }]);
+    writeFileSync(path, line);
+    expect(() => readRecords(path)).toThrow("Ambiguous benchmark recording");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("each Chrome diagnostic repeats the same libraries in order and alternates the setting that starts", () => {
+  const order = traceOrder(false);
+  expect(order).toHaveLength(2 * traced.length * seeds.length);
+  for (let i = 0; i < order.length; i += 2) {
+    const [first, second] = order.slice(i, i + 2);
+    expect(first.block).toBe(i / 2);
+    expect(first.arms.toSorted()).toEqual(traced.toSorted());
+    expect(second.arms).toEqual(first.arms);
+    expect(second.block).toEqual(first.block);
+    expect(first.mode).not.toBe(second.mode);
+    if (i) expect(first.mode).toBe(order[i - 1].mode);
   }
 });
 

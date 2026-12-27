@@ -84,6 +84,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
   const pty = await connect(groups, fixtures);
   const server = serve(id, build, pty.socket);
   try {
+    if (probe?.prepare) await probe.prepare(page);
     const stop = fixtures.ask || probe?.capture === false ? null : await capture(page);
     const times = [];
     const checks = [];
@@ -97,7 +98,10 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
         await Bun.sleep(250);
         if (probe) await page.evaluate(probe.install);
       } else {
-        if (name === "neighbors") await page.evaluate(() => window.study.neighbors());
+        if (name === "neighbors") {
+          if (probe?.beforeNeighbors) await probe.beforeNeighbors(page);
+          await page.evaluate(() => window.study.neighbors());
+        }
         const busy = name === "busy" || name === "neighbors";
         const base = now() + (busy ? 201 : 5);
         await Promise.all([handleInputs(group, base, page, pty, times), busy ? load(group, base, pty) : undefined]);

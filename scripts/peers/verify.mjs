@@ -1,7 +1,8 @@
 // Reconstruct the timed work from source. Samples include losses and launch
 // lateness. Rankings and elapsed time are never pass conditions.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import { expectedVisibleHashes } from "../check-canvas-cells.mjs";
 import { expectedRows, checkpoints } from "./proof.mjs";
@@ -245,6 +246,7 @@ function work(groups, ask, inputs) {
     packets = 0,
     keys = 0;
   const background = [];
+  const responseBytes = [];
   const endings = {};
   for (const { name, entries } of groups) {
     for (const { key, id } of entries) {
@@ -252,6 +254,7 @@ function work(groups, ask, inputs) {
         ? inputs[name].bytes + 2
         : Buffer.byteLength(key === "!" ? banner : key === "m" ? update(id) : "\x1b[19;1H$ a " + number(id) + "\x1b[K");
       const n = body + marker(id).length + (ask ? question(id).length : 0);
+      responseBytes[id] = n;
       bytes += n;
       packets += Math.ceil(n / packetSize);
       if (key !== "m" && key !== "!") keys++;
@@ -265,7 +268,7 @@ function work(groups, ask, inputs) {
       }
     }
   }
-  return { groups, bytes, packets, keys, background, endings };
+  return { groups, bytes, packets, keys, background, endings, responseBytes };
 }
 
 function checkRegion({ left, right, y, w, h }) {
@@ -381,6 +384,16 @@ function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) 
   }
   if (!ask) assert.deepEqual(missed, [], "Load did not span the keys");
   assert.deepEqual(row.unmatched ?? [], missed, "Unreported or incorrect load mismatch");
+}
+
+/** A short captured trial uses the same PTY and images as the main session comparison. */
+export function checkCapturedPanes(row, smoke) {
+  view(row.view, profileFor(row.arm));
+  const task = work(panePlan(row.block, smoke), false, {});
+  path(row, task, "capture");
+  // The short status on each key fits one WebSocket message. Use the same independent
+  // byte accounting as the full study without building the large foreground corpora.
+  return task.groups.at(-1).entries.map(({ id }) => ({ id, bytes: task.responseBytes[id] }));
 }
 
 export function checkPaneRuns(lines, study, smoke = false, contexts = false) {
@@ -557,6 +570,14 @@ export function parseRecords(bytes) {
   return values;
 }
 
+// Keep full per-key evidence out of the shipped browser assets. A compressed archive and
+// the recorder's original JSONL have exactly the same validator.
+export function readRecords(path) {
+  if (!existsSync(path)) return parseRecords(gunzipSync(readFileSync(path + ".gz")));
+  assert(!existsSync(path + ".gz"), "Ambiguous benchmark recording");
+  return parseRecords(readFileSync(path));
+}
+
 export function readStudy(dir, { smoke = false, only = suites, candidate } = {}) {
   const info = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   assert.equal(info.smoke, smoke);
@@ -570,7 +591,7 @@ export function readStudy(dir, { smoke = false, only = suites, candidate } = {})
     records[suite] = [];
     const name = engineFor(suite);
     for (let cycle = 0; cycle < (smoke ? 1 : seeds.length); cycle++) {
-      const [header, ...data] = parseRecords(readFileSync(join(dir, suite + "-" + (cycle + 1) + ".jsonl")));
+      const [header, ...data] = readRecords(join(dir, suite + "-" + (cycle + 1) + ".jsonl"));
       assert.equal(header.suite, suite);
       assert.equal(header.cycle, cycle);
       assert.equal(header.smoke, smoke);
