@@ -1,0 +1,336 @@
+{
+  "controls": {
+    "schema": 1,
+    "packages": {
+      "vt118": {
+        "name": "@gkoreli/ghostty-vt-js",
+        "version": "1.18.0",
+        "integrity": "sha512-ubY9QzhKw5DFBbD5voRSrzdnD1EAps/FUMnFcDZHgv7fxBrhb7zmb6qtpKz7bOBl0t7ACbxTcCSE+g9cqTSi/w=="
+      },
+      "xterm": {
+        "name": "@xterm/xterm",
+        "version": "6.0.0",
+        "integrity": "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="
+      },
+      "webgl": {
+        "name": "@xterm/addon-webgl",
+        "version": "0.19.0",
+        "integrity": "sha512-b3fMOsyLVuCeNJWxolACEUED0vm7qC0cy4wRvf3oURSzDTYVQiGPhTnhWZwIHdvC48Y+oLhvYXnY4XDXPoJo6A=="
+      },
+      "coder": {
+        "name": "ghostty-web",
+        "version": "0.4.0",
+        "integrity": "sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg=="
+      },
+      "wterm": {
+        "name": "@wterm/dom",
+        "version": "0.6.1",
+        "integrity": "sha512-NjBEilwXt+UxdFmSRpbxTvtDZu7nhMiUWS03pOlB0c/TutPVzsos/eDEYpizmsgJ7pqR9DLDkduvLjPZL1lijA=="
+      },
+      "wcore": {
+        "name": "@wterm/core",
+        "version": "0.6.1",
+        "integrity": "sha512-eMA3w6mmkl1s37CdQ66Hw8Q86wbBtsOsnh+gfSD5nPkUZxegXL/5ewRZIjyyyE3BPnBsxCbPZfTVZSxEd7HxDw=="
+      },
+      "headless": {
+        "name": "@xterm/headless",
+        "version": "6.0.0",
+        "integrity": "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw=="
+      }
+    },
+    "viewport": {
+      "width": 1000,
+      "height": 760
+    },
+    "grid": {
+      "cols": 80,
+      "rows": 20
+    },
+    "scrollback": 1000,
+    "dpr": 1,
+    "packetSize": 16384,
+    "inputs": {
+      "plain": {
+        "bytes": 992343,
+        "sha256": "cefced401fa2fbdc64ed8b62739ef10c4393b42f057d99b7d14209f99ab1b80d",
+        "chunks": [
+          30642,
+          30642,
+          30642,
+          30642,
+          30642,
+          30642,
+          30642,
+          30642,
+          30642,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155,
+          31155
+        ]
+      },
+      "styled": {
+        "bytes": 1528986,
+        "sha256": "5e9b3ec5eb671e576e1f6ceed2f113f21ccf63644f68616e1acdded33cc52bc4",
+        "chunks": [
+          46994,
+          47128,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47616,
+          47856,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128,
+          48128
+        ]
+      },
+      "unicode": {
+        "bytes": 939162,
+        "sha256": "07a5a935f4bab81d5904337d103bf2055220e966c401bc6efb4445dc28e49283",
+        "chunks": [
+          28562,
+          28696,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29184,
+          29424,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696,
+          29696
+        ]
+      },
+      "redraw": {
+        "bytes": 354664,
+        "sha256": "95b6ceb0b29ffa647dffefe62fd761fea13e4f7763de3edaebfb93c271ef8fdd",
+        "chunks": [
+          10632,
+          10832,
+          10832,
+          10832,
+          10832,
+          10832,
+          11072,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152,
+          11152
+        ]
+      }
+    },
+    "report": "\u001b[20;75R",
+    "banner": "54dccf4c9fc16e7fc68d6dde7733f84020b3da8761dc4d079eaa06e219f6594b",
+    "updates": "2705ea9323841768f786dc92f2e262e765f16d4e5d3ef50207c9e031d8ef187d",
+    "markers": "53cc85a9429d30c3d5153001a1e1132726f9e414ebb781c8c0e91c0fa9386869"
+  },
+  "environment": {
+    "cpu": "Apple M5",
+    "os": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "bun": "1.5.0",
+    "playwright": "1.66.0"
+  },
+  "assets": {
+    "vt": {
+      "assets": {
+        "terminal.js": {
+          "raw": 262080,
+          "gzip": 78300,
+          "brotli": 67619,
+          "sha256": "035103e3945a1737c3380f2665f3527702cf278b0a5f9dc4d622ad9db92d61e5"
+        },
+        "ghostty-vt.wasm": {
+          "raw": 875305,
+          "gzip": 306046,
+          "brotli": 244682,
+          "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+        }
+      },
+      "engine": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    "xterm": {
+      "assets": {
+        "terminal.js": {
+          "raw": 343691,
+          "gzip": 86605,
+          "brotli": 74267,
+          "sha256": "c90fde14f25bcc3eb589bec76bfff648c8deecef377d4a8c8307dff5a7c52cc8"
+        },
+        "terminal.css": {
+          "raw": 3576,
+          "gzip": 977,
+          "brotli": 764,
+          "sha256": "ddc6a4bb81be40821e79e3c1c7bb121eb06d42e5afcaaeefc08831e011e80c93"
+        }
+      },
+      "engine": null
+    },
+    "coder": {
+      "assets": {
+        "terminal.js": {
+          "raw": 635927,
+          "gzip": 180281,
+          "brotli": 148964,
+          "sha256": "54ccf390d3c22dd2bafd0a2a352f017781203816139d2864105fd644bea3927a"
+        }
+      },
+      "engine": "d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a"
+    },
+    "wterm": {
+      "assets": {
+        "terminal.js": {
+          "raw": 230357,
+          "gzip": 77027,
+          "brotli": 67641,
+          "sha256": "2aa8f1705928fb9e5a204c0dea9f19dd17ef05648d6ae6e308ac5282d8876384"
+        },
+        "terminal.css": {
+          "raw": 8414,
+          "gzip": 2188,
+          "brotli": 1853,
+          "sha256": "e57d4b44d0e8d520186cc5dfa0a5b75e80531852dcd667b2bb46258389cdbce1"
+        }
+      },
+      "engine": "471458b178f3dae014ce4e87278b4bdc4f33220be2bd6ca36ad7de8b2f6de57f"
+    },
+    "canvas": {
+      "assets": {
+        "terminal.js": {
+          "raw": 220043,
+          "gzip": 65624,
+          "brotli": 57247,
+          "sha256": "53c81ff9009d321d6dd9ea7caecd1f2f0b7f66f09cefae9c98ade195d248dd50"
+        },
+        "ghostty-vt.wasm": {
+          "raw": 875305,
+          "gzip": 306046,
+          "brotli": 244682,
+          "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+        }
+      },
+      "engine": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    "addon": {
+      "assets": {
+        "terminal.js": {
+          "raw": 469001,
+          "gzip": 121437,
+          "brotli": 90111,
+          "sha256": "45ea016116bae8041912afc98ecb0f612c150411a6f3260d51a951db6acd265c"
+        },
+        "terminal.css": {
+          "raw": 3576,
+          "gzip": 977,
+          "brotli": 764,
+          "sha256": "ddc6a4bb81be40821e79e3c1c7bb121eb06d42e5afcaaeefc08831e011e80c93"
+        }
+      },
+      "engine": null
+    },
+    "wgpu": {
+      "assets": {
+        "terminal.js": {
+          "raw": 230357,
+          "gzip": 77027,
+          "brotli": 67641,
+          "sha256": "2aa8f1705928fb9e5a204c0dea9f19dd17ef05648d6ae6e308ac5282d8876384"
+        },
+        "terminal.css": {
+          "raw": 8414,
+          "gzip": 2188,
+          "brotli": 1853,
+          "sha256": "e57d4b44d0e8d520186cc5dfa0a5b75e80531852dcd667b2bb46258389cdbce1"
+        }
+      },
+      "engine": "471458b178f3dae014ce4e87278b4bdc4f33220be2bd6ca36ad7de8b2f6de57f"
+    }
+  },
+  "smoke": false,
+  "latest": "2026-12-27T08:36:20.579Z"
+}
