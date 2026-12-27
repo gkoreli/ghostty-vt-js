@@ -1,6 +1,6 @@
 # WebGL2 in Ghostty VT.js 1.18.0
 
-[Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#webgl) · [Release report](../../1.18.0.md) · [GPU timers](#gpu-timers) · [Sessions](#sessions) · [Reproduce](#reproduce)
+[Current four-library comparison](../../terminals.md) · [Release report](../../1.18.0.md) · [GPU timers](#gpu-timers) · [Sessions](#sessions) · [Reproduce](#reproduce)
 
 **Both VT.js versions reached the render event sooner than xterm.js at the median
 on all four bursts in both runs.** The size of that lead varied. The change from
@@ -11,7 +11,7 @@ methods on all four bursts.
 The tests used the published npm packages on December 27, 2026, on an Apple M5
 running macOS arm64, Chrome 159.0.8154.113 with ANGLE Metal and Bun 1.5.0.
 The first run and an independent repeat used identical package files, browser
-builds and inputs. The charts open on the repeat. Both runs are shown below.
+builds and inputs. Both runs are shown below.
 
 ## What the default browser terminal does
 
