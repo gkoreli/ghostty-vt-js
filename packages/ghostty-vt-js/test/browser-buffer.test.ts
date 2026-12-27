@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { createHeadlessTerminal } from "../src/headless/index.ts";
 import { GhosttyTerminalData } from "../src/wasm/abi.ts";
 import { getScalar } from "../src/wasm/conventions.ts";
+import type { ILink } from "../src/browser-terminal/links.ts";
+import { OSC8LinkProvider } from "../src/browser-terminal/providers/osc8-link-provider.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
 test("a browser resumes a snapshot mid-character without collecting a second prefix for export", async () => {
@@ -223,4 +225,26 @@ test("the browser owns queued subarrays, lines and snapshots before a transport 
       expect(firstLine()).toContain("first next");
     }
   } finally { source.dispose(); t.dispose(); }
+});
+
+test("OSC 8 segments distinguish adjacent destinations in history and the active row", async () => {
+  const terminal = await headlessTerminal({ cols: 20, rows: 2, scrollback: 32 });
+  const links = new OSC8LinkProvider(terminal);
+  const link = (path: string, text: string) => `\x1b]8;;https://example.org/${path}\x1b\\${text}\x1b]8;;\x1b\\`;
+  try {
+    const pair = link("a", "ab") + link("b", "cd");
+    await new Promise<void>((done) => terminal.write(`${pair}\r\n${pair}\r\nplain`, done));
+    terminal.renderer!.render(terminal.wasmTerm!, true, 0, terminal);
+    expect(terminal.buffer.active.baseY).toBe(1);
+    for (const y of [0, 1]) {
+      const row = await new Promise<ILink[] | undefined>((done) => links.provideLinks(y, done));
+      expect(row?.map(({ text, range }) => [text, range])).toEqual([
+        ["https://example.org/a", { start: { x: 0, y }, end: { x: 1, y } }],
+        ["https://example.org/b", { start: { x: 2, y }, end: { x: 3, y } }],
+      ]);
+    }
+  } finally {
+    links.dispose();
+    terminal.dispose();
+  }
 });

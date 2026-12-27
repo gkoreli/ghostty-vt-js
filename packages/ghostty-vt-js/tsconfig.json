@@ -6,6 +6,7 @@
     "lib": ["ES2024", "DOM"],
     "types": ["node"],
     "composite": false,
+    "noUnusedLocals": true,
     // The npm package ships JavaScript and declarations without their TypeScript sources.
     "sourceMap": false,
     "declarationMap": false,
