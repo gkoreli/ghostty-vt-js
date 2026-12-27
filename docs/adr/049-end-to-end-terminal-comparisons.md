@@ -1,0 +1,96 @@
+# ADR-049 · End-to-end terminal comparisons
+
+**Accepted 2026-12-27**
+
+## Why
+
+A host can own its input again, a program can receive a cursor report, and the browser
+can still be waiting to show the result. In the [WebGL2 investigation](../benchmarks/1.18.0/webgl/README.md)
+an earlier render event coincided with *more* time inside renderer methods. An observer
+that waits for the previous reply before sending the next key can also hide queue growth.
+Each endpoint answers a different question.
+
+We need measurements a host can reproduce without depending on one renderer's definition
+of a completed frame. The engineering tests for [input ownership](048-input-views-and-reply-delivery.md)
+and [render scheduling](047-queued-output-and-canvas.md) remain useful for locating costs.
+
+## Decisions
+
+### Compare the packages an application can install
+
+Use the stable npm `latest` tags on the measurement date. Pin the versions, SHA-512
+archive integrities and actual browser assets. Keep the default configurations of
+VT.js, xterm.js, ghostty-web and wterm together. Report optional renderer choices
+separately and check their actual backends. The same terminal at two releases belongs
+in its release history. A duplicate of the identical VT.js build measures variation
+in this experiment and never enters the product rankings.
+
+Count the minified JavaScript and required stylesheets and engine files. Count embedded
+engines once. Report asset bytes separately from opening the terminal over local HTTP.
+Give each terminal the same grid, nominal font, cursor setting and history request.
+Record actual history and surface geometry since libraries implement these differently.
+
+### Follow the transaction to its consumer
+
+- **A program waiting for an answer.** Send a [browser key](https://playwright.dev/docs/api/class-keyboard)
+  to a focused terminal. Require a trusted event and the expected input byte. Forward
+  it through a loopback WebSocket and a [raw pseudoterminal](https://bun.com/docs/runtime/child-process#pseudo-terminals-pty)
+  to a foreground process with echo disabled. The process writes the response and a
+  [cursor request](https://ghostty.org/docs/vt/csi/dsr). The timer ends when the
+  controller receives confirmation that the process read the correct answer.
+- **A person looking for output.** In a separate pass, omit the query. Encode a unique
+  marker using terminal background cells. End the timer on receipt of the first
+  [captured page frame](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-startScreencast)
+  with that marker. Timestamp the frame in the same controller that initiated the input,
+  acknowledge immediately, and decode the PNGs after capture. Include transport and
+  encoding overhead. Capture can perturb drawing or omit intermediate frames.
+  Count all scheduled responses in coverage and deadline fractions. Show latency for
+  observed markers alongside coverage. A missing capture says nothing by itself about
+  physical presentation. [Event Timing](https://www.w3.org/TR/event-timing/) alone
+  cannot identify the later pixels of an asynchronous PTY response.
+- **An application calling a browser API.** Time the public byte writes through the
+  cursor reply on the page clock. Record the return time too. Use normal writes with
+  no completion callbacks, no renderer hooks and no capture. Target eight points in
+  the measured frame interval. Retain the actual arrival offsets and keep each browser
+  separate. The [rendering opportunities](https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering)
+  can differ even on one machine.
+- **An agent consuming output.** Run each library in its own Node or Bun process.
+  Measure writing a fixed corpus through actual completion, then separate tasks from
+  a screen change through an owned UTF-8 answer. Check the exact bytes and cursor.
+  Use the library's public interface for the result, including any required
+  serialization. Separate the cost of many populated terminals from operation timings.
+  Check creation after disposal independently of the clean-instance timings.
+
+Use fixed deadlines for input within each scenario. Record launch lateness. For the
+background tests send output at a fixed rate independently of the observed terminal.
+Check the last update in every pane. Use finite workloads, a bounded local bridge
+and explicit byte accounting. Reject lost input and transport overflow. A real
+unbounded producer needs [flow control](https://xtermjs.org/docs/guides/flowcontrol/).
+Keep the same message boundaries for all implementations regardless of operating
+system PTY read sizes.
+
+### Separate timing variation from broken work
+
+Use [blocks](https://www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm) so each
+setup experiences different positions and predecessors. A browser cycle uses all
+eight rows of a balanced Williams design. Repeat with a second seed and a fresh
+browser in each block. Run one timed job at a time. Report sample counts, medians
+and nearest-rank 95th percentiles. For paired timing contrasts take within-block
+differences at matching workload positions, summarize each block and show how
+the results vary across blocks. Use whole blocks for uncertainty, since samples
+in a page share runtime state. See [Kalibera and Jones on levels of repetition](https://kar.kent.ac.uk/33611/).
+
+For captured output, monitor 33.33 ms as a fixed two-frame budget at 60 Hz.
+This threshold helps compare results and cannot predict what a person will notice. With a 120 Hz
+source a browser running at 60 Hz can combine updates. Count the distinct
+statuses observed and verify the last one. Avoid interpreting that fraction as
+physical frames per second. Treat small differences comparable to the
+identical-build control or differences that reverse across runs as unresolved.
+
+### Publication
+
+Archive the inputs and deterministic recipe, raw times, conditions, observed
+marker colors, failures and aggregate calculations. Publish limitations and
+regressions beside wins. Check the recorded work, output and chart values
+offline. Never gate a release on the timing order. Keep release-specific
+measurements available even when the current comparison changes.
