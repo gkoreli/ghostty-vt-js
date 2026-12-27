@@ -6,6 +6,16 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const controls = {
+  wterm: [
+    "@wterm/dom",
+    "0.6.1",
+    "sha512-NjBEilwXt+UxdFmSRpbxTvtDZu7nhMiUWS03pOlB0c/TutPVzsos/eDEYpizmsgJ7pqR9DLDkduvLjPZL1lijA==",
+  ],
+  wcore: [
+    "@wterm/core",
+    "0.6.1",
+    "sha512-eMA3w6mmkl1s37CdQ66Hw8Q86wbBtsOsnh+gfSD5nPkUZxegXL/5ewRZIjyyyE3BPnBsxCbPZfTVZSxEd7HxDw==",
+  ],
   headless: [
     "@xterm/headless",
     "6.0.0",
