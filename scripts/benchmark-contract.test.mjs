@@ -15,6 +15,7 @@ import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
 import { traceOrder, traced } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
+import { performanceWindow } from "./peers/trial.mjs";
 import {
   checkDispatch,
   checkPaneRuns,
@@ -115,6 +116,35 @@ test("staggering changes arrival times while preserving every pane's bytes and 6
       b.events.every((event, i) => i < 6 || Math.abs(event.offset - b.events[i - 6].offset - 1000 / 60) < 1e-8),
     ).toBe(true);
   }
+});
+
+test("Chrome task duration, thread CPU and process CPU stay distinct across a streaming window", () => {
+  const before = {
+    Timestamp: 24,
+    TaskDuration: 3,
+    ThreadTime: 11,
+    ProcessTime: 19,
+    ScriptDuration: 1,
+    LayoutCount: 7,
+    RecalcStyleCount: 12,
+  };
+  const after = {
+    Timestamp: 26,
+    TaskDuration: 3.2,
+    ThreadTime: 11.1,
+    ProcessTime: 19.4,
+    ScriptDuration: 1.05,
+    LayoutCount: 7,
+    RecalcStyleCount: 14,
+  };
+  expect(performanceWindow(before, after)).toEqual({
+    elapsed: 2000,
+    tasks: 200,
+    counters: { thread: 100, process: 400, scripts: 50, layouts: 0, restyles: 2 },
+  });
+  const clock = performanceWindow(before, { ...after, ThreadTime: 11, ProcessTime: 0 });
+  expect(clock.counters.thread).toBeNull();
+  expect(clock.counters.process).toBeNull();
 });
 
 test("a missing recipient or a different launch order invalidates a reply comparison", () => {

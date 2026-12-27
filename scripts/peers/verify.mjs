@@ -317,6 +317,14 @@ function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) 
   if (suite === "program") {
     positive(cost.elapsed);
     positive(cost.tasks);
+    if (cost.counters !== undefined) {
+      const { thread, process, scripts, layouts, restyles } = cost.counters;
+      if (thread !== null) positive(thread);
+      if (process !== null) positive(process);
+      finite(scripts);
+      count(layouts);
+      count(restyles);
+    }
     positive(cost.usedSize);
     count(cost.backingStorageSize);
     assert.equal(cost.messages, 156);

@@ -46,6 +46,25 @@ async function load(group, base, pty, streams) {
   }
 }
 
+// TaskDuration uses elapsed time by default. The two CPU clocks come from the same
+// two snapshots. Chromium can return zero when a platform clock is unavailable.
+export function performanceWindow(before, after) {
+  const delta = (key) => after[key] - before[key];
+  const duration = (key) => ms(delta(key) * 1000);
+  const cpu = (key) => (delta(key) > 0 ? duration(key) : null);
+  return {
+    elapsed: duration("Timestamp"),
+    tasks: duration("TaskDuration"),
+    counters: {
+      thread: cpu("ThreadTime"),
+      process: cpu("ProcessTime"),
+      scripts: duration("ScriptDuration"),
+      layouts: delta("LayoutCount"),
+      restyles: delta("RecalcStyleCount"),
+    },
+  };
+}
+
 // Separate, post-latency window. Never treat animation callbacks as images.
 async function streamingCost(page, pty, packets) {
   const cdp = await page.context().newCDPSession(page);
@@ -74,8 +93,7 @@ async function streamingCost(page, pty, packets) {
   const { usedSize, backingStorageSize } = await cdp.send("Runtime.getHeapUsage");
   await cdp.detach();
   return {
-    elapsed: ms((after.Timestamp - before.Timestamp) * 1000),
-    tasks: ms((after.TaskDuration - before.TaskDuration) * 1000),
+    ...performanceWindow(before, after),
     gaps: stamps.slice(1).map((v, i) => ms(v - stamps[i])),
     usedSize,
     backingStorageSize,
