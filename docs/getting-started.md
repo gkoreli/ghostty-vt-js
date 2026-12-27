@@ -261,9 +261,18 @@ Serve WASM as described above. The component handles initialization, socket life
 
 Changes to the theme, font, cursor and `scrollbackBytes` in the `options` prop reach the open terminal without another attach. Set `renderer`, `padding` and the `scrollback` row target when creating the terminal.
 
-If the connection drops, the component reconnects. What was typed meanwhile, or sent into the dead connection, reaches the program once and in order. It is not sent when it waited more than 30 seconds, or when the session it was meant for is gone. Then `onError` says so, after `onAttach`. If the server lost some output, the component connects again for the right screen, and `onClose` reports code 1006.
+If the connection drops, the component reconnects and resumes typing after the last sequence the PTY adapter accepted.
+It discards pending typing when it waited more than 30 seconds, the session is gone or a write has an uncertain outcome.
+Then `onError` reports the loss after `onAttach`. If the server lost some output, the component connects again for the
+right screen, and `onClose` reports code 1006.
 
 On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` accepts a `PtyHandle` supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
+
+`pty.write(data)` must accept the entire input synchronously, for example by queuing it. A normal return lets
+the host acknowledge acceptance. It cannot tell whether the process has read the bytes or run a command.
+If a numbered write throws, the host reports an error to that viewer, blocks its remaining typing and rethrows.
+Close the failed connection and let the viewer reconnect. Retrying the write can send the same command twice.
+The host does not await promises. The adapter owns failures after it accepts a write.
 
 If the PTY accepts bytes, supply `writeBytes: bytes => proc.terminal.write(bytes)` alongside `write` (Bun example).
 Legacy mouse coordinates can exceed ASCII. The client sends those reports with `binary: true` so the host can
@@ -347,13 +356,19 @@ const attachment = attachTerminal(terminal, {
 });
 ```
 
-It connects and reconnects, proposes the terminal's size and takes the host's, delivers typing once and in order, notices lost output, and says how far the terminal is. `attachment.detach()` lets go of the session, which goes on. For a read-only view, pass `watch: true`, and `disableStdin: true` to the terminal.
+It connects and reconnects, proposes the terminal's size and takes the host's, orders typing, notices lost output, and says how far the terminal is. `attachment.detach()` lets go of the session, which goes on. For a read-only view, pass `watch: true`, and `disableStdin: true` to the terminal.
 
 - **A new ticket for each connection.** `url` can be a function, also an async one. It is called before every connection.
 - **Your own transport.** Pass `transport` in place of `url`: a function that opens a connection, reports `open`, `frame` and `close`, and returns `send` and `close`. Use it to carry many sessions over one socket, to add your own messages, or to run a session in the page, as [the demo site](../packages/ghostty-vt-js/demo/landing.ts) does. `webSocketTransport(url, protocols)` is the one it has by default.
 - **Your own terminal or loop.** `SessionViewer` in `/protocol` keeps the same rules with no terminal, socket or timer in it. Call `connect` for each connection, `receive` for each frame, and `applied` once your terminal has it. Apply a frame only when `receive` returns true.
 
-A client in another language follows [the protocol's rules 6 and 7](../packages/ghostty-vt-js/src/protocol/index.ts): send a random `viewer` name with every `attach`, number keys and pastes with `seq` from 1, and wait for `attached` before sending. After a reconnect, send again what comes after `inputApplied`. If it is `null` on a reconnect, the session is a new one: drop what was typed. When `attached` has `confirmEvery`, send `applied` with the frame's `position` for each `attached` and after each that many UTF-16 code units of output. A client that never sends it gets everything. Without `viewer`, the host behaves as it did before 1.12.1.
+A client in another language follows [the protocol's rules 6 and 7](../packages/ghostty-vt-js/src/protocol/index.ts).
+Keep the same random `viewer` name across connections, number keys and pastes with `seq` from 1, and wait for `attached`
+before sending. A numeric `inputApplied` lets you resend the remaining contiguous typing. A `null` on reconnect
+means there is no safe position to resume, even if the session ID is unchanged. Discard the unconfirmed run,
+tell the user and number fresh typing from 1. When `attached` has `confirmEvery`, send `applied` with the frame's
+`position` for each `attached` and after each that many UTF-16 code units of output. A client that never sends it
+gets everything. Without `viewer`, the host behaves as it did before 1.12.1.
 
 ### Change how it looks while it runs
 

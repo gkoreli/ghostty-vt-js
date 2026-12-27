@@ -29,7 +29,7 @@ export interface SessionViewerOptions {
   /** See the session and never act (the protocol's rule 5): {@link SessionViewer.input} and `propose` do nothing. Default false. */
   readonly watch?: boolean;
   /**
-   * Something typed did not reach the program and never will, or an older host cannot say whether it did. Called once per
+   * Something typed was lost or its delivery is uncertain. Called once per
    * loss, inside the {@link ViewerConnection.receive} of an `attached` frame, so before its screen is shown.
    */
   readonly onTypingLost: () => void;
@@ -174,14 +174,14 @@ export class SessionViewer {
     link.send({ kind: 'applied', position: frame.position });
   }
 
-  /** The host has attached this viewer. `applied` is null when it had not met it, and undefined from an older host. */
+  /** A null position cannot resume typing. An older host omits the position. */
   private welcome(link: Link, applied: number | null | undefined): void {
     link.attached = true;
     link.confirms = applied !== undefined;
     this.sendProposal(link);
 
-    // The first attach takes what was typed while connecting. Later, a host that does not know this viewer runs another
-    // session than the one the typing was meant for, and an older host cannot tell.
+    // The first attach takes what was typed while connecting. Later, a missing
+    // position can mean a different session or a write whose outcome is unknown.
     let lost: boolean;
     if (typeof applied === 'number' || !this.attachedBefore) {
       const waiting = this.typed.resume(applied ?? 0);

@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Fixed
+
+- The session host acknowledges numbered typing only after the PTY adapter accepts it.
+  A resize or synchronous echo cannot confirm a pending key early. If a write throws,
+  reconnecting discards the uncertain typing and reports the loss. See the
+  [PTY adapter contract](../../docs/getting-started.md#react-and-pty-sessions).
+
 ### Documentation
 
 - [Terminal benchmarks](../../docs/benchmarks/terminals.md) compare the published VT.js,

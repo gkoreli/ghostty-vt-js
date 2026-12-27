@@ -83,3 +83,27 @@ stepped around, so three things changed before others could fall into them:
 Showing a frame stays with the client. It is a short switch over public methods, and a client may show frames on something
 other than our terminal. Reconnecting stays there too, since when to try again is the application's decision. The guide's
 [client without React](../getting-started.md#without-react) has both, and `scripts/check-sessions.mjs` runs that very code.
+
+## When the host can acknowledge typing
+
+A key can make a smaller pane take over the grid. Resizing can send a geometry frame or even trigger
+process exit before the host writes that key. Advancing `inputApplied` when the key first arrived let
+the host confirm a key that never reached the PTY. Moving the counter alone would let a synchronous
+echo reenter delivery and run the same key twice.
+
+The host serializes numbered typing per viewer, including across a replacement connection.
+Only a normal return from `PtyHandle.write` advances the contiguous prefix. Frames sent by a
+synchronous callback still report the previous prefix. The next frame or attach can confirm the
+write. The adapter accepts the bytes synchronously and owns any subsequent buffering. Acknowledgement
+cannot establish that a program read the bytes or completed a command.
+
+If the write throws, it may already have had an effect. Retrying could repeat it and forwarding
+the rest could change the command. The host reports an error, stops this viewer's numbered typing
+and propagates the exception. The application closes the connection. On reconnect the host uses
+the existing `inputApplied: null` signal to discard pending typing. It repeats the reset if the
+screen was lost before the viewer confirmed it or began a fresh run. Other viewers keep their own
+sequences. An interruption before the write leaves the previous position valid.
+
+The [input tests](../../packages/ghostty-vt-js/test/session-input.test.ts) cover both sides of a
+throw, nested typing, reattachment, synchronous echo, resize and exit. The [client tests](../../packages/ghostty-vt-js/test/client-attach.test.ts)
+also drop the error frame and check that the caller still learns about uncertain typing.

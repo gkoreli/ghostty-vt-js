@@ -52,7 +52,7 @@ export class TypedInput {
     return typed;
   }
 
-  /** The program has everything up to `seq`. */
+  /** The host confirmed acceptance through `seq`. */
   confirm(seq: number): void {
     this.confirmed = Math.max(this.confirmed, seq);
     while (this.kept.length > 0 && this.kept[0]!.seq <= seq) this.dropOldest();

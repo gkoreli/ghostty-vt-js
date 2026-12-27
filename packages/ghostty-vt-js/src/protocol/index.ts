@@ -44,9 +44,10 @@
  *    (`resize.c`, `recalculate_size`).
  * 6. **Nothing goes missing unnoticed.** A client that names itself with
  *    `attach.viewer` keeps that name across connections. It numbers what is
- *    typed (`input.seq`), and the host writes each number once and in order,
- *    and says how far it got (`inputApplied`), so typing survives a reconnect
- *    whole. The host numbers the session's frames for it (`position`), so a
+ *    typed (`input.seq`). The host confirms each contiguous prefix after the
+ *    PTY adapter accepts it (`inputApplied`). When acceptance is uncertain,
+ *    a reconnect discards the unconfirmed run and reports the loss.
+ *    The host numbers the session's frames for it (`position`), so a
  *    missing one shows. Its new connection replaces the lost one, which would
  *    otherwise still count as a viewer. Without `viewer` nothing changes.
  *    {@link SessionViewer} is the client's side of this rule, and the session
@@ -140,11 +141,13 @@ export type TerminalClientFrame =
 interface Numbered {
   /** The frame's number in the session, one more than the frame before it. `attached` has the last one its screen includes. */
   readonly position?: number;
-  /** The last `input.seq` the program got from this viewer, when it changed. */
+  /** Last contiguous `input.seq` accepted by the PTY adapter, when it changed. */
   readonly inputApplied?: number;
 }
 
-/** In `attached`, null says that the session has not met this viewer. */
+/** In `attached`, null means there is no safe input position to resume.
+ * On reconnect discard pending typing and restart numbering at one.
+ * This includes a new session, a forgotten viewer and an uncertain PTY write. */
 interface Attached extends Omit<Numbered, 'inputApplied'> {
   readonly inputApplied?: number | null;
   /**

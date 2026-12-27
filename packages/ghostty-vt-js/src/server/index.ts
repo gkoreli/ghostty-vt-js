@@ -58,7 +58,11 @@ export type { SizePolicy, SizeProposal } from "./size.ts";
 
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
 export interface PtyHandle {
-  /** Write client input or a mirror reply to the pty. */
+  /**
+   * Accept the whole input or mirror reply synchronously. Returning normally means
+   * the adapter has taken responsibility for those bytes, even if it buffers them.
+   * A throw leaves delivery uncertain. The host cannot await asynchronous writes.
+   */
   write(data: string): void;
   /** Raw legacy mouse coordinates can exceed ASCII. Write these bytes without UTF-8 conversion. */
   writeBytes?(data: Uint8Array): void;
@@ -267,7 +271,7 @@ export class TerminalSessionHost implements TerminalReader {
    *
    * Pass the client's `canDeferQueries` and `cellPixels` in the last argument, or use `handle` with the whole frame.
    * A client that omits the capability keeps answering queries itself. With `viewer`, a reconnect replaces the client's
-   * lost connection and learns how much of its typing arrived.
+   * lost connection and learns which input the PTY adapter accepted, or that the run cannot be resumed.
    */
   attach(client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string, proposal: QueryProposal & { readonly viewer?: string } = {}): void {
     if (this.lifecycle.disposed) return;
@@ -305,7 +309,7 @@ export class TerminalSessionHost implements TerminalReader {
     if (this.clients.get(client) !== attachment) return;
     attachment.joinedAt = this.position;
     const exit = this.lifecycle.exit;
-    this.show(attachment, connected?.known === false ? null : attachment.viewer.applied);
+    this.show(attachment, connected?.resumeTyping === false ? null : attachment.viewer.applied);
     if (exit && this.clients.get(client) === attachment) this.send(client, exit);
     this.flushReplies();
     this.pace();
@@ -349,7 +353,9 @@ export class TerminalSessionHost implements TerminalReader {
    * Handle a client frame. `viewport` is a proposal that may or may not become
    * the decision, unless it comes from a watcher. `input` and `kill` take
    * effect only from an attached client that is not a watcher; from any other
-   * they are dropped (rule 5).
+   * they are dropped (rule 5). A throw from a numbered PTY write propagates to
+   * the caller. Close that connection so its viewer can reconnect and discard
+   * uncertain typing. Never retry the failed frame directly.
    */
   handle(client: TerminalClient, frame: TerminalClientFrame): void {
     if (!this.lifecycle.accepts(frame.kind)) return;
@@ -378,9 +384,11 @@ export class TerminalSessionHost implements TerminalReader {
           else this.send(client, { kind: "error", message: "Legacy mouse coordinates require a PTY with writeBytes." });
           return;
         }
-        if (!this.isNext(attached, frame.seq)) return;
-        // Someone types here, so here is where the screen has to fit, before the program sees the key. The mouse, focus
-        // and answers have no number, and begin with an escape on a client that numbers nothing.
+        if (attached.named && frame.seq !== undefined) {
+          this.writeNumbered(attached, frame.seq, frame.data);
+          return;
+        }
+        // Older clients don't number their typing. Their mouse, focus and replies start with an escape.
         if ((frame.seq !== undefined || !frame.data.startsWith("\x1b")) && this.viewers.use(attached.viewer)) this.rearbitrate();
         if (this.lifecycle.running) this.pty.write(frame.data);
         return;
@@ -388,6 +396,7 @@ export class TerminalSessionHost implements TerminalReader {
       case "applied": {
         const attached = this.clients.get(client);
         if (!attached?.named) return;
+        if (attached.viewer.typing === "reset" && frame.position >= attached.joinedAt) attached.viewer.typing = "ready";
         attached.viewer.confirms = true;
         attached.delivery.confirm(frame.position);
         if (attached.delivery.canSkip) this.skipAhead(attached);
@@ -469,23 +478,59 @@ export class TerminalSessionHost implements TerminalReader {
     // The mirror first: a pty that answers a resize at once writes for the new size.
     this.mirror.resize(decided.cols, decided.rows, cell);
     if (changed) this.pty.resize(decided);
-    if (changed) this.broadcast({ kind: "geometry", geometry: this.geometry }, exclude);
+    // Exit inside resize closes the PTY, but the mirror already has the new
+    // grid. Viewers still need it for the last screen and any trailing output.
+    if (changed && !this.lifecycle.disposed) this.broadcast({ kind: "geometry", geometry: this.geometry }, exclude);
     // During attach even a synchronous response to a size report must follow the newcomer's attached frame.
     if (!exclude) this.flushReplies();
   }
 
   /**
-   * Whether typing with this number is the viewer's next, and note it if so. An earlier number has reached the program
-   * already. A later one means the application dropped a frame, and typing with a hole in it must not run.
+   * A resize or synchronous echo can bring another key, even from a new
+   * connection of the same viewer. Queue only reentrant input. If the first
+   * write fails, the rest of the run must never reach the PTY on its own.
    */
-  private isNext({ client, named, viewer }: Attachment, seq: number | undefined): boolean {
-    if (!named || seq === undefined) return true;
-    if (seq === viewer.applied + 1) {
-      viewer.applied = seq;
-      return true;
+  private writeNumbered(attachment: Attachment, seq: number, data: string): void {
+    const { viewer } = attachment;
+    if (viewer.typing === "blocked") return;
+    if (viewer.writing) {
+      (viewer.deferred ??= []).push(() => this.writeNext(attachment, seq, data));
+      return;
     }
-    if (seq > viewer.applied) this.send(client, { kind: "error", message: "Some input did not arrive. Reconnect to continue typing." });
-    return false;
+    viewer.writing = true;
+    try {
+      this.writeNext(attachment, seq, data);
+      if (viewer.deferred) for (const next of viewer.deferred) next();
+    } finally {
+      viewer.deferred = undefined;
+      viewer.writing = false;
+    }
+  }
+
+  private writeNext(attachment: Attachment, seq: number, data: string): void {
+    const { viewer, client } = attachment;
+    if (!this.lifecycle.running || this.clients.get(client) !== attachment) return;
+    if (seq !== viewer.applied + 1) {
+      if (seq > viewer.applied) this.send(client, { kind: "error", message: "Some input did not arrive. Reconnect to continue typing." });
+      return;
+    }
+    // Resize before sending the key. A size decision may itself end the
+    // process or replace this connection while delivering the new grid.
+    if (this.viewers.use(viewer)) this.rearbitrate();
+    if (!this.lifecycle.running || this.clients.get(client) !== attachment) return;
+    try {
+      this.pty.write(data);
+    } catch (error) {
+      // A throw before accepting input is indistinguishable from a throw after
+      // accepting it. Neither replaying it nor sending the suffix is safe.
+      viewer.typing = "blocked";
+      if (this.clients.get(viewer.client)?.viewer === viewer) {
+        this.send(viewer.client, { kind: "error", message: "The PTY may have received only part of your input. Reconnect before typing again." });
+      }
+      throw error;
+    }
+    viewer.applied = seq;
+    viewer.typing = "ready";
   }
 
   /** A failed transport loses only its own attachment. Defer geometry changes until every

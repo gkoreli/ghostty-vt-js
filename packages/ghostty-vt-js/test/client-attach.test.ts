@@ -109,6 +109,39 @@ test("a lost connection is made again, with what was typed meanwhile, once", asy
   expect(events).toEqual(["attach", "close 1006", "attach"]);
 });
 
+test("a lost write error still reports uncertain typing after the new screen, without resending it", async () => {
+  const attempts: string[] = [];
+  const { host } = await program(false, { pty: {
+    write(data) { attempts.push(data); throw new Error("adapter failed"); },
+    resize() {}, kill() {},
+  } });
+  const wire = wires(host);
+  const page = screenTerminal();
+  const events: string[] = [];
+  const attachment = attachTerminal(page.terminal, {
+    sessionId: "s", transport: wire.transport, reconnectDelayMs: 1,
+    onAttach: () => events.push("attached"),
+    onTypingLost: () => events.push("lost"),
+  });
+  try {
+    wire.last.events.open();
+    wire.last.lossy = true;
+    expect(() => page.type("one")).toThrow("adapter failed");
+    host.detach(wire.last.client);
+    wire.last.events.close({ code: 1006, reason: "" });
+    page.type("two");
+    while (wire.connections.length < 2) await Bun.sleep(1);
+    wire.last.events.open();
+    expect(events).toEqual(["attached", "attached", "lost"]);
+    expect(attempts).toEqual(["one"]);
+    expect(wire.last.sent.map(frame => frame.kind)).toEqual(["attach", "applied"]);
+  } finally {
+    attachment.detach();
+    page.screen.dispose();
+    host.dispose();
+  }
+});
+
 test("a hole in the output ends the connection, and the next one shows the whole screen", async () => {
   const { host, wire, page, events, reconnected } = await attached();
   wire.last.events.open();
