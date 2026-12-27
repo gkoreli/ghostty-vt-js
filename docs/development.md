@@ -104,7 +104,12 @@ CI also checks `src/wasm/abi.ts` against Ghostty's headers at the submodule's pi
 
 The [benchmark charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) use a compact summary of the
 checked-in records. Build Pages and run `bun scripts/check-benchmark-page.mjs` to test the controls, narrow
-layouts, file requests and missing-data message with Playwright. The [current protocol](benchmarks/terminals/README.md#reproduce)
+layouts, file requests and missing-data message with Playwright. The default
+engine is Chromium. Pass `firefox` or `webkit` to check the other browsers.
+The page updates the chart immediately but groups rapid changes to the URL,
+since [browsers limit History API calls](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState#exceptions).
+The test also reloads a link after 120 consecutive selections.
+The [current protocol](benchmarks/terminals/README.md#reproduce)
 measures the latest pinned releases. Check npm tags explicitly before publishing new numbers.
 Use the [release harness](benchmarks/1.18.0.md#reproduce) separately for version history.
 Normal validation checks the recorded evidence without timing the machine.

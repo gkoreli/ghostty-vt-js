@@ -1,8 +1,8 @@
-// bun scripts/build-pages.ts && bun scripts/check-benchmark-page.mjs
+// bun scripts/build-pages.ts && bun scripts/check-benchmark-page.mjs [chromium|firefox|webkit]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import { verifiedReport } from "./peers/summarize.mjs";
 
 const root = "https://pages.test/ghostty-vt-js/";
@@ -19,7 +19,12 @@ const scenarios = {
   open: ["open"],
   stream: ["stream30", "stream120"],
 };
-const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+const engines = { chromium, firefox, webkit };
+const engine = process.argv[2] ?? "chromium";
+assert(Object.hasOwn(engines, engine), "Expected chromium, firefox or webkit");
+const browser = await engines[engine].launch({
+  executablePath: process.env["PLAYWRIGHT_" + engine.toUpperCase() + "_EXECUTABLE"],
+});
 try {
   const page = await browser.newPage();
   const errors = [],
@@ -120,12 +125,12 @@ try {
   await select("stat", "p95");
   await select("endpoint", "program");
   await select("session-browser", "webkit");
-  assert(page.url().endsWith("#session/typing/program/webkit/webgl/p95"));
+  await page.waitForURL(root + "benchmarks.html#session/typing/program/webkit/webgl/p95");
   await page.reload();
   await page.locator("#benchmark-panels").waitFor();
   await compare(data.browser["program-webkit"], scenarios.typing, "webgl", "p95", "ms");
   await select("scenario", "echo");
-  assert(page.url().endsWith("#session/echo/capture/webgl/p95"));
+  await page.waitForURL(root + "benchmarks.html#session/echo/capture/webgl/p95");
   await compare(data.browser.capture, scenarios.echo, "webgl", "p95", "ms", 1, true);
   await goto("session");
   await pairing.locator("summary").click();
@@ -206,7 +211,17 @@ try {
       }
     }
   }
-  const saved = page.url();
+  // WebKit can reject more than 100 History API calls in ten seconds.
+  // Stress the actual selectors, then verify the final link after reload.
+  await page.evaluate(() => {
+    for (let i = 0; i < 120; i++) {
+      const stat = document.querySelector("#stat");
+      stat.value = i % 2 ? "p95" : "median";
+      stat.dispatchEvent(new window.Event("change", { bubbles: true }));
+    }
+  });
+  const saved = root + "benchmarks.html#api/alternate/returned/canvas/p95";
+  await page.waitForURL(saved);
   await page.reload();
   await page.locator("#benchmark-panels").waitFor();
   assert.equal(saved, page.url());
@@ -312,7 +327,8 @@ try {
   console.log(
     "Verified",
     checked,
-    "chart states, five viewport widths, package order, captured markers, deep links, requests and unavailable data",
+    "chart states, five viewport widths, package order, captured markers, rapid changes, deep links, requests and unavailable data in",
+    engine,
   );
 } finally {
   await browser.close();

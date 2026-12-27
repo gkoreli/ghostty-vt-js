@@ -236,6 +236,23 @@ function show(data: BenchmarkData) {
       }),
     );
   }
+  // Browsers rate-limit the History API. Render every selection immediately,
+  // but let a burst of changes share a URL update. Never rewrite a new link.
+  let pending: number | undefined;
+  let lastSave = -Infinity;
+  function share(route: string) {
+    window.clearTimeout(pending);
+    const source = location.hash;
+    if (route === source) return;
+    const save = () => {
+      if (source !== location.hash) return;
+      history.replaceState(null, "", route);
+      lastSave = performance.now();
+    };
+    const remaining = lastSave + 200 - performance.now();
+    if (remaining > 0) pending = window.setTimeout(save, Math.ceil(remaining));
+    else save();
+  }
   function update(next?: { panel: string; fields: Map<string, string> }) {
     get("pairing").hidden = true;
     get("process-blocks").hidden = true;
@@ -651,7 +668,7 @@ function show(data: BenchmarkData) {
     controls.replaceChildren(...children);
     const selected = Array.from(controls.querySelectorAll("select"), (field) => field.value);
     const route = "#" + [panel, ...selected].join("/");
-    if (next) history.replaceState(null, "", route);
+    if (next) share(route);
     if (previous instanceof HTMLSelectElement) document.getElementById(previous.id)?.focus({ preventScroll: true });
   }
 
@@ -659,7 +676,10 @@ function show(data: BenchmarkData) {
     const panel = links.find((link) => link.hasAttribute("aria-current"))!.hash.slice(1);
     update({ panel, fields: new Map(Array.from(controls.querySelectorAll("select"), (s) => [s.id, s.value])) });
   });
-  window.addEventListener("hashchange", () => update());
+  window.addEventListener("hashchange", () => {
+    window.clearTimeout(pending);
+    update();
+  });
   update();
   get("benchmark-panels").hidden = false;
 }
