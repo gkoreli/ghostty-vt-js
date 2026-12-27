@@ -15,15 +15,15 @@ builds and inputs. The charts open on the repeat. Both runs are shown below.
 
 ## What the default browser terminal does
 
-- The [root entry](../../../../packages/ghostty-vt-js/src/browser-terminal/interfaces.ts)
+- The [root entry](../../../../packages/ghostty-vt-js/src/browser-terminal/interfaces.ts#L17-L19)
   defaults to `renderer: "auto"`. It [tries WebGL2 first](../../../../packages/ghostty-vt-js/src/browser-terminal/gpu/create-renderer.ts)
   and uses Canvas 2D if it cannot acquire a WebGL2 context. The
   [Canvas entry](../../../../packages/ghostty-vt-js/src/canvas/index.ts) always uses Canvas.
   These tests omitted the option on both VT.js versions and checked that WebGL2 was active.
-- xterm.js 6.0.0 [starts with a DOM renderer](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/browser/CoreBrowserTerminal.ts#L534-L536).
+- xterm.js 6.0.0 [starts with a DOM renderer](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/browser/CoreBrowserTerminal.ts#L583-L585).
   We loaded [`@xterm/addon-webgl` 0.19.0](https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-webgl/README.md)
   for this comparison. [Canvas measurements](../../1.18.0.md#canvas) use Coder's
-  ghostty-web because it draws with Canvas 2D.
+  ghostty-web because it [draws with Canvas 2D](https://github.com/coder/ghostty-web/blob/f027daf0840c4907efc66495dac9cc87b0ac159e/lib/apprt/mount.ts#L597).
 - Every timed burst used `write(chunk)` without a completion callback. In VT.js the
   [write queue](../../../../packages/ghostty-vt-js/src/browser-terminal/write-buffer.ts)
   copies byte input and drains it asynchronously on both renderers. An optional
@@ -46,9 +46,10 @@ has no direct counterpart in the GPU path.
 The clock starts at the first write and stops at the first public `onRender`
 covering the final marker row after a correct cursor reply. This includes input
 handling, parsing, waiting for a frame and draw submission. The browser can
-present the image later. See the render events in
-[VT.js](../../../../packages/ghostty-vt-js/src/browser-terminal/terminal.ts#L1897)
-and [xterm.js](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/browser/services/RenderService.ts#L170-L180).
+present the image later. [VT.js emits the drawn row range](../../../../packages/ghostty-vt-js/src/browser-terminal/terminal.ts#L1897).
+In xterm.js the public event [forwards viewport changes](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/browser/CoreBrowserTerminal.ts#L478-L480)
+that the [render service emits after drawing](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/browser/services/RenderService.ts#L189-L203).
+A redraw alone need not trigger that public event.
 
 Each timing cell gives the **median / 95th percentile** of 48 bursts per build.
 We average the two middle observations and use nearest rank for p95.
@@ -103,7 +104,7 @@ and **119/168** pairs. The tables above retain every measured burst.
 [First run](public.jsonl) · [Repeat](repeat/public.jsonl)
 
 **Return to caller** measures all 33 write calls. xterm.js can
-[retain the byte arrays](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/common/input/WriteBuffer.ts#L96-L117).
+[retain the byte arrays](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/common/input/WriteBuffer.ts#L108-L130).
 VT.js takes its own copy so the caller can reuse the bytes immediately.
 The test leaves the arrays unchanged for all three libraries.
 
