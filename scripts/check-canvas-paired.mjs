@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { artifact, hash } from "./benchmark-canvas.mjs";
 import { orders } from "./benchmark-packages.mjs";
 import { burstCases, burstTail, logBatch } from "./canvas-workloads.mjs";
+import { expectedCellHashes } from "./check-canvas-cells.mjs";
 import { summarizeCadence } from "./summarize-cadence.mjs";
 
 const ids = ["coder", "release", "candidate"];
@@ -245,6 +246,11 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
     }
     report[mode] = summarize(groups);
   }
+  const cells = JSON.parse(readFileSync(join(dir, "cells.json"), "utf8"));
+  assert.equal(cells.chromium, chromium);
+  assert.deepEqual(cells.artifacts, artifacts);
+  const expected = expectedCellHashes();
+  for (const id of ids) assert.deepEqual(cells.hashes[id], expected, id + " viewport contents");
   let total = 0;
   const browsers = {};
   for (const engine of ["chromium", "firefox", "webkit"]) {

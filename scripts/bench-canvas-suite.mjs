@@ -44,6 +44,7 @@ for (const variant of ["cadence", "probe-first"]) {
     CADENCE_PROBE_FIRST: variant === "probe-first" ? "1" : "0",
   });
 }
+run("cells.json", "check-canvas-cells.mjs");
 run("bundles.json", "bench-bundles.mjs");
 const report = await verifyCanvas(output, pkg);
 console.log("Verified", report.pixels, "pixels and all four workloads in", output);

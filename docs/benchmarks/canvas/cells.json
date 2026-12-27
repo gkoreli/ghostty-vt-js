@@ -1,0 +1,46 @@
+{
+  "chromium": "159.0.8154.113",
+  "artifacts": [
+    {
+      "id": "coder",
+      "package": "ghostty-web",
+      "version": "0.4.0-next.66.gf027daf",
+      "js": "180def656da0cb84738817f5b037493498b5b8db23eaa2e21f8a61db509c9aa9",
+      "wasm": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    {
+      "id": "release",
+      "package": "@gkoreli/ghostty-vt-js",
+      "version": "1.17.0",
+      "js": "c80261f19f8b352e50f8c1ac4d45ed74282a1035eae908ea46ae56fc0531919c",
+      "wasm": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    {
+      "id": "candidate",
+      "package": "@gkoreli/ghostty-vt-js",
+      "version": "1.17.0",
+      "js": "481fa85a20bc4780f439b33d46ee5527747adcf19d72f2dce44c9af45f98fd06",
+      "wasm": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    }
+  ],
+  "hashes": {
+    "coder": {
+      "plain": "ad0cdd9f6997229833b9c50e0964005f21513b2aeef664b65669f6319baca582",
+      "styled": "2f2750863818349ce6eb0317ab4cdf93521e03ae602c6e609f27e72b77b05b3f",
+      "unicode": "ec892107a764b127993f5d4a1b2b863009a3d95c84ea434d62f9a578e99d1f80",
+      "redraw": "2c68511d9cf7f3ee2b6541dda316564f98f8e9374be90a7dc8a67cda06353422"
+    },
+    "release": {
+      "plain": "ad0cdd9f6997229833b9c50e0964005f21513b2aeef664b65669f6319baca582",
+      "styled": "2f2750863818349ce6eb0317ab4cdf93521e03ae602c6e609f27e72b77b05b3f",
+      "unicode": "ec892107a764b127993f5d4a1b2b863009a3d95c84ea434d62f9a578e99d1f80",
+      "redraw": "2c68511d9cf7f3ee2b6541dda316564f98f8e9374be90a7dc8a67cda06353422"
+    },
+    "candidate": {
+      "plain": "ad0cdd9f6997229833b9c50e0964005f21513b2aeef664b65669f6319baca582",
+      "styled": "2f2750863818349ce6eb0317ab4cdf93521e03ae602c6e609f27e72b77b05b3f",
+      "unicode": "ec892107a764b127993f5d4a1b2b863009a3d95c84ea434d62f9a578e99d1f80",
+      "redraw": "2c68511d9cf7f3ee2b6541dda316564f98f8e9374be90a7dc8a67cda06353422"
+    }
+  }
+}
