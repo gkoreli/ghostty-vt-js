@@ -26,7 +26,7 @@
     "check:benchmarks": "bun scripts/check-benchmarks.mjs",
     "check": "bun run test:contracts && bun run format:check && bun run lint && bun run check:benchmarks && bun run build && bun run typecheck && bun run test",
     "demo": "bun --filter './packages/ghostty-vt-js' demo",
-    "pack:dry-run": "bun --filter './packages/*' pack:dry-run"
+    "pack:dry-run": "bun check --no-script -p packages/ghostty-vt-js/tsconfig.consumer.json && bun --filter './packages/*' pack:dry-run"
   },
   "devDependencies": {
     "playwright": "1.66.0"

@@ -19,7 +19,7 @@
  * (`./browser-terminal`, `./client`, `./protocol`) stays framework-free.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactElement } from 'react';
 
 import { init, Terminal, type ITerminalOptions, type TerminalProgress } from '../browser-terminal/index.ts';
 import type { RendererFailure } from '../browser-terminal/interfaces.ts';
@@ -40,7 +40,7 @@ export interface GhosttyTerminalProps {
    * if you must override how the host sizes itself — see the note on
    * {@link GhosttyTerminal} about why the host must not be content-sized.
    */
-  style?: React.CSSProperties;
+  style?: CSSProperties;
   /**
    * Terminal appearance/behavior. Geometry is NOT configurable here — the host decides it. What differs at a later render
    * goes to the open terminal, including the theme, font, cursor and scrollbackBytes. Set the scrollback
@@ -113,7 +113,7 @@ export function GhosttyTerminal({
   onClose,
   onAttach,
   onTerminal,
-}: GhosttyTerminalProps): React.ReactElement {
+}: GhosttyTerminalProps): ReactElement {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // Callbacks live in refs so re-renders never tear down the session.
   const callbacks = useRef({ onExit, onTitleChange, onProgress, onError, onRendererFailure, shouldReconnect, onClose, onAttach, onTerminal });

@@ -1,0 +1,12 @@
+{
+  // Validate the emitted package without any application-level React globals.
+  // A type import must still resolve when the consumer lists only Node types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "skipLibCheck": false
+  },
+  "include": ["dist/**/*.d.ts"],
+  "exclude": []
+}
