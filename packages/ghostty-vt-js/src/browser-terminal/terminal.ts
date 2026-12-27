@@ -803,7 +803,11 @@ export abstract class BrowserTerminal implements ITerminalCore {
           scrollRows: (rows) => this.scroller.scrollLines(rows),
         },
         { surface: this.root, textarea: this.textarea, container: parent },
-        { change: () => { this.requestRender(); this.selectionChangeEmitter.fire(); }, end: () => this.selectionEndEmitter.fire() },
+        {
+          change: () => { this.requestRender(); this.selectionChangeEmitter.fire(); },
+          end: () => this.selectionEndEmitter.fire(),
+          menuClosed: () => { if (this.isOpen && this.renderer) this.composition?.follow(); },
+        },
       );
       this.renderer?.setSelectionSource(this.selection);
 
@@ -856,6 +860,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // terminal gains or loses focus, as CSI I and CSI O on its input,
       // unless the page turned focus reports off (focus.ts, focusReportOf).
       this.stopFocusWatch = watchFocus(parent, (focused) => {
+        if (focused && this.renderer && !this.selection?.menuOpen) this.composition?.follow();
         const term = this.wasmTerm;
         if (!term) return;
         const report = focusReportOf((next) => term.focusReport(next), focused, this.options);
@@ -1888,7 +1893,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (!this.isOpen || this.renderer !== renderer) return;
     const cursor = this.wasmTerm!.getCursor();
     this.followCursor(cursor.visible && this.viewportY === 0 ? cursor : null);
-    this.composition?.follow();
+    // An unfocused program with a hidden cursor can move it on every update. Moving the clipped
+    // input too would lay out every streaming pane. Catch up synchronously on focus or composition.
+    if (this.composition && !this.selection?.menuOpen &&
+        (cursor.visible || this.composition.composing || this.element?.matches(':focus-within'))) {
+      this.composition.follow();
+    }
     if (cursor.y !== this.lastCursorY) {
       this.lastCursorY = cursor.y;
       this.cursorMoveEmitter.fire();

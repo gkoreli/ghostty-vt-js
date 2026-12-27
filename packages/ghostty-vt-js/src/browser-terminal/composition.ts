@@ -59,7 +59,7 @@ export class CompositionView {
     this.follow();
   }
 
-  /** Put the textarea and the preedit where the cursor is now. Called after every frame; cheap when nothing moved. */
+  /** Put the textarea and the preedit where the cursor is now, including when focus returns between frames. */
   follow(): void {
     const cell = this.host.cursorCell();
     const grid = this.host.grid();

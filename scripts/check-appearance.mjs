@@ -84,6 +84,60 @@ const PLAIN = { background: "#102030", red: "#800000", blue: "#000080" };
 const pixels = (red, blue, background) => `${red} ${blue} 0,200,0 ${background} ${background} ${background}`;
 
 const checks = {
+  async "hidden cursors keep the input ready for focus, composition and the local menu"(renderer) {
+    const { page } = await open(renderer, { cursorBlink: false });
+    try {
+      const positions = await page.evaluate(async () => {
+        const t = window.terminal;
+        const input = t.textarea;
+        const results = [];
+        const at = (x, y) => {
+          const rect = input.getBoundingClientRect();
+          const cell = t.cellClientRect(x, y);
+          if (Math.abs(rect.left - cell.left) > 0.1 || Math.abs(rect.top - cell.top) > 0.1)
+            throw Error("Input did not follow the cursor");
+          results.push(x + "," + y);
+        };
+        const move = async (n) => {
+          await new Promise((done) => t.write("\x1b[2;" + n + "H", done));
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        };
+        t.blur();
+        let moves = 0;
+        const changes = new MutationObserver((records) => (moves += records.length));
+        changes.observe(input, { attributes: true, attributeFilter: ["style"] });
+        await move(7);
+        await move(11);
+        if (moves) throw Error("Idle input moved in the background");
+        changes.disconnect();
+        input.focus();
+        at(10, 1);
+        await move(9);
+        at(8, 1);
+        for (const type of ["compositionstart", "compositionupdate"])
+          input.dispatchEvent(new CompositionEvent(type, { data: "あ", bubbles: true }));
+        await move(6);
+        at(5, 1);
+        input.dispatchEvent(new CompositionEvent("compositionend", { data: "", bubbles: true }));
+        input.blur();
+        await move(12);
+        const menu = new MouseEvent("contextmenu", { clientX: 70, clientY: 80, bubbles: true, cancelable: true });
+        t.element.querySelector("canvas").dispatchEvent(menu);
+        await move(14);
+        if (input.style.left !== "70px" || input.style.top !== "80px") throw Error("Output moved the menu");
+        document.dispatchEvent(new MouseEvent("click"));
+        at(13, 1);
+        input.blur();
+        await move(16);
+        t.focus();
+        at(15, 1);
+        return results.join(" ");
+      });
+      return [positions, "10,1 8,1 5,1 13,1 15,1"];
+    } finally {
+      await page.close();
+    }
+  },
   async "a steady cursor moves, hides and returns without any cell writes"(renderer) {
     const matched = [];
     for (const cursorStyle of ["block", "bar", "underline"]) {

@@ -56,6 +56,8 @@ export interface SelectionEvents {
   change(): void;
   /** A press, drag or long press ended and left a selection: when it is copied. */
   end(): void;
+  /** The browser no longer needs the input under the pointer. */
+  menuClosed(): void;
 }
 
 /** Surface units per CSS px: positions keep 1/64 px, and a cell is the nearest whole number of units. */
@@ -96,6 +98,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
   /** The press being dragged: its pointer (or a touch's long press), where it last was, and whether it made a selection. */
   private press?: { readonly pointer: 'mouse' | 'long-press'; x: number; y: number; altKey: boolean; made: boolean };
   private autoscrollTimer?: ReturnType<typeof setInterval>;
+  private closeMenu?: () => void;
   private readonly listeners: Array<() => void> = [];
 
   constructor(host: SelectionHost, elements: { surface: HTMLElement; textarea: HTMLTextAreaElement; container: HTMLElement }, events: SelectionEvents) {
@@ -191,6 +194,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
   }
 
   dispose(): void {
+    this.closeMenu?.();
     this.detachTerminal();
     for (const remove of this.listeners.splice(0)) remove();
   }
@@ -308,30 +312,39 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     event.preventDefault();
   }
 
+  get menuOpen(): boolean {
+    return this.closeMenu !== undefined;
+  }
+
   /**
    * Put the hidden textarea under the pointer, holding the selection's text, so the browser's own context menu offers
    * Copy and Paste for it. Its copy event comes back through {@link copyEvent}. Restored once the menu closes.
    */
   private contextMenu(event: MouseEvent): void {
     if (event.defaultPrevented) return;
+    this.closeMenu?.();
     const textarea = this.textarea;
     const text = this.text();
-    Object.assign(textarea.style, { position: 'fixed', left: `${event.clientX}px`, top: `${event.clientY}px`, width: '1px', height: '1px', zIndex: '1000', opacity: '0', pointerEvents: 'auto' });
+    const { position, left, top, zIndex, pointerEvents } = textarea.style;
+    const listeners = new AbortController();
+    const restore = this.closeMenu = () => {
+      listeners.abort();
+      this.closeMenu = undefined;
+      Object.assign(textarea.style, { position, left, top, zIndex, pointerEvents });
+      textarea.value = '';
+      this.events.menuClosed();
+    };
+    // Capture on the document has already passed for this event. A second menu can safely replace
+    // this one without a timer racing the next focus change or outliving the terminal.
+    const options = { capture: true, signal: listeners.signal };
+    const page = textarea.ownerDocument;
+    for (const name of ['click', 'contextmenu', 'keydown']) page.addEventListener(name, restore, options);
+    textarea.addEventListener('blur', restore, options);
+    textarea.addEventListener('compositionstart', restore, options);
+    Object.assign(textarea.style, { position: 'fixed', left: `${event.clientX}px`, top: `${event.clientY}px`, zIndex: '1000', pointerEvents: 'auto' });
     textarea.value = text;
     if (text) textarea.setSelectionRange(0, text.length);
-    textarea.focus();
-    setTimeout(() => {
-      const restore = () => {
-        Object.assign(textarea.style, { pointerEvents: 'none', zIndex: '-10', width: '0', height: '0', left: '0', top: '0' });
-        textarea.value = '';
-        document.removeEventListener('click', restore);
-        document.removeEventListener('contextmenu', restore);
-        textarea.removeEventListener('blur', restore);
-      };
-      document.addEventListener('click', restore, { once: true });
-      document.addEventListener('contextmenu', restore, { once: true });
-      textarea.addEventListener('blur', restore, { once: true });
-    }, 10);
+    textarea.focus({ preventScroll: true });
   }
 
   private listen(target: EventTarget, type: string, listener: (event: Event) => void): void {
