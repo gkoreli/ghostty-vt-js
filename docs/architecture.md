@@ -102,7 +102,7 @@ Effects fire synchronously during parsing. Borrowed WASM memory is copied before
 
 The headless terminal keeps what callbacks report in an outbox and delivers it, in order, once the engine is done and before the call returns. A listener may therefore use the terminal, and its exceptions never cross the engine's frames. Only what the engine needs an answer to runs while it parses: the clipboard policy, and the size and color-scheme reports.
 
-Browser output passes through a FIFO, time-sliced write queue. A standalone terminal sends query responses to the PTY through `onData`. In a session the host writes the mirror's replies to the PTY after broadcasting the corresponding output or resize. A synchronous response can safely produce more output then. A browser that defers replies still forwards user input, including the paste bytes Ghostty emits through the same `WRITE_PTY` callback.
+Browser output passes through a FIFO, time-sliced write queue. A standalone terminal reports query responses through `onPtyData` with `source: "reply"`. A host can forward a reply while ignoring keystrokes in a hidden pane. Forward one stream per connection. `onData` projects those same events to their data strings. In a session the host writes the mirror's replies to the PTY after broadcasting the corresponding output or resize. A synchronous response can safely produce more output then. A browser that defers replies still forwards user input, including the paste bytes Ghostty emits through the same `WRITE_PTY` callback.
 
 ### Program-initiated column changes
 
@@ -114,7 +114,7 @@ DECCOLM can also end synchronized output silently, even without a width change. 
 
 [ADR-047](adr/047-queued-output-and-canvas.md) records how the browser queue owns its input until parsing finishes, how a drain shares native staging, and when an animation frame is ready to draw.
 
-Each engine terminal owns its scalar scratch space and its input buffer. A render state owns one fixed-size frame header and lazily creates its row reader. Memory views are recreated after calls that may grow WebAssembly memory. The [working memory decision](adr/045-terminal-working-memory.md) explains the limits, who owns returned values and what `memoryUsage()` measures.
+Each engine terminal owns its scalar scratch space and its input buffer. A render state owns one fixed-size frame header and lazily creates its row reader. Any call that can grow WebAssembly memory requires a fresh view or an identity and range check before reuse. [ADR-048](adr/048-input-views-and-reply-delivery.md) describes why the input extent stays fixed even when a callback resizes its source. The core copies each native reply before returning from the effect. It gives each listener independent bytes and reports a write only for input the parser accepted. The [working memory decision](adr/045-terminal-working-memory.md) explains the limits, who owns returned values and what `memoryUsage()` measures.
 
 A frame starts with `beginFrame()` or the GPU's `updateInto()`. A synchronized output hold can supply an already captured frame. Renderers read its cursor, colors, cells and graphemes together. A successful paint acknowledges damage with `endFrame()` or `clearDirty()`.
 

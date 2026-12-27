@@ -1,10 +1,10 @@
 # Comparing web terminal libraries
 
-The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare timings and transfer sizes](benchmarks/1.17.0.md).
+The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare timings and transfer sizes](benchmarks/1.18.0.md).
 
 ## The architectural difference
 
-Ghostty VT.js 1.17.0 and Coder's `ghostty-web@0.4.0-next.66.gf027daf` run [identical libghostty-vt 1.1.0 WebAssembly](https://github.com/coder/ghostty-web/blob/f027daf0840c4907efc66495dac9cc87b0ac159e/ghostty-build.json). They differ in what they build around it. Here the core is a terminal without a screen, which the browser terminal and the session host run on. ghostty-web is a browser terminal with xterm.js's API.
+Ghostty VT.js 1.18.0 and Coder's `ghostty-web@0.4.0-next.66.gf027daf` run [identical libghostty-vt 1.1.0 WebAssembly](https://github.com/coder/ghostty-web/blob/f027daf0840c4907efc66495dac9cc87b0ac159e/ghostty-build.json). They differ in what they build around it. Here the core is a terminal without a screen, which the browser terminal and the session host run on. ghostty-web is a browser terminal with xterm.js's API.
 
 ghostty-vt-js runs libghostty-vt [1.1.0](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0) as Ghostty builds, signs and publishes it, and calls it through the public C ABI. The TypeScript declarations, enums and struct layouts are generated from that release's own ABI manifest (`ghostty_type_json()`) and headers; callbacks use the exported function table. Browser and headless surfaces share the WASM integration. See the [architecture](architecture.md), the [generated ABI](../packages/ghostty-vt-js/src/wasm/abi.ts), the [release record](../packages/ghostty-vt-js/wasm/release.json) and [ADR-029](adr/029-track-libghostty-vt-stable-releases.md).
 
@@ -67,9 +67,17 @@ How far each is checked:
 
 ## Performance evidence
 
-The [follow-up on main](benchmarks/canvas.md) compares the development build, VT.js 1.17.0 and the same-engine ghostty-web prerelease on one page. It separates the time a caller is blocked, cursor replies, work in the renderer and Canvas readback. The [interactive chart](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas) lets you switch between default writes and completion callbacks.
+The [1.18.0 comparison](benchmarks/1.18.0.md) measures public writes and agent reads against
+xterm.js and the complete browser download with the engine included. The [cursor investigation](benchmarks/1.18.0.md#cursor-replies)
+distinguishes time blocked in the caller, queueing, native work, rendering and pixel readback.
+The [paired charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas)
+compare default writes and per-chunk acknowledgements. On the
+[original schedule](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#cursor-replies)
+you can also select a parsed-output listener or a different engine build.
+The [1.17.0 report](benchmarks/1.17.0.md) and
+[development controls](benchmarks/canvas.md) preserve earlier runs.
 
-The [1.17.0 report](benchmarks/1.17.0.md) measures public writes and agent reads against xterm.js, Canvas replies and pixel readback against two ghostty-web builds, and complete downloads with the engine included. [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) let you switch runtimes, statistics and encodings. The [engineering notes](performance.md) cover earlier engine startup, session and frame measurements. To run the Canvas and WebGL2 scrolling comparison, start the demo with the performance workload.
+The [engineering notes](performance.md) cover engine startup, session and frame measurements. To run the Canvas and WebGL2 scrolling comparison, start the demo with the performance workload.
 
 ```bash
 PERF=1 mise run demo

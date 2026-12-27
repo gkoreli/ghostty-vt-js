@@ -1,6 +1,6 @@
 # ADR-047 · Own queued terminal output and measure Canvas work separately
 
-**Implemented on main · 2026-12-27**
+**Implemented in [1.18.0](../../packages/ghostty-vt-js/CHANGELOG.md#1180---2026-12-27) · 2026-12-27**
 
 Extends [terminal geometry](027-terminal-geometry-session-authority.md),
 [synchronized output](028.2-synchronized-output-frame-hold.md),
@@ -119,7 +119,8 @@ Use the write callback for reliable completion and `onRender` for damage that wa
 
 ### Measure what the user can observe
 
-Use the [paired comparison](../benchmarks/canvas.md) alongside the original cadence test.
+Use the [paired comparison](../benchmarks/1.18.0.md#canvas) alongside the original cadence test.
+The [development investigation](../benchmarks/canvas.md) records the earlier control runs.
 Time return to the producer, the validated reply, renderer work and completed draw separately.
 Use a second pass for Canvas readback. Animation callbacks run in
 [registration order](https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks).

@@ -8,15 +8,19 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ## The numbers
 
-### Canvas on main
+### Version 1.18.0 on an Apple M5
 
-[Same-engine comparison](benchmarks/canvas.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas) · [ADR-047](adr/047-queued-output-and-canvas.md)
+[Packed results](benchmarks/1.18.0.md) · [Cursor replies](benchmarks/1.18.0.md#cursor-replies) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#cursor-replies)
 
-The comparison varies the arrival time of each burst across a frame and records time to return, reply, draw and read back a marker. A separate control changes only the order of the animation callbacks. The release numbers below remain a record of the published packages.
+The original browser schedule measures the cursor report after a burst. A second comparison
+varies arrival time, checks repaint damage and separates renderer work from pixel readback.
+For the queue and native lifetimes see [ADR-047](adr/047-queued-output-and-canvas.md) and
+[ADR-048](adr/048-input-views-and-reply-delivery.md). The [development controls](benchmarks/canvas.md)
+preserve the earlier investigation.
 
 ### Version 1.17.0 on an Apple M5
 
-[Explore the measurements](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Tables, raw samples, controls and commands](benchmarks/1.17.0.md)
+[Tables, raw samples, controls and commands](benchmarks/1.17.0.md)
 
 Using the packed headless API, an 8 MiB build log took 9.51 ms on Node 24.22.2 and 8.69 ms
 on Bun 1.5.0. The same bytes took 57.68 and 38.89 ms with `@xterm/headless` 6.0.0.
@@ -353,7 +357,7 @@ Cadence depends on the browser, refresh rate, scheduling, and recording overhead
 
 [Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [archived recording](media/README.md) preserves the original Mac capture and its per-scene timings. A [second demo](https://gkoreli.github.io/ghostty-vt-js/#sessions) covers session continuity.
 
-For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). The [Canvas comparison](benchmarks/1.17.0.md#canvas-responsiveness) separates parser replies from pixel readback. Neither measures when a physical display scans out the frame.
+For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). The [Canvas comparison](benchmarks/1.18.0.md#canvas) separates parser replies from pixel readback. Neither measures when a physical display scans out the frame.
 
 ## Measure browser downloads and engine memory
 

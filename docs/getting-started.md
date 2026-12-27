@@ -386,7 +386,13 @@ terminal.dispose();
 
 `pty` and `rename` are yours. The terminal holds no process and sends nothing itself: `encode` and `paste` return bytes.
 
-Every method is synchronous. Listeners run before the call that caused them returns, in order, and may use the terminal.
+Headless calls are synchronous. Listeners run in order after the engine has returned and may use the terminal.
+Each `onReply` listener owns its byte array. You can transfer it to a worker, retain it or write it to the PTY.
+Doing so cannot detach another listener's bytes. A listener's own write adds its replies behind the ones
+already waiting. See [reply ownership](adr/048-input-views-and-reply-delivery.md#one-owned-copy-per-recipient).
+
+The browser `Terminal.write()` queues input. Its optional callback signals that the corresponding chunk
+has finished parsing. Use `onRender` when you need the rows actually painted.
 
 ### Wait for a program
 

@@ -11,8 +11,36 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-27
+
+Faster Canvas drawing and bounded input reuse for busy terminals. This release keeps the
+signed [libghostty-vt 1.1.0](wasm/release.json) engine and the asynchronous browser write contract.
+
+In Chrome 159 on an Apple M5, the median cursor reply after a plain log fell from 3.40 to
+2.00 ms. After 512 synchronized redraws it fell from 4.30 to 2.60 ms. The same-engine
+ghostty-web prerelease still answered the three text bursts sooner on the original schedule.
+With a callback on each chunk, both writers queued the output and VT.js answered sooner on all
+four workloads. [Compare the same schedule with and without callbacks](../../docs/benchmarks/1.18.0.md#change-only-the-completion-signal).
+
+[Compare cursor replies](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#cursor-replies) ·
+[Explore rendering](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas) ·
+[Results, limitations and reproduction](../../docs/benchmarks/1.18.0.md)
+
+### Added
+
+- `EventEmitter.fireOwned(value, copy)` delivers a mutable value to independent listeners.
+  The emitter takes ownership and copies only for additional recipients. Use `fire` to share
+  immutable data. Each `onReply` listener can continue to keep, change or transfer its own bytes.
+
 ### Fixed
 
+- A write uses the actual extent of a byte view. Shadowing `length` or `buffer` cannot make the
+  parser consume stale bytes. Resizing a buffer during a clipboard decision cannot append
+  output to that write. See [input and reply ownership](../../docs/adr/048-input-views-and-reply-delivery.md).
+- Preserving a selection can grow the engine's memory. A write from that same memory now
+  reaches the parser even when the growth detaches the source view.
+- The optional `/react` entry resolves its props and return types in TypeScript projects that
+  limit global type packages. No global `React` namespace is required.
 - After a program switches between 80 and 132 columns, a completed write leaves the engine, host and
   rendered grid at the host width. A query within the write can still describe the temporary grid.
   Synchronized updates survive silent mode resets and width corrections. Text before the first
@@ -28,6 +56,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   a paint before a host overlay requested after `write`. The write callback still signals parsing.
 - Both renderers resolve styles in batches and check ligature text before paint. Canvas shares one
   geometry snapshot per paint and merges adjacent equal background fills.
+- Headless screen reads build immutable spans and text together. They skip only empty trailing
+  cells on hard lines, preserving styled blanks, soft wraps and wide characters.
+- Standalone `textOf` and `cellsOf` imports can drop the line builder's default style. Full terminal
+  bundles grew modestly. The [size tables](../../docs/benchmarks/1.18.0.md#tree-shaking) include
+  the raw and compressed costs.
 
 ## [1.17.0] - 2026-12-26
 

@@ -36,5 +36,6 @@
 | [045](045-terminal-working-memory.md) | Implemented | Bound temporary work at the terminal boundary and measure public imports |
 | [046](046-bun-toolchain.md) | Accepted | Pin Bun for development, formatting, lint and the Node CLI build |
 | [047](047-queued-output-and-canvas.md) | Implemented | Keep queued output owned, reconcile program-initiated column changes and measure Canvas rendering separately |
+| [048](048-input-views-and-reply-delivery.md) | Implemented | Fix the extent of each write, reuse live WebAssembly views and isolate mutable replies |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.

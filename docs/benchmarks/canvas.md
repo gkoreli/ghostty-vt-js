@@ -1,6 +1,10 @@
 # Where the Canvas time goes
 
-[Interactive comparison](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas) · [How to reproduce](#reproduce) · [ADR-047](../adr/047-queued-output-and-canvas.md)
+[1.18.0 release comparison](1.18.0.md#canvas) · [How to reproduce](#reproduce) · [ADR-047](../adr/047-queued-output-and-canvas.md)
+
+This report preserves the pre-release investigation. Throughout it, `main` refers
+to the measured development commit below. Use the [release results](1.18.0.md)
+for the published package and the follow-up on cursor replies.
 
 **VT.js spent less time drawing than ghostty-web in 384 of 384 paired bursts.**
 Time spent waiting for a frame also matters. VT.js finished drawing sooner in 357 pairs.
@@ -298,7 +302,7 @@ bun scripts/bench-canvas-suite.mjs "$work/package" "$work/paired" --all-browsers
 bun scripts/check-canvas-paired.mjs "$work/paired" "$work/package"
 ```
 
-On current main, `bun scripts/check-canvas-paired.mjs` recomputes the checked-in results
+On current main, `bun scripts/check-canvas-paired.mjs docs/benchmarks/canvas` recomputes these development results
 without Chrome or a registry request. Add `--json` for distributions and paired differences.
 The [verifier](../../scripts/check-canvas-paired.mjs) checks package and workload digests,
 sample coverage, operation counts and outputs. Machine times never gate a build.
