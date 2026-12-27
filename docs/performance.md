@@ -8,29 +8,33 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ## The numbers
 
-### Version 1.18.0 on an Apple M5
+### Stable browser and headless terminals on an Apple M5
 
-[Packed results](benchmarks/1.18.0.md) · [WebGL2](benchmarks/1.18.0/webgl/README.md) · [Canvas replies](benchmarks/1.18.0.md#cursor-replies) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#webgl)
+[Four-library results](benchmarks/terminals.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Protocol and raw evidence](benchmarks/terminals/README.md) · [ADR-049](adr/049-end-to-end-terminal-comparisons.md)
 
-The browser defaults to `auto`, which tries WebGL2 first. Both renderers use
-the same input queue, terminal core, reply delivery, frame scheduling and row reader.
-Canvas combines background fills. WebGL2 maintains row geometry and a glyph atlas.
-A change to the shared core can help both renderers. Measure the effects of each
-renderer separately.
+Choose the endpoint your application cares about. For a TUI waiting for the
+terminal, measure the correct reply reaching the process. For an interactive
+viewer, check whether a marker reached the captured browser image. For a headless
+agent, include serialization to usable bytes. An optimization can reduce the cost
+of drawing without moving the work into an earlier rendering opportunity.
 
-With `write(chunk)` and no completion callbacks, VT.js 1.18.0 reached the render event
-before xterm.js 6.0.0 with its WebGL addon in 137/192 pairs, then 143/192 on the repeat.
-VT.js 1.17.0 already led in 127 and 140 pairs. The [GPU medians](benchmarks/1.18.0/webgl/README.md#gpu-timers)
-changed by about 1.2% at most between VT.js versions. In the [six-pane test](benchmarks/1.18.0/webgl/README.md#sessions),
-median main-thread use increased from 10.9% to 13.1% and from 11.3% to 13.1%
-in the repeat. Animation callbacks held at 60.3/s.
+The browser defaults to `auto`, which tries WebGL2 first. The two renderers share
+the input queue, terminal core, replies, frame scheduling and row reader. Canvas
+can combine background fills. WebGL2 maintains row geometry and a glyph atlas.
+Visible buffer rows come from a frame snapshot. The write callback signals
+parsing. Wait for `onRender` to place an overlay on the newly drawn rows.
 
-The original Canvas schedule measures the cursor report after a burst.
-The paired Canvas comparison varies arrival time, checks repaint damage and
-separates renderer work from pixel readback.
-For the queue and native lifetimes see [ADR-047](adr/047-queued-output-and-canvas.md) and
-[ADR-048](adr/048-input-views-and-reply-delivery.md). The [development controls](benchmarks/canvas.md)
-preserve the earlier investigation.
+### Historical measurements
+
+The [1.18.0 archive](benchmarks/1.18.0.md) separates
+[Canvas paint and reply work](benchmarks/1.18.0.md#canvas) and
+[WebGL2 renderer calls and GPU queries](benchmarks/1.18.0/webgl/README.md).
+See [ADR-047](adr/047-queued-output-and-canvas.md) and
+[ADR-048](adr/048-input-views-and-reply-delivery.md) for the implementation.
+The [development controls](benchmarks/canvas.md) preserve earlier experiments.
+
+<details>
+<summary>Earlier Apple M5 measurements and the workloads behind them</summary>
 
 ### Version 1.17.0 on an Apple M5
 
@@ -63,13 +67,13 @@ Each cell gives the median time in milliseconds to parse **8 MiB** and the range
 | Bun 1.4.5 | CJK and combining marks | 25.5 (25.3–25.6) | 42.7 (42.3–43.2) | 1.7× |
 | Bun 1.4.5 | Full-screen redraws | 27.9 (27.7–29.3) | 69.0 (68.7–69.3) | 2.5× |
 
-[The session benchmark](#session-ingest-and-reattach) on the same machine took 4.97 ms to ingest, 0.16 ms to attach by snapshot and 0.15 ms by replay. [Raw results](benchmarks/session-1.12.0.json). Version 1.11.1 took 4.9–5.1, 0.15 and 0.11–0.12 ms there. A replay costs more now because it carries more: the cursor's shape, the title and lines that stay joined.
+[The session benchmark](#session-ingest-and-reattach) on the same machine took 4.97 ms to ingest, 0.16 ms to attach by snapshot and 0.15 ms by replay. [Raw results](benchmarks/session-1.12.0.json). Version 1.11.1 took 4.9–5.1, 0.15 and 0.11–0.12 ms there. The later replay carried more data, including the cursor's shape, the title and lines that stay joined.
 
 ### The path a person sees
 
 Three pairs of runs, 1.13.0 and [the change after it](adr/040-pay-for-what-changed.md) in turns. Each value is the median of the three. Chrome 159 on an Apple M5, WebGL2, 160×48. [Raw results](benchmarks/path.json)
 
-| | 1.13.0 | Now |
+| | 1.13.0 | After ADR-040 |
 |---|---:|---:|
 | Page thread busy, one streaming pane | 8.6% | 2.4% |
 | Page thread busy, six streaming panes | 40.4% | 5.0% |
@@ -83,13 +87,13 @@ Run `bun scripts/bench-path.mjs` from the repository root. A real session host a
 
 **Ctrl+C at a flood** took 1,172 ms (930 to 1,635) to show its effect before the session host skipped ahead for a slow viewer, and 45 ms (42 to 61) after ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)). The program printed faster than the page could parse, for two seconds. Median and range of five pairs of runs in turns, on an idle machine. [Raw results](benchmarks/flood.json)
 
-A hidden tab was measured apart, because automation keeps a page looking visible. A Chrome tab behind another was given 44.7 MiB. In 1.13.0 it had parsed 6 to 12 MiB when we stopped it after 10 seconds, in five runs. Now it finished in 0.9 to 4 seconds in six of seven runs. In the seventh, on an overloaded machine, it had parsed 16.5 MiB after 10 seconds.
+A hidden tab was measured apart, because automation keeps a page looking visible. A Chrome tab behind another was given 44.7 MiB. In 1.13.0 it had parsed 6 to 12 MiB after 10 seconds in five runs. After ADR-040 it finished in 0.9 to 4 seconds in six of seven runs. In the seventh, on an overloaded machine, it had parsed 16.5 MiB after 10 seconds.
 
 ### Reading the screen from a program
 
 `HeadlessTerminal.screen()` on 160×48 styled text, median in milliseconds. [Raw results](benchmarks/screen.json)
 
-| Since the last call | 1.13.0 | Now |
+| Since the last call | 1.13.0 | After ADR-040 |
 |---|---:|---:|
 | Nothing changed | 0.71 | 0.005 |
 | One character changed | 0.72 | 0.015 |
@@ -98,6 +102,8 @@ A hidden tab was measured apart, because automation keeps a page looking visible
 | Any change, read with 1,000 rows of history | 15.8 | 5.6 |
 
 Run `bun scripts/bench-screen.ts <another checkout's packages/ghostty-vt-js>` in `packages/ghostty-vt-js`. The packages take turns in one process. These times are from the same busy machine. On a quieter one both were about half as long.
+
+</details>
 
 ### Joining over a network
 
@@ -110,6 +116,9 @@ The first frame of a viewer that joins a session, as it is and compressed by the
 | 10,000 rows | 2,325 kB | 345 kB | 1.86 s, 0.28 s |
 
 Compressing the largest took the server 37 ms on that busy machine, and 17 ms on a quieter one. The sizes are counted on the connection. The times are calculated from them and leave out latency. A replay is a third of a snapshot's size, and compresses as well. Run `bun scripts/bench-join.ts` in `packages/ghostty-vt-js`. [The guide](getting-started.md#react-and-pty-sessions) has the server's options.
+
+<details>
+<summary>Earlier Linux measurements on an AMD EPYC</summary>
 
 ### An earlier version on an AMD EPYC
 
@@ -155,6 +164,8 @@ Replay was smaller and faster on this screen. When we split a cursor move across
 Run `bun scripts/bench-session.ts` in the same directory. A running 200×50 host with no scrollback ingests 128 strings of 64 styled log lines each, including CJK, combining marks and emoji. One attached client counts output frames. Both clients delegate query replies to the host and report 8×16 pixel cells. A second client then attaches by same-version snapshot or by VT replay, alternating order. The timer for each attach includes host serialization, UTF-8 JSON encoding and decoding in memory, and reconstruction in a fresh terminal on an already loaded engine. Frame sizes count the entire uncompressed JSON message. The [session results](benchmarks/session.json) report median and nearest-rank p95 over 21 runs after three warm-ups. These timings exclude PTY, network and rendering costs.
 
 Both paths must reproduce the uninterrupted terminal's styled screen before and after the next write. A separate untimed check interrupts a cursor movement between writes. Run either script with `--smoke` for a short correctness check that leaves the saved results alone.
+
+</details>
 
 ### Size and start-up
 

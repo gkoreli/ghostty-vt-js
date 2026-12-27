@@ -1,6 +1,6 @@
 # Comparing web terminal libraries
 
-The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare timings and transfer sizes](benchmarks/1.18.0.md).
+The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare four stable npm packages](benchmarks/terminals.md). The feature review includes upstream development work. The benchmarks use published releases.
 
 ## The architectural difference
 
@@ -67,24 +67,26 @@ How far each is checked:
 
 ## Performance evidence
 
-The [1.18.0 report](benchmarks/1.18.0.md) compares public writes and agent reads
-with `@xterm/headless`. For the browser, [two WebGL2 runs](benchmarks/1.18.0/webgl/README.md)
-use VT.js with its default `auto` setting and xterm.js 6.0.0 with `@xterm/addon-webgl`
-0.19.0. Both VT.js releases reached the render event sooner at the median on
-each burst. xterm.js spent less time inside renderer calls. GPU results split by
-workload. The [download comparison](benchmarks/1.18.0.md#complete-downloads)
-includes the separate Ghostty engine and gives both xterm.js configurations
-with CSS, 90,875 Brotli bytes for WebGL2 and 75,031 for DOM.
+The [current comparison](benchmarks/terminals.md) uses the stable packages installed
+on December 27, 2026. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
+open on their default renderers. Choose WebGL2 or Canvas 2D to compare renderer choices.
 
-The Canvas tests use ghostty-web with the same signed engine and separately
-test stable 0.4.0. The [cursor investigation](benchmarks/1.18.0.md#cursor-replies)
-distinguishes time blocked in the caller, queueing, native work, rendering and pixel readback.
-The [paired charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas)
-compare default writes and per-chunk acknowledgements. On the
-[original schedule](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#cursor-replies)
-you can also select a parsed-output listener or a different engine build.
-The [1.17.0 report](benchmarks/1.17.0.md) and
-[development controls](benchmarks/canvas.md) preserve earlier runs.
+| Published package | Default renderer | Other browser path tested | Agent interface |
+| --- | --- | --- | --- |
+| VT.js 1.18.0 | Automatic, WebGL2 here | Canvas-only import | `/headless` |
+| xterm.js 6.0.0 | DOM | [WebGL addon 0.19.0](https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-webgl/README.md) | `@xterm/headless` |
+| ghostty-web 0.4.0 | Canvas 2D | — | `Ghostty.createTerminal` |
+| [wterm 0.6.1](https://github.com/vercel-labs/wterm) | DOM | WebGL option | `@wterm/core` |
+
+A [local PTY test](benchmarks/terminals/README.md#a-real-terminal-session) measures
+a trusted key through a verified program reply and, in a separate pass, through
+receipt of the captured terminal image. A second test asks how soon direct
+browser writes yield a cursor reply. Agent results include the cost of obtaining
+usable UTF-8 bytes. Each test verifies its output.
+
+The [release archive](benchmarks/1.18.0.md) retains the earlier same-engine
+Canvas and WebGL2 investigations. Use those for specific implementation questions.
+The stable ghostty-web package carries a different engine from its prerelease.
 
 The [engineering notes](performance.md) cover engine startup, session and frame measurements. To run the Canvas and WebGL2 scrolling comparison, start the demo with the performance workload.
 

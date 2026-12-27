@@ -11,6 +11,7 @@ import { median, p95, verifyPath } from "./check-path.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
 import { verifyWebglArchive } from "./check-webgl.mjs";
 import { webglTables } from "./webgl-tables.mjs";
+import { verifyPublication } from "./peers/tables.mjs";
 
 const previous = new Map([
   ["1.17.0", "1.16.0"],
@@ -20,7 +21,14 @@ const release117 = (name) =>
   JSON.parse(readFileSync(new URL("../docs/benchmarks/1.17.0/" + name + ".json", import.meta.url), "utf8"));
 
 if (process.argv[2]) await verifyRelease(process.argv[2], process.argv[3]);
-else for (const release of previous.keys()) await verifyRelease("docs/benchmarks/" + release, undefined, release);
+else {
+  for (const release of previous.keys()) await verifyRelease("docs/benchmarks/" + release, undefined, release);
+  const current = verifyPublication();
+  console.log(
+    "Verified the four stable packages, both README tables, measured outputs and trial order for",
+    current.date,
+  );
+}
 
 async function verifyRelease(dir, unpacked, archived) {
   const read = (name) => readFileSync(join(dir, name), "utf8").trim();
@@ -341,15 +349,9 @@ async function verifyRelease(dir, unpacked, archived) {
         const tables = webglTables(runs);
         const report = readFileSync(dir + ".md", "utf8");
         const followup = read("webgl/README.md");
-        const pkg = "packages/ghostty-vt-js";
-        const currentDocs = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version === archived;
         for (const [key, table] of Object.entries(tables)) {
           const message = "Stale WebGL2 table " + key + ". Run bun scripts/webgl-tables.mjs";
-          if (key === "readme") {
-            if (currentDocs)
-              for (const path of ["README.md", join(pkg, "README.md")])
-                assert(readFileSync(path, "utf8").includes(table), message + " for " + path);
-          } else assert((key === "report" ? report : followup).includes(table), message);
+          assert((key === "report" ? report : followup).includes(table), message);
         }
         const { base, terminal } = runs[0].bundle;
         const bytes = ["raw", "gzip", "brotli"].map((k) => (terminal[k] + base.css[k]).toLocaleString("en"));

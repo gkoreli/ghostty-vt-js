@@ -1,5 +1,5 @@
 // bun scripts/webgl-tables.mjs
-// Print the Markdown tables used by the 1.18.0 report and the READMEs.
+// Print the Markdown tables used by the archived 1.18.0 comparison.
 import { verifyWebglArchive } from "./check-webgl.mjs";
 
 const names = { plain: "Plain log", styled: "Styled log", unicode: "CJK text", redraw: "Synchronized redraws" };
@@ -49,7 +49,6 @@ export function webglTables(runs = verifyWebglArchive()) {
     totals(metric, "currentVsPrevious"),
   ];
   return {
-    readme: table(rows, medians(runs[1])),
     report: table(["Run", ...rows], perRun(medians), 2),
     submitted: timings("submitted"),
     reply: timings("reply"),

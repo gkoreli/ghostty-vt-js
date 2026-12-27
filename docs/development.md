@@ -33,9 +33,15 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `bun scripts/check-sessions.mjs` | Break and slow the connection of a viewer in Chromium, with React and without, and check that typing and output survive and that the session fits whoever uses it. Same requirements as the last one. |
 | `bun scripts/check-appearance.mjs` | Read the pixels after a theme change, through a transparent background and with a late web font, with both renderers. Same requirements as the next one. |
 | `bun scripts/check-scrollback.mjs` | Check that idle Canvas and WebGL2 panes stop requesting frames and wake on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
-| `bun run check:benchmarks` | Recompute statistics, check the WebGL2 tables and verify the [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
+| `bun scripts/check-peers.mjs --json` | Recompute the four-library chart data from the [stable comparison](benchmarks/terminals.md). |
+| `bun scripts/peers/tables.mjs` | Print the Markdown tables for the report and both READMEs. |
+| `bun scripts/check-peer-surface.mjs <new.jsonl>` | Compare a passive screencast with a later screenshot before the next command, with and without motion outside the terminal. |
+| `bun scripts/check-peer-panes.mjs <new.jsonl>` | Change the foreground and neighbor renderers independently, with capture off and on, and check the render event against the displayed row. |
+| `bun scripts/check-peer-panes.mjs <new.jsonl> --contexts` | Vary the number of WebGL2 neighbors, verify context attributes and compare settled pixels. |
+| `bun scripts/bench-peers.mjs <directory> --latest` | Run the browser and PTY timings with verified npm packages. See the [complete protocol](benchmarks/terminals/README.md#reproduce) for browser prerequisites, the independent replay, headless timings and memory. |
+| `bun run check:benchmarks` | Verify the [current comparison](benchmarks/terminals.md), the [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
 | `bun scripts/check-webgl.mjs [directory] --json` | Verify one WebGL2 run. Omit the directory for the first run or supply `docs/benchmarks/1.18.0/webgl/repeat` for the repeat. JSON times use milliseconds. |
-| `bun scripts/webgl-tables.mjs` | Rebuild the WebGL2 Markdown tables from both runs for the release report and READMEs. |
+| `bun scripts/webgl-tables.mjs` | Print the archived 1.18.0 WebGL2 tables for both runs. |
 | `bun scripts/bench-webgl.mjs <new-directory>` | [Repeat the WebGL2 comparison](benchmarks/1.18.0/webgl/README.md#reproduce) with pinned npm packages, hardware WebGL2 and timer queries. |
 | `bun scripts/check-canvas-paired.mjs --json` | Report the recorded timing distributions, paired differences, operation counts and browser versions. Pass the results directory and unpacked VT package to verify its identity too. |
 | `node scripts/summarize-cadence.mjs docs/benchmarks/1.18.0/same-engine.jsonl --pairs` | Compare cursor reply medians within each package order and preceding stream. |
@@ -98,10 +104,9 @@ CI also checks `src/wasm/abi.ts` against Ghostty's headers at the submodule's pi
 
 The [benchmark charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) use a compact summary of the
 checked-in records. Build Pages and run `bun scripts/check-benchmark-page.mjs` to test the controls, narrow
-layouts, file requests and missing-data message with Playwright. Run the [release harness](benchmarks/1.18.0.md#reproduce)
-separately when measuring a new version. To investigate the browser path,
-[run the paired Canvas suite](benchmarks/1.18.0.md#reproduce) on an unpacked consumer.
-For WebGL2, [run the pinned comparison](benchmarks/1.18.0/webgl/README.md#reproduce) separately.
+layouts, file requests and missing-data message with Playwright. The [current protocol](benchmarks/terminals/README.md#reproduce)
+measures the latest pinned releases. Check npm tags explicitly before publishing new numbers.
+Use the [release harness](benchmarks/1.18.0.md#reproduce) separately for version history.
 Normal validation checks the recorded evidence without timing the machine.
 
 The [consumer configuration](../packages/ghostty-vt-js/tsconfig.consumer.json) checks the actual declarations in
