@@ -132,6 +132,8 @@ const hasOneCodepoint = (text: string): boolean => text.length === 1 || (text.le
 
 function sameStyle(a: TextStyle, b: TextStyle): boolean {
   if (a === b) return true;
+  // Adjacent runs often differ only in color. Reject those before enumerating keys.
+  if (a.foreground !== b.foreground || a.background !== b.background) return false;
   const keys = Object.keys(a) as (keyof TextStyle)[];
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
@@ -183,21 +185,19 @@ export class LineBuilder {
   line(wraps: boolean, filled = 0): ScreenLine {
     if (wraps && filled > this.end) this.append(this.end, filled - this.end, 1, " ".repeat(filled - this.end), true, PLAIN);
     let text = "";
-    for (const span of this.spans) text += span.text;
+    const spans: ScreenSpan[] = [];
+    for (const run of this.spans) {
+      text += run.text;
+      const { x, width, cellWidth, attributes: { style, link, semantic } } = run;
+      const span: { -readonly [Key in keyof ScreenSpan]: ScreenSpan[Key] } = { x, width, cellWidth, text: run.text, style };
+      if (semantic !== undefined) span.semantic = semantic;
+      if (link !== undefined) span.link = link;
+      if (!Object.isFrozen(style)) span.style = Object.freeze({ ...style });
+      spans.push(Object.freeze(span));
+    }
     let end = text.length;
     if (!wraps) while (end > 0 && text.charCodeAt(end - 1) === SPACE) end--;
-    // Unchanged lines are shared across reads. Seal only newly built lines and spans.
-    return Object.freeze({
-      text: text.slice(0, end),
-      spans: Object.freeze(this.spans.map(({ x, width, cellWidth, text, attributes: { style, link, semantic } }) => {
-        const span: { -readonly [Key in keyof ScreenSpan]: ScreenSpan[Key] } = { x, width, cellWidth, text, style };
-        if (semantic !== undefined) span.semantic = semantic;
-        if (link !== undefined) span.link = link;
-        if (!Object.isFrozen(style)) span.style = Object.freeze({ ...style });
-        return Object.freeze(span);
-      })),
-      wraps,
-    });
+    return Object.freeze({ text: text.slice(0, end), spans: Object.freeze(spans), wraps });
   }
 
   private append(x: number, width: number, cellWidth: 1 | 2, text: string, joins: boolean, attributes: CellAttributes): void {

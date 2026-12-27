@@ -1,7 +1,7 @@
 // `HeadlessTerminal.screen()` reads again only the rows that changed (src/headless/terminal.ts, engine/vt/screen-lines.ts).
 // What it says must not depend on whether, or when, somebody asked before.
 import { beforeAll, expect, test } from "bun:test";
-import { loadEngine, type Engine, textOf, text, until } from "../src/headless/index.ts";
+import { loadEngine, type Engine, type TextStyle, textOf, text, until } from "../src/headless/index.ts";
 import { HeadlessTerminal } from "../src/headless/terminal.ts";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { NativeEngine } from "../src/engine/instance.ts";
@@ -183,5 +183,59 @@ test("a borrowed engine can write and consume damage between two screen reads", 
     expect(textOf(t.screen())).toBe("second");
     borrowed.write("!");
     expect(textOf(t.screen())).toBe("second!");
+  } finally { t.dispose(); }
+});
+
+test("a sparse screen keeps erased colors and spaces that only carry a hyperlink", () => {
+  const t = engine.createTerminal({ columns: 8, rows: 4 });
+  try {
+    t.write("A\x1b[48;5;0m\x1b[K\x1b[0m\r\nB\x1b[48;2;7;33;255m\x1b[K\x1b[0m\r\n");
+    t.write("C\x1b]8;;https://example.org\x1b\\  \x1b]8;;\x1b\\");
+    const before = t.screen();
+    expect(textOf(before)).toBe("A\nB\nC\n");
+    const blank = { x: 1, width: 7, cellWidth: 1, text: "       " } as const;
+    expect(before.lines[0].spans[1]).toEqual({ ...blank, style: { background: 0 } });
+    expect(before.lines[1].spans[1]).toEqual({ ...blank, style: { background: "#0721ff" } });
+    expect(before.lines[2].spans[1]).toEqual({
+      x: 1, width: 2, cellWidth: 1, text: "  ", style: {}, link: "https://example.org",
+    });
+    expect(before.lines[3].spans).toEqual([]);
+    t.write("\x1b[H\x1b[2K");
+    const after = t.screen();
+    expect(after.lines[0].spans).toEqual([]);
+    expect(after.lines[1]).toBe(before.lines[1]);
+    expect(before.lines[0].spans[1].style.background).toBe(0);
+  } finally { t.dispose(); }
+});
+
+test("screen text keeps the last column of a soft wrap and skips a wide-character spacer", () => {
+  const t = engine.createTerminal({ columns: 8, rows: 3 });
+  try {
+    t.write("a\x1b[8G Z");
+    expect(textOf(t.screen())).toBe("a       Z\n");
+    t.write("\x1b[H\x1b[2J1234567漢字");
+    const screen = t.screen();
+    expect(screen.lines[0].wraps).toBe(true);
+    expect(screen.lines[1].spans[0].width).toBe(4);
+    expect(textOf(screen)).toBe("1234567漢字\n");
+  } finally { t.dispose(); }
+});
+
+test("a styled run keeps palette index zero, underline color and all enabled attributes", () => {
+  const t = engine.createTerminal({ columns: 8, rows: 1 });
+  try {
+    t.write("\x1b[38;5;0;48;5;0;1;2;3;4:3;58:5:0;5;7;8;9;53mZ  \x1b[0m");
+    const expected = {
+      foreground: 0, background: 0, bold: true, faint: true, italic: true,
+      underline: "curly", underlineColor: 0, blink: true, inverse: true,
+      invisible: true, strikethrough: true, overline: true,
+    } satisfies Required<TextStyle>;
+    const line = t.screen().lines[0];
+    expect(line.text).toBe("Z");
+    expect(line.spans).toEqual([{ x: 0, width: 3, cellWidth: 1, text: "Z  ", style: expected }]);
+    expect(Object.isFrozen(line.spans[0].style)).toBe(true);
+    t.write("\r\x1b[2KZ");
+    expect(t.screen().lines[0].spans[0].style).toEqual({});
+    expect(line.spans[0].style).toEqual(expected);
   } finally { t.dispose(); }
 });

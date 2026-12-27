@@ -60,27 +60,41 @@ function textColor(color: StyleColor): TextColor | undefined {
 
 /** The engine's style with only what is set, as {@link TextStyle} has it. */
 function textStyle(style: Style): TextStyle {
-  const all = {
-    foreground: textColor(style.fgColor),
-    background: textColor(style.bgColor),
-    bold: style.bold,
-    faint: style.faint,
-    italic: style.italic,
-    underline: underlines.get(style.underline),
-    underlineColor: textColor(style.underlineColor),
-    blink: style.blink,
-    inverse: style.inverse,
-    invisible: style.invisible,
-    strikethrough: style.strikethrough,
-    overline: style.overline,
-  } satisfies Record<keyof TextStyle, TextColor | Underline | boolean | undefined>;
-  return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined && value !== false));
+  // Build the sparse value directly on a cache miss. Palette index zero is a color.
+  const result: { -readonly [K in keyof TextStyle]: TextStyle[K] } = {};
+  const foreground = textColor(style.fgColor);
+  const background = textColor(style.bgColor);
+  const underline = underlines.get(style.underline);
+  const underlineColor = textColor(style.underlineColor);
+  if (foreground !== undefined) result.foreground = foreground;
+  if (background !== undefined) result.background = background;
+  if (style.bold) result.bold = true;
+  if (style.faint) result.faint = true;
+  if (style.italic) result.italic = true;
+  if (underline !== undefined) result.underline = underline;
+  if (underlineColor !== undefined) result.underlineColor = underlineColor;
+  if (style.blink) result.blink = true;
+  if (style.inverse) result.inverse = true;
+  if (style.invisible) result.invisible = true;
+  if (style.strikethrough) result.strikethrough = true;
+  if (style.overline) result.overline = true;
+  return result;
 }
 
 /** The bits of a packed value's low and high half that are not `field`'s. */
 function otherBits({ lsb, width }: BitField): readonly [low: number, high: number] {
   const bits = ((1n << BigInt(width)) - 1n) << BigInt(lsb);
   return [Number(~bits & 0xffff_ffffn) | 0, Number((~bits >> 32n) & 0xffff_ffffn) | 0];
+}
+
+/**
+ * A zero cell is a plain narrow blank regardless of the positions of its packed fields.
+ * Check both words. A cell with no text can still carry a background, style, link or spacer.
+ */
+function rowLength(words: Uint32Array, cells: number, columns: number): number {
+  let end = cells + 2 * columns;
+  while (end > cells && (words[end - 2] | words[end - 1]) === 0) end -= 2;
+  return (end - cells) / 2;
 }
 
 /** Cells side by side that differ in their character alone. Their text is `start` to `end` of the row's. */
@@ -181,7 +195,7 @@ export class ScreenLinesReader {
     const wraps = readU8(ex.memory, scratch + VALUE) !== 0;
     // Each cell is a 64-bit value, so it is aligned: two words, the low one first.
     const cells = readU32(ex.memory, scratch + VIEW + GhosttyCellsViewLayout.offset.ptr) / 4;
-    const count = readU32(ex.memory, scratch + VIEW + GhosttyCellsViewLayout.offset.len);
+    const columns = readU32(ex.memory, scratch + VIEW + GhosttyCellsViewLayout.offset.len);
 
     // A style id is a page's, and a row is on one page.
     let styles: Map<number, CellAttributes> | undefined;
@@ -200,6 +214,8 @@ export class ScreenLinesReader {
 
     let filled = 0;
     let words = new Uint32Array(ex.memory.buffer);
+    // Preserve the blanks before a soft wrap. A hard line omits unused trailing cells.
+    const count = wraps ? columns : rowLength(words, cells, columns);
     for (let x = 0; x < count;) {
       const low = words[cells + x * 2]!;
       const high = words[cells + x * 2 + 1]!;
