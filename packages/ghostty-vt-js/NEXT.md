@@ -30,6 +30,13 @@ include both signed engine profiles. For future comparisons keep the original cu
 the paired frame phases and the callback control. Check the next write after a transfer or resize.
 Report time inside native writes separately from queue delay and pixel readback.
 
+**[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Both published VT.js
+versions selected WebGL2 automatically. Preserve both runs and distinguish the public render
+event from renderer calls, GPU queries and pixel readback. Keep the WebGL addon in xterm.js
+download totals for this path. Recheck the six-pane main-thread cost and high-percentile GPU
+times across devices before attributing a change to the renderer. The [chart](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#webgl)
+opens on the repeat. Run `bun scripts/webgl-tables.mjs` to rebuild the tables.
+
 ### Check before release
 
 1. Verify [CI](../../.github/workflows/ci.yml) on the exact candidate. Run `mise run check` and
