@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { artifact, hash } from "./benchmark-canvas.mjs";
+import { artifact, hash, speedHash } from "./benchmark-canvas.mjs";
 import { orders } from "./benchmark-packages.mjs";
 import { burstCases, burstTail, logBatch } from "./canvas-workloads.mjs";
 import { expectedCellHashes } from "./check-canvas-cells.mjs";
@@ -150,6 +150,40 @@ function verifyImages(pixels, artifacts, keys) {
   return total;
 }
 
+// Derive the intervals for each individual burst before taking quantiles.
+// The peer can reply while the producer is still on the stack.
+function replyStages(rows, synchronous, bytes) {
+  const events = (row, key) => row.events.filter(([event]) => event === key);
+  const first = (row, key) => events(row, key)[0][1];
+  for (const row of rows) {
+    const { calls, replyMs } = row;
+    assert.equal(calls.input, bytes + burstTail(0).tail.length);
+    assert.equal(calls.writes, 33);
+    assert(calls.native >= 0 && calls.first >= 0 && calls.first <= replyMs);
+    for (const key of ["enqueue", "returned", "reply"]) assert.equal(events(row, key).length, 1);
+    const drains = events(row, "drainStart").length;
+    assert.equal(events(row, "drainEnd").length, drains);
+    assert.equal(drains === 0, synchronous);
+    const returned = first(row, "returned");
+    if (synchronous) assert(returned >= replyMs);
+    else assert(returned <= first(row, "drainStart") && first(row, "drainStart") <= calls.first);
+  }
+  const stats = (read) => distribution(rows.map(read));
+  return {
+    returned: stats((row) => first(row, "returned")),
+    ...(synchronous
+      ? {}
+      : {
+          wait: stats((row) => first(row, "drainStart") - first(row, "returned")),
+          yielded: rows.filter((row) => events(row, "drainStart").length > 1).length,
+        }),
+    firstNative: stats((row) => row.calls.first),
+    native: stats((row) => row.calls.native),
+    outsideNative: stats((row) => row.replyMs - row.calls.native),
+    allocations: stats((row) => row.calls.allocations),
+  };
+}
+
 export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
   const workloads = burstCases(Array.from({ length: 32 }, (_, i) => logBatch(i + 1).chunk));
   const keys = Object.keys(workloads);
@@ -170,16 +204,22 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
     assert.deepEqual(built.metadata, artifacts[2], "Different Canvas build");
   }
   const report = { storage: verifyStorage(read("storage"), artifacts, chromium, baseline) };
-  for (const name of ["cadence", "probe-first"]) {
+  const variants = ["cadence", "probe-first"];
+  if (artifacts[2].version !== "1.17.0" || existsSync(join(dir, "native.jsonl"))) variants.push("native");
+  if (existsSync(join(dir, "fast.jsonl"))) variants.push("fast");
+  for (const name of variants) {
     const records = read(name);
+    const wasm = name === "fast" ? speedHash : signed;
     for (const [i, item] of artifacts.entries()) {
       digest(item.js);
       assert.equal(item.wasm, signed);
-      assert.deepEqual(item, { ...records[i], id: item.id });
+      assert.deepEqual({ ...item, wasm }, { ...records[i], id: item.id });
     }
     assert.equal(records[3].chromium, chromium);
     assert.equal(records[3].bun, bun);
-    assert.equal(records[3].trace, false);
+    assert.equal(records[3].trace, name === "native");
+    assert.equal(records[3].native ?? false, name === "native");
+    assert.equal(records[3].speedBuild ?? false, name === "fast");
     assert.equal(records[3].probeFirst, name === "probe-first");
     assert.deepEqual([records[3].cols, records[3].rows, records[3].scrollback, records[3].dpr], [80, 20, 100, 1]);
     const samples = records.slice(4);
@@ -197,6 +237,7 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
       }
     }
     for (const sample of samples) {
+      if (records[3].native !== undefined) assert.equal(sample.module, wasm);
       for (const [key, burst] of Object.entries(sample.bursts)) {
         assert.equal(burst.screen, baseline[key].screen);
         assert.equal(burst.bytes, baseline[key].bytes);
@@ -205,6 +246,12 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
     const summary = summarizeCadence(records);
     assert.equal(summary.length, 21);
     for (const row of summary) {
+      if (name === "native" && row.workload.startsWith("burst ")) {
+        const key = row.workload.slice(6);
+        const bursts = samples.filter((s) => s.id === row.id).flatMap((s) => s.bursts[key]?.samples ?? []);
+        assert.equal(bursts.length, row.n);
+        row.stages = replyStages(bursts, row.id === records[0].id, baseline[key].bytes);
+      }
       row.id = ids[records.slice(0, 3).findIndex((record) => record.id === row.id)];
       assert(row.id);
       assert.equal(row.n, row.workload === "burst plain" ? 90 : row.workload.startsWith("burst ") ? 30 : 192);

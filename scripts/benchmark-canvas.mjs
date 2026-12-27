@@ -5,6 +5,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+// The optional ReleaseFast sibling of the signed 1.1.0 browser control.
+// Never substitute it for either package's advertised default.
+export const speedHash = "9f8d64ca39a1a74391dcf3bfff0eb4f6899c51a613b499581b5566ba64120acf";
 export async function artifact(id, dir, expectedName, expectedVersion) {
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   assert.equal(pkg.name, expectedName);

@@ -57,6 +57,7 @@ try {
 run(["bun", join(workspace, "scripts/bench-parse.ts")], { VT_RESULT_FILE: file("parse.json") });
 store("agent.json", JSON.parse(run([process.execPath, "scripts/bench-agent.mjs", pkg])));
 store("sdk.json", JSON.parse(run([process.execPath, "scripts/bench-sdk.mjs", pkg])));
+if (prior.id === "vt117") store("replies.json", JSON.parse(run([process.execPath, "scripts/bench-replies.mjs", pkg])));
 run(["bun", join(workspace, "scripts/bench-session.ts")], { VT_RESULT_FILE: file("session.json") });
 store("bundles.json", JSON.parse(run(["bun", "scripts/bench-bundles.mjs", pkg])));
 if (values.tools)

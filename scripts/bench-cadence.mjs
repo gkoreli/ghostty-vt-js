@@ -11,7 +11,7 @@
 // The phase workload schedules writes in timer tasks and reports their actual arrival offsets.
 import assert from "node:assert/strict";
 import { orders, published } from "./benchmark-packages.mjs";
-import { artifact, canvasPage, hash } from "./benchmark-canvas.mjs";
+import { artifact, canvasPage, hash, speedHash } from "./benchmark-canvas.mjs";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -224,7 +224,7 @@ async function main() {
     // entry before using a local alternate file for either package.
     const wasm = readFileSync(speedBuild);
     const digest = hash(wasm);
-    assert.equal(digest, "9f8d64ca39a1a74391dcf3bfff0eb4f6899c51a613b499581b5566ba64120acf");
+    assert.equal(digest, speedHash);
     for (const set of sets) {
       set.wasm = wasm;
       set.metadata.wasm = digest;
