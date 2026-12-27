@@ -171,6 +171,73 @@ async function session(log: unknown[], onClientError = (_client: TerminalClient,
   });
 }
 
+test("passive observation preserves the next write, height-only shrink, reflow, replies and viewer frames", async () => {
+  async function run(mode: "absent" | "active" | "disposed" | "failed" | "stalled") {
+    const calls: unknown[] = [], frames: TerminalServerFrame[] = [];
+    const host = await session(calls);
+    const changes = mode === "absent" ? undefined : host.observe();
+    const sample = async () => {
+      if (!changes || mode !== "active") return;
+      expect((await changes.next()).done).toBe(false);
+      const bytes = host.formatBytes({ scrollback: 12 });
+      structuredClone(bytes, { transfer: [bytes.buffer] });
+      host.screen({ scrollback: 8 });
+      host.search("row");
+    };
+    try {
+      if (changes) await changes.next();
+      expect(host.clientCount).toBe(0);
+      // A sole stalled viewer with this much confirmed delivery debt would
+      // pause the PTY. An idle local reader owes no confirmations.
+      const chunk = "\0".repeat(65536);
+      for (let i = 0; i < 8; i++) host.ingest(chunk);
+      expect(calls).toEqual([]);
+      host.attach({ send(frame) { if (frame.kind === "output") throw new Error("gone"); } }, grid, true);
+      host.attach({ send(frame) { frames.push(frame); } }, grid, true);
+      host.ingest("row ".repeat(40) + "\r\n\x1b[2K" + query);
+      await sample();
+      if (mode === "disposed") changes!.dispose();
+      if (mode === "failed") {
+        const monitor = async () => {
+          for await (const _ of changes!) {
+            host.screen();
+            throw new Error("monitor failed");
+          }
+        };
+        await expect(monitor()).rejects.toThrow("monitor failed");
+      }
+      host.setSizePolicy(() => ({ ...grid, rows: 3 }));
+      await sample();
+      host.setSizePolicy(() => ({ cols: 9, rows: 4 }));
+      await sample();
+      host.ingest("after reflow" + query + "\x1b[?1h");
+      await sample();
+      expect(host.sendInput({ type: "key", code: "ArrowUp" }).kind).toBe("accepted");
+      host.ingest("!" + query);
+      host.notifyExit(7);
+      await sample();
+      const callsAtExit = calls.length;
+      host.ingest("tail" + query);
+      await sample();
+      expect(calls).toHaveLength(callsAtExit);
+      const final = host.observe();
+      const last = (await final.next()).value;
+      final.dispose();
+      return { calls, frames, last, clients: host.clientCount, screen: host.screen({ scrollback: 12 }) };
+    } finally {
+      changes?.dispose();
+      host.dispose();
+    }
+  }
+  const control = await run("absent");
+  expect(control.clients).toBe(1);
+  expect(control.calls).toContainEqual(new TextEncoder().encode("\x1bOA"));
+  expect(control.calls.filter(data => typeof data === "string")).toHaveLength(3);
+  for (const mode of ["active", "disposed", "failed", "stalled"] as const) {
+    expect(await run(mode)).toEqual(control);
+  }
+});
+
 test("a failed viewer cannot suppress healthy viewers, PTY replies or exit", async () => {
   async function run(fail?: string) {
     const writes: unknown[] = [];

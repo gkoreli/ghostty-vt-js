@@ -80,12 +80,47 @@ the start of the event. If a listener throws, its peers still hear the event and
 drains before reporting the first error to the caller. Explicit calls made by listeners, such as
 writing input or disposing a terminal, remain application decisions.
 
+## Passive observation
+
+**Unreleased amendment.** A read-only session viewer can still slow a process. On a pause-capable
+PTY, a sole viewer that stops confirming delivery eventually causes a pause. A local monitor has
+no viewport, socket or delivery acknowledgements. Requiring it to join would make the pace of a
+dashboard part of the program's behavior.
+
+1. **Separate reading from following.** The [read contracts](../../packages/ghostty-vt-js/src/domain/reader.ts)
+   depend only on domain types. `TerminalReader` still describes a single read. `ObservableTerminal`
+   adds `observe()` and `until()`. A hosted session delegates both to its existing headless mirror.
+   Neither operation assigns a viewer, changes size, sends input or claims query replies.
+2. **One mutation, two ways to observe it.** The core reports a nonempty accepted write once,
+   regardless of staging windows or shell marks. A resize, scroll, theme change or history budget
+   update also advances the view. An ordered wait can check individual reports and the view after
+   a write. A passive cursor only needs the latest revision. A carriage return can change the cursor
+   while preserving every row. A repeated write can preserve the entire screen. Comparing rows or
+   parsing a second copy of the bytes would answer a different question.
+3. **Let each reader set its own pace.** The [revision source](../../packages/ghostty-vt-js/src/headless/observe.ts)
+   retains only outstanding pulls. The first pull reads the current revision. Later pulls compare
+   the last delivered revision with the current one before parking. A writer only wakes pending
+   promises. Each reader resumes outside the writer, checks its lifetime again and decides what
+   to read. A stopped consumer accumulates no frames. Its exception belongs to its own loop.
+4. **End the right lifetime.** Program exit ends ordered waits and advances the view with
+   `programEnded` set. Pending output still belongs to the same stream. Reset, a successful
+   restore and disposal retire that stream, including cursors between pulls. Failed restoration
+   leaves it intact. A revision is local to this stream. It identifies a reason to refresh and
+   carries no claim about which command, viewer or PTY write caused it.
+
+The [guide](../getting-started.md#follow-a-terminal-without-joining-it) shows the common loop.
+Use [ordered waits](043-observing-programs-and-commands.md) for a command or permission request
+that may be superseded before a reader runs.
+
 ## Verification
 
 Run `mise run check`. These fixtures run with the signed engine and need no display.
 
+- [Passive observation](../../packages/ghostty-vt-js/test/passive-observation.test.ts) runs the
+  same contract against a headless terminal and a session host. It exercises cancellation while
+  waiting, coalescing, ordered events, replacement and exit with trailing output.
 - [Differential contract](../../packages/ghostty-vt-js/test/observation-contract.test.ts) runs 270
-  combinations of initial text, edits and widths with seven observers against a reader-free control.
+  combinations of initial text, edits and widths with nine reader configurations against a reader-free control.
   Compare replies before and after the next write, the grid, history and formatted text. Separate
   tests cover height changes, viewer failure, reconnect, reentrant delivery and trailing output.
 - [Observation independence](../../packages/ghostty-vt-js/test/observation-independence.test.ts) compares

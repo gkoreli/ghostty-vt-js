@@ -477,7 +477,7 @@ terminal.dispose();
 
 `pty` and `rename` are yours. The terminal holds no process and sends nothing itself: `encode` and `paste` return bytes.
 
-Headless calls are synchronous. Listeners run in order after the engine has returned and may use the terminal.
+Headless reads and mutations are synchronous. Listeners run in order after the engine has returned and may use the terminal.
 Each `onReply` listener owns its byte array. You can transfer it to a worker, retain it or write it to the PTY.
 Doing so cannot detach another listener's bytes. A listener's own write adds its replies behind the ones
 already waiting. See [reply ownership](adr/048-input-views-and-reply-delivery.md#one-owned-copy-per-recipient).
@@ -531,7 +531,8 @@ PROMPT=$'%{\e]133;A\a%}$ %{\e]133;B\a%}'
 Events arrive in order within each write. Screen conditions inspect the resulting view, so text erased in the same write can go unseen.
 Pass `{ signal, timeout }` to cancel or set a deadline in milliseconds. The default is 30 seconds.
 A `TerminalTimeoutError` carries the last `screen`, which may contain secrets. Reset, restore, disposal and session exit
-end outstanding waits. A session host accepts `host.until(condition, options)` and `host.trackCommands({ epoch, capacity, maxOutputLength })`.
+end outstanding waits. Both a headless terminal and a session host accept `source.until(condition, options)`
+and `until(source, condition, options)`. A session host accepts `host.trackCommands({ epoch, capacity, maxOutputLength })`.
 The host supplies its own session ID. Retained results stay local to the observer.
 
 Handle `program-status` and `notification` with `terminal.onEvent` or use the browser's `onProgramStatus` and
@@ -583,6 +584,54 @@ function latestError(reader: TerminalReader) {
 
 The type describes the operations this function uses. Your application decides who may
 read retained output. Keep the host on the server and return only what a caller may see.
+
+### Follow a terminal without joining it
+
+A dashboard can follow the current screen without opening a viewer, proposing geometry or
+holding up the PTY for a delivery confirmation. A headless terminal and a session host both
+implement `ObservableTerminal`. It adds two operations to [`TerminalReader`](#read-an-existing-session).
+
+| What the caller needs | Operation |
+| --- | --- |
+| One read now | `source.screen()`, `source.format()` or another reader method |
+| The latest view whenever the terminal advances | `source.observe({ signal })` |
+| The first matching state or reported event | [`source.until(condition, options)`](#wait-for-a-program) |
+
+```ts
+import type { ObservableTerminal, Screen } from "@gkoreli/ghostty-vt-js/headless";
+
+async function follow(
+  source: ObservableTerminal,
+  display: (screen: Screen, programEnded: boolean) => Promise<void>,
+  signal: AbortSignal,
+) {
+  for await (const change of source.observe({ signal })) {
+    const screen = source.screen();
+    await display(screen, change.programEnded);
+  }
+}
+```
+
+The first pull yields the current revision, including for an idle terminal. Each later pull
+waits for a newer revision or returns the latest one if the terminal already advanced.
+Many writes during `display` cost one pending update. Each loop has its own pace.
+The terminal never copies a screen for a notification. Use `source.format()` instead when you
+only need text. Do expensive work off the terminal's JavaScript thread.
+
+Each `TerminalChange` is a frozen pair of `revision` and `programEnded`. A revision is local to
+one stream. It advances on nonempty writes, scrolling, resizing, theme or history budget changes
+and program exit. A cursor can move while every row stays the same. A rewrite can also leave the
+whole screen unchanged. Read the live view when the notification arrives. Keep the returned
+`Screen` if you need that exact view after an `await`.
+
+Use a separate `observe()` call for each consumer. Each iterator accepts one outstanding
+`next()`. Leaving the loop, aborting the signal, or calling `dispose()` ends that observation.
+Reset, successful restore and terminal disposal end all observations of the previous stream.
+Process exit ends program waits and sets `programEnded` to true. The view stays observable
+because the PTY can deliver trailing output. Stop the loop when your application is finished.
+
+For a command completion or a permission request, start `until()` before sending input.
+It follows ordered events even when the next passive read sees only a later state.
 
 ### Search without a browser
 

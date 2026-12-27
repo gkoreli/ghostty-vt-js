@@ -101,6 +101,8 @@ test.each(["browser-terminal", "canvas"])("%s draws the shared core without the 
   const { inputs, code } = await bundle(`export { Terminal, init } from "./${entry}/index.ts";`);
   expect(inputs).toContain("headless/core.ts");
   expect(inputs).not.toContain("headless/terminal.ts");
+  expect(inputs).not.toContain("headless/observe.ts");
+  expect(inputs).not.toContain("headless/until.ts");
   expect(inputs).not.toContain("engine/vt/screen-lines.ts");
   expect(inputs).not.toContain("engine/vt/replay.ts");
   expect(inputs.some(path => path.startsWith("xterm/"))).toBe(false);

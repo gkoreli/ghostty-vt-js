@@ -1,11 +1,14 @@
 import { alternatives, matchEvent, matchView, type WaitCondition, type WaitResult } from "../domain/conditions.ts";
 import type { Screen } from "../domain/screen.ts";
-import type { HeadlessTerminal, TerminalActivity } from "./terminal.ts";
+import type { CommandHistory } from "../domain/command-index.ts";
+import type { IEvent } from "../domain/event-emitter.ts";
+import type { ObservableTerminal, TerminalReader, WaitOptions } from "../domain/reader.ts";
+import type { TerminalActivity } from "./core.ts";
 
-export interface WaitOptions {
-  /** Milliseconds. Default 30 seconds. */
-  readonly timeout?: number;
-  readonly signal?: AbortSignal;
+/** The ordered observations needed to answer a wait. */
+interface WaitSource extends Pick<TerminalReader, "screen"> {
+  readonly onActivity: IEvent<TerminalActivity>;
+  readonly commands: Pick<CommandHistory, "last"> | undefined;
 }
 
 export class TerminalTimeoutError extends Error {
@@ -17,12 +20,17 @@ export class TerminalTimeoutError extends Error {
   }
 }
 
-/**
- * Subscribe before sending input. Reads the screen only for state predicates and timeout diagnostics.
- * The first matching event wins even if a later event in the same write supersedes it.
- */
+/** Subscribe before sending input. Works with a headless terminal or a hosted session. */
 export function until<C extends WaitCondition>(
-  terminal: HeadlessTerminal, condition: C, { timeout = 30_000, signal }: WaitOptions = {},
+  terminal: Pick<ObservableTerminal, "until">, condition: C, options?: WaitOptions,
+): Promise<WaitResult<C>> {
+  return terminal.until(condition, options);
+}
+
+/** Reads only for state predicates and timeout diagnostics. The first matching
+ * event wins even if the same write supersedes it before a passive read. */
+export function waitFor<C extends WaitCondition>(
+  terminal: WaitSource, condition: C, { timeout = 30_000, signal }: WaitOptions = {},
 ): Promise<WaitResult<C>> {
   return new Promise((resolve, reject) => {
     if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) throw new RangeError("Invalid terminal timeout");

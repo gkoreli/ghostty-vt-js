@@ -8,7 +8,7 @@
  */
 
 import { loadEngine } from "../headless/engine.ts";
-import type { FormatOptions } from "../headless/terminal.ts";
+import type { FormatOptions } from "../domain/reader.ts";
 import { OutputFormat, type RenderOptions, type TerminalScreen, type TerminalScreenConfig } from "./types.ts";
 
 const FORMATS: Readonly<Record<OutputFormat, FormatOptions["format"]>> = {

@@ -149,6 +149,12 @@ Typing survives a lost connection. A viewer names itself in its attach frame and
 
 A viewer says how far its terminal is, once per 64 Ki units of output. One that is 2 seconds or 1 Mi units behind gets no more output until that has arrived, and then the current screen on the same connection. If the application's pty can pause, the program waits before that happens, as long as every viewer has enough to do ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
 
+A [passive monitor](getting-started.md#follow-a-terminal-without-joining-it) uses the same
+`ObservableTerminal` contract on a headless terminal and a session host. `observe()` coalesces
+changes to the latest view without entering viewer delivery. `until()` matches individual reports
+and states as they arrive. Both use the core's existing mutation and lifecycle boundaries
+([ADR-044](adr/044-observation-independence.md#passive-observation)).
+
 A host maintains a headless mirror terminal. A new client that runs the host's libghostty-vt version, and says so in its attach frame, receives the mirror's snapshot: the terminal's complete state, which `Terminal.restore()` shows exactly (ADR-032 decision 4). Any other client receives a self-contained rendered screen prefixed by a terminal reset rather than an arbitrary suffix of historical bytes. Both prevent a reattach from starting inside an escape sequence or relying on discarded mode and style state.
 
 Replay is `HeadlessTerminal.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, tab stops, the cells with the history above them, the scrolling region, keyboard modes, the working directory, the cursor's position, style, hyperlink, protection, Kitty keyboard state and character sets), and last the cursor's shape and the title. Lines the terminal broke stay joined, so the viewer wraps them anew when it is resized. History can be limited by rows or by bytes. It leaves out the palette, which the viewer's theme owns, the saved cursor, the shell's marks, and the primary screen while the alternate one is active. It ends with the start of an unfinished sequence, up to 64 KiB. Text replay omits a partial UTF-8 character. For raw output use `replayBytes()` and continue with byte writes. A headless snapshot receiver asks Ghostty to retain the prefix during decode so it can immediately hand the stream to another terminal. A browser only resumes parsing. ADR-027's amendment of 2026-12-03 and ADR-033's of 2026-12-22 have the reasons.

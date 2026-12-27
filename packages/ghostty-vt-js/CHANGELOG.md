@@ -13,6 +13,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- [Passive observation](../../docs/getting-started.md#follow-a-terminal-without-joining-it) on
+  headless terminals and session hosts. `observe()` yields the current revision and coalesces
+  later changes without attaching a viewer. Both surfaces support `source.until(condition)`
+  and `until(source, condition)` for ordered waits.
 - [`TerminalSessionHost.sendInput()`](../../docs/getting-started.md#send-input-from-the-session-host)
   sends keys, pastes, mouse, wheel and focus events using the running program's current modes,
   even with no viewer attached. The result distinguishes PTY acceptance, an uncertain write

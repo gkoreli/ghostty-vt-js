@@ -26,6 +26,7 @@ import { pasteText } from "../wasm/paste.ts";
 import { viewportTop } from "../wasm/prompts.ts";
 import { trackContinuation } from "../wasm/snapshot.ts";
 import { DEFAULT_GRAPHEME_WIDTH_METHOD, measureText, setModeDefault, type GraphemeWidthMethod } from "../wasm/terminal.ts";
+import type { TerminalRevisions } from "./observe.ts";
 
 /** @internal Only mutations and ordered events can wake a wait. */
 export type TerminalActivity = TerminalEvent | "write" | "view" | "end";
@@ -119,17 +120,23 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   private commandIndex?: CommandTracker;
   private statuses?: ProgramStatuses;
   private readonly activity = new EventEmitter<TerminalActivity>();
+  /** Only terminals with programmatic readers install a revision source. */
+  declare protected readonly revisions?: TerminalRevisions;
 
   /** Current OSC 7501 records with inherited app names, oldest update first. */
   get programs(): readonly ProgramStatus[] { return this.statuses?.values() ?? []; }
 
   /** @internal Observation for until(). Never poll or parse a second copy of the stream. */
   readonly onActivity: IEvent<TerminalActivity> = listener => {
-    this.assertIdle();
-    if (!this.engine) throw new Error("This terminal has been disposed.");
+    this.assertReadable();
     if (this.programEnded) throw new Error("Terminal observation ended");
     return this.activity.event(listener);
   };
+
+  protected assertReadable(): void {
+    this.assertIdle();
+    if (!this.engine) throw new Error("This terminal has been disposed.");
+  }
 
   /** The engine is in a call. Its callbacks run then, and it takes no other call (`terminal.h`). */
   private busy = false;
@@ -196,8 +203,18 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
           if (prepared && this.selection === selection) selection.afterWrite(vt);
         }
       }
-      if (written && this.activity.observed) this.outbox.push(() => this.activity.fire("write"));
+      if (written) this.changed("write");
     });
+  }
+
+  /** Waiters inspect every committed mutation in order. Passive readers need
+   * only a wakeup and the latest revision, never a closure per write. */
+  private changed(kind: "write" | "view"): void {
+    this.revisions?.advance(this.programEnded);
+    if (this.activity.observed) {
+      const source = this.engine;
+      this.outbox.push(() => { if (this.engine === source) this.activity.fire(kind); });
+    }
   }
 
   private readonly beforeReflow = () => this.anchors.beforeResize(this.current, this.selection, this.commandIndex);
@@ -216,7 +233,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       if (to === "bottom") vt.scrollViewportBottom();
       else if (to === "top") vt.scrollViewportRow(0);
       else vt.scrollViewportDelta(Math.trunc(to));
-      if (this.activity.observed) this.outbox.push(() => this.activity.fire("view"));
+      this.changed("view");
     });
   }
 
@@ -303,7 +320,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       }
       vt.resize(columns, rows, cellPixels);
       this.cell = Object.freeze({ ...cellPixels });
-      if (this.activity.observed) this.outbox.push(() => this.activity.fire("view"));
+      this.changed("view");
     });
   }
 
@@ -317,6 +334,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       vt.invalidateScrollbackCache?.();
       applyTheme(this.ghostty.exports, vt.handle, theme);
       this.theme = theme;
+      this.changed("view");
       const scheme = themeScheme(theme);
       if (scheme === before) return;
       const report = vt.colorSchemeReport(scheme);
@@ -332,6 +350,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     this.call((vt) => {
       vt.setScrollbackBytes(bytes);
       this.scrollbackBytes = bytes;
+      this.changed("view");
     });
   }
 
@@ -388,12 +407,14 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
 
   /** @internal Forget the command that runs and stop tracking: a replay of another stream follows. */
   endCommands(): void {
-    this.releaseCommands();
+    this.retireStream();
     this.activity.fire("end");
   }
 
-  /** Drop references into this grid before freeing it. Notify only after the ownership change. */
-  private releaseCommands(): void {
+  /** A replacement or disposal ends all observation of this stream, including
+   * idle cursors. Program exit alone leaves the same grid available to read. */
+  private retireStream(): void {
+    this.revisions?.replace();
     this.anchors.release();
     this.selection?.dropHidden();
     this.selection = undefined;
@@ -412,6 +433,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     this.command = NO_COMMAND;
     this.commandIndex?.end();
     this.statuses?.end();
+    this.revisions?.advance(true);
     this.activity.fire("end");
   }
 
@@ -474,7 +496,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   private release(): void {
     const vt = this.current;
     this.hooks.release?.();
-    this.releaseCommands();
+    this.retireStream();
     // Callbacks are unregistered while the handle is alive (`fn-table.ts`).
     this.effects?.dispose();
     this.releaseReaders?.();

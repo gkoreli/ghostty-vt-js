@@ -46,10 +46,10 @@ import { isTerminalSize } from "../domain/size.ts";
 import type { ITheme } from "../domain/theme.ts";
 import { ptyString } from "../engine/encoding.ts";
 import { loadEngine, type Engine } from "../headless/engine.ts";
-import type { FormatOptions, HeadlessTerminal, ScreenOptions, TerminalReader } from "../headless/terminal.ts";
+import type { HeadlessTerminal } from "../headless/terminal.ts";
+import type { FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, WaitOptions } from "../domain/reader.ts";
 import type { CommandIndexOptions } from "../domain/command-index.ts";
 import type { WaitCondition } from "../domain/conditions.ts";
-import { until, type WaitOptions } from "../headless/until.ts";
 import { CONFIRM_EVERY, Delivery } from "./delivery.ts";
 import { inputText, type HostedInputResult, type SessionInput } from "./input.ts";
 import { SessionLifecycle } from "./lifecycle.ts";
@@ -59,7 +59,10 @@ import { Viewers, type Viewer } from "./viewers.ts";
 
 export type { PasteInput, TerminalInput } from "../domain/input.ts";
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
-export type { FormatOptions, ScreenOptions, TerminalReader } from "../headless/terminal.ts";
+export type {
+  FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, TerminalChange,
+  TerminalObservation, TerminalReader, WaitOptions,
+} from "../domain/reader.ts";
 export type { HostedInputResult, SessionInput } from "./input.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
@@ -163,7 +166,7 @@ interface Attachment {
 
 type Broadcast = Exclude<TerminalServerFrame, { kind: "attached" | "error" }>;
 
-export class TerminalSessionHost implements TerminalReader {
+export class TerminalSessionHost implements ObservableTerminal {
   readonly sessionId: string;
   private readonly pty: SessionPty;
   private readonly maxLagMs: number;
@@ -223,8 +226,11 @@ export class TerminalSessionHost implements TerminalReader {
     return this.mirror.trackCommands({ ...options, sessionId: this.sessionId });
   }
 
+  /** Follow the mirror locally. No viewer, geometry proposal or flow control. */
+  observe(options?: ObserveOptions) { return this.mirror.observe(options); }
+
   until<C extends WaitCondition>(condition: C, options?: WaitOptions) {
-    return until(this.mirror, condition, options);
+    return this.mirror.until(condition, options);
   }
 
   /** After confirming a refused paste, the owner may explicitly allow it. */

@@ -7,14 +7,11 @@
 
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
 export { createHeadlessTerminal, Engine, loadEngine, type EngineSource } from "./engine.ts";
+export type { CellPixels, HeadlessTerminal, HeadlessTerminalOptions } from "./terminal.ts";
 export type {
-  CellPixels,
-  FormatOptions,
-  HeadlessTerminal,
-  HeadlessTerminalOptions,
-  ScreenOptions,
-  TerminalReader,
-} from "./terminal.ts";
+  FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, TerminalChange,
+  TerminalObservation, TerminalReader, WaitOptions,
+} from "../domain/reader.ts";
 export type { ReplayOptions } from "../engine/vt/replay.ts";
 export type { GraphemeWidthMethod } from "../wasm/terminal.ts";
 
@@ -51,7 +48,7 @@ export { parseKey } from "../engine/keys.ts";
 export type { FocusInput, KeyInput, Modifier, MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
 
 // ─── Wait for a fact or a state ──────────────────────────────────────────────
-export { until, TerminalTimeoutError, type WaitOptions } from "./until.ts";
+export { until, TerminalTimeoutError } from "./until.ts";
 export {
   anyOf, atPrompt, commandEnded, programBlocked, quietFor, text, type WaitCondition, type WaitResult,
 } from "../domain/conditions.ts";

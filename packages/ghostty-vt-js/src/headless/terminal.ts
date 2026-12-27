@@ -1,9 +1,10 @@
 import { hexColor, type TerminalColors } from "../domain/color.ts";
 import { historyDepth } from "../domain/scrollback.ts";
+import type { WaitCondition } from "../domain/conditions.ts";
 import type { MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
 import { alternateScrollKeys, checkWheelTravel } from "../domain/wheel.ts";
 import { copyScreen, sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
-import type { ScreenRange } from "../domain/screen-range.ts";
+import type { FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, WaitOptions } from "../domain/reader.ts";
 import type { KeyEncoder, NativeTerminal as EngineTerminal } from "../engine/instance.ts";
 import { keyEvent, modBits } from "../engine/keys.ts";
 import { PointTag, RenderStateDirty, VtModes } from "../engine/types.ts";
@@ -20,33 +21,9 @@ import { formatTerminal, formatTerminalBytes, type FormatRequest } from "../wasm
 import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
 import { encodeSnapshot } from "../wasm/snapshot.ts";
 import { HeadlessTerminalCore } from "./core.ts";
+import { TerminalRevisions } from "./observe.ts";
+import { waitFor } from "./until.ts";
 export type { CellPixels, HeadlessTerminalHooks, HeadlessTerminalOptions, TerminalActivity } from "./core.ts";
-
-/** Read a standalone terminal or an existing session without taking ownership of its input or lifecycle. */
-export type TerminalReader = Pick<HeadlessTerminal, "screen" | "format" | "formatBytes" | "search" | "colors" | "memoryUsage">;
-
-export interface ScreenOptions {
-  /** Also read up to this many rows of history above the view, at most 65,535. Default 0. */
-  readonly scrollback?: number;
-}
-
-export interface FormatOptions extends ScreenOptions {
-  /**
-   * `text`, `html` with its styles and colors, or `ansi`: the text with its escape sequences for styles. Default `text`.
-   */
-  readonly format?: "text" | "html" | "ansi";
-  /** Only this range, in the rows {@link Screen.top} counts. It replaces `scrollback`. */
-  readonly range?: ScreenRange;
-  /** Join the lines the terminal broke at its last column. Default false: one line for each row. */
-  readonly unwrap?: boolean;
-  /** Drop the blanks at the end of each line. Default true. */
-  readonly trim?: boolean;
-  /**
-   * HTML names palette colors as CSS variables, `--vt-palette-0` to `--vt-palette-255`. This puts a `<style>` before it
-   * that defines them, as {@link HeadlessTerminal.colors} has them. False leaves that to the page. Default true.
-   */
-  readonly palette?: boolean;
-}
 
 const FORMATS = {
   text: GhosttyFormatterFormat.PLAIN,
@@ -81,11 +58,12 @@ const MOUSE_BUTTONS: Readonly<Record<MouseButtonName, MouseButton>> = {
  * pty.write(terminal.encode(parseKey("ctrl+c")));
  * ```
  *
- * Every method is synchronous. Events and replies reach their listeners in order, after the engine is done with the
+ * Reads and mutations are synchronous. Events and replies reach their listeners in order, after the engine is done with the
  * call that caused them and before that call returns. So a listener may call anything here. What such a call causes in
  * turn is heard after what was already waiting.
  */
-export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends HeadlessTerminalCore<V> {
+export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends HeadlessTerminalCore<V> implements ObservableTerminal {
+  protected override readonly revisions = new TerminalRevisions();
   private keyEncoder?: KeyEncoder<V>;
   private mouseEncoder?: MouseEncoder;
   private linesReader?: ScreenLinesReader;
@@ -124,6 +102,18 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
   }
 
   // ─── What it shows ─────────────────────────────────────────────────────
+
+  /** Follow the current view without queuing intermediate screens. Read through
+   * this terminal when the iterator yields. Exit still allows trailing output. */
+  observe(options?: ObserveOptions) {
+    this.assertReadable();
+    return this.revisions.observe(options);
+  }
+
+  /** Wait for the first matching event or state, including transient events. */
+  until<C extends WaitCondition>(condition: C, options?: WaitOptions) {
+    return waitFor(this, condition, options);
+  }
 
   /** What the terminal shows now. While its text stays in place, this reads only the rows that changed since the last call. */
   screen({ scrollback = 0 }: ScreenOptions = {}): Screen {
