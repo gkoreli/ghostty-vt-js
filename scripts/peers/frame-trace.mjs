@@ -7,11 +7,13 @@ import { median } from "./summarize.mjs";
 
 export const traced = ["vt", "addon", "wgpu", "coder"];
 export const switches = ["default", "without-input-deferral"];
-export function traceOrder(smoke) {
+export function traceOrder(smoke, conditions = switches) {
   const orders = seeds.flatMap((seed) => schedule(seed, traced));
   return orders
     .slice(0, smoke ? 1 : orders.length)
-    .flatMap((arms, block) => (block % 2 ? [...switches].reverse() : switches).map((mode) => ({ block, mode, arms })));
+    .flatMap((arms, block) =>
+      (block % 2 ? [...conditions].reverse() : conditions).map((mode) => ({ block, mode, arms })),
+    );
 }
 
 // Record actual allocations before the terminal opens. Only the VT.js glyph atlas uses this contract.
@@ -222,6 +224,10 @@ export function frameMetrics(row, smoke = false) {
 }
 
 export function verifyFrameTraces(lines, study) {
+  return verifyPagePairs(lines, study, switches, frameMetrics);
+}
+
+export function verifyPagePairs(lines, study, conditions, measure) {
   const [header, ...pages] = lines;
   const { info, versions } = study;
   const smoke = info.smoke;
@@ -233,14 +239,14 @@ export function verifyFrameTraces(lines, study) {
   });
   const metrics = [];
   let previous = 0;
-  for (const { block, mode, arms } of traceOrder(smoke)) {
+  for (const { block, mode, arms } of traceOrder(smoke, conditions)) {
     for (const arm of arms) {
       const page = pages[metrics.length];
       assert(page);
       assert.deepEqual([page.block, page.mode, page.arm], [block, mode, arm]);
       assert(Date.parse(page.start) >= previous);
       previous = Date.parse(page.start);
-      metrics.push({ block, mode, arm, ...frameMetrics(page, smoke) });
+      metrics.push({ block, mode, arm, ...measure(page, smoke) });
     }
   }
   assert.equal(metrics.length, pages.length);

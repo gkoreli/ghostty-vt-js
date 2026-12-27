@@ -31,7 +31,14 @@ async function handleInputs(group, base, page, pty, times) {
     else await page.keyboard.press(key);
   }
 }
-async function load(group, base, pty) {
+async function load(group, base, pty, streams) {
+  if (group.name === "neighbors" && streams) {
+    for (const [i, { offset }] of streams.events.entries()) {
+      await until(base + offset);
+      pty.load(group.name, i, base + offset);
+    }
+    return;
+  }
   const untilMs = group.entries.at(-1).offset + 110;
   for (let i = 0; (i * 1000) / 60 < untilMs + 200; i++) {
     await until(base - 200 + (i * 1000) / 60);
@@ -96,7 +103,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
         await page.goto(server.url + (fixtures.ask ? "&query" : "") + (probe?.search ?? ""), { waitUntil: "load" });
         await pty.complete(0);
         await Bun.sleep(250);
-        if (probe) await page.evaluate(probe.install);
+        if (probe?.install) await page.evaluate(probe.install);
       } else {
         if (name === "neighbors") {
           if (probe?.beforeNeighbors) await probe.beforeNeighbors(page);
@@ -104,7 +111,10 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
         }
         const busy = name === "busy" || name === "neighbors";
         const base = now() + (busy ? 201 : 5);
-        await Promise.all([handleInputs(group, base, page, pty, times), busy ? load(group, base, pty) : undefined]);
+        await Promise.all([
+          handleInputs(group, base, page, pty, times),
+          busy ? load(group, base, pty, probe?.streams) : undefined,
+        ]);
         await pty.complete(last);
         await Bun.sleep(100);
       }
@@ -112,13 +122,13 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
       if (checked.screen) assert.equal(checked.screen, hashes[name], id + " " + name + " visible screen differs");
       checks.push(checked);
     }
-    const captureResult = stop ? await stop() : null;
+    const captureResult = stop ? await stop(probe?.inspect) : null;
     const { keys, incoming, errors: issues, view, panes } = await page.evaluate(() => window.study.finish());
     assert.deepEqual(errors, []);
     assert.deepEqual(issues, []);
     assert.deepEqual(server.requests.toSorted(), Object.keys(build.files).sort());
     const bridge = pty.finish(incoming);
-    const observation = probe ? await probe.results(page, bridge, incoming, fixtures) : undefined;
+    const observation = probe ? await probe.results(page, bridge, incoming, fixtures, times[0].at) : undefined;
     const unmatched = [];
     let firstKey = 0;
     for (const { name, entries } of groups) {
@@ -140,7 +150,10 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
     for (const name of ["busy", "neighbors"]) {
       const last = bridge.background.filter((row) => row[0] === name).at(-1)[1];
       const updates = name === "busy" ? [checks[groups.findIndex((g) => g.name === name)]] : panes;
-      for (const pane of updates) assert.equal(pane.first, String(last).padStart(4, "0"));
+      for (const [i, pane] of updates.entries()) {
+        const expected = name === "neighbors" ? probe?.streams?.last[i] : undefined;
+        assert.equal(pane.first, expected ?? String(last).padStart(4, "0"));
+      }
     }
     let pressed = 0;
     const samples = [];

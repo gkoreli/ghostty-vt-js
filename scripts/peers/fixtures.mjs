@@ -36,13 +36,17 @@ export function code(id) {
 export function label(id) {
   return "DONE-" + number(id);
 }
-export function marker(id, query = false) {
+export function signature(id, width) {
   const bits = code(id).toString(2);
-  const cells = Array.from(bits, (b) => "\x1b[48;2;" + (b === "1" ? "0;240;64" : "240;0;208") + "m    ").join("");
+  const cells = " ".repeat(width);
+  return Array.from(bits, (b) => "\x1b[48;2;" + (b === "1" ? "0;240;64" : "240;0;208") + "m" + cells).join("");
+}
+export function marker(id, query = false) {
+  const cells = signature(id, 4);
   return encode("\x1b[20;1H" + cells + "\x1b[0m " + label(id) + "\x1b[K" + (query ? "\x1b[6n" : ""));
 }
 
-export function update(id, rows = 17) {
+export function update(id, rows = 17, suffix = "") {
   let s = "\x1b[?2026h\x1b[H";
   for (let i = 0; i < rows; i++)
     s +=
@@ -57,7 +61,7 @@ export function update(id, rows = 17) {
       " " +
       "=".repeat((id + i) % 24) +
       "\x1b[K";
-  return s + "\x1b[?2026l";
+  return s + suffix + "\x1b[?2026l";
 }
 
 // Hold a single copy of each corpus. The PTY uses the same bytes as the

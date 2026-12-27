@@ -193,9 +193,9 @@ export async function connect(groups, fixtures) {
     },
     complete: (id) => wait(() => completed.length > id && (!ask || acknowledgements.length > id)),
     pulse: () => input("m"),
-    load: (name, i) => {
+    load: (name, i, deadline) => {
       const message = fixtures[name === "busy" ? "background" : "neighbors"][i];
-      background.push([name, i, now(), message.length, sizes.length]);
+      background.push([name, i, now(), message.length, sizes.length, deadline]);
       send(message);
     },
     stream: (i) => send(fixtures.neighbors[i]),

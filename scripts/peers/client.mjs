@@ -300,13 +300,15 @@ async function endMonitor() {
 window.study = { direct, finish, state, settle, neighbors, startMonitor, endMonitor };
 if (location.search.includes("proof")) window.study.inspect = { term, row };
 if (location.search.includes("socket")) {
+  const addressed = location.search.includes("addressed");
   socket = new WebSocket("ws://" + location.host + "/pty");
   socket.binaryType = "arraybuffer";
   socket.onmessage = (e) => {
     const bytes = new Uint8Array(e.data);
     const begin = now();
     const multi = others.length && bytes[0] === 0;
-    if (multi) for (const pane of others) pane.term.write(bytes.subarray(1));
+    if (multi && addressed) others[bytes[1]].term.write(bytes.subarray(2));
+    else if (multi) for (const pane of others) pane.term.write(bytes.subarray(1));
     else term.write(bytes);
     incoming.push([bytes.length, round(begin), round(now()), Number(Boolean(multi))]);
   };

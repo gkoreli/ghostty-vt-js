@@ -14,6 +14,7 @@ import { archive, blockComparison, captureTargets, collect, distribution, paired
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
 import { traceOrder, traced } from "./peers/frame-trace.mjs";
+import { sendPlan } from "./peers/pane-streams.mjs";
 import {
   checkDispatch,
   checkPaneRuns,
@@ -83,6 +84,36 @@ test("each Chrome diagnostic repeats the same libraries in order and alternates 
     expect(second.block).toEqual(first.block);
     expect(first.mode).not.toBe(second.mode);
     if (i) expect(first.mode).toBe(order[i - 1].mode);
+  }
+});
+
+test("staggering changes arrival times while preserving every pane's bytes and 60 Hz schedule", () => {
+  for (const block of [0, 1, 5]) {
+    const a = sendPlan(block, "together");
+    const b = sendPlan(block, "staggered");
+    expect(a.last).toEqual(b.last);
+    expect(new Set(a.last).size).toBe(6);
+    expect(a.events.length).toBe(b.events.length);
+    expect(
+      a.events.every(({ bytes, id, pane }, i) => {
+        const other = b.events[i];
+        return (
+          pane === other.pane &&
+          bytes[0] === 0 &&
+          bytes[1] === pane &&
+          id === other.id &&
+          bytes.equals(other.bytes) &&
+          Math.floor(id / 128) === pane + 1
+        );
+      }),
+    ).toBe(true);
+    expect(a.events.every((event, i) => event.offset === a.events[i - (i % 6)].offset)).toBe(true);
+    expect(
+      b.events.every((event, i) => !i || Math.abs(event.offset - b.events[i - 1].offset - 1000 / 360) < 1e-8),
+    ).toBe(true);
+    expect(
+      b.events.every((event, i) => i < 6 || Math.abs(event.offset - b.events[i - 6].offset - 1000 / 60) < 1e-8),
+    ).toBe(true);
   }
 });
 

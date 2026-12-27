@@ -105,10 +105,11 @@ export async function capture(page, echoCells = 0) {
     session.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch((e) => errors.push(e));
   });
   await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1, maxWidth: 500, maxHeight: 380 });
-  return async function stop() {
+  return async function stop(inspect) {
     await session.send("Page.stopScreencast");
     assert.deepEqual(errors, []);
     await session.detach();
+    if (inspect) await inspect(page, frames);
     let region = null;
     const found = new Map();
     const echoes = [];

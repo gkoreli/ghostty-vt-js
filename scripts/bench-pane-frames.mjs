@@ -1,4 +1,4 @@
-// bun scripts/bench-pane-frames.mjs <new.jsonl> [--smoke] [--candidate unpacked-package]
+// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams] [--smoke] [--candidate unpacked-package]
 // Trace only isolated pages served by the loopback fixture. Keep these recordings out of the main timing tables.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { chromium } from "playwright";
 import { identity } from "./benchmark-packages.mjs";
 import { browserAssets, prepare } from "./peers/assets.mjs";
 import { frameMetrics, traceOrder, traceProbe, traced } from "./peers/frame-trace.mjs";
+import { cadences, sendPlan, streamMetrics, streamProbe } from "./peers/pane-streams.mjs";
 import { panePlan } from "./peers/panes.mjs";
 import { fixturesFor } from "./peers/pty.mjs";
 import { pathTrial } from "./peers/trial.mjs";
@@ -16,7 +17,7 @@ import { manifest } from "./peers/manifest.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { smoke: { type: "boolean" }, candidate: { type: "string" } },
+  options: { smoke: { type: "boolean" }, streams: { type: "boolean" }, candidate: { type: "string" } },
 });
 assert.equal(positionals.length, 1, "Supply a new output file");
 assert.equal(Bun.version, "1.5.0", "Use the pinned Bun toolchain");
@@ -30,12 +31,14 @@ try {
   const builds = await browserAssets(dir, candidate);
   const assets = Object.fromEntries(traced.map((id) => [id, builds[id].report]));
   let version;
-  for (const { arms, block, mode } of traceOrder(smoke)) {
+  for (const { arms, block, mode } of traceOrder(smoke, values.streams ? cadences : undefined)) {
     const groups = panePlan(block, smoke);
     const fixtures = fixturesFor(groups);
+    const streams = values.streams && sendPlan(block, mode, smoke);
+    if (streams) fixtures.neighbors = streams.events.map((e) => e.bytes);
     const browser = await chromium.launch({
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
-      args: mode === "default" ? [] : ["--disable-features=DeferRendererTasksAfterInput"],
+      args: mode === "without-input-deferral" ? ["--disable-features=DeferRendererTasksAfterInput"] : [],
     });
     try {
       if (!version) {
@@ -51,9 +54,17 @@ try {
           start,
           block,
           mode,
-          ...(await pathTrial(browser, builds, arm, groups, fixtures, traceProbe(arm))),
+          ...(await pathTrial(
+            browser,
+            builds,
+            arm,
+            groups,
+            fixtures,
+            streams ? streamProbe(streams) : traceProbe(arm),
+          )),
         };
-        frameMetrics(row, smoke);
+        if (streams) streamMetrics(row, smoke);
+        else frameMetrics(row, smoke);
         appendFileSync(out, JSON.stringify(row) + "\n");
       }
     } finally {

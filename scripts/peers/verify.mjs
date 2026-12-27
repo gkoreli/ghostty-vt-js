@@ -241,7 +241,7 @@ export function checkSurface(lines, study, smoke = false) {
   return summary;
 }
 
-function work(groups, ask, inputs) {
+function work(groups, ask, inputs, streams) {
   let bytes = 0,
     packets = 0,
     keys = 0;
@@ -259,7 +259,11 @@ function work(groups, ask, inputs) {
       packets += Math.ceil(n / packetSize);
       if (key !== "m" && key !== "!") keys++;
     }
-    if (name === "busy" || name === "neighbors") {
+    if (name === "neighbors" && streams) {
+      for (const [i, event] of streams.events.entries()) background.push([name, i, event.bytes.length]);
+      packets += streams.events.length;
+      endings.neighbors = streams.last;
+    } else if (name === "busy" || name === "neighbors") {
       for (let i = 0; (i * 1000) / 60 < entries.at(-1).offset + 310; i++) {
         const n = name === "busy" ? Buffer.byteLength(update(i) + "\x1b[20;75H") : Buffer.byteLength(update(i, 10)) + 1;
         background.push([name, i, n]);
@@ -307,7 +311,7 @@ function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) 
   assert.equal(panes.length, 6);
   for (const [i, pane] of panes.entries()) {
     view(pane, neighbors[i], true);
-    assert.equal(pane.first, endings.neighbors);
+    assert.equal(pane.first, Array.isArray(endings.neighbors) ? endings.neighbors[i] : endings.neighbors);
   }
   if (ask) assert(!capture);
   if (suite === "program") {
@@ -387,9 +391,9 @@ function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) 
 }
 
 /** A short captured trial uses the same PTY and images as the main session comparison. */
-export function checkCapturedPanes(row, smoke) {
+export function checkCapturedPanes(row, smoke, streams) {
   view(row.view, profileFor(row.arm));
-  const task = work(panePlan(row.block, smoke), false, {});
+  const task = work(panePlan(row.block, smoke), false, {}, streams);
   path(row, task, "capture");
   // The short status on each key fits one WebSocket message. Use the same independent
   // byte accounting as the full study without building the large foreground corpora.
