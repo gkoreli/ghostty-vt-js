@@ -61,8 +61,12 @@ export function watchHostSurface(
     frame = requestAnimationFrame(() => {
       frame = undefined;
       if (stopped || page.hidden || !hasArea(box)) return;
-      applied = box;
-      layout(box);
+      // A failed remount can leave the surface only partly configured. Allow the next
+      // observation to retry, even if it reports the same size as the attempted layout.
+      const target = box;
+      applied = undefined;
+      layout(target);
+      if (target === box && !page.hidden) applied = target;
     });
   }
 

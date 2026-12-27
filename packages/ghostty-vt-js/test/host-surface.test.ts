@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { watchHostSurface } from "../src/browser-terminal/host-surface.ts";
 
 // Resize and visibility callbacks can race the animation callback that applies the latest geometry.
-function scene(hidden: boolean, exercise: (host: Host) => void) {
+function scene(hidden: boolean, exercise: (host: Host) => void, layout?: () => void) {
   const page = Object.assign(new EventTarget(), { hidden });
   const root = { ownerDocument: page } as unknown as HTMLElement;
   const frames = new Map<number, FrameRequestCallback>();
@@ -49,7 +49,10 @@ function scene(hidden: boolean, exercise: (host: Host) => void) {
       root,
       initial,
       () => events.push("suspend"),
-      (box) => events.push(box),
+      (box) => {
+        layout?.();
+        events.push(box);
+      },
     );
     exercise({
       report(width, height = initial.height) {
@@ -84,6 +87,25 @@ interface Host {
   tick(): unknown[];
   queued(): number;
 }
+
+test("a failed layout never suppresses the next observation of that same box", () => {
+  let attempts = 0;
+  scene(
+    false,
+    ({ report, tick }) => {
+      report(450);
+      expect(tick).toThrow("unavailable");
+      report(450);
+      expect(tick()).toEqual([{ width: 450, height: 200 }]);
+      report(450);
+      expect(tick()).toEqual([]);
+    },
+    () => {
+      if (++attempts === 1) throw new Error("unavailable");
+    },
+  );
+  expect(attempts).toBe(2);
+});
 
 test("an observer confirmation leaves the surface alone and a real resize applies once", () => {
   scene(false, ({ report, queued, tick }) => {
