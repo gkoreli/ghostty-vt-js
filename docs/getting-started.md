@@ -10,7 +10,15 @@ bun add @gkoreli/ghostty-vt-js
 
 This guide describes `main`. If something in it isn't on npm yet, [the changelog](../packages/ghostty-vt-js/CHANGELOG.md) lists it under Unreleased.
 
-Browser rendering requires WebAssembly and Canvas. The default `renderer: "auto"` selects WebGL2 when context acquisition succeeds and falls back to Canvas 2D when unavailable. Use `renderer: "canvas"` to select Canvas explicitly. Server/headless entry points target Node.js 22+ or Bun 1.4.2+; the React adapter requires React 18+.
+Browser rendering requires WebAssembly and Canvas. The default `renderer: "auto"` tries
+WebGL2 first and falls back to Canvas 2D if the context is unavailable or lost.
+Use `renderer: "canvas"` to select Canvas explicitly. Server and headless entry points
+target Node.js 22+ or Bun 1.4.2+. The React adapter requires React 18+.
+
+On the development branch, a WebGL2 pane also retries a rejected glyph texture
+allocation once. After a second failure `auto` keeps the session open on Canvas.
+With `renderer: "gpu"`, listen to `onRendererFailure` for `glyph-storage` or
+`context-loss-timeout`. The host can then offer to remount the pane on Canvas.
 
 ## Browser quickstart
 

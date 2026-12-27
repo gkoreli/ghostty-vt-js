@@ -25,8 +25,21 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   `writeBytes`, for local actions, viewer input and terminal replies. Existing text and dual
   adapters still work.
 
+### Changed
+
+- Opening a pane skips an identical resize notification. WebGL2 sizes the canvas before
+  context creation, queues both shader links together and allocates glyph texture layers
+  as needed. Unfocused panes with a hidden cursor avoid moving the text input on each update.
+- An unsuccessful glyph allocation gets one retry. After two failures, `auto` switches to
+  Canvas. Hosts using `renderer: "gpu"` can handle the new `glyph-storage` reason on
+  `onRendererFailure`. Update any exhaustive checks of `RendererFailure.reason`.
+
 ### Fixed
 
+- A cursor can move, hide or change color on WebGL2 when the cells stay the same.
+  Both renderers rejoin ligatures when a program hides a blinking cursor.
+- A pane that regains focus, finishes a local clipboard action or resumes text composition
+  places the input at the current cursor. Failed layout attempts can retry at the same size.
 - The session host acknowledges numbered typing only after the PTY adapter accepts it.
   A resize or synchronous echo cannot confirm a pending key early. If a write throws,
   reconnecting discards the uncertain typing and reports the loss. See the
