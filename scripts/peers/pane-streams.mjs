@@ -1,7 +1,7 @@
 // Give every pane its own visible sequence. Inspect the same PNGs as the foreground after typing has stopped.
 import assert from "node:assert/strict";
 import { code, number, signature, update } from "./fixtures.mjs";
-import { verifyPagePairs } from "./frame-trace.mjs";
+import { traceOrder, verifyPagePairs } from "./frame-trace.mjs";
 import { panePlan } from "./panes.mjs";
 import { checkCapturedPanes, verifyMarker } from "./verify.mjs";
 import { viewport } from "./manifest.mjs";
@@ -196,4 +196,5 @@ export function streamMetrics(row, smoke = false) {
   return { visible, counts, delays, ages, late, invalid: invalid.reduce((a, b) => a + b, 0) };
 }
 
-export const verifyStreams = (lines, study) => verifyPagePairs(lines, study, cadences, streamMetrics);
+export const verifyStreams = (lines, study) =>
+  verifyPagePairs(lines, study, traceOrder(study.info.smoke, cadences), streamMetrics);

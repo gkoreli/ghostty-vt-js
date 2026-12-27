@@ -234,22 +234,22 @@ export function frameMetrics(row, smoke = false) {
 }
 
 export function verifyFrameTraces(lines, study) {
-  return verifyPagePairs(lines, study, switches, frameMetrics);
+  return verifyPagePairs(lines, study, traceOrder(study.info.smoke), frameMetrics);
 }
 
-export function verifyPagePairs(lines, study, conditions, measure) {
+export function verifyPagePairs(lines, study, order, measure) {
   const [header, ...pages] = lines;
   const { info, versions } = study;
   const smoke = info.smoke;
   assert.deepEqual(header, {
-    assets: Object.fromEntries(traced.map((arm) => [arm, info.assets[arm]])),
+    assets: Object.fromEntries(order[0].arms.map((arm) => [arm, info.assets[arm]])),
     controls: info.controls,
     version: versions.chromium,
     smoke,
   });
   const metrics = [];
   let previous = 0;
-  for (const { block, mode, arms } of traceOrder(smoke, conditions)) {
+  for (const { block, mode, arms } of order) {
     for (const arm of arms) {
       const page = pages[metrics.length];
       assert(page);

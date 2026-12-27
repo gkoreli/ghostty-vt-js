@@ -15,6 +15,7 @@ import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
 import { traceOrder, traced } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
+import { drawOrder } from "./peers/draw-order.mjs";
 import { performanceWindow } from "./peers/trial.mjs";
 import {
   checkDispatch,
@@ -116,6 +117,16 @@ test("staggering changes arrival times while preserving every pane's bytes and 6
       b.events.every((event, i) => i < 6 || Math.abs(event.offset - b.events[i - 6].offset - 1000 / 60) < 1e-8),
     ).toBe(true);
   }
+});
+
+test("the draw experiment keeps one build and balances which schedule goes first", () => {
+  const blocks = Object.values(Object.groupBy(drawOrder(false), (row) => row.block));
+  expect(blocks).toHaveLength(16);
+  for (const pair of blocks) {
+    expect(pair.map((row) => row.arms)).toEqual([["vt"], ["vt"]]);
+    expect(pair.map((row) => row.mode).sort()).toEqual(["after-parse", "animation-frame"]);
+  }
+  expect(blocks.filter(([first]) => first.mode === "animation-frame")).toHaveLength(8);
 });
 
 test("Chrome task duration, thread CPU and process CPU stay distinct across a streaming window", () => {
