@@ -30,12 +30,20 @@ include both signed engine profiles. For future comparisons keep the original cu
 the paired frame phases and the callback control. Check the next write after a transfer or resize.
 Report time inside native writes separately from queue delay and pixel readback.
 
-**[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Both published VT.js
-versions selected WebGL2 automatically. Preserve both runs and distinguish the public render
-event from renderer calls, GPU queries and pixel readback. Keep the WebGL addon in xterm.js
-download totals for this path. Recheck the six-pane main-thread cost and high-percentile GPU
-times across devices before attributing a change to the renderer. The [chart](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#webgl)
-opens on the repeat. Run `bun scripts/webgl-tables.mjs` to rebuild the tables.
+**[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Keep both runs and
+distinguish render events from renderer calls, GPU queries and pixel readback. Use the
+archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
+download totals for this path.
+
+**[Current terminal comparison](../../docs/benchmarks/terminals.md).** [ADR-049](../../docs/adr/049-end-to-end-terminal-comparisons.md)
+separates program replies, captured output and reads by an agent. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
+open on stable npm defaults. Use the [protocol](../../docs/benchmarks/terminals/README.md#reproduce)
+and recheck npm tags before updating any numbers. Rebuild the chart data with
+`bun scripts/check-peers.mjs --json` and tables with `bun scripts/peers/tables.mjs`.
+Verify all published numbers with `bun run check:benchmarks`. Investigate the
+seven-pane capture delay on other devices before changing WebGL2 defaults.
+Keep release comparisons in their archives. Check other machines before generalizing
+small differences, and track missing frames separately from latency.
 
 ### Check before release
 
