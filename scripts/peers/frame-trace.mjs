@@ -219,6 +219,16 @@ export function frameMetrics(row, smoke = false) {
     stats.bytes = reserved;
     stats.draws = atlas.filter((p) => !p.main).map((p) => p.draws.filter((t) => t >= first && t < last).length);
     assert(stats.draws.every((n) => n > 0));
+    // The foreground receives only responses during this group. Both clocks below
+    // belong to the page. Only attribute an interval with exactly one drawing tick.
+    const ticks = atlas.find((p) => p.main).draws;
+    const arrivals = delivered.filter(([, multi]) => !multi).map(([, , at]) => at);
+    stats.submissions = arrivals.map((at, i) => {
+      const next = arrivals[i + 1] ?? Infinity;
+      const hits = ticks.filter((t) => t >= at && t < next);
+      if (hits.length !== 1) return null;
+      return { fromArrival: hits[0] - at, fromKey: hits[0] - row.samples[inputs[i].id].keyAt };
+    });
   } else assert.equal(atlas, undefined);
   return stats;
 }
