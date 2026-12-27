@@ -7,9 +7,10 @@ import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
 import { controls, profileFor, schedule, seeds } from "./peers/profiles.mjs";
 import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
-import { archive, collect, distribution, paired } from "./peers/summarize.mjs";
+import { archive, blockComparison, collect, distribution, paired } from "./peers/summarize.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
-import { checkSeries, verifyMarker } from "./peers/verify.mjs";
+import { echoPlan } from "./peers/pty.mjs";
+import { checkSeries, verifyEcho, verifyMarker } from "./peers/verify.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
 const json = (name) => JSON.parse(read(name + ".json"));
@@ -219,4 +220,56 @@ test("a program suite can use other browser engines without manufacturing Chrome
   }
   expect(tables.resources).toBeUndefined();
   expect(tables.program).toBeUndefined();
+});
+
+test("each block uses its own fastest peer, counts ties separately and avoids ratios for RSS", () => {
+  const worker = (...values) => ({ observations: values.map((value, block) => ({ block, value })) });
+  const series = { vt118: worker(3, 1, 4), headless: worker(7, 3, 8), coder: worker(3, 9, 9), wcore: worker(4, 6, 2) };
+  expect(blockComparison(series)).toEqual({ lower: 1, blocks: 3, minimum: 0.5, median: 1, maximum: 3 });
+  expect(blockComparison({ ...series, vt118: worker(-1, 0, 2) }, true)).toEqual({ lower: 2, blocks: 3 });
+  series.coder.observations.reverse();
+  expect(() => blockComparison(series)).toThrow();
+});
+
+test("an image can establish several echoes but cannot prove a future or unlit cell", () => {
+  const times = echoPlan(0, true).flatMap(({ entries }, i) => entries.map(({ offset }) => i * 400 + offset));
+  const n = times.length;
+  const stripe = (green) => "00f040".repeat(green) + "111111".repeat(n + 1 - green);
+  const images = [2, 4, 6].map((green) => ({ green, cells: stripe(green), at: times[green - 1] + 5 }));
+  const row = {
+    block: 0,
+    calibration: code(0)
+      .toString(2)
+      .split("")
+      .map((bit) => (bit === "1" ? "00f040" : "f000d0"))
+      .join(""),
+    cursor: [n, 19],
+    region: { left: 0, right: 250, y: 118, w: 500, h: 380 },
+    frames: images.length + 2,
+    invalid: 0,
+    baseline: stripe(0),
+    images,
+    transport: { trustedKeys: n, echoedSpaces: n, bytes: n },
+    samples: times.map((at, i) => ({
+      at,
+      late: 0,
+      start: 1,
+      sent: 2,
+      dispatch: 0.25,
+      captured: i === n - 1 ? null : images[i >> 1].at - at,
+    })),
+  };
+  expect(() => verifyEcho(row, true)).not.toThrow();
+  for (const mutate of [
+    (r) => r.transport.bytes++,
+    (r) => r.images[1].green--,
+    (r) => r.images[0].at--,
+    (r) => (r.baseline = stripe(1)),
+    (r) => (r.samples.at(-1).captured = 1),
+    (r) => (r.images[1].cells = "f000d0" + r.images[1].cells.slice(6)),
+  ]) {
+    const copy = globalThis.structuredClone(row);
+    mutate(copy);
+    expect(() => verifyEcho(copy, true)).toThrow();
+  }
 });

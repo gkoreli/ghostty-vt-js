@@ -124,6 +124,47 @@ export function headlessTables({ agent, long }) {
   return result;
 }
 
+// Each block starts all four libraries in separate processes. Compare VT.js
+// to the lowest observed alternative in that block, even if different
+// libraries lead in different blocks. Memory deltas can be zero or negative.
+export function blockComparison(series, memory = false) {
+  const other = defaults.filter((id) => id !== "vt").map((id) => series[headIds[id]].observations);
+  const baseline = series[headIds.vt].observations;
+  let lower = 0;
+  const ratios = [];
+  for (const { block, value } of baseline) {
+    const best = Math.min(
+      ...other.map((values) => {
+        assert.equal(values[block].block, block);
+        return values[block].value;
+      }),
+    );
+    if (value < best) lower++;
+    if (!memory) ratios.push(best / value);
+  }
+  return {
+    lower,
+    blocks: baseline.length,
+    ...(memory
+      ? {}
+      : {
+          minimum: round(Math.min(...ratios)),
+          median: round(median(ratios)),
+          maximum: round(Math.max(...ratios)),
+        }),
+  };
+}
+
+function repetitions({ agent, long }) {
+  return mapping(nodeNames, (rt) => ({
+    agent: mapping(Object.keys(agentLabels), (key) => blockComparison(agent[key].series[rt])),
+    memory: blockComparison(long.memory.series[rt], true),
+    ...mapping(["long", "short"], (size) =>
+      mapping(workloadNames, (key) => blockComparison(long[key === "redraw" ? "tui" : key][size].elapsedMs.series[rt])),
+    ),
+  }));
+}
+
 export function collect(study) {
   const { info, records } = study;
   const byBlock = {},
@@ -274,6 +315,7 @@ export function summary(study, host) {
     browser: tables,
     pairs: comparisons(byBlock),
     headless: headlessTables(host),
+    repetitions: repetitions(host),
     reuse: host.reuse,
   };
   return { publicData, byBlock };
@@ -282,9 +324,10 @@ export function summary(study, host) {
 export function verifiedReport(dir = archive) {
   const study = readStudy(dir);
   assert(study.info.latest, "Missing check against npm latest");
-  const hold = checkRendering(readJson(join(dir, "rendering.json")), study);
+  const rendering = readJson(join(dir, "rendering.json"));
+  const hold = checkRendering(rendering, study);
   const dispatch = checkDispatch(readJson(join(dir, "dispatch.json")), study);
   const host = headless(dir);
   const result = summary(study, host);
-  return { study, host, ...result, dispatch, publicData: { ...result.publicData, hold } };
+  return { study, host, ...result, dispatch, rendering, publicData: { ...result.publicData, hold } };
 }

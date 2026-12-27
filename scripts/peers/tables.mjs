@@ -1,7 +1,16 @@
 // Produce publication tables directly from the checked logs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { agentLabels, browserNames, defaults, nodeNames, paired, pathLabels, verifiedReport } from "./summarize.mjs";
+import {
+  agentLabels,
+  browserNames,
+  defaults,
+  distribution,
+  nodeNames,
+  paired,
+  pathLabels,
+  verifiedReport,
+} from "./summarize.mjs";
 import { profiles, visible, workloadNames } from "./profiles.mjs";
 import { plan } from "./pty.mjs";
 import { engineFor, programSuites } from "./manifest.mjs";
@@ -56,13 +65,46 @@ export function stageRows(records, keys, stop) {
   return table(["Mean time, ms", "Results", "Input", "PTY through last send", "After last send", "Total"], rows);
 }
 
-export function tables({ publicData: d, byBlock, study, dispatch }) {
+// Key timings use actual launch as their origin. Keep scheduling delay
+// visible and independently check the traffic arriving during those keys.
+function delivery(records) {
+  const rows = [];
+  for (const suite of [...programSuites, "capture"]) {
+    const label = suiteNames[engineFor(suite)] + (suite === "capture" ? " capture" : " reply");
+    for (const id of defaults) {
+      const pages = records[suite].filter((p) => p.arm === id);
+      const late = pages.flatMap((p) =>
+        plan(p.block, false, suite !== "capture")
+          .filter((g) => cases.includes(g.name) && g.name !== "open")
+          .flatMap((g) => g.entries.map((e) => p.samples[e.id].late)),
+      );
+      const hz = (name) => {
+        const rates = pages.map((p) => {
+          const list = p.transport.background.filter(([key]) => key === name);
+          return (1000 * (list.length - 1)) / (list.at(-1)[4] - list[0][4]);
+        });
+        return f(Math.min(...rates), 1) + "–" + f(Math.max(...rates), 1);
+      };
+      rows.push([
+        label + " · " + profiles[id].name,
+        metric(distribution(late)),
+        hz("busy"),
+        hz("neighbors"),
+        f(Math.max(...pages.map((p) => p.transport.peak)) / 1024, 1),
+      ]);
+    }
+  }
+  return table(["Run", "Launch delay, ms", "Same pane, Hz", "Neighbors, Hz", "Peak socket buffer, KiB"], rows);
+}
+
+export function tables({ publicData: d, byBlock, study, dispatch, rendering }) {
   const b = d.browser;
   const out = {};
   const med = (s) => f(s.median);
   const pc = (part, n) => f((100 * part) / n, 1) + "%";
   out["program-stages"] = stageRows(study.records.program, cases.slice(1), "ack");
   out["capture-stages"] = stageRows(study.records.capture, cases.slice(1), "captured");
+  out.delivery = delivery(study.records);
   out.overview = publicTable(
     "Key to captured output, ms",
     rows(
@@ -148,6 +190,24 @@ export function tables({ publicData: d, byBlock, study, dispatch }) {
       ...defaults.map((id) => metric(d.headless[rt].memory[id])),
     ]),
   );
+  out.repetitions = table(
+    ["Task", "Node.js lower", "Node.js minimum / median", "Bun lower", "Bun minimum / median"],
+    [
+      ...workloadNames.map((key) => ["long", key, writeLabels[key]]),
+      ...Object.entries(agentLabels).map(([key, label]) => ["agent", key, label]),
+      ["memory", null, "RSS increase"],
+    ].map(([category, key, label]) => [
+      label,
+      ...nodeNames.flatMap((rt) => {
+        const group = d.repetitions[rt][category];
+        const result = key === null ? group : group[key];
+        return [
+          result.lower + "/" + result.blocks,
+          key === null ? "—" : f(result.minimum) + "× / " + f(result.median) + "×",
+        ];
+      }),
+    ]),
+  );
   out.resources = publicTable(
     "Browser, seven terminals",
     rows(
@@ -170,6 +230,22 @@ export function tables({ publicData: d, byBlock, study, dispatch }) {
   out.hold = publicTable(
     "Update probe",
     Object.entries(d.hold).map(([key, v]) => [suiteNames[key], ...defaults.map((id) => v[id])]),
+  );
+  const optionsOnly = visible.filter((id) => profiles[id].option);
+  out["hold-options"] = table(
+    ["Update probe", ...titles(optionsOnly)],
+    Object.entries(d.hold).map(([key, v]) => [suiteNames[key], ...optionsOnly.map((id) => v[id])]),
+  );
+  out.snapshot = table(
+    ["Current at parse completion", ...Object.keys(rendering.browsers).map((name) => suiteNames[name])],
+    visible.map((id) => [
+      profiles[id].name,
+      ...Object.values(rendering.browsers).map(({ results }) => {
+        const checks = Object.values(results.find((r) => r.id === id).checks);
+        const sum = (key) => checks.reduce((total, check) => total + check[key], 0);
+        return sum("currentAtCompletion") + "/" + sum("count");
+      }),
+    ]),
   );
   out.dispatch = table(
     ["Browser and terminal", "Idle", "After key", "Idle, split", "After key, split"],
