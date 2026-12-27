@@ -3,43 +3,27 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { verifyWebglArchive } from "./check-webgl.mjs";
+import { verifiedReport } from "./peers/summarize.mjs";
 
 const root = "https://pages.test/ghostty-vt-js/";
 const pageFile = (name) => join("dist/pages", name);
 const data = JSON.parse(readFileSync(pageFile("benchmarks.json")));
-// Verify the published order as well as the DOM. The raw measurements list
-// the older build first, while the charts lead with the current release.
-const runs = verifyWebglArchive();
-assert.deepEqual(
-  data.webgl.packages.map((p) => p.label),
-  ["VT.js 1.18.0", "VT.js 1.17.0", "xterm.js 6.0.0"],
-);
-for (const [i, { cases, sessions }] of runs.entries()) {
-  const view = data.webgl.runs[i];
-  for (const [metric, rows] of Object.entries(cases.original)) {
-    const expected = rows.map(({ measurements: [prior, current, xterm] }) => [current, prior, xterm]);
-    assert.deepEqual(
-      view.metrics[metric].map((w) => w.measurements),
-      expected,
-    );
-  }
-  for (const key of ["quiet", "busy", "thread"]) assert.deepEqual(view[key], sessions[key]);
-}
-const xtermGpu = data.downloads.builds.find((b) => b.label.includes("WebGL addon"));
-for (const encoding of ["raw", "gzip", "brotli"]) {
-  const { terminal, base } = runs[0].bundle;
-  assert.equal(
-    xtermGpu.assets.reduce((n, a) => n + a.bytes[encoding], 0),
-    terminal[encoding] + base.css[encoding],
-  );
-}
+assert.deepEqual(data, verifiedReport().publicData);
 const format = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+const ids = { default: ["vt", "xterm", "coder", "wterm"], webgl: ["vt", "addon", "wgpu"], canvas: ["canvas", "coder"] };
+const bursts = ["plain", "styled", "unicode", "redraw"];
+const scenarios = {
+  typing: ["quiet", "busy", "neighbors"],
+  echo: ["echo"],
+  bursts,
+  open: ["open"],
+  stream: ["stream30", "stream120"],
+};
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
   const page = await browser.newPage();
-  const errors = [];
-  const assets = new Set();
+  const errors = [],
+    assets = new Set();
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", (route) => {
     const url = route.request().url();
@@ -49,200 +33,287 @@ try {
     assets.add(name);
     return route.fulfill({ path: pageFile(name) });
   });
-  const select = (id, value) => page.locator("#" + id).selectOption(value);
-  const values = async (chart, expected, unit) => {
-    const shown = await page.locator("#" + chart + "-chart .value").allTextContents();
+  let checked = 0;
+  const compare = async (rows, keys, group, stat, unit, factor = 1, coverage = false) => {
+    const expected = [],
+      names = [],
+      details = [];
+    for (const key of keys)
+      for (const id of ids[group]) {
+        const v = rows[key][id],
+          seen = v.observed ?? v.n;
+        const numeric =
+          stat === "deadline" ? (100 * v.scheduledWithin) / v.n : stat === "coverage" ? (100 * seen) / v.n : v[stat];
+        expected.push(
+          numeric === null
+            ? v.missedBlocks
+              ? "Load missed"
+              : ["half", "ninetyFive"].includes(stat)
+                ? "Unreached"
+                : "No capture"
+            : format.format(numeric * factor) + (unit === "%" ? "" : " ") + unit,
+        );
+        names.push(data.profiles[id].name);
+        if (coverage)
+          details.push(
+            (stat === "deadline" ? v.scheduledWithin : seen) +
+              " / " +
+              v.n +
+              (stat === "deadline" ? " in time" : " captured"),
+          );
+      }
+    const cells = await page.locator("#chart").evaluate((chart) => ({
+      values: [...chart.querySelectorAll(".value")].map((e) => e.textContent),
+      names: [...chart.querySelectorAll(".name")].map((e) => e.textContent),
+      details: [...chart.querySelectorAll(".detail")].map((e) => e.textContent),
+      missing: chart.querySelectorAll(".result.missing").length,
+      valid: [...chart.querySelectorAll(".bar i")].every(
+        (s) => s.style.width.endsWith("%") && Number.parseFloat(s.style.width) <= 100.001,
+      ),
+      width: document.documentElement.scrollWidth,
+      screen: window.innerWidth,
+    }));
+    assert.deepEqual(cells.values, expected, page.url());
+    assert.equal(cells.missing, expected.filter((v) => ["Unreached", "No capture", "Load missed"].includes(v)).length);
+    if (expected.includes("Load missed"))
+      assert((await page.locator("#caveat").innerText()).includes("missed the full load"));
+    assert.deepEqual(cells.names, names);
+    if (coverage) assert.deepEqual(cells.details, details);
+    assert(cells.valid);
+    assert.equal(cells.width, cells.screen);
+    checked++;
+  };
+  const goto = async (hash) => {
+    await page.goto(root + "benchmarks.html#" + hash);
+    await page.locator("#benchmark-panels").waitFor();
+    const panel = hash.split("/")[0];
+    await page.locator('#experiments a[aria-current][href="#' + panel + '"]').waitFor();
+  };
+  const select = async (id, value) => {
+    const control = page.locator("#" + id);
+    if ((await control.inputValue()) === value) return;
+    await control.selectOption(value);
+    assert.equal(await control.inputValue(), value);
+  };
+  await goto("session");
+  assert(assets.has("benchmarks.json"));
+  for (const ext of [".css", ".js"]) assert.equal([...assets].filter((name) => name.endsWith(ext)).length, 1);
+  assert((await page.locator("#platform").innerText()).includes(data.cpu));
+  assert.equal(await page.locator("#renderers").inputValue(), "default");
+  await compare(data.browser.capture, scenarios.typing, "default", "median", "ms", 1, true);
+  const pairing = page.locator("#pairing");
+  await pairing.locator("summary").click();
+  for (const id of ["coder", "wterm", "duplicate", "xterm"]) {
+    await select("against", id);
+    const expected = scenarios.typing.map((key) => data.pairs.capture[key][id]);
     assert.deepEqual(
-      shown,
-      expected.map((value) => format.format(value) + " " + unit),
+      await pairing.locator(".delta").allTextContents(),
+      expected.map((m) => (m.median === null ? "—" : format.format(m.median) + " ms")),
+    );
+    assert.deepEqual(
+      await pairing.locator(".freq").allTextContents(),
+      expected.map((m) => m.lower + "/" + m.blocks + " blocks lower · " + m.kept + " pairs"),
+    );
+    assert.equal(await page.locator("#repeat-note").isVisible(), id === "duplicate");
+  }
+  await select("renderers", "webgl");
+  await select("stat", "p95");
+  await select("endpoint", "program");
+  await select("session-browser", "webkit");
+  assert(page.url().endsWith("#session/typing/program/webkit/webgl/p95"));
+  await page.reload();
+  await page.locator("#benchmark-panels").waitFor();
+  await compare(data.browser["program-webkit"], scenarios.typing, "webgl", "p95", "ms");
+  await select("scenario", "echo");
+  assert(page.url().endsWith("#session/echo/capture/webgl/p95"));
+  await compare(data.browser.capture, scenarios.echo, "webgl", "p95", "ms", 1, true);
+  await goto("session");
+  await pairing.locator("summary").click();
+  const panels = ["session", "api", "headless", "agents", "resources", "downloads"];
+  const repetitions = page.locator("#process-blocks");
+  for (const width of [1440, 1000, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const panel of panels) {
+      await page.locator('#experiments a[href="#' + panel + '"]').click();
+      await page.locator('#experiments a[href="#' + panel + '"][aria-current]').waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      if (["agents", "headless", "resources"].includes(panel)) {
+        assert(await repetitions.isVisible());
+        if (!(await repetitions.evaluate((node) => node.open))) await repetitions.locator("summary").click();
+      } else assert(await repetitions.isHidden());
+      const box = await page.locator("#chart").boundingBox();
+      assert(box.width > 0 && box.height > 0);
+      assert(
+        await page
+          .locator("#chart .value")
+          .evaluateAll((values) => values.every((v) => v.scrollWidth <= v.clientWidth + 1)),
+      );
+      if (process.env.PAGE_SCREENSHOTS && (width === 1440 || width === 390 || panel === "session"))
+        await page.screenshot({
+          path: join(process.env.PAGE_SCREENSHOTS, panel + "-" + width + ".png"),
+          fullPage: true,
+        });
+    }
+  }
+  await goto("session");
+  for (const [group, keys] of Object.entries(scenarios)) {
+    await select("scenario", group);
+    const controls =
+      group === "stream" || group === "echo"
+        ? ["coverage", "deadline", "capture", "targets"]
+        : ["capture", "program", "scheduled", "sent", "afterSend", "coverage", "deadline", "targets"];
+    assert.deepEqual(
+      (await page.locator("#endpoint option").evaluateAll((o) => o.map((e) => e.value))).sort(),
+      [...controls].sort(),
+    );
+    for (const measure of controls) {
+      await select("endpoint", measure);
+      const share = ["coverage", "deadline"].includes(measure);
+      const captured = share || measure === "capture" || measure === "targets";
+      assert.equal(await page.locator("#stat").count(), Number(!share));
+      assert.equal(await page.locator("#session-browser").count(), Number(!captured));
+      for (const browser of captured ? ["chromium"] : ["chromium", "firefox", "webkit"]) {
+        if (!captured) await select("session-browser", browser);
+        const field = captured ? "capture" : measure + (browser === "chromium" ? "" : "-" + browser);
+        for (const variant of Object.keys(ids)) {
+          await select("renderers", variant);
+          for (const stat of share ? [measure] : measure === "targets" ? ["half", "ninetyFive"] : ["median", "p95"]) {
+            if (!share) await select("stat", stat);
+            await compare(data.browser[field], keys, variant, stat, share ? "%" : "ms", 1, captured);
+          }
+        }
+      }
+    }
+  }
+  await goto("api");
+  for (const engine of ["chromium", "firefox", "webkit", "alternate"]) {
+    await select("browser", engine);
+    for (const metric of ["reply", "returned"]) {
+      await select("measure", metric);
+      for (const variant of Object.keys(ids)) {
+        await select("renderers", variant);
+        for (const stat of ["median", "p95"]) {
+          await select("stat", stat);
+          await compare(
+            data.browser[engine + "-" + metric],
+            bursts,
+            variant,
+            stat,
+            metric === "reply" ? "ms" : "µs",
+            metric === "reply" ? 1 : 1000,
+          );
+        }
+      }
+    }
+  }
+  const saved = page.url();
+  await page.reload();
+  await page.locator("#benchmark-panels").waitFor();
+  assert.equal(saved, page.url());
+  await compare(data.browser["alternate-returned"], bursts, "canvas", "p95", "µs", 1000);
+  const compareBlocks = async (records) => {
+    assert.deepEqual(
+      await repetitions.locator(".delta").allTextContents(),
+      records.map((r) => r.lower + "/" + r.blocks + " lower"),
+    );
+    const ratios = records.filter((r) => r.median !== undefined);
+    assert.deepEqual(
+      await repetitions.locator(".spread").allTextContents(),
+      ratios.map((r) => "Median " + format.format(r.median) + "×"),
+    );
+    assert.deepEqual(
+      await repetitions.locator(".freq").allTextContents(),
+      ratios.map((r) => format.format(r.minimum) + "× to " + format.format(r.maximum) + "×"),
     );
   };
-  await page.goto(root + "benchmarks.html#paired-canvas");
-  await page.locator("#benchmark-panels").waitFor();
-  const top = await page.locator("#paired-canvas").evaluate((el) => el.getBoundingClientRect().top);
-  assert(top >= 0 && top < 32);
-  assert(assets.has("benchmarks.json"));
-  // The charts only read the recorded results. A terminal engine chunk would be an extra download.
-  for (const extension of [".css", ".js"])
-    assert.equal([...assets].filter((name) => name.endsWith(extension)).length, 1);
-  assert((await page.locator("#release").textContent()).includes(data.release));
-  assert.equal(data.webgl.runs.length, 2);
-  assert.equal(await page.locator("#webgl-run").inputValue(), "1");
-  assert.equal(await page.locator("#webgl-measure").inputValue(), "submitted");
-  assert.equal(await page.locator("#webgl-addon").textContent(), "@xterm/addon-webgl " + data.webgl.addon);
-  assert.deepEqual(
-    await page.locator("#webgl-legend li").allTextContents(),
-    data.webgl.packages.map((pkg) => pkg.label),
-  );
-  const sessions = page.locator("#webgl-sessions");
-  await sessions.locator("summary").click();
-  assert.deepEqual(
-    await page.locator("#memory td").allTextContents(),
-    data.reads.memory.flatMap(({ resident, external }) => [resident, external].map((b) => format.format(b / 1e6))),
-  );
-  const stageFormat = new Intl.NumberFormat("en", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-  const direct = page.locator("#headless-costs");
-  await direct.locator("summary").click();
-  assert.deepEqual(
-    await direct.locator("caption").allTextContents(),
-    data.reads.direct.map((row) => row.runtime),
-  );
-  assert.deepEqual(
-    await direct.locator("td").allTextContents(),
-    data.reads.direct.flatMap((row) =>
-      row.costs.flatMap(({ prior, current, unit }) => [prior, current].map((v) => format.format(v) + " " + unit)),
-    ),
-  );
-  const trace = page.locator("#reply-trace");
-  await trace.locator("summary").click();
-  assert.deepEqual(
-    await trace.locator("caption").allTextContents(),
-    data.stages.map((row) => row.label),
-  );
-  assert.deepEqual(
-    await trace.locator("td").allTextContents(),
-    data.stages.flatMap((row) =>
-      ["returned", "wait", "firstNative", "native", "outsideNative"].flatMap((k) =>
-        row.measurements.map((m) => (m[k] === null ? "—" : stageFormat.format(m[k]))),
-      ),
-    ),
-  );
-
-  for (const width of [1440, 1000, 768, 390, 320]) {
-    await page.setViewportSize({ width, height: 850 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-    assert.equal(await page.locator("select").count(), 13);
-    assert(
-      await page.locator(".bar").evaluateAll((bars) => bars.length > 0 && bars.every((bar) => bar.offsetWidth > 0)),
-    );
-    if (process.env.PAGE_SCREENSHOTS) {
-      await page.locator("#webgl").screenshot({
-        path: join(process.env.PAGE_SCREENSHOTS, "webgl-" + width + ".png"),
-      });
-      await direct.screenshot({ path: join(process.env.PAGE_SCREENSHOTS, "headless-" + width + ".png") });
-      await page.locator("#cursor-replies").screenshot({
-        path: join(process.env.PAGE_SCREENSHOTS, "cursor-" + width + ".png"),
-      });
-      await page.locator("#paired-canvas").screenshot({
-        path: join(process.env.PAGE_SCREENSHOTS, "paired-" + width + ".png"),
-      });
-      await page.screenshot({
-        path: join(process.env.PAGE_SCREENSHOTS, "benchmarks-" + width + ".png"),
-        fullPage: true,
-      });
-    }
-  }
-  for (const [i, run] of data.webgl.runs.entries()) {
-    await select("webgl-run", String(i));
-    for (const metric of ["submitted", "reply", "returned", "draw", "gpuMs", "pixel"]) {
-      await select("webgl-measure", metric);
-      const micros = ["returned", "draw", "gpuMs"].includes(metric);
-      for (const stat of ["median", "p95"]) {
-        await select("webgl-statistic", stat);
-        await values(
-          "webgl",
-          run.metrics[metric].flatMap((w) => w.measurements.map((m) => m[stat] * (micros ? 1000 : 1))),
-          micros ? "µs" : "ms",
-        );
-        assert.deepEqual(
-          await sessions.locator("td").allTextContents(),
-          [...run.quiet, ...run.busy].map((m) => format.format(m[stat]) + " ms"),
-        );
-        const thread = await page.locator("#webgl-thread").textContent();
-        for (const n of run.thread) assert(thread.includes(format.format(n) + "%"));
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  for (const runtime of ["node", "bun"]) {
+    await goto("headless");
+    await select("runtime", runtime);
+    const host = data.headless[runtime];
+    for (const volume of ["short", "long"]) {
+      await select("volume", volume);
+      await compareBlocks(Object.values(data.repetitions[runtime][volume]));
+      for (const measure of ["throughputMiBs", "elapsedMs"]) {
+        await select("measure", measure);
+        for (const stat of ["median", "p95"]) {
+          await select("stat", stat);
+          await compare(host[volume][measure], bursts, "default", stat, measure === "elapsedMs" ? "ms" : "MiB/s");
+        }
       }
     }
-  }
-  for (const run of data.writes.runtimes) {
-    await select("write-runtime", run.runtime.split(" ")[0]);
+    await goto("agents");
+    await select("runtime", runtime);
+    await compareBlocks(Object.values(data.repetitions[runtime].agent));
     for (const stat of ["median", "p95"]) {
-      await select("write-statistic", stat);
-      await values(
-        "write",
-        run.workloads.flatMap((w) => w.measurements.map((m) => m[stat])),
-        "ms",
-      );
+      await select("stat", stat);
+      await compare(host.agent, ["sparse", "dense", "colored", "history"], "default", stat, "µs");
     }
   }
-  for (const work of data.reads.workloads) {
-    await select("read-workload", work.label);
-    await values("read", work.measurements, "µs");
-  }
-  for (const encoding of ["gzip", "brotli", "raw"]) {
-    await select("download-encoding", encoding);
-    await values(
-      "download",
-      data.downloads.builds.map((row) => row.assets.reduce((sum, part) => sum + part.bytes[encoding], 0) / 1024),
-      "KiB",
+  await goto("resources");
+  await compareBlocks(Object.values(data.repetitions).map((runtime) => runtime.memory));
+  for (const stat of ["median", "p95"]) {
+    await select("stat", stat);
+    await compare(
+      { node: data.headless.node.memory, bun: data.headless.bun.memory },
+      ["node", "bun"],
+      "default",
+      stat,
+      "MiB",
     );
   }
-  for (const kind of ["default", "queued"]) {
-    await select("paired-writes", kind);
-    for (const metric of ["draw", "returned", "reply", "submit", "pixel"]) {
-      await select("paired-measure", metric);
+  for (const resource of ["tasks", "gap", "heap", "backing"]) {
+    await select("resource", resource);
+    assert(await repetitions.isHidden());
+    for (const group of Object.keys(ids)) {
+      await select("renderers", group);
       for (const stat of ["median", "p95"]) {
-        await select("paired-statistic", stat);
-        await values(
-          "paired",
-          data.paired.cases[kind].flatMap((w) => w.measurements.map((m) => m[metric][stat])),
-          "ms",
+        await select("stat", stat);
+        await compare(
+          data.browser.resources,
+          [resource],
+          group,
+          stat,
+          resource === "tasks" ? "%" : resource === "gap" ? "ms" : "MiB",
         );
       }
     }
   }
-  for (const [index, run] of data.canvas.entries()) {
-    await select("canvas-build", { index });
-    assert.equal(
-      await trace.isVisible(),
-      run.sameEngine && !run.speedBuild && !run.repeat && run.delivery === "default",
-    );
-    for (const measure of ["reply", "pixel"]) {
-      await select("canvas-measure", measure);
-      const explanation = await page.locator("#canvas-profile").textContent();
-      assert.equal(explanation.includes("This repeat"), run.repeat);
-      assert(explanation.includes(run.speedBuild ? "optional speed" : run.sameEngine ? "same signed" : "older engine"));
-      assert(
-        explanation.includes(
-          run.delivery === "callback"
-            ? "33 chunks"
-            : run.delivery === "parsed"
-              ? "onWriteParsed"
-              : "No completion callbacks",
-        ),
+  await goto("downloads");
+  for (const encoding of ["raw", "gzip", "brotli"]) {
+    await select("encoding", encoding);
+    for (const group of Object.keys(ids)) {
+      await select("renderers", group);
+      const totals = Object.fromEntries(
+        ids[group].map((id) => [id, { median: data.downloads[encoding][id].total, n: 1 }]),
       );
-      assert(explanation.includes(measure === "reply" ? "cursor query" : "changed pixel"));
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-      for (const stat of ["median", "p95"]) {
-        await select("canvas-statistic", stat);
-        await values(
-          "canvas",
-          run.workloads.flatMap((w) => w.measurements.map((m) => m[measure][stat])),
-          "ms",
-        );
-      }
+      await compare({ bytes: totals }, ["bytes"], group, "median", "KiB", 1 / 1024);
     }
   }
-  await page.goto(root + "benchmarks.html#webgl");
-  await page.reload();
-  await page.locator("#webgl-chart .value").first().waitFor();
-  const webglTop = await page.locator("#webgl").evaluate((el) => el.getBoundingClientRect().top);
-  assert(webglTop >= 0 && webglTop < 32);
-  await page.goto(root + "benchmarks.html#cursor-replies");
-  await page.locator("#benchmark-panels").waitFor();
-  const cursorTop = await page.locator("#cursor-replies").evaluate((el) => el.getBoundingClientRect().top);
-  assert(cursorTop >= 0 && cursorTop < 32);
-  await page.goto(root + "benchmarks.html#headless-costs");
-  await page.reload();
-  await direct.locator("table").first().waitFor();
-  assert(await direct.evaluate((el) => el.open && Math.abs(el.getBoundingClientRect().top) < 32));
+  for (const [hash, group] of [
+    ["webgl", "webgl"],
+    ["paired-canvas", "canvas"],
+    ["cursor-replies", "canvas"],
+    ["headless-costs", "default"],
+  ]) {
+    await page.goto(root + "benchmarks.html#" + hash);
+    await page.reload();
+    await page.locator("#benchmark-panels").waitFor();
+    assert(await page.locator("#historical").isVisible());
+    assert((await page.locator("#previous").getAttribute("href")).includes("1.18.0.md#"));
+    if (hash === "headless-costs") await page.locator("#runtime").waitFor();
+    else assert.equal(await page.locator("#renderers").inputValue(), group);
+  }
   await page.route("**/benchmarks.json", (route) => route.fulfill({ status: 404 }));
   await page.reload();
   await page.getByRole("status").filter({ hasText: "could not load" }).waitFor();
   assert(await page.locator("#benchmark-panels").isHidden());
-  assert((await page.locator(".methods").getAttribute("href")).endsWith("/docs/benchmarks/" + data.release + ".md"));
+  assert((await page.locator(".methods").getAttribute("href")).endsWith("/docs/benchmarks/terminals.md"));
   assert.deepEqual(errors, []);
-  console.log("Verified benchmark charts, file requests, viewport widths, all selectors and unavailable data");
+  console.log(
+    "Verified",
+    checked,
+    "chart states, five viewport widths, package order, captured markers, deep links, requests and unavailable data",
+  );
 } finally {
   await browser.close();
 }

@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Benchmarks — ghostty-vt-js</title>
+    <title>Terminal benchmarks · Ghostty VT.js</title>
     <meta
       name="description"
-      content="Compare Ghostty VT.js with xterm.js on WebGL2 and ghostty-web on Canvas. Explore headless writes, agent reads and downloads."
+      content="Compare Ghostty VT.js, xterm.js, ghostty-web and wterm on interactive latency, headless throughput, agent reads, memory and browser downloads."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./benchmarks.css" />
@@ -15,7 +15,7 @@
   <body>
     <header class="site-header">
       <a class="wordmark" href="./" aria-label="ghostty-vt-js home">
-        <img src="./favicon.svg" width="36" height="36" alt="" />ghostty-vt-js
+        <img src="./favicon.svg" width="34" height="34" alt="" />ghostty-vt-js
       </a>
       <nav aria-label="Project">
         <a href="./playground.html">Playground</a>
@@ -24,288 +24,86 @@
     </header>
     <main>
       <div class="intro">
-        <p id="release" class="release" hidden></p>
-        <h1>Terminal benchmarks</h1>
-        <p class="lead">
-          Compare <a href="#webgl">WebGL2 with xterm.js</a> and <a href="#paired-canvas">Canvas with ghostty-web</a>.
-          Explore headless writes, UTF-8 reads, downloads and <a href="#cursor-replies">cursor replies</a>.
-        </p>
-        <a class="methods" href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0.md">
-          Methods, browser timing, limitations and raw samples <span aria-hidden="true">↗</span>
+        <div>
+          <p id="platform" hidden></p>
+          <h1>Terminal benchmarks</h1>
+          <p>Compare four stable npm releases in the browser, Node.js and Bun.</p>
+        </div>
+        <a class="methods" href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/terminals.md">
+          Methods and raw samples <span aria-hidden="true">↗</span>
         </a>
       </div>
-      <p id="benchmark-status" role="status">Charts load when JavaScript is available.</p>
-      <div id="benchmark-panels" class="panels" hidden>
-        <section class="panel writes" id="webgl" aria-labelledby="webgl-title">
-          <div class="panel-heading">
+      <p id="benchmark-status" role="status">Interactive charts require JavaScript. The full report is linked above.</p>
+      <div id="benchmark-panels" hidden>
+        <p id="historical" hidden>
+          This link came from a release comparison. <a id="previous">Open the original results</a>
+          or explore the stable npm packages below.
+        </p>
+        <nav id="experiments" aria-label="Measurements">
+          <a href="#session">Browser session</a>
+          <a href="#api">Browser API</a>
+          <a href="#headless">Headless writes</a>
+          <a href="#agents">Agent reads</a>
+          <a href="#resources">Resources</a>
+          <a href="#downloads">Downloads</a>
+        </nav>
+        <section id="comparison" aria-labelledby="chart-title">
+          <div id="controls"></div>
+          <div class="heading">
             <div>
-              <h2 id="webgl-title">WebGL2 rendering and delivery</h2>
-              <p>
-                VT.js selected WebGL2 automatically. xterm.js used <span id="webgl-addon"></span>. All three received
-                the same bytes with <code>write(chunk)</code>, without completion callbacks.
-              </p>
+              <h2 id="chart-title"></h2>
+              <p id="description"></p>
             </div>
-            <div class="controls">
-              <label
-                >Run
-                <select id="webgl-run">
-                  <option value="0">First run</option>
-                  <option value="1" selected>Repeat</option>
-                </select>
-              </label>
-              <label
-                >Measure
-                <select id="webgl-measure">
-                  <option value="submitted">Time to render event</option>
-                  <option value="reply">Cursor reply</option>
-                  <option value="returned">Return to caller</option>
-                  <option value="draw">Renderer calls</option>
-                  <option value="gpuMs">GPU timer</option>
-                  <option value="pixel">Pixel readback</option>
-                </select>
-              </label>
-              <label
-                >Statistic
-                <select id="webgl-statistic">
-                  <option value="median">Median</option>
-                  <option value="p95">95th percentile</option>
-                </select>
-              </label>
-            </div>
+            <div id="direction"></div>
           </div>
-          <p id="webgl-description" class="workload"></p>
-          <div class="chart-key">
-            <ul class="legend" id="webgl-legend" aria-label="WebGL2 packages"></ul>
-            <p class="measure" id="webgl-context"></p>
-          </div>
-          <div id="webgl-chart" class="chart" aria-live="polite"></div>
-          <p class="workload">
-            Same 80×20 grid, different buffers (680×320 for VT.js, 640×320 for xterm.js). Renderer calls, GPU queries
-            and pixel reads each use a separate pass.
-            <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0/webgl/README.md"
-              >Controls and raw samples</a
-            >
-          </p>
-          <details id="webgl-sessions">
-            <summary>How quickly does a keystroke come back?</summary>
-            <p class="workload">
-              Separate VT.js session test, from keydown through local WebSocket echo to the render event. Each value
-              covers 480 keys on a 160×48 terminal at twice the pixel density. The run and statistic selectors apply
-              here too.
+          <ul id="legend" aria-label="Compared packages"></ul>
+          <p id="context"></p>
+          <div id="chart" aria-live="polite" aria-atomic="true"></div>
+          <details id="pairing" hidden>
+            <summary>How consistent was the difference?</summary>
+            <p>
+              Match the same workload and input position in each block. Negative values mean VT.js took less time. We
+              take the median difference in each block and show the median and range across blocks. This always uses
+              medians, even when the chart shows p95. Only pairs with both results contribute.
             </p>
-            <div id="webgl-keys"></div>
-            <p id="webgl-thread" class="workload"></p>
+            <label
+              ><span>Against</span
+              ><select id="against"></select
+            ></label>
+            <p id="repeat-note" hidden>The repeat uses the identical VT.js build to measure variation in the test.</p>
+            <div id="pairs" aria-live="polite"></div>
           </details>
-        </section>
-        <section class="panel writes" aria-labelledby="write-title">
-          <div class="panel-heading">
-            <div>
-              <h2 id="write-title">Headless writes</h2>
-              <p>About 8 MiB of output per warm run, written through each public API in 64 KiB chunks.</p>
-            </div>
-            <div class="controls">
-              <label
-                >Runtime
-                <select id="write-runtime">
-                  <option value="Node">Node.js</option>
-                  <option value="Bun">Bun</option>
-                </select>
-              </label>
-              <label
-                >Statistic
-                <select id="write-statistic">
-                  <option value="median">Median</option>
-                  <option value="p95">95th percentile</option>
-                </select>
-              </label>
-            </div>
-          </div>
-          <div class="chart-key">
-            <ul class="legend" id="write-legend" aria-label="Headless packages"></ul>
-            <p id="write-context" class="measure"></p>
-          </div>
-          <div id="write-chart" class="chart" aria-live="polite"></div>
-        </section>
-        <section class="panel" aria-labelledby="read-title">
-          <div class="panel-heading">
-            <div>
-              <h2 id="read-title">UTF-8 agent reads</h2>
-              <p id="read-context"></p>
-            </div>
-            <div class="controls">
-              <label
-                >Workload
-                <select id="read-workload"></select>
-              </label>
-            </div>
-          </div>
-          <p id="read-description" class="workload"></p>
-          <div class="chart-key">
-            <ul class="legend" id="read-legend" aria-label="Agent read packages"></ul>
-            <p class="measure">µs per read · lower is better</p>
-          </div>
-          <div id="read-chart" class="chart" aria-live="polite"></div>
-          <table class="memory">
-            <caption id="memory-title"></caption>
-            <thead>
-              <tr>
-                <th scope="col">Package</th>
-                <th scope="col">Resident</th>
-                <th scope="col">External</th>
-              </tr>
-            </thead>
-            <tbody id="memory"></tbody>
-          </table>
-          <p class="measure">Median increase after garbage collection, in MB. The two counters overlap.</p>
-          <details id="headless-costs">
-            <summary>What do structured reads and cursor queries cost?</summary>
-            <p class="workload">
-              Direct headless calls in the two VT.js releases. Screen reads return rows and spans after all 64 rows
-              change. Query timings include writing and checking each answer. They exclude browser scheduling.
-            </p>
-            <div class="comparisons" id="headless-tables"></div>
-            <p class="measure">
-              Medians per screen in microseconds (µs) or per query in nanoseconds (ns).
-              <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0.md#structured-screens"
-                >Read the method</a
-              >.
-            </p>
+          <details id="process-blocks" hidden>
+            <summary>How consistent were the results?</summary>
+            <p id="block-note"></p>
+            <div id="repeats" aria-live="polite"></div>
           </details>
+          <div id="notes">
+            <p id="caveat"></p>
+            <a id="source">See the measurements <span aria-hidden="true">↗</span></a>
+          </div>
         </section>
-        <section class="panel" aria-labelledby="download-title">
-          <div class="panel-heading">
-            <div>
-              <h2 id="download-title">Browser downloads</h2>
-              <p id="download-context"></p>
-            </div>
-            <div class="controls">
-              <label
-                >Transfer encoding
-                <select id="download-encoding">
-                  <option value="brotli">Brotli</option>
-                  <option value="gzip">gzip</option>
-                  <option value="raw">Uncompressed</option>
-                </select>
-              </label>
-            </div>
-          </div>
-          <div class="chart-key">
-            <ul class="legend" aria-label="Download components">
-              <li><i class="swatch" data-tone="js" aria-hidden="true"></i>JavaScript</li>
-              <li><i class="swatch" data-tone="wasm" aria-hidden="true"></i>Separate WASM</li>
-              <li><i class="swatch" data-tone="css" aria-hidden="true"></i>CSS</li>
-            </ul>
-            <p class="measure">KiB transferred · lower is better</p>
-          </div>
-          <div id="download-chart" class="chart" aria-live="polite"></div>
-          <p class="workload">
-            Both VT.js builds can reuse a cached engine. The ghostty-web prerelease embeds the same engine. Version
-            0.4.0 embeds an older, smaller one. Both xterm.js rows include CSS. Only the WebGL2 row includes the addon.
-          </p>
-        </section>
-        <section class="panel writes" id="paired-canvas" aria-labelledby="paired-title">
-          <div class="panel-heading">
-            <div>
-              <h2 id="paired-title">Canvas rendering and delivery</h2>
-              <p>
-                All three used Canvas 2D and the same Ghostty engine. We scheduled bursts at eight points in a frame.
-                VT.js uses this renderer when WebGL2 is unavailable or Canvas is requested.
-              </p>
-            </div>
-            <div class="controls">
-              <label
-                >Writes
-                <select id="paired-writes">
-                  <option value="default">Default, no callback</option>
-                  <option value="queued">Callback per chunk</option>
-                </select>
-              </label>
-              <label
-                >Measure
-                <select id="paired-measure">
-                  <option value="draw">Draw work</option>
-                  <option value="returned">Return to caller</option>
-                  <option value="reply">Cursor reply</option>
-                  <option value="submit">Draw completion</option>
-                  <option value="pixel">Pixel readback</option>
-                </select>
-              </label>
-              <label
-                >Statistic
-                <select id="paired-statistic">
-                  <option value="median">Median</option>
-                  <option value="p95">95th percentile</option>
-                </select>
-              </label>
-            </div>
-          </div>
-          <p id="paired-description" class="workload"></p>
-          <div class="chart-key">
-            <ul class="legend" id="paired-legend" aria-label="Same-engine packages"></ul>
-            <p class="measure" id="paired-context"></p>
-          </div>
-          <div id="paired-chart" class="chart" aria-live="polite"></div>
-          <p class="workload">
-            All three use libghostty-vt 1.1.0 ReleaseSmall. The peer is ghostty-web 0.4.0-next.66.gf027daf.
-            <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0.md#canvas"
-              >Methods and raw samples</a
-            >
-          </p>
-        </section>
-        <section class="panel writes" id="cursor-replies" aria-labelledby="canvas-title">
-          <div class="panel-heading">
-            <div>
-              <h2 id="canvas-title">Canvas cursor replies and pixel readback</h2>
-              <p>
-                The original schedule runs each library on its own page. Each burst starts after the previous marker
-                checks. Choose a write mode or change the engine build.
-              </p>
-            </div>
-            <div class="controls">
-              <label>Comparison<select id="canvas-build"></select></label>
-              <label
-                >Measure
-                <select id="canvas-measure">
-                  <option value="reply">Cursor reply</option>
-                  <option value="pixel">Pixel readback</option>
-                </select>
-              </label>
-              <label
-                >Statistic
-                <select id="canvas-statistic">
-                  <option value="median">Median</option>
-                  <option value="p95">95th percentile</option>
-                </select>
-              </label>
-            </div>
-          </div>
-          <p class="workload" id="canvas-profile"></p>
-          <div class="chart-key">
-            <ul class="legend" id="canvas-legend" aria-label="Canvas packages"></ul>
-            <p class="measure" id="canvas-context"></p>
-          </div>
-          <div id="canvas-chart" class="chart" aria-live="polite"></div>
-          <details id="reply-trace">
-            <summary>Where does the time go before the reply?</summary>
-            <p class="workload">
-              Separate instrumented run with ReleaseSmall. Values are medians in milliseconds. First entry includes
-              queueing. Inside and outside native writes partition each sample, but their medians can fall on different
-              samples.
+        <aside aria-label="Reading the evidence">
+          <div>
+            <h2>What counts as a result?</h2>
+            <p>
+              Each test checks its output. Browser captures also report how many responses arrived. The rankings can
+              change with the workload, browser and hardware.
             </p>
-            <div class="comparisons" id="reply-tables"></div>
-            <p class="workload">
-              The dash means ghostty-web ran synchronously. VT.js copies the input and queues it so the caller can reuse
-              its buffer immediately.
-              <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0.md#cursor-replies"
-                >Read the investigation</a
-              >.
+          </div>
+          <div>
+            <h2>Check the data</h2>
+            <p>
+              <a href="./benchmarks.json">Chart data (JSON)</a> ·
+              <a
+                href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/adr/049-end-to-end-terminal-comparisons.md"
+                >Study design</a
+              >
+              ·
+              <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0.md">Release archive</a>
             </p>
-          </details>
-          <p class="workload">
-            Each run checks the cursor reply and final visible text. The 100-row history target is approximate. Retained
-            rows differed across libraries.
-          </p>
-        </section>
+          </div>
+        </aside>
       </div>
     </main>
     <footer>
