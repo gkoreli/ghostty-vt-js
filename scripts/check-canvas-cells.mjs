@@ -14,7 +14,7 @@ const palette = (n) => 0x212c30 + (n % 8) * 0x101010;
 
 // Construct the last 20 rows without parsing the input escape sequences.
 // Each non-ASCII character in this particular fixture occupies two columns.
-function expectedScreens() {
+function expectedScreens(changing = false) {
   function run(text, color = fg, background = bg, bold = 0) {
     const cells = [];
     for (const ch of text) {
@@ -37,18 +37,28 @@ function expectedScreens() {
     const i = 32 * 512 - 19 + y;
     screens.plain.push(
       y === 18
-        ? marker("BATCH_32", 32)
-        : line(run("status transfer complete for queued terminal output #32:" + (512 - 18 + y))),
+        ? marker(changing ? "batch_32" : "BATCH_32", 32)
+        : line(
+            run(
+              (changing
+                ? "STATUS TRANSFER COMPLETE FOR QUEUED TERMINAL OUTPUT"
+                : "status transfer complete for queued terminal output") +
+                " #32:" +
+                (512 - 18 + y),
+            ),
+          ),
     );
     screens.styled.push(
       line(
-        run("WARN", palette(i), bg, 1),
+        run(changing ? "warn" : "WARN", palette(i), bg, 1),
         run(" " + i + " "),
-        ...Array.from({ length: 5 }, () => [...run("pass", palette(2)), ...run(" ")]),
+        ...Array.from({ length: 5 }, () => [...run(changing ? "PASS" : "pass", palette(2)), ...run(" ")]),
       ),
     );
-    screens.unicode.push(line(run(i + " 漢字テキスト 你好世界 日本語の端末")));
-    screens.redraw.push(line(run("frame 511 row " + (y + 1), palette(y + 1))));
+    screens.unicode.push(
+      line(run(i + (changing ? " 字漢ストテキ 世界你好 語日本の末端" : " 漢字テキスト 你好世界 日本語の端末"))),
+    );
+    screens.redraw.push(line(run((changing ? "FRAME 511 ROW " : "frame 511 row ") + (y + 1), palette(y + 1))));
   }
   for (const [i, rows] of Object.values(screens).entries()) rows.push(marker("BURST_" + i, i % 2 ? 32 : 96));
   return screens;
@@ -57,6 +67,19 @@ function expectedScreens() {
 const screenHashes = (screens) =>
   Object.fromEntries(Object.entries(screens).map(([key, rows]) => [key, hash(JSON.stringify(rows))]));
 export const expectedCellHashes = () => screenHashes(expectedScreens());
+
+// The WebGL2 passes compare text and wide spacers in the top 19 rows.
+// The final marker has a different label on every iteration and is checked live.
+export function expectedVisibleHashes(changing) {
+  const result = {};
+  for (const altered of changing ? [false, true] : [false]) {
+    for (const [key, rows] of Object.entries(expectedScreens(altered))) {
+      const text = rows.slice(0, -1).map((line) => line.map(([ch]) => ch));
+      result[key + (altered ? "-changed" : "")] = hash(JSON.stringify(text));
+    }
+  }
+  return result;
+}
 
 async function readScreens({ sets, theme, fg, bg }) {
   const { openCanvas, logBatch, burstCases, burstTail } = await import("./fixtures.js");

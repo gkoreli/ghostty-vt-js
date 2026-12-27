@@ -1,0 +1,32 @@
+{
+  "bun": "1.5.0",
+  "gzipLevel": 9,
+  "brotliQuality": 11,
+  "base": {
+    "name": "@xterm/xterm",
+    "version": "6.0.0",
+    "terminal": {
+      "raw": 343691,
+      "gzip": 86605,
+      "brotli": 74267,
+      "sha256": "c90fde14f25bcc3eb589bec76bfff648c8deecef377d4a8c8307dff5a7c52cc8",
+      "engineCode": false
+    },
+    "css": {
+      "raw": 3576,
+      "gzip": 977,
+      "brotli": 764
+    }
+  },
+  "addon": {
+    "name": "@xterm/addon-webgl",
+    "version": "0.19.0"
+  },
+  "terminal": {
+    "raw": 469001,
+    "gzip": 121437,
+    "brotli": 90111,
+    "sha256": "45ea016116bae8041912afc98ecb0f612c150411a6f3260d51a951db6acd265c",
+    "engineCode": false
+  }
+}

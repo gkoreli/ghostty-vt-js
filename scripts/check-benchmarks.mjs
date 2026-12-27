@@ -7,7 +7,9 @@ import { identity } from "./benchmark-packages.mjs";
 import { compareBurstRounds, summarizeCadence } from "./summarize-cadence.mjs";
 import { verifyCanvas } from "./check-canvas-paired.mjs";
 import { verifyReplies } from "./bench-replies.mjs";
+import { median, p95, verifyPath } from "./check-path.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
+import { verifyWebglArchive } from "./check-webgl.mjs";
 
 const previous = new Map([
   ["1.17.0", "1.16.0"],
@@ -45,13 +47,6 @@ async function verifyRelease(dir, unpacked, archived) {
       console.log("Verified headless", name, "in", summary.length, "conditions");
     }
   }
-  const sorted = (values) => values.toSorted((a, b) => a - b);
-  const median = (values) => {
-    assert(values.length > 0 && values.every((value) => Number.isFinite(value) && value >= 0));
-    const v = sorted(values);
-    return (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2;
-  };
-  const p95 = (values) => sorted(values)[Math.ceil(0.95 * values.length) - 1];
   const digest = (s) => assert.match(s, /^[0-9a-f]{64}$/);
   for (const part of [artifact.javascript, artifact.declarations, artifact.wasm]) {
     assert(Number.isSafeInteger(part.bytes) && part.bytes > 0);
@@ -296,34 +291,7 @@ async function verifyRelease(dir, unpacked, archived) {
     }
   }
   assert.equal(screens.size, 4);
-  for (const renderer of ["gpu", "canvas"]) {
-    const result = json("path-" + renderer);
-    assert(result.packed && result.version === current && result.renderer === renderer);
-    assert.deepEqual(result.grid, { cols: 160, rows: 48 });
-    assert.equal(result.dpr, 2);
-    const check = (entry) => {
-      const round = (n) => Number(n.toFixed(2));
-      assert.equal(entry.median, round(median(entry.samples)));
-      assert.equal(entry.p95, round(p95(entry.samples)));
-      assert.equal(entry.max, round(Math.max(...entry.samples)));
-    };
-    for (const name of ["key, quiet page", "key, 6 streaming panes"]) {
-      const timings = result.results[name];
-      for (const part of ["encode", "session", "queue", "frame", "total", "renderCpu"]) {
-        assert.equal(timings[part].samples.length, 80);
-        check(timings[part]);
-      }
-      for (const [index, time] of timings.total.samples.entries()) {
-        const sum = ["encode", "session", "queue", "frame"].reduce((total, k) => total + timings[k].samples[index], 0);
-        assert(Math.abs(sum - time) < 1e-6);
-      }
-    }
-    for (const count of [1, 6]) check(result.results["panes " + count].renderCpu);
-    for (const [key, entry] of Object.entries(result.results.open)) {
-      check(entry);
-      assert.equal(entry.samples.length, key.startsWith("next") ? 18 : 6);
-    }
-  }
+  for (const renderer of ["gpu", "canvas"]) verifyPath(json("path-" + renderer), current, renderer);
   console.log("Verified release measurements for", artifact.name, current);
   if (original && archived) {
     const report = await verifyCanvas("docs/benchmarks/canvas");
@@ -361,5 +329,14 @@ async function verifyRelease(dir, unpacked, archived) {
       assert.deepEqual(Object.keys(paired.browsers), ["chromium", "firefox", "webkit"]);
     }
     console.log("Verified", current, "Canvas, native reply stages and", paired.pixels, "compared pixels");
+    if (archived === "1.18.0" || existsSync(join(dir, "webgl"))) {
+      const runs = verifyWebglArchive(join(dir, "webgl"));
+      for (const run of runs) {
+        assert.equal(run.meta.v118.wasm, artifact.wasm.sha256);
+        assert.equal(run.browser, paired.chromium);
+        assert.equal(run.cpu, json("agent").cpu);
+      }
+      console.log("Verified", runs.length, "WebGL2 comparisons, their session runs and the addon bundle");
+    }
   }
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { verifyReplies } from "./bench-replies.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
 import { replyStages } from "./check-canvas-paired.mjs";
+import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
@@ -69,4 +70,43 @@ test("native timings require every input byte, the queue drain and a unique repl
     expect(() => check({ ...original, events: original.events.filter(([event]) => event !== key) })).toThrow();
   for (const fields of [{ input: original.calls.input - 1 }, { native: original.replyMs + 1 }])
     expect(() => check({ ...original, calls: { ...original.calls, ...fields } })).toThrow();
+});
+
+test("a WebGL2 comparison requires the same engine, backend, inputs, output and trial order", () => {
+  const data = records("webgl/public");
+  const reference = data[0];
+  const check = (records) => verifyWebglPass(records, "public", "original", reference);
+  const summary = check(data);
+  expect(summary.submitted).toHaveLength(4);
+  for (const change of [
+    (p) => (p.digests[0] = "0".repeat(64)),
+    (p) => (p.renders.v118.backend = "canvas"),
+    (p) => (p.screens.plain = p.screens.styled),
+    (p) => (p.rows[0].phase = p.rows[1].phase),
+    (p) => p.rows[0].triplet.reverse(),
+    (p) => (p.rows[0].triplet[0].reply = -1),
+  ]) {
+    const copy = globalThis.structuredClone(data);
+    change(copy[1]);
+    expect(() => check(copy)).toThrow();
+  }
+  const copy = globalThis.structuredClone(data);
+  copy[0].inputs.plain.bytes--;
+  expect(() => check(copy)).toThrow();
+});
+
+test("WebGL2 controls reject changed pixels, missing GPU results and unchanged alternate screens", () => {
+  const [reference] = records("webgl/public");
+  for (const [mode, mutate] of [
+    ["timers", (p) => (p.rows[0].triplet[0].gpuMs = null)],
+    ["timers", (p) => (p.renders.xterm.timer = false)],
+    ["pixel", (p) => (p.rows[0].triplet[0].color[0] = 0)],
+    ["public", (p) => (p.screens["redraw-changed"] = p.screens.redraw)],
+  ]) {
+    const data = records("webgl/changing/" + mode);
+    const check = () => verifyWebglPass(data, mode, "changing", reference);
+    expect(check).not.toThrow();
+    mutate(data[1]);
+    expect(check).toThrow();
+  }
 });
