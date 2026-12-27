@@ -93,7 +93,7 @@ export class TerminalInput {
 
   /** Keep set() and encodeInto() bounded by the actual allocation. Tracking
    * commands moves the start past the stop record even without memory growth. */
-  private window(ptr: number, capacity: number): Uint8Array<ArrayBuffer> {
+  private stagingView(ptr: number, capacity: number): Uint8Array<ArrayBuffer> {
     const buffer = this.exports.memory.buffer;
     const last = this.target;
     if (last?.buffer === buffer && last.byteOffset === ptr && last.byteLength === capacity) return last;
@@ -110,7 +110,7 @@ export class TerminalInput {
     // caller's buffer in the middle of the final native call.
     for (let at = 0; at < units;) {
       // Parsing and command capture can both grow memory. Rebind on each pass.
-      const target = this.window(ptr, capacity);
+      const target = this.stagingView(ptr, capacity);
       if (typeof data === "string") {
         // Bound the *source* slice too. Repeatedly handing an encoder the whole
         // remaining string can make a long Unicode write quadratic. A high
