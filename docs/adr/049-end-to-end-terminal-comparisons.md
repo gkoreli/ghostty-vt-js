@@ -150,6 +150,18 @@ which renderer choices a delay follows and whether the application has
 already received its event. It cannot identify a particular driver, GPU
 command or display time.
 
+In that control the all-WebGL2 layout reached the render event at about
+the same time as the mixed layouts but took longer to appear in captured
+images. Check two narrower possibilities. First vary how many of the six
+neighbors use WebGL2, holding all seven panes and their traffic fixed.
+Then keep all seven on WebGL2 and vary whether the foreground and neighbor
+contexts include an alpha channel. [MDN documents a platform-specific
+cost for opaque contexts](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices#avoid_alphafalse_which_can_be_expensive).
+Use the public theme setting at creation and make every theme opaque before
+input. Verify actual attributes and compare the complete settled images
+of the four all-WebGL2 arrangements. This is a diagnostic of one workload.
+Keep it out of the default rankings.
+
 ### Separate timing variation from broken work
 
 Use [blocks](https://www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm) so each
