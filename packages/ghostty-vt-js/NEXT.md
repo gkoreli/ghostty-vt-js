@@ -37,6 +37,13 @@ records when the host can acknowledge a write. Keep the [host tests](test/hosted
 and the raw PTY check in [check-sessions](../../scripts/check-sessions.mjs) together. Compare what the
 program received before and after a viewer attaches, including a legacy coordinate outside UTF-8.
 
+**[Unreleased passive observation](../../docs/getting-started.md#follow-a-terminal-without-joining-it).**
+Use `TerminalReader` for a single read. `ObservableTerminal` adds a coalescing `observe()` iterator
+and an ordered `until()` wait on both surfaces. Keep the [shared tests](test/passive-observation.test.ts)
+and the [differential checks](test/observation-contract.test.ts) together. An idle monitor must leave
+PTY pacing, replies and geometry unchanged. Program exit still allows trailing output. See
+[ADR-044](../../docs/adr/044-observation-independence.md#passive-observation).
+
 **[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Keep both runs and
 distinguish render events from renderer calls, GPU queries and pixel readback. Use the
 archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
