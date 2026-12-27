@@ -10,10 +10,24 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ### Version 1.18.0 on an Apple M5
 
-[Packed results](benchmarks/1.18.0.md) · [Cursor replies](benchmarks/1.18.0.md#cursor-replies) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#cursor-replies)
+[Packed results](benchmarks/1.18.0.md) · [WebGL2](benchmarks/1.18.0/webgl/README.md) · [Canvas replies](benchmarks/1.18.0.md#cursor-replies) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#webgl)
 
-The original browser schedule measures the cursor report after a burst. A second comparison
-varies arrival time, checks repaint damage and separates renderer work from pixel readback.
+The browser defaults to `auto`, which tries WebGL2 first. Both renderers use
+the same input queue, terminal core, reply delivery, frame scheduling and row reader.
+Canvas combines background fills. WebGL2 maintains row geometry and a glyph atlas.
+A change to the shared core can help both renderers. Measure the effects of each
+renderer separately.
+
+With `write(chunk)` and no completion callbacks, VT.js 1.18.0 reached the render event
+before xterm.js 6.0.0 with its WebGL addon in 137/192 pairs, then 143/192 on the repeat.
+VT.js 1.17.0 already led in 127 and 140 pairs. The [GPU medians](benchmarks/1.18.0/webgl/README.md#gpu-timers)
+changed by about 1.2% at most between VT.js versions. In the [six-pane test](benchmarks/1.18.0/webgl/README.md#sessions),
+median main-thread use increased from 10.9% to 13.1% and from 11.3% to 13.1%
+in the repeat. Animation callbacks held at 60.3/s.
+
+The original Canvas schedule measures the cursor report after a burst.
+The paired Canvas comparison varies arrival time, checks repaint damage and
+separates renderer work from pixel readback.
 For the queue and native lifetimes see [ADR-047](adr/047-queued-output-and-canvas.md) and
 [ADR-048](adr/048-input-views-and-reply-delivery.md). The [development controls](benchmarks/canvas.md)
 preserve the earlier investigation.
@@ -357,7 +371,7 @@ Cadence depends on the browser, refresh rate, scheduling, and recording overhead
 
 [Run the renderer showcase](https://gkoreli.github.io/ghostty-vt-js/showcase.html) to assess motion on your display. The [archived recording](media/README.md) preserves the original Mac capture and its per-scene timings. A [second demo](https://gkoreli.github.io/ghostty-vt-js/#sessions) covers session continuity.
 
-For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). The [Canvas comparison](benchmarks/1.18.0.md#canvas) separates parser replies from pixel readback. Neither measures when a physical display scans out the frame.
+For measurements without recording, use the [Canvas/GPU scroll harness](comparison.md#performance-evidence). The [WebGL2](benchmarks/1.18.0/webgl/README.md) and [Canvas](benchmarks/1.18.0.md#canvas) comparisons separate parser replies from pixel readback. Neither measures when a physical display scans out the frame.
 
 ## Measure browser downloads and engine memory
 

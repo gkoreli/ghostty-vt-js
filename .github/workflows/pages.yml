@@ -21,6 +21,7 @@ on:
       - "scripts/webgl-tables.mjs"
       - "scripts/summarize-cadence.mjs"
       - "docs/benchmarks/**"
+      - "README.md"
       - ".github/workflows/pages.yml"
       - "bunfig.toml"
       - "package.json"

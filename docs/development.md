@@ -33,7 +33,10 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `bun scripts/check-sessions.mjs` | Break and slow the connection of a viewer in Chromium, with React and without, and check that typing and output survive and that the session fits whoever uses it. Same requirements as the last one. |
 | `bun scripts/check-appearance.mjs` | Read the pixels after a theme change, through a transparent background and with a late web font, with both renderers. Same requirements as the next one. |
 | `bun scripts/check-scrollback.mjs` | Check that idle Canvas and WebGL2 panes stop requesting frames and wake on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
-| `bun run check:benchmarks` | Recompute statistics and verify the [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
+| `bun run check:benchmarks` | Recompute statistics, check the WebGL2 tables and verify the [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
+| `bun scripts/check-webgl.mjs [directory] --json` | Verify one WebGL2 run. Omit the directory for the first run or supply `docs/benchmarks/1.18.0/webgl/repeat` for the repeat. JSON times use milliseconds. |
+| `bun scripts/webgl-tables.mjs` | Rebuild the WebGL2 Markdown tables from both runs for the release report and READMEs. |
+| `bun scripts/bench-webgl.mjs <new-directory>` | [Repeat the WebGL2 comparison](benchmarks/1.18.0/webgl/README.md#reproduce) with pinned npm packages, hardware WebGL2 and timer queries. |
 | `bun scripts/check-canvas-paired.mjs --json` | Report the recorded timing distributions, paired differences, operation counts and browser versions. Pass the results directory and unpacked VT package to verify its identity too. |
 | `node scripts/summarize-cadence.mjs docs/benchmarks/1.18.0/same-engine.jsonl --pairs` | Compare cursor reply medians within each package order and preceding stream. |
 | `node scripts/bench-screens.mjs <package>` and `node scripts/bench-replies.mjs <package>` | Compare a packed VT.js build with its pinned npm control in separate Node and Bun processes. Both are included in the release measurements. |
@@ -98,6 +101,7 @@ checked-in records. Build Pages and run `bun scripts/check-benchmark-page.mjs` t
 layouts, file requests and missing-data message with Playwright. Run the [release harness](benchmarks/1.18.0.md#reproduce)
 separately when measuring a new version. To investigate the browser path,
 [run the paired Canvas suite](benchmarks/1.18.0.md#reproduce) on an unpacked consumer.
+For WebGL2, [run the pinned comparison](benchmarks/1.18.0/webgl/README.md#reproduce) separately.
 Normal validation checks the recorded evidence without timing the machine.
 
 The [consumer configuration](../packages/ghostty-vt-js/tsconfig.consumer.json) checks the actual declarations in

@@ -11,6 +11,14 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Documentation
+
+- [WebGL2 measurements](../../docs/benchmarks/1.18.0/webgl/README.md) for the published
+  1.17.0 and 1.18.0 packages and xterm.js 6.0.0 with its WebGL addon. The
+  [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#webgl)
+  separate render events, renderer calls, GPU queries and pixel readback, with
+  both runs and the complete browser downloads.
+
 ## [1.18.0] - 2026-12-27
 
 Faster Canvas drawing and bounded input reuse for busy terminals. This release keeps the

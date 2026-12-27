@@ -51,9 +51,37 @@ integration when exit status matters. Treat program reports as untrusted input.
 
 ## The numbers
 
-**1.18.0 completed all four headless write workloads faster than `@xterm/headless` 6.0.0.**
-Each run used about 8 MiB through the public API and checked the text and spacer columns
-on a 200×50 screen. Ratios divide xterm's median time by VT.js's median time.
+Ghostty VT.js 1.18.0 on an Apple M5 with Chrome 159, Node 24.22.2 and Bun 1.5.0.
+[Explore the charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) or
+[check the samples and methods](https://github.com/gkoreli/ghostty-vt-js/blob/d18d628c2115695513c03353681936148237ae3c/docs/benchmarks/1.18.0.md).
+
+### WebGL2 in the browser
+
+The default `renderer: "auto"` selected WebGL2. It falls back to Canvas 2D when
+WebGL2 is unavailable. xterm.js used `@xterm/addon-webgl` 0.19.0.
+The table shows **median milliseconds from the first write to the render event**
+in the latest run. All three received 48 bursts per workload using `write(chunk)`
+without completion callbacks. The timer stops at the first `onRender` covering
+the final marker after a correct cursor reply. The display can update later.
+
+| Burst | VT.js 1.17.0 | VT.js 1.18.0 | xterm.js 6.0.0 |
+| --- | ---: | ---: | ---: |
+| Plain log | 10.26 | 10.17 | 19.91 |
+| Styled log | 11.69 | 11.76 | 19.74 |
+| CJK text | 10.11 | 10.51 | 17.11 |
+| Synchronized redraws | 10.16 | 9.56 | 11.80 |
+
+VT.js 1.18.0 took **19–49% less time than xterm.js** on this measure in the
+repeat and 11–33% less in the [first run](https://github.com/gkoreli/ghostty-vt-js/blob/d18d628c2115695513c03353681936148237ae3c/docs/benchmarks/1.18.0.md#webgl2).
+VT.js 1.17.0 already led on all four medians. xterm.js spent less time inside
+renderer calls, and the largest change in median GPU time between VT.js
+versions was about 1.2%. [Compare the separate timings and p95s](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#webgl).
+
+### Headless writes
+
+Each public API processed about 8 MiB and reproduced the expected text and spacer
+columns on a 200×50 screen. Ratios divide the median time for `@xterm/headless`
+6.0.0 by the VT.js 1.18.0 median.
 
 | Output | VT.js on Node | xterm on Node | Node ratio | Bun ratio |
 | --- | ---: | ---: | ---: | ---: |
@@ -62,29 +90,27 @@ on a 200×50 screen. Ratios divide xterm's median time by VT.js's median time.
 | CJK and combining marks | 27.95 ms | 52.96 ms | 1.89× | 1.56× |
 | Full-screen redraws | 29.33 ms | 54.35 ms | 1.85× | 1.41× |
 
-- **Agent reads.** On Node, producing UTF-8 from an unchanged 120×32 screen took **3.96 µs**
-  versus 18.74 µs for xterm. Reading 2,000 lines took **536 µs** versus 1,432 µs.
-  Reading [a sparse screen with cell positions](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#headless-costs)
-  took 51–69% less time than 1.17.0 across Node and Bun.
-- **Canvas.** With the same Ghostty WebAssembly and default writes, VT.js spent **48–65%
-  less time drawing** than `ghostty-web@0.4.0-next.66.gf027daf`. Across both write modes
-  the [paired test](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas)
-  found the changed pixel sooner in **366 of 384** bursts.
-- **Cursor replies.** VT.js improved over 1.17.0 on all four bursts. On the
-  [original schedule](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#cursor-replies)
-  ghostty-web still answered plain, styled and CJK text 0.20–0.50 ms sooner. After 512 synchronized
-  redraws, VT.js answered in **2.60 ms** versus 19.50 ms. With [a callback on each
-  chunk](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.18.0/docs/benchmarks/1.18.0.md#change-only-the-completion-signal), both writers queued
-  input and VT.js answered sooner at the median on **all four** workloads.
-- **Memory.** Reusing queued storage cut cumulative new buffer capacity **66.7%** across
-  6,144 large chunks in the [allocation test](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.18.0/docs/benchmarks/1.18.0.md#browser-queue-storage).
-  Each terminal still copies its input before returning.
-- **Downloads.** Canvas plus the engine totals **302 kB** with Brotli, 1,307 bytes more than
-  1.17.0. The same-engine ghostty-web uses 392 kB, stable ghostty-web 0.4.0 uses
-  149 kB and xterm.js with CSS totals 75 kB. `textOf` alone bundles to **139 minified bytes**.
+### Reads, Canvas, memory and downloads
 
-Measured on an Apple M5 with Node 24.22.2, Bun 1.5.0 and Chrome 159.
-[See p95, memory, bundle sizes, raw samples and reproduction steps](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.18.0/docs/benchmarks/1.18.0.md).
+- **Agent reads.** On Node, reading an unchanged 120×32 screen as UTF-8 took **3.96 µs**
+  vs 18.74 µs for xterm. Reading 2,000 lines took **536 µs** vs 1,432 µs for xterm.
+  That history read took 4.3% longer than in VT.js 1.17.0. A [sparse screen with cell positions](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#headless-costs)
+  took 51–69% less time than 1.17.0 across Node and Bun.
+- **Canvas 2D.** With the same Ghostty engine and default writes, VT.js spent **48–65% less
+  time drawing** than `ghostty-web@0.4.0-next.66.gf027daf` and 18–23% less than
+  [VT.js 1.17.0](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas).
+  On the [original schedule](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#cursor-replies),
+  ghostty-web answered the three text bursts 0.20–0.50 ms sooner. After 512 synchronized
+  redraws VT.js answered in **2.60 ms** vs 19.50 ms. With [optional per-chunk callbacks](https://github.com/gkoreli/ghostty-vt-js/blob/d18d628c2115695513c03353681936148237ae3c/docs/benchmarks/1.18.0.md#change-only-the-completion-signal),
+  both writers queued input and VT.js had the earlier median reply on all four.
+- **Memory.** Reuse cut cumulative new buffer capacity **66.7%** over 6,144 large
+  chunks in the [queue test](https://github.com/gkoreli/ghostty-vt-js/blob/d18d628c2115695513c03353681936148237ae3c/docs/benchmarks/1.18.0.md#browser-queue-storage).
+  VT.js still copies input bytes before returning.
+- **Downloads.** With Brotli the root entry totals **312 kB** and `/canvas` totals
+  **302 kB**, including the engine. xterm.js with CSS totals 91 kB with the WebGL addon
+  and 75 kB with the DOM renderer. The same-engine ghostty-web totals 392 kB and
+  stable 0.4.0 totals 149 kB. [Download breakdown](https://github.com/gkoreli/ghostty-vt-js/blob/d18d628c2115695513c03353681936148237ae3c/docs/benchmarks/1.18.0.md#complete-downloads)
+  · [Tree shaking](https://github.com/gkoreli/ghostty-vt-js/blob/d18d628c2115695513c03353681936148237ae3c/docs/benchmarks/1.18.0.md#tree-shaking)
 
 ## Choose an entry point
 

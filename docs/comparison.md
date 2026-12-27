@@ -18,7 +18,7 @@ Neither project has to maintain a patch to Ghostty for this. Since libghostty-vt
 |---|---|---|---|
 | Engine and its source | libghostty-vt 1.1.0, Ghostty's signed release module, recorded in `wasm/release.json` | The same module, recorded in [`ghostty-build.json`](https://github.com/coder/ghostty-web/blob/d38d37652/ghostty-build.json). In 0.4.0, a patched build of Ghostty `5714ed07a` | Its own TypeScript engine |
 | Engine upgrades | `mise run wasm:update` verifies the release's minisign signatures and checksum, moves the Ghostty pin to its tag and regenerates the bindings; `test/release.test.mts` checks the result | Change the version and checksum; [a script](https://github.com/coder/ghostty-web/blob/d38d37652/scripts/fetch-wasm.ts) downloads the module and compares its SHA-256 | — |
-| Renderer | WebGL2 and Canvas 2D | Canvas 2D ([`lib/renderer.ts`](https://github.com/coder/ghostty-web/blob/d38d37652/lib/renderer.ts)) | DOM, WebGL2 addon |
+| Renderer | Automatic WebGL2 with Canvas 2D fallback, or Canvas only | Canvas 2D ([`lib/renderer.ts`](https://github.com/coder/ghostty-web/blob/d38d37652/lib/renderer.ts)) | DOM, WebGL2 addon |
 | Headless surface | Included; the screen as data, text, HTML and ANSI; events, replies and input encoding; snapshots, and a replay limited by rows or bytes | None documented. It exports its [engine classes](https://github.com/coder/ghostty-web/blob/d38d37652/lib/index.ts) "for advanced usage", and a terminal can give a snapshot | Separate `@xterm/headless`; serialize addon |
 | Session integration | Included React component, `attachTerminal` for any other page, protocol, PTY host, geometry arbitration, watchers, slow viewers that skip to the current screen | Terminal API and a demo server | Terminal API and addons; application supplies session integration |
 | Shell integration (OSC 133) | The engine's prompt marks: an event for each command that ends, with its exit code; prompt jumps on Ghostty's keys; a command's output as a selection; snapshots keep the marks | Prompt jumps ([`scrollPrompts`](https://github.com/coder/ghostty-web/blob/d38d37652/lib/terminal.ts)); no command events found | Not in the library; applications build it on markers, as VS Code does with its own OSC 633 ([xterm.js#5807](https://github.com/xtermjs/xterm.js/issues/5807)) |
@@ -67,8 +67,17 @@ How far each is checked:
 
 ## Performance evidence
 
-The [1.18.0 comparison](benchmarks/1.18.0.md) measures public writes and agent reads against
-xterm.js and the complete browser download with the engine included. The [cursor investigation](benchmarks/1.18.0.md#cursor-replies)
+The [1.18.0 report](benchmarks/1.18.0.md) compares public writes and agent reads
+with `@xterm/headless`. For the browser, [two WebGL2 runs](benchmarks/1.18.0/webgl/README.md)
+use VT.js with its default `auto` setting and xterm.js 6.0.0 with `@xterm/addon-webgl`
+0.19.0. Both VT.js releases reached the render event sooner at the median on
+each burst. xterm.js spent less time inside renderer calls. GPU results split by
+workload. The [download comparison](benchmarks/1.18.0.md#complete-downloads)
+includes the separate Ghostty engine and gives both xterm.js configurations
+with CSS, 90,875 Brotli bytes for WebGL2 and 75,031 for DOM.
+
+The Canvas tests use ghostty-web with the same signed engine and separately
+test stable 0.4.0. The [cursor investigation](benchmarks/1.18.0.md#cursor-replies)
 distinguishes time blocked in the caller, queueing, native work, rendering and pixel readback.
 The [paired charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#paired-canvas)
 compare default writes and per-chunk acknowledgements. On the

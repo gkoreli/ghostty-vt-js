@@ -341,10 +341,15 @@ async function verifyRelease(dir, unpacked, archived) {
         const tables = webglTables(runs);
         const report = readFileSync(dir + ".md", "utf8");
         const followup = read("webgl/README.md");
+        const pkg = "packages/ghostty-vt-js";
+        const currentDocs = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version === archived;
         for (const [key, table] of Object.entries(tables)) {
-          if (key === "readme") continue;
-          const source = key === "report" ? report : followup;
-          assert(source.includes(table), "Stale WebGL2 table " + key + ". Run bun scripts/webgl-tables.mjs");
+          const message = "Stale WebGL2 table " + key + ". Run bun scripts/webgl-tables.mjs";
+          if (key === "readme") {
+            if (currentDocs)
+              for (const path of ["README.md", join(pkg, "README.md")])
+                assert(readFileSync(path, "utf8").includes(table), message + " for " + path);
+          } else assert((key === "report" ? report : followup).includes(table), message);
         }
         const { base, terminal } = runs[0].bundle;
         const bytes = ["raw", "gzip", "brotli"].map((k) => (terminal[k] + base.css[k]).toLocaleString("en"));
