@@ -276,3 +276,32 @@ test("an image can establish several echoes but cannot prove a future or unlit c
     expect(() => verifyEcho(copy, true)).toThrow();
   }
 });
+
+test("capture evidence must match the request, the sent bytes and the scheduled deadline", () => {
+  const series = recording("capture");
+  series.rejects((r) => (r.samples[0].captured = r.samples[0].sent - 0.01));
+  series.rejects((r) => (r.samples[0].rgb = "00f040".repeat(16)));
+  series.rejects((r) => (r.samples[0].rgb = null));
+  series.rejects((r) => (r.capture.frames = 1));
+  const subset = series.rows.slice(0, controls.length);
+  for (const r of subset) {
+    for (const s of r.samples) {
+      s.captured = 30;
+      s.late = 0;
+    }
+    // Two quiet inputs never arrive and one misses its deadline solely
+    // because of launch lateness. Keep all 16 inputs in both denominators.
+    r.samples[4].captured = r.samples[5].captured = null;
+    r.samples[6].late = 5;
+  }
+  const { tables } = collect({ info: { smoke: false }, records: { capture: subset } });
+  expect(tables.capture.quiet.vt).toEqual({
+    median: 30,
+    p95: 30,
+    n: 16,
+    observed: 14,
+    half: 30,
+    ninetyFive: null,
+    scheduledWithin: 13,
+  });
+});
