@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  expectedEvidence,
+  getOrder,
+  grid,
+  method,
+  metrics,
+  packages,
+  panes,
+  profiles,
+  runtimes,
+} from "./peers-node-fixtures.mjs";
+
+const everyKey = (object, expected) => assert.deepEqual(Object.keys(object).sort(), expected.toSorted());
+const memoryKeys = ["rss", "heapUsed", "external", "arrayBuffers"];
+
+function median(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+}
+
+export function summarizePeerNode(blocks) {
+  const summary = {};
+  for (const [metric, { label, unit }] of Object.entries(metrics)) {
+    const series = {};
+    for (const runtime of Object.keys(runtimes)) {
+      series[runtime] = {};
+      for (const id of Object.keys(packages)) {
+        const observations = blocks.map(({ index, observations }) => {
+          const run = observations.find((run) => run.runtime === runtime && run.id === id);
+          const value =
+            metric === "memory"
+              ? (run.memory.after.rss - run.memory.before.rss) / 2 ** 20 / panes
+              : median(run.results[metric].samples);
+          return { block: index, value };
+        });
+        const values = observations.map(({ value }) => value).sort((a, b) => a - b);
+        series[runtime][id] = {
+          median: median(values),
+          p95: values[Math.ceil(values.length * 0.95) - 1],
+          n: values.length,
+          observations,
+        };
+      }
+    }
+    summary[metric] = { label, unit, series };
+  }
+  return summary;
+}
+
+export function verifyPeerNode(data) {
+  assert.equal(data.schema, 1);
+  assert(Object.hasOwn(profiles, data.profile), "Unknown measurement profile");
+  const profile = profiles[data.profile];
+  assert.deepEqual(data.sampling, profile);
+  assert.deepEqual(data.packages, packages);
+  assert.deepEqual(data.runtimes, runtimes);
+  assert.deepEqual(data.grid, grid);
+  assert.equal(data.panes, panes);
+  assert.deepEqual(data.method, method);
+  everyKey(data.environment, ["os", "release", "arch", "cpu"]);
+  for (const field of Object.values(data.environment)) assert(typeof field === "string" && field.length > 0);
+  const evidence = expectedEvidence(data.profile);
+  assert.deepEqual(data.fixtures, evidence);
+  assert(Array.isArray(data.blocks));
+  assert.equal(data.blocks.length, profile.blockCount);
+  for (const [index, block] of data.blocks.entries()) {
+    assert.equal(block.index, index);
+    assert(Array.isArray(block.observations));
+    assert.deepEqual(
+      block.observations.map(({ id, runtime }) => ({ id, runtime })),
+      getOrder(index),
+    );
+    for (const run of block.observations) {
+      assert.equal(run.version, runtimes[run.runtime]);
+      const metricsWithSamples = Object.keys(metrics).filter((key) => metrics[key].scope !== "memory");
+      everyKey(run.results, metricsWithSamples);
+      for (const [key, { samples, outputSha256 }] of Object.entries(run.results)) {
+        assert.equal(outputSha256, evidence[key].outputSha256, `${run.id} ${key} output`);
+        assert(Array.isArray(samples));
+        assert.equal(samples.length, metrics[key].scope === "bulk" ? profile.bulkSamples : profile.agentSamples);
+        assert(
+          samples.every((value) => Number.isFinite(value) && value > 0),
+          `${run.id} ${key} timing`,
+        );
+      }
+      assert.equal(run.memory.outputSha256, evidence.memory.outputSha256, `${run.id} populated panes`);
+      const { status, outputSha256, firstDifferentByte, bytes, cursor, depth, alternate } = run.reuse;
+      assert.deepEqual(
+        { cursor, depth, alternate },
+        { cursor: evidence.reuse.cursor, depth: evidence.reuse.depth, alternate: evidence.reuse.alternate },
+      );
+      assert(Number.isSafeInteger(bytes) && bytes > 0);
+      if (status === "exact") {
+        assert.equal(bytes, evidence.reuse.bytes);
+        assert.equal(firstDifferentByte, null);
+        assert.equal(outputSha256, evidence.reuse.outputSha256);
+      } else {
+        assert.equal(status, "output-mismatch");
+        assert(
+          Number.isSafeInteger(firstDifferentByte) &&
+            firstDifferentByte >= 0 &&
+            firstDifferentByte <= Math.min(bytes, evidence.reuse.bytes),
+        );
+        assert.match(outputSha256, /^[a-f0-9]{64}$/);
+        assert.notEqual(outputSha256, evidence.reuse.outputSha256);
+      }
+      for (const reading of [run.memory.before, run.memory.after]) {
+        everyKey(reading, memoryKeys);
+        assert(reading.rss > 0);
+        assert(Object.values(reading).every((value) => Number.isSafeInteger(value) && value >= 0));
+      }
+    }
+  }
+  assert.deepEqual(data.summary, summarizePeerNode(data.blocks));
+  return data.summary;
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const file = process.argv[2];
+  assert(file, "Usage: bun scripts/check-peers-node.mjs <results.json>");
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  verifyPeerNode(data);
+  const mismatches = data.blocks
+    .flatMap(({ observations }) => observations)
+    .filter(({ reuse }) => reuse.status === "output-mismatch");
+  console.log(
+    `Verified ${data.blocks.length} ${data.profile} peer benchmark block(s) and recomputed the summary. Found ${mismatches.length} sequential reuse mismatches.`,
+  );
+}
