@@ -54,6 +54,13 @@ terminal.focus();
 
 `write()` queues output in order. You can reuse or transfer a byte array as soon as `write()` or `restore()` returns. The write callback runs after the chunk is parsed. `onData` emits keyboard input and engine-generated terminal responses; route both toward the process.
 
+The browser buffer's visible rows come from a frame snapshot. A read of
+`terminal.buffer.active.getLine()` in a write callback can still return the
+previous frame. For an overlay, subscribe to `onRender` and inspect the rows
+in the event's range. Output that does not change a visible row may need no
+draw. For an agent that must read the parsed state without waiting for a frame,
+use [the headless entry](#headless-terminal).
+
 ### Omit WebGL when Canvas 2D is the only backend
 
 An application that always uses Canvas can replace its import and keep the same initialization and terminal methods.
