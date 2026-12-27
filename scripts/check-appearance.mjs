@@ -135,13 +135,43 @@ const checks = {
         if (input.style.left !== "70px" || input.style.top !== "80px") throw Error("Output moved the menu");
         document.dispatchEvent(new MouseEvent("click"));
         at(13, 1);
+        const menuAtCursor = () => t.element.querySelector("canvas").dispatchEvent(menu);
+        await new Promise((done) => t.write("\x1b[2;1Hcopy", done));
+        t.select(0, 1, 4);
+        menuAtCursor();
+        const data = new window.DataTransfer();
+        input.dispatchEvent(new window.ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data }));
+        if (data.getData("text/plain") !== "copy") throw Error("Menu lost the selection");
+        await move(8);
+        at(7, 1);
+        menuAtCursor();
+        const pasted = [];
+        const listener = t.onData((s) => pasted.push(s));
+        data.setData("text/plain", "pasted");
+        input.dispatchEvent(new window.ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+        await move(7);
+        at(6, 1);
+        listener.dispose();
+        if (pasted.join("") !== "pasted") throw Error("Menu changed the paste");
+        // A menu can interrupt an existing composition. The next event need not be compositionstart.
+        input.dispatchEvent(new window.CompositionEvent("compositionstart", { data: "あ", bubbles: true }));
+        menuAtCursor();
+        await move(9);
+        input.dispatchEvent(new window.CompositionEvent("compositionupdate", { data: "い", bubbles: true }));
+        document.dispatchEvent(new MouseEvent("click"));
+        at(8, 1);
+        menuAtCursor();
+        await move(10);
+        t.element.dispatchEvent(new window.CompositionEvent("compositionend", { data: "", bubbles: true }));
+        document.dispatchEvent(new MouseEvent("click"));
+        at(9, 1);
         input.blur();
         await move(16);
         t.focus();
         at(15, 1);
         return results.join(" ");
       });
-      return [positions, "10,1 8,1 5,1 13,1 15,1"];
+      return [positions, "10,1 8,1 5,1 13,1 7,1 6,1 8,1 9,1 15,1"];
     } finally {
       await page.close();
     }

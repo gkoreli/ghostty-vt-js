@@ -339,8 +339,13 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     const options = { capture: true, signal: listeners.signal };
     const page = textarea.ownerDocument;
     for (const name of ['click', 'contextmenu', 'keydown']) page.addEventListener(name, restore, options);
+    // Native menu actions need not deliver a click or a keydown. The copy handler reads
+    // the terminal selection, and paste reads the event's clipboardData. Close before
+    // those handlers and before an interrupted preedit can reposition the fixed input.
     textarea.addEventListener('blur', restore, options);
-    textarea.addEventListener('compositionstart', restore, options);
+    for (const name of ['copy', 'paste', 'beforeinput', 'compositionstart', 'compositionupdate', 'compositionend']) {
+      this.container.addEventListener(name, restore, options);
+    }
     Object.assign(textarea.style, { position: 'fixed', left: `${event.clientX}px`, top: `${event.clientY}px`, zIndex: '1000', pointerEvents: 'auto' });
     textarea.value = text;
     if (text) textarea.setSelectionRange(0, text.length);
