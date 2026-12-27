@@ -119,6 +119,22 @@ damage can offer further opportunities to capture a completed update.
 This control can also affect scheduling. Keep its results separate from
 the timings and do not infer physical visibility from either observation.
 
+### Locate the delay with multiple panes
+
+In the first Chrome capture cycle, the foreground terminal could have a
+slower captured response beside six active neighbors despite lower main-thread
+task time in a separate window. A task counter does not locate the delay.
+Use the same VT.js root import in all panes and vary the foreground and
+neighbor renderer settings independently. Cross those four combinations
+with capture off and on in the same balanced design.
+
+Time the trusted keydown, arrival of the status message and first `onRender`
+covering its verified marker on the browser clock. Keep the controller's
+capture timer separate. This control adds a render listener. It can identify
+which renderer choices a delay follows and whether the application has
+already received its event. It cannot identify a particular driver, GPU
+command or display time.
+
 ### Separate timing variation from broken work
 
 Use [blocks](https://www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm) so each
