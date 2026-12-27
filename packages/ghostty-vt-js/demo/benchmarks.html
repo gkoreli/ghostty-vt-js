@@ -6,7 +6,7 @@
     <title>Benchmarks — ghostty-vt-js</title>
     <meta
       name="description"
-      content="Compare Ghostty VT.js headless writes, agent reads, downloads, Canvas rendering and cursor replies."
+      content="Compare Ghostty VT.js with xterm.js on WebGL2 and ghostty-web on Canvas. Explore headless writes, agent reads and downloads."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./benchmarks.css" />
@@ -27,8 +27,8 @@
         <p id="release" class="release" hidden></p>
         <h1>Terminal benchmarks</h1>
         <p class="lead">
-          Compare headless writes, UTF-8 reads, downloads, <a href="#paired-canvas">Canvas rendering</a> and
-          <a href="#cursor-replies">cursor replies</a>.
+          Compare <a href="#webgl">WebGL2 with xterm.js</a> and <a href="#paired-canvas">Canvas with ghostty-web</a>.
+          Explore headless writes, UTF-8 reads, downloads and <a href="#cursor-replies">cursor replies</a>.
         </p>
         <a class="methods" href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0.md">
           Methods, browser timing, limitations and raw samples <span aria-hidden="true">↗</span>
@@ -36,6 +36,67 @@
       </div>
       <p id="benchmark-status" role="status">Charts load when JavaScript is available.</p>
       <div id="benchmark-panels" class="panels" hidden>
+        <section class="panel writes" id="webgl" aria-labelledby="webgl-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="webgl-title">WebGL2 rendering and delivery</h2>
+              <p>
+                VT.js selected WebGL2 automatically. xterm.js used <span id="webgl-addon"></span>. All three received
+                the same bytes with <code>write(chunk)</code>, without completion callbacks.
+              </p>
+            </div>
+            <div class="controls">
+              <label
+                >Run
+                <select id="webgl-run">
+                  <option value="0">First run</option>
+                  <option value="1" selected>Repeat</option>
+                </select>
+              </label>
+              <label
+                >Measure
+                <select id="webgl-measure">
+                  <option value="submitted">Time to render event</option>
+                  <option value="reply">Cursor reply</option>
+                  <option value="returned">Return to caller</option>
+                  <option value="draw">Renderer calls</option>
+                  <option value="gpuMs">GPU timer</option>
+                  <option value="pixel">Pixel readback</option>
+                </select>
+              </label>
+              <label
+                >Statistic
+                <select id="webgl-statistic">
+                  <option value="median">Median</option>
+                  <option value="p95">95th percentile</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <p id="webgl-description" class="workload"></p>
+          <div class="chart-key">
+            <ul class="legend" id="webgl-legend" aria-label="WebGL2 packages"></ul>
+            <p class="measure" id="webgl-context"></p>
+          </div>
+          <div id="webgl-chart" class="chart" aria-live="polite"></div>
+          <p class="workload">
+            Same 80×20 grid, different buffers (680×320 for VT.js, 640×320 for xterm.js). Renderer calls, GPU queries
+            and pixel reads each use a separate pass.
+            <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0/webgl/README.md"
+              >Controls and raw samples</a
+            >
+          </p>
+          <details id="webgl-sessions">
+            <summary>How quickly does a keystroke come back?</summary>
+            <p class="workload">
+              Separate VT.js session test, from keydown through local WebSocket echo to the render event. Each value
+              covers 480 keys on a 160×48 terminal at twice the pixel density. The run and statistic selectors apply
+              here too.
+            </p>
+            <div id="webgl-keys"></div>
+            <p id="webgl-thread" class="workload"></p>
+          </details>
+        </section>
         <section class="panel writes" aria-labelledby="write-title">
           <div class="panel-heading">
             <div>
@@ -139,7 +200,7 @@
           <div id="download-chart" class="chart" aria-live="polite"></div>
           <p class="workload">
             Both VT.js builds can reuse a cached engine. The ghostty-web prerelease embeds the same engine. Version
-            0.4.0 embeds an older, smaller one.
+            0.4.0 embeds an older, smaller one. Both xterm.js rows include CSS. Only the WebGL2 row includes the addon.
           </p>
         </section>
         <section class="panel writes" id="paired-canvas" aria-labelledby="paired-title">
@@ -147,15 +208,15 @@
             <div>
               <h2 id="paired-title">Canvas rendering and delivery</h2>
               <p>
-                All three builds ran the same Ghostty engine on one page. We scheduled bursts at eight points in a
-                frame.
+                All three used Canvas 2D and the same Ghostty engine. We scheduled bursts at eight points in a frame.
+                VT.js uses this renderer when WebGL2 is unavailable or Canvas is requested.
               </p>
             </div>
             <div class="controls">
               <label
                 >Writes
                 <select id="paired-writes">
-                  <option value="default">No callback</option>
+                  <option value="default">Default, no callback</option>
                   <option value="queued">Callback per chunk</option>
                 </select>
               </label>
@@ -194,7 +255,7 @@
         <section class="panel writes" id="cursor-replies" aria-labelledby="canvas-title">
           <div class="panel-heading">
             <div>
-              <h2 id="canvas-title">Cursor replies and pixel readback</h2>
+              <h2 id="canvas-title">Canvas cursor replies and pixel readback</h2>
               <p>
                 The original schedule runs each library on its own page. Each burst starts after the previous marker
                 checks. Choose a write mode or change the engine build.

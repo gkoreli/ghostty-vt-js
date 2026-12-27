@@ -3,6 +3,9 @@ type Encoding = "raw" | "gzip" | "brotli";
 type PackageTone = "vt" | "prior" | "xterm" | "coder";
 type CanvasMeasure = "reply" | "pixel";
 type PairedMeasure = CanvasMeasure | "draw" | "returned" | "submit";
+export type WebglMeasure = CanvasMeasure | "submitted" | "returned" | "draw" | "gpuMs";
+type Times = Record<Statistic, number>;
+type TimedWorkload = { label: string; measurements: Times[] };
 type WritePath = "default" | "queued";
 const stageLabels = [
   ["returned", "Return to caller"],
@@ -26,7 +29,18 @@ export interface BenchmarkData {
     packages: PackageLabel[];
     runtimes: {
       runtime: string;
-      workloads: { label: string; measurements: Record<Statistic, number>[] }[];
+      workloads: TimedWorkload[];
+    }[];
+  };
+  webgl: {
+    browser: string;
+    packages: PackageLabel[];
+    addon: string;
+    runs: {
+      metrics: Record<WebglMeasure, TimedWorkload[]>;
+      quiet: Times[];
+      busy: Times[];
+      thread: number[];
     }[];
   };
   reads: {
@@ -46,6 +60,7 @@ export interface BenchmarkData {
     browser: string;
     sameEngine: boolean;
     speedBuild: boolean;
+    repeat: boolean;
     delivery: "default" | "callback" | "parsed";
     packages: PackageLabel[];
     workloads: { label: string; measurements: Record<CanvasMeasure, Record<Statistic, number>>[] }[];
@@ -128,8 +143,9 @@ const select = (id: string) => document.querySelector<HTMLSelectElement>(`#${id}
 function times(
   chart: HTMLElement,
   packages: PackageLabel[],
-  workloads: { label: string; measurements: Record<Statistic, number>[] }[],
+  workloads: TimedWorkload[],
   stat: Statistic,
+  unit: "ms" | "µs" = "ms",
 ): void {
   renderChart(
     chart,
@@ -137,7 +153,7 @@ function times(
       label,
       bars: packages.map(({ label, tone }, i) => ({ label, parts: [{ value: measurements[i][stat], tone }] })),
     })),
-    (value) => format(value, "ms"),
+    (value) => format(unit === "µs" ? 1000 * value : value, unit),
   );
 }
 
@@ -179,10 +195,59 @@ function replyStages(stages: BenchmarkData["stages"]) {
   }
 }
 
+function webglComparison(data: BenchmarkData["webgl"]): void {
+  const run = select("webgl-run");
+  const measure = select("webgl-measure");
+  const statistic = select("webgl-statistic");
+  const descriptions: Record<WebglMeasure, string> = {
+    submitted:
+      "From the first write to the render event covering the marker row after a valid cursor reply. The display can update later.",
+    returned:
+      "Until the last write returns. VT.js copies the byte arrays. xterm.js can retain them. Both still have parsing to do.",
+    reply:
+      "From the first write until the terminal answers the final cursor query. A reply can precede the next frame.",
+    draw: "Main-thread time inside the renderer calls, summed per burst. The two libraries do different work in these methods.",
+    gpuMs:
+      "Elapsed GPU timer queries summed across renderer calls. This includes possible gaps between commands and can overlap CPU work.",
+    pixel:
+      "From the first write through a synchronous read of one marker pixel. This separate test can stall the graphics pipeline.",
+  };
+  legend("webgl-legend", data.packages);
+  document.getElementById("webgl-context")!.textContent =
+    "Chrome " + data.browser.split(".")[0] + " · 48 bursts per bar · lower is better";
+  document.getElementById("webgl-addon")!.textContent = "@xterm/addon-webgl " + data.addon;
+  function update() {
+    const metric = measure.value as WebglMeasure;
+    const sample = data.runs[Number(run.value)];
+    const stat = statistic.value as Statistic;
+    document.getElementById("webgl-description")!.textContent = descriptions[metric];
+    const unit = metric === "draw" || metric === "gpuMs" || metric === "returned" ? "µs" : "ms";
+    times(document.getElementById("webgl-chart")!, data.packages, sample.metrics[metric], stat, unit);
+    const keys = (measurements: Times[]) => measurements.map((entry) => format(entry[stat], "ms"));
+    document.getElementById("webgl-keys")!.replaceChildren();
+    comparison(
+      "webgl-keys",
+      run.selectedOptions[0].text + " · " + statistic.selectedOptions[0].text,
+      ["Key to render", data.packages[1].label, data.packages[0].label],
+      [
+        ["Quiet page", ...keys(sample.quiet)],
+        ["Six other panes streaming", ...keys(sample.busy)],
+      ],
+    );
+    document.getElementById("webgl-thread")!.textContent =
+      "With six streaming panes alone, median main-thread use was " +
+      sample.thread.map((share, i) => number.format(share) + "% for " + data.packages[1 - i].label).join(" and ") +
+      ".";
+  }
+  for (const control of [run, measure, statistic]) control.addEventListener("change", update);
+  update();
+}
+
 function show(data: BenchmarkData): void {
   const release = document.getElementById("release")!;
   release.textContent = `Ghostty VT.js ${data.release} · ${data.machine}`;
   release.hidden = false;
+  webglComparison(data.webgl);
 
   const runtime = select("write-runtime");
   const statistic = select("write-statistic");
@@ -301,14 +366,17 @@ function show(data: BenchmarkData): void {
           : run.speedBuild
             ? "Both · ReleaseFast"
             : run.sameEngine
-              ? "Both · ReleaseSmall"
+              ? run.repeat
+                ? "Default · repeat"
+                : "Default · original"
               : "Stable 0.4.0";
     build.add(new Option(label));
   }
   function updateCanvas() {
     const run = data.canvas[build.selectedIndex];
     const metric = measure.value as CanvasMeasure;
-    document.getElementById("reply-trace")!.hidden = !run.sameEngine || run.speedBuild || run.delivery !== "default";
+    document.getElementById("reply-trace")!.hidden =
+      !run.sameEngine || run.speedBuild || run.repeat || run.delivery !== "default";
     const profile = run.speedBuild
       ? "Both use the optional speed build. It is 399,949 bytes larger before compression."
       : run.sameEngine
@@ -319,7 +387,8 @@ function show(data: BenchmarkData): void {
         ? "Both queue the burst and acknowledge each of 33 chunks."
         : run.delivery === "parsed"
           ? "Both queue the burst with an onWriteParsed listener. No per-chunk callbacks."
-          : "No completion callbacks or parsed-output listeners.";
+          : "No completion callbacks or parsed-output listeners." +
+            (run.repeat ? " This repeat is the baseline for the callback and listener tests." : "");
     document.getElementById("canvas-profile")!.textContent =
       profile +
       " " +
@@ -352,7 +421,7 @@ try {
   status.hidden = true;
   const section = window.location.hash.slice(1);
   if (section === "headless-costs") (document.getElementById(section) as HTMLDetailsElement).open = true;
-  if (["headless-costs", "paired-canvas", "cursor-replies"].includes(section))
+  if (["webgl", "headless-costs", "paired-canvas", "cursor-replies"].includes(section))
     document.getElementById(section)!.scrollIntoView();
 } catch {
   status.textContent = "The charts could not load. The methods and raw samples are linked above.";

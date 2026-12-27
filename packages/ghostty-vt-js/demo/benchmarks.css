@@ -98,10 +98,12 @@ h1 {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+#webgl,
 #paired-canvas,
 #cursor-replies {
   scroll-margin-top: 16px;
 }
+#webgl .workload,
 #paired-canvas .workload,
 #cursor-replies .workload {
   max-width: 90ch;
@@ -124,6 +126,9 @@ h1 {
 }
 .comparisons th {
   font-weight: 500;
+}
+#webgl-keys {
+  max-width: 38rem;
 }
 .comparisons td {
   white-space: nowrap;

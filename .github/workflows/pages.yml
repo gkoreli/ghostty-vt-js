@@ -16,6 +16,8 @@ on:
       - "scripts/check-benchmarks.mjs"
       - "scripts/check-canvas-cells.mjs"
       - "scripts/check-canvas-paired.mjs"
+      - "scripts/check-path.mjs"
+      - "scripts/check-webgl.mjs"
       - "scripts/summarize-cadence.mjs"
       - "docs/benchmarks/**"
       - ".github/workflows/pages.yml"

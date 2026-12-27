@@ -3,10 +3,37 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { verifyWebglArchive } from "./check-webgl.mjs";
 
 const root = "https://pages.test/ghostty-vt-js/";
 const pageFile = (name) => join("dist/pages", name);
 const data = JSON.parse(readFileSync(pageFile("benchmarks.json")));
+// Verify the published order as well as the DOM. The raw measurements list
+// the older build first, while the charts lead with the current release.
+const runs = verifyWebglArchive();
+assert.deepEqual(
+  data.webgl.packages.map((p) => p.label),
+  ["VT.js 1.18.0", "VT.js 1.17.0", "xterm.js 6.0.0"],
+);
+for (const [i, { cases, sessions }] of runs.entries()) {
+  const view = data.webgl.runs[i];
+  for (const [metric, rows] of Object.entries(cases.original)) {
+    const expected = rows.map(({ measurements: [prior, current, xterm] }) => [current, prior, xterm]);
+    assert.deepEqual(
+      view.metrics[metric].map((w) => w.measurements),
+      expected,
+    );
+  }
+  for (const key of ["quiet", "busy", "thread"]) assert.deepEqual(view[key], sessions[key]);
+}
+const xtermGpu = data.downloads.builds.find((b) => b.label.includes("WebGL addon"));
+for (const encoding of ["raw", "gzip", "brotli"]) {
+  const { terminal, base } = runs[0].bundle;
+  assert.equal(
+    xtermGpu.assets.reduce((n, a) => n + a.bytes[encoding], 0),
+    terminal[encoding] + base.css[encoding],
+  );
+}
 const format = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
@@ -39,6 +66,16 @@ try {
   for (const extension of [".css", ".js"])
     assert.equal([...assets].filter((name) => name.endsWith(extension)).length, 1);
   assert((await page.locator("#release").textContent()).includes(data.release));
+  assert.equal(data.webgl.runs.length, 2);
+  assert.equal(await page.locator("#webgl-run").inputValue(), "1");
+  assert.equal(await page.locator("#webgl-measure").inputValue(), "submitted");
+  assert.equal(await page.locator("#webgl-addon").textContent(), "@xterm/addon-webgl " + data.webgl.addon);
+  assert.deepEqual(
+    await page.locator("#webgl-legend li").allTextContents(),
+    data.webgl.packages.map((pkg) => pkg.label),
+  );
+  const sessions = page.locator("#webgl-sessions");
+  await sessions.locator("summary").click();
   assert.deepEqual(
     await page.locator("#memory td").allTextContents(),
     data.reads.memory.flatMap(({ resident, external }) => [resident, external].map((b) => format.format(b / 1e6))),
@@ -74,11 +111,14 @@ try {
   for (const width of [1440, 1000, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-    assert.equal(await page.locator("select").count(), 10);
+    assert.equal(await page.locator("select").count(), 13);
     assert(
       await page.locator(".bar").evaluateAll((bars) => bars.length > 0 && bars.every((bar) => bar.offsetWidth > 0)),
     );
     if (process.env.PAGE_SCREENSHOTS) {
+      await page.locator("#webgl").screenshot({
+        path: join(process.env.PAGE_SCREENSHOTS, "webgl-" + width + ".png"),
+      });
       await direct.screenshot({ path: join(process.env.PAGE_SCREENSHOTS, "headless-" + width + ".png") });
       await page.locator("#cursor-replies").screenshot({
         path: join(process.env.PAGE_SCREENSHOTS, "cursor-" + width + ".png"),
@@ -90,6 +130,28 @@ try {
         path: join(process.env.PAGE_SCREENSHOTS, "benchmarks-" + width + ".png"),
         fullPage: true,
       });
+    }
+  }
+  for (const [i, run] of data.webgl.runs.entries()) {
+    await select("webgl-run", String(i));
+    for (const metric of ["submitted", "reply", "returned", "draw", "gpuMs", "pixel"]) {
+      await select("webgl-measure", metric);
+      const micros = ["returned", "draw", "gpuMs"].includes(metric);
+      for (const stat of ["median", "p95"]) {
+        await select("webgl-statistic", stat);
+        await values(
+          "webgl",
+          run.metrics[metric].flatMap((w) => w.measurements.map((m) => m[stat] * (micros ? 1000 : 1))),
+          micros ? "µs" : "ms",
+        );
+        assert.deepEqual(
+          await sessions.locator("td").allTextContents(),
+          [...run.quiet, ...run.busy].map((m) => format.format(m[stat]) + " ms"),
+        );
+        const thread = await page.locator("#webgl-thread").textContent();
+        for (const n of run.thread) assert(thread.includes(format.format(n) + "%"));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+      }
     }
   }
   for (const run of data.writes.runtimes) {
@@ -131,10 +193,14 @@ try {
   }
   for (const [index, run] of data.canvas.entries()) {
     await select("canvas-build", { index });
-    assert.equal(await trace.isVisible(), run.sameEngine && !run.speedBuild && run.delivery === "default");
+    assert.equal(
+      await trace.isVisible(),
+      run.sameEngine && !run.speedBuild && !run.repeat && run.delivery === "default",
+    );
     for (const measure of ["reply", "pixel"]) {
       await select("canvas-measure", measure);
       const explanation = await page.locator("#canvas-profile").textContent();
+      assert.equal(explanation.includes("This repeat"), run.repeat);
       assert(explanation.includes(run.speedBuild ? "optional speed" : run.sameEngine ? "same signed" : "older engine"));
       assert(
         explanation.includes(
@@ -157,6 +223,11 @@ try {
       }
     }
   }
+  await page.goto(root + "benchmarks.html#webgl");
+  await page.reload();
+  await page.locator("#webgl-chart .value").first().waitFor();
+  const webglTop = await page.locator("#webgl").evaluate((el) => el.getBoundingClientRect().top);
+  assert(webglTop >= 0 && webglTop < 32);
   await page.goto(root + "benchmarks.html#cursor-replies");
   await page.locator("#benchmark-panels").waitFor();
   const cursorTop = await page.locator("#cursor-replies").evaluate((el) => el.getBoundingClientRect().top);

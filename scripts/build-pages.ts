@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdir, rename, rm, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { BenchmarkData } from "../packages/ghostty-vt-js/demo/benchmarks.ts";
+import type { BenchmarkData, WebglMeasure } from "../packages/ghostty-vt-js/demo/benchmarks.ts";
 import { summarizeCadence } from "./summarize-cadence.mjs";
 import { verifyCanvas } from "./check-canvas-paired.mjs";
 import { verifyReplies } from "./bench-replies.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
+import { verifyWebglArchive } from "./check-webgl.mjs";
 
 const output = resolve("dist/pages");
 const demo = "packages/ghostty-vt-js/demo";
@@ -153,14 +154,49 @@ async function benchmarks(): Promise<BenchmarkData> {
   });
   const wasm = asset("Separate WASM", "wasm", vt.wasm);
   const readOrder = [release, previous, headless].map((pkg) => agent.rounds.filter((entry) => samePackage(entry, pkg)));
-  const canvasCases = [
+  const browserCases = [
     ["plain", "Plain log"],
     ["styled", "Styled log"],
     ["unicode", "CJK text"],
     ["redraw", "Synchronized redraws"],
   ];
+  const [first, repeat] = verifyWebglArchive();
+  assert.equal(first.meta.v118.wasm, vt.wasm.sha256);
+  assert.equal(first.cpu, parse.machine.cpu);
+  const webgl: BenchmarkData["webgl"] = {
+    browser: first.browser,
+    packages: [
+      { label: `VT.js ${release.version}`, tone: "vt" },
+      { label: `VT.js ${previous.version}`, tone: "prior" },
+      { label: `xterm.js ${xterm.version}`, tone: "xterm" },
+    ],
+    addon: first.bundle.addon.version,
+    runs: [first, repeat].map(({ cases, sessions }) => {
+      function project(key: WebglMeasure) {
+        return browserCases.map(([workload, label], i) => {
+          const row = cases.original[key][i];
+          assert.equal(row.workload, workload);
+          const [prior, current, peer] = row.measurements;
+          return { label, measurements: [current, prior, peer] };
+        });
+      }
+      return {
+        metrics: {
+          submitted: project("submitted"),
+          reply: project("reply"),
+          returned: project("returned"),
+          draw: project("draw"),
+          gpuMs: project("gpuMs"),
+          pixel: project("pixel"),
+        },
+        quiet: sessions.quiet,
+        busy: sessions.busy,
+        thread: sessions.thread,
+      };
+    }),
+  };
   const comparison = await verifyCanvas(`${dir}/canvas`);
-  const stages = canvasCases.map(([key, label]) => {
+  const stages = browserCases.map(([key, label]) => {
     const measurements = ["candidate", "coder"].map((id) => {
       const row = comparison.native.find(
         (r: { id: string; workload: string }) => r.id === id && r.workload === "burst " + key,
@@ -178,7 +214,7 @@ async function benchmarks(): Promise<BenchmarkData> {
   });
   const summaryOf = ({ median, p95 }: { median: number; p95: number }) => ({ median, p95 });
   function pairedCases(kind: "default" | "queued") {
-    return canvasCases.map(([key, label]) => ({
+    return browserCases.map(([key, label]) => ({
       label,
       measurements: ["candidate", "release", "coder"].map((id) => {
         const matches = (row: { kind: string; workload: string; id: string }) =>
@@ -209,7 +245,7 @@ async function benchmarks(): Promise<BenchmarkData> {
       ghosttyPackage,
       { label: sameEngine ? "ghostty-web next" : "ghostty-web 0.4.0", tone: "coder" as const },
     ];
-    const workloads = canvasCases.map(([id, label]) => {
+    const workloads = browserCases.map(([id, label]) => {
       const measurements = [release, peer].map((pkg) => {
         const row = summary.find((row) => samePackage(row, pkg) && row.workload === "burst " + id);
         assert(row, "Missing " + pkg.name + " " + id + " sample");
@@ -222,6 +258,7 @@ async function benchmarks(): Promise<BenchmarkData> {
       browser: records[3].chromium,
       sameEngine,
       speedBuild,
+      repeat: file === "canvas/cadence",
       delivery: records[3].delivery ?? "default",
       packages,
       workloads,
@@ -230,6 +267,7 @@ async function benchmarks(): Promise<BenchmarkData> {
   return {
     release: release.version,
     machine: parse.machine.cpu,
+    webgl,
     writes: {
       packages: [ghosttyPackage, xtermPackage],
       runtimes: parse.results.map(({ runtime, summary }) => ({
@@ -267,6 +305,7 @@ async function benchmarks(): Promise<BenchmarkData> {
     stages,
     canvas: await Promise.all([
       canvas("same-engine", next),
+      canvas("canvas/cadence", next),
       canvas("canvas/callback", next),
       canvas("canvas/parsed", next),
       canvas("canvas/fast", next),
@@ -275,12 +314,16 @@ async function benchmarks(): Promise<BenchmarkData> {
     downloads: {
       bun: bundles.bun,
       builds: [
-        { label: vtLabel, assets: [asset("JS", "js", vt.terminal), wasm] },
+        { label: vtLabel + " (auto)", assets: [asset("JS", "js", vt.terminal), wasm] },
         { label: `${vtLabel} Canvas`, assets: [asset("JS", "js", vt.canvas), wasm] },
         { label: `Coder ghostty-web ${next.version}`, assets: [asset("JS with embedded WASM", "js", next.terminal)] },
         { label: `Coder ghostty-web ${coder.version}`, assets: [asset("JS with embedded WASM", "js", coder.terminal)] },
         {
-          label: `xterm.js ${xterm.version}`,
+          label: `xterm.js ${xterm.version} + WebGL addon`,
+          assets: [asset("JS with addon", "js", first.bundle.terminal), asset("CSS", "css", xterm.css)],
+        },
+        {
+          label: `xterm.js ${xterm.version} (DOM)`,
           assets: [asset("JS", "js", xterm.terminal), asset("CSS", "css", xterm.css)],
         },
       ],
