@@ -28,7 +28,7 @@
  *
  * Session *policy* stays with the application: the session registry, spawn
  * command/cwd resolution, scope keys, retention, capacity limits, auth. This
- * class takes an already-spawned {@link PtyHandle} so it stays runtime-agnostic
+ * class takes an already-spawned {@link PtyHandle} or {@link BytePtyHandle} so it stays runtime-agnostic
  * (Bun, node-pty, ssh, a test double) and product-agnostic.
  */
 
@@ -44,6 +44,7 @@ import {
 import type { PasteInput } from "../domain/input.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import type { ITheme } from "../domain/theme.ts";
+import { ptyString } from "../engine/encoding.ts";
 import { loadEngine, type Engine } from "../headless/engine.ts";
 import type { FormatOptions, HeadlessTerminal, ScreenOptions, TerminalReader } from "../headless/terminal.ts";
 import type { CommandIndexOptions } from "../domain/command-index.ts";
@@ -62,10 +63,12 @@ export type { FormatOptions, ScreenOptions, TerminalReader } from "../headless/t
 export type { HostedInputResult, SessionInput } from "./input.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
+const utf8 = new TextEncoder();
+
 /** The pty this host drives. Implemented by the app (Bun, node-pty, ssh, …). */
 export interface PtyHandle {
   /**
-   * Accept the whole input or mirror reply synchronously. Returning normally means
+   * Accept the whole input or mirror reply as UTF-8 synchronously. Returning normally means
    * the adapter has taken responsibility for those bytes, even if it buffers them.
    * A throw leaves delivery uncertain. The host cannot await asynchronous writes.
    */
@@ -84,14 +87,23 @@ export interface PtyHandle {
   resume?(): void;
 }
 
+/** A PTY that accepts every write as bytes, including viewer text and terminal replies.
+ * A normal return accepts the entire buffer, just as for PtyHandle.write. */
+export interface BytePtyHandle extends Omit<PtyHandle, "write"> {
+  readonly write?: never;
+  writeBytes(data: Uint8Array): void;
+}
+
+type SessionPty = PtyHandle | BytePtyHandle;
+
 /** An attached client. `send` must deliver frames in call order. */
 export interface TerminalClient {
   send(frame: TerminalServerFrame): void;
 }
 
-export interface TerminalSessionHostOptions {
+export interface TerminalSessionHostOptions<Pty extends SessionPty = PtyHandle> {
   sessionId: string;
-  pty: PtyHandle;
+  pty: Pty;
   /** A synchronous send failed. The host detaches that connection and reports the error
    * in a microtask after delivery. Close the underlying transport here if needed. */
   onClientError?: (client: TerminalClient, error: unknown) => void;
@@ -153,7 +165,7 @@ type Broadcast = Exclude<TerminalServerFrame, { kind: "attached" | "error" }>;
 
 export class TerminalSessionHost implements TerminalReader {
   readonly sessionId: string;
-  private readonly pty: PtyHandle;
+  private readonly pty: SessionPty;
   private readonly maxLagMs: number;
   private readonly limitLegacyInteractiveClients: boolean;
   private readonly mirror: HeadlessTerminal;
@@ -174,7 +186,7 @@ export class TerminalSessionHost implements TerminalReader {
   private readonly queued: { position: number; frame: Broadcast; exclude?: TerminalClient | undefined }[] = [];
   private lostClient = false;
 
-  private constructor(opts: TerminalSessionHostOptions, mirror: HeadlessTerminal) {
+  private constructor(opts: TerminalSessionHostOptions<SessionPty>, mirror: HeadlessTerminal) {
     this.sessionId = opts.sessionId;
     this.pty = opts.pty;
     this.onClientError = opts.onClientError;
@@ -186,7 +198,7 @@ export class TerminalSessionHost implements TerminalReader {
   }
 
   /** Create a host and its mirror engine. */
-  static async create(opts: TerminalSessionHostOptions): Promise<TerminalSessionHost> {
+  static async create(opts: TerminalSessionHostOptions<SessionPty>): Promise<TerminalSessionHost> {
     const engine = opts.engine ?? await loadEngine();
     return new TerminalSessionHost(opts, engine.createTerminal({
       columns: opts.initialGeometry.cols,
@@ -234,24 +246,36 @@ export class TerminalSessionHost implements TerminalReader {
         : this.mirror.encode(input);
       if (bytes === null) return { kind: "refused" };
       if (!bytes.length) return { kind: "ignored" };
-      const writeBytes = this.pty.writeBytes;
-      if (writeBytes) return this.writeLocal(writeBytes, bytes);
-      const text = inputText(input, bytes);
-      if (text === undefined) return { kind: "unsupported" };
-      return this.writeLocal(this.pty.write, text);
+      try {
+        return { kind: this.writeBytes(bytes) };
+      } catch (cause) {
+        return { kind: "uncertain", cause };
+      }
     });
   }
 
-  /** Resolve the adapter's writer before the final exit check. Only a throw from
-   * that write leaves delivery uncertain. Never fall back to a second attempt. */
-  private writeLocal<T>(write: (data: T) => void, data: T): HostedInputResult {
-    if (!this.lifecycle.running) return { kind: "closed" };
-    try {
-      write.call(this.pty, data);
-      return { kind: "accepted" };
-    } catch (cause) {
-      return { kind: "uncertain", cause };
-    }
+  /** Local actions and raw mouse packets already have their exact encoding. */
+  private writeBytes(bytes: Uint8Array): "accepted" | "closed" | "unsupported" {
+    const write = this.pty.writeBytes;
+    if (write) return this.writeToPty(write, bytes);
+    const text = inputText(bytes);
+    return text === undefined ? "unsupported" : this.writeToPty(this.pty.write!, text);
+  }
+
+  /** Viewer text and mirror replies keep using the text writer on dual adapters.
+   * A byte writer gets the original reply or one UTF-8 encoding of viewer text. */
+  private readonly writeText = (data: string | Uint8Array): "accepted" | "closed" => {
+    const write = this.pty.write;
+    if (write) return this.writeToPty(write, typeof data === "string" ? data : ptyString(data));
+    return this.writeToPty(this.pty.writeBytes!, typeof data === "string" ? utf8.encode(data) : data);
+  };
+
+  /** Resolve the writer before the last exit check. A throw can follow a real
+   * write, so never fall back to another writer after making the call. */
+  private writeToPty<T>(write: (data: T) => void, data: T): "accepted" | "closed" {
+    if (!this.lifecycle.running) return "closed";
+    write.call(this.pty, data);
+    return "accepted";
   }
 
   /** The decided grid — authoritative for the pty, the mirror, and all clients. */
@@ -424,10 +448,10 @@ export class TerminalSessionHost implements TerminalReader {
         if (frame.binary) {
           // eslint-disable-next-line no-control-regex -- Binary mouse data represents one byte per code unit, including NUL.
           if (frame.seq !== undefined || typeof frame.data !== "string" || /[^\x00-\xff]/.test(frame.data)) return;
-          if (this.pty.writeBytes) this.callback(() => this.pty.writeBytes!(Uint8Array.from(frame.data, c => c.charCodeAt(0))));
-          // eslint-disable-next-line no-control-regex -- Only ASCII bytes survive the string transport unchanged.
-          else if (/^[\x00-\x7f]*$/.test(frame.data)) this.callback(() => this.pty.write(frame.data));
-          else this.send(client, { kind: "error", message: "Legacy mouse coordinates require a PTY with writeBytes." });
+          const bytes = Uint8Array.from(frame.data, c => c.charCodeAt(0));
+          if (this.callback(() => this.writeBytes(bytes)) === "unsupported") {
+            this.send(client, { kind: "error", message: "Legacy mouse coordinates require a PTY with writeBytes." });
+          }
           return;
         }
         if (attached.named && frame.seq !== undefined) {
@@ -436,7 +460,7 @@ export class TerminalSessionHost implements TerminalReader {
         }
         // Older clients don't number their typing. Their mouse, focus and replies start with an escape.
         if ((frame.seq !== undefined || !frame.data.startsWith("\x1b")) && this.viewers.use(attached.viewer)) this.rearbitrate();
-        if (this.lifecycle.running) this.callback(() => this.pty.write(frame.data));
+        if (this.lifecycle.running) this.callback(() => this.writeText(frame.data));
         return;
       }
       case "applied": {
@@ -565,7 +589,7 @@ export class TerminalSessionHost implements TerminalReader {
     if (this.viewers.use(viewer)) this.rearbitrate();
     if (!this.lifecycle.running || this.clients.get(client) !== attachment) return;
     try {
-      this.callback(() => this.pty.write(data));
+      if (this.callback(() => this.writeText(data)) === "closed") return;
     } catch (error) {
       // A throw before accepting input is indistinguishable from a throw after
       // accepting it. Neither replaying it nor sending the suffix is safe.
@@ -607,7 +631,7 @@ export class TerminalSessionHost implements TerminalReader {
   }
 
   private flushReplies(): void {
-    if (!this.broadcasting && this.lifecycle.running) this.callback(() => this.replies.flush(this.pty));
+    if (!this.broadcasting && this.lifecycle.running) this.callback(() => this.replies.flush(this.writeText));
   }
 
   /** Only reentrant deliveries need queue entries. A viewer can end the process while

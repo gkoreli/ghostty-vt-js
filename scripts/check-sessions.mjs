@@ -209,7 +209,7 @@ async function checkPointerAndWheel() {
     writes.push(Buffer.from(data));
     child.terminal.write(data);
   };
-  const at = await session({ write: send, writeBytes: send, resize() {}, kill() {} }, grid);
+  const at = await session({ writeBytes: send, resize() {}, kill() {} }, grid);
   try {
     const waitFor = async (length) => {
       for (const until = Date.now() + 5000; Buffer.concat(received).length < length;) {
@@ -226,6 +226,7 @@ async function checkPointerAndWheel() {
       { type: "key", code: "ArrowUp" },
       { type: "paste", text: "ok" },
       { type: "mouse", action: "press", button: "left", ...point },
+      { type: "mouse", action: "release", button: "left", x: 110, y: 2 },
       { type: "wheel", rows: -2, ...point },
       { type: "focus", focused: true },
       { type: "focus", focused: false },
@@ -238,6 +239,7 @@ async function checkPointerAndWheel() {
       Buffer.from("\x1bOA"),
       Buffer.from("\x1b[200~ok\x1b[201~"),
       Buffer.from([27, 91, 77, 32, 195, 169]),
+      Buffer.from([27, 91, 77, 35, 143, 35]),
       Buffer.from([...step, ...step]),
       Buffer.from("\x1b[I"),
       Buffer.from("\x1b[O"),
@@ -282,7 +284,9 @@ async function checkPointerAndWheel() {
       { source: "keyboard", data: "x" },
       { source: "mouse", data: diagonal },
     ]);
-    at.host.ingest("\x1b[?1006l");
+    // Resetting SGR after UTF-8 can leave the UTF-8 mode bit set. The next
+    // legacy coordinate is a lone 0x8f, which no UTF-8 string can reproduce.
+    at.host.ingest("\x1b[?1005h\x1b[?1006h\x1b[?1006l");
     await s.page.waitForFunction(() => !window.terminal.wasmTerm.getMode(1006));
     const legacy = await s.page.evaluate(() => {
       const events = [];

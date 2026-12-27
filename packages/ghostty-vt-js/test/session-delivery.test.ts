@@ -378,14 +378,16 @@ test("legacy mouse bytes are transient and never advance a viewer's typing seque
   } finally { host.dispose(); page.screen.dispose(); }
 });
 
-test("text-only PTYs accept ASCII mouse reports and report unrepresentable bytes", async () => {
+test("a text-only PTY reproduces complete UTF-8 packets and rejects an unrepresentable batch as a whole", async () => {
   const { host, page, got } = await attached(false);
   try {
     page.viewer.input("\x1b[Ma!!", "mouse", true);
     page.viewer.input("\x1b[Ma\xc3\xa9", "mouse", true);
+    page.viewer.input("\x1b[Ma!!\x1b[Ma\x8f#", "mouse", true);
     page.up();
     page.up();
-    expect(got).toEqual(["\x1b[Ma!!"]);
-    expect(page.connection!.down.map(s => JSON.parse(s).kind)).toContain("error");
+    page.up();
+    expect(got.map(text => Buffer.from(text).toString("hex"))).toEqual(["1b5b4d612121", "1b5b4d61c3a9"]);
+    expect(page.connection!.down.map(s => JSON.parse(s).kind)).toEqual(["error"]);
   } finally { host.dispose(); page.screen.dispose(); }
 });

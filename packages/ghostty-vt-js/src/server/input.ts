@@ -1,5 +1,4 @@
 import type { PasteInput, TerminalInput } from "../domain/input.ts";
-import { ptyString } from "../engine/encoding.ts";
 
 /** A local action for the running program, interpreted in the session's current modes. */
 export type SessionInput = TerminalInput | PasteInput;
@@ -21,15 +20,17 @@ export type HostedInputResult =
   /** The adapter threw. It may already have accepted some or all of the bytes. */
   | { readonly kind: "uncertain"; readonly cause: unknown };
 
-/** Text for a UTF-8 PTY, or undefined when the action needs a byte writer. */
-export function inputText(input: SessionInput, bytes: Uint8Array): string | undefined {
-  if ((input.type === "mouse" || input.type === "wheel") && bytes[2] === 0x4d) {
-    // A wheel batch repeats the same coordinates once per step. UTF-8 coordinates
-    // above ASCII always expand the six-byte report (CSI M, button, x, y), even
-    // if the two legacy coordinates happen to form valid UTF-8 together. A mode
-    // flag alone can be stale after a program resets a different mouse format.
-    const count = input.type === "mouse" ? 1 : Math.abs(input.rows ?? 0) + Math.abs(input.columns ?? 0);
-    if (bytes.length === count * 6 && (bytes[3] >= 128 || bytes[4] >= 128 || bytes[5] >= 128)) return undefined;
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * At the final UTF-8 writer, even two independent coordinates can round-trip
+ * through one character. Strict decoding preserves every byte, including a
+ * leading BOM, or rejects the entire packet. Never join unrelated actions.
+ */
+export function inputText(bytes: Uint8Array): string | undefined {
+  try {
+    return utf8.decode(bytes);
+  } catch {
+    return undefined;
   }
-  return ptyString(bytes);
 }

@@ -9,7 +9,7 @@ const host: TerminalSessionHost = await TerminalSessionHost.create({
   sessionId: "no-viewers",
   initialGeometry: grid,
   pty: {
-    write: data => proc.terminal!.write(data),
+    writeBytes: data => proc.terminal!.write(data),
     resize: ({ cols, rows }) => proc.terminal!.resize(cols, rows),
     kill: () => proc.kill(),
   },

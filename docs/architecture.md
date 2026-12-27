@@ -134,6 +134,13 @@ For attached PTY sessions, clients propose geometry and the server decides. The 
 
 ## Session protocol and replay
 
+The session owner can [send a local action](getting-started.md#send-input-from-the-session-host)
+even when no viewer is attached. The live mirror encodes it without assigning a viewer, a size
+proposal or a typing sequence. The host keeps raw mouse reports as bytes through delivery.
+An application may provide a single byte writer for the whole session. A UTF-8 writer can carry
+only packets it can reproduce exactly. [ADR-039](adr/039-nothing-goes-missing-unnoticed.md#input-at-the-pty-boundary)
+explains the write and retry rules.
+
 The protocol carries attach, viewport proposal, input, output, geometry decision, exit, and error frames. Geometry decisions share the ordered output channel so terminal bytes are parsed under the dimensions that produced them.
 
 The mirror answers size queries from the decided grid and one measured cell in device pixels. The first interactive client whose proposal matches the decision supplies the cell. If two proposals determine the rows and columns independently, the column winner supplies it. The host retains the last measurement when no client is attached. Before the first measurement, pixel dimensions are zero. A pixel-only change updates the mirror for mode 2048 without resizing the PTY.

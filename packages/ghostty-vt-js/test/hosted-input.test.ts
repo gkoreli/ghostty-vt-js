@@ -6,6 +6,7 @@ import type { TerminalServerFrame } from "../src/protocol/index.ts";
 import { CONFIRM_EVERY } from "../src/server/delivery.ts";
 import {
   TerminalSessionHost,
+  type BytePtyHandle,
   type HostedInputResult,
   type PtyHandle,
   type SessionInput,
@@ -145,27 +146,131 @@ test("byte adapters receive each whole input once, including ambiguous legacy co
   expect(writes).toEqual([]);
 });
 
-test("text PTYs accept ASCII and negotiated UTF-8 but never reinterpret legacy mouse bytes", async () => {
+test("a UTF-8 writer sends all and only the mouse packets it can reproduce byte for byte", async () => {
   const { host, writes } = await session({}, { initialGeometry: large });
   const point = { ...click, ...high };
   const scroll = { ...wheel, ...high, columns: 1 };
   host.ingest("\x1b[?1000h");
   expect(host.sendInput(click).kind).toBe("accepted");
   expect(host.sendInput({ ...click, x: 110 }).kind).toBe("unsupported");
-  expect(host.sendInput(point).kind).toBe("unsupported");
-  expect(host.sendInput(scroll).kind).toBe("unsupported");
+  expect(host.sendInput({ ...wheel, x: 110 }).kind).toBe("unsupported");
+  expect(host.sendInput(point).kind).toBe("accepted");
+  expect(host.sendInput(scroll).kind).toBe("accepted");
   host.ingest("\x1b[?1005h");
   expect(host.sendInput(point).kind).toBe("accepted");
   expect(host.sendInput(scroll).kind).toBe("accepted");
   // Resetting SGR restores fixed-width reports even while mode 1005 still reads as set.
   host.ingest("\x1b[?1006h\x1b[?1006l");
-  expect(host.sendInput(point).kind).toBe("unsupported");
-  expect(host.sendInput(scroll).kind).toBe("unsupported");
-  expect(writes).toEqual([
-    "\x1b[M #$",
-    "\x1b[M \u00c3\u00a9",
-    "\x1b[M\x60\u00c3\u00a9".repeat(2) + "\x1b[Mc\u00c3\u00a9",
+  expect(host.sendInput(point).kind).toBe("accepted");
+  expect(host.sendInput(scroll).kind).toBe("accepted");
+  expect(host.sendInput({ ...click, x: 110 }).kind).toBe("unsupported");
+  const legacy = ["1b5b4d20c3a9", "1b5b4d60c3a9".repeat(2) + "1b5b4d63c3a9"];
+  expect(writes.map((text) => Buffer.from(text).toString("hex"))).toEqual([
+    "1b5b4d202324",
+    ...legacy,
+    "1b5b4d20c383c2a9",
+    "1b5b4d60c383c2a9".repeat(2) + "1b5b4d63c383c2a9",
+    ...legacy,
   ]);
+});
+
+test("one byte writer carries local actions, viewer input and mirror replies in order", async () => {
+  const writes: Uint8Array[] = [];
+  const pty: BytePtyHandle = {
+    writeBytes(bytes) {
+      expect(this).toBe(pty);
+      writes.push(bytes);
+    },
+    resize() {},
+    kill() {},
+  };
+  const host = await TerminalSessionHost.create({ engine, sessionId: "s", initialGeometry: large, pty });
+  hosts.push(host);
+  const frames: TerminalServerFrame[] = [];
+  const viewer = { send: (frame: TerminalServerFrame) => frames.push(frame) };
+  host.attach(viewer, large, false, undefined, { viewer: "v", canDeferQueries: true });
+  host.ingest("ab\x1b[?1000h\x1b[6n");
+  expect(host.sendInput({ ...click, x: 110, y: 2 }).kind).toBe("accepted");
+  host.handle(viewer, { kind: "input", data: "\x1b[Ma\x8f#", binary: true });
+  host.handle(viewer, { kind: "input", data: "\ufeff🌍界", seq: 1 });
+  host.handle(viewer, { kind: "input", data: "duplicate", seq: 1 });
+  host.handle(viewer, { kind: "input", data: "\x1b[I" });
+  host.ingest("\x1b[6n");
+  expect(frames.at(-1)).toMatchObject({ kind: "output", inputApplied: 1 });
+  expect(writes.map((bytes) => Buffer.from(bytes).toString("hex"))).toEqual([
+    "1b5b313b3352",
+    "1b5b4d208f23",
+    "1b5b4d618f23",
+    "efbbbff09f8c8de7958c",
+    "1b5b49",
+    "1b5b313b3352",
+  ]);
+  host.notifyExit(0);
+  expect(host.sendInput(up).kind).toBe("closed");
+  host.ingest("\x1b[6n");
+  expect(writes).toHaveLength(6);
+});
+
+test("a failing byte writer cannot acknowledge its synchronous echo or replay the rest of a viewer's typing", async () => {
+  const writes: Uint8Array[] = [];
+  const failure = new Error("write failed");
+  const host: TerminalSessionHost = await TerminalSessionHost.create({
+    sessionId: "s",
+    engine,
+    initialGeometry: GRID,
+    pty: {
+      writeBytes(bytes) {
+        writes.push(bytes);
+        host.ingest("echo");
+        throw failure;
+      },
+      resize() {},
+      kill() {},
+    },
+  });
+  hosts.push(host);
+  const frames: TerminalServerFrame[] = [];
+  const peer = { send: (frame: TerminalServerFrame) => frames.push(frame) };
+  const attach = () => host.attach(peer, GRID, false, undefined, { viewer: "v" });
+  attach();
+  expect(() => host.handle(peer, { kind: "input", seq: 1, data: "界" })).toThrow(failure);
+  const echo = frames.find((frame) => frame.kind === "output");
+  expect(echo?.data).toBe("echo");
+  expect(echo?.inputApplied).toBeUndefined();
+  expect(frames.at(-1)?.kind).toBe("error");
+  host.handle(peer, { kind: "input", seq: 2, data: "suffix" });
+  host.detach(peer);
+  attach();
+  expect(frames.at(-1)).toMatchObject({ kind: "attached", inputApplied: null });
+  expect(writes).toEqual([new TextEncoder().encode("界")]);
+});
+
+test("exit when resolving a viewer or query writer cancels the write before any acknowledgement", async () => {
+  for (const source of ["numbered", "transient", "raw", "reply"]) {
+    const writes: Uint8Array[] = [];
+    const pty: BytePtyHandle = { writeBytes: (bytes) => writes.push(bytes), resize() {}, kill() {} };
+    const host = await TerminalSessionHost.create({ engine, sessionId: "s", initialGeometry: GRID, pty });
+    hosts.push(host);
+    const frames: TerminalServerFrame[] = [];
+    const peer = { send: (frame: TerminalServerFrame) => frames.push(frame) };
+    const attach = () => host.attach(peer, GRID, false, undefined, { viewer: "v", canDeferQueries: true });
+    attach();
+    const write = pty.writeBytes;
+    Object.defineProperty(pty, "writeBytes", {
+      get() {
+        host.notifyExit(1);
+        return write;
+      },
+    });
+    if (source === "numbered") host.handle(peer, { kind: "input", seq: 1, data: "a" });
+    if (source === "transient") host.handle(peer, { kind: "input", data: "\x1b[I" });
+    if (source === "raw") host.handle(peer, { kind: "input", data: "\x1b[M \x8f#", binary: true });
+    if (source === "reply") host.ingest("\x1b[6n\x1b[6n");
+    expect(writes).toEqual([]);
+    attach();
+    expect(frames.at(-2)).toMatchObject({ kind: "attached", inputApplied: 0 });
+    expect(frames.at(-1)).toMatchObject({ kind: "exit", code: 1 });
+  }
 });
 
 test("local input leaves viewer geometry, authority and typing acknowledgements alone", async () => {

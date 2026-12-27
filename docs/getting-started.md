@@ -266,18 +266,42 @@ It discards pending typing when it waited more than 30 seconds, the session is g
 Then `onError` reports the loss after `onAttach`. If the server lost some output, the component connects again for the
 right screen, and `onClose` reports code 1006.
 
-On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` accepts a `PtyHandle` supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
+On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` takes a PTY supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
 
-`pty.write(data)` must accept the entire input synchronously, for example by queuing it. A normal return lets
+#### Connect a PTY
+
+For a PTY that accepts bytes, supply a single `writeBytes` method. It receives a `Uint8Array` for
+local input, viewer input and terminal replies. This example uses a Bun process with a terminal.
+
+```ts
+import { TerminalSessionHost, type BytePtyHandle } from "@gkoreli/ghostty-vt-js/server";
+
+const terminal = proc.terminal!;
+const pty: BytePtyHandle = {
+  writeBytes(bytes) {
+    if (terminal.closed || terminal.write(bytes) !== bytes.byteLength) throw new Error("Incomplete PTY write");
+  },
+  resize: ({ cols, rows }) => terminal.resize(cols, rows),
+  kill: () => proc.kill(),
+};
+const host = await TerminalSessionHost.create({ sessionId, pty, initialGeometry });
+```
+
+For a UTF-8 text writer, use `PtyHandle` with `write(data: string)`. The adapter must encode the
+string as UTF-8 unchanged. The host checks each packet as a whole. Two legacy mouse coordinates
+can form a valid UTF-8 sequence together, while a single byte such as `0x8f` cannot. In the latter
+case, the host writes nothing. Local input returns `unsupported` and a remote sender gets an error.
+Keep both ends up to date so viewers preserve the `binary` flag on raw mouse packets.
+
+Existing adapters with both methods keep receiving viewer text and mirror replies through `write`,
+and local input and raw mouse reports through `writeBytes`. Supply `TerminalSessionHostOptions<BytePtyHandle>`
+when explicitly typing options for a byte-only adapter. The default type keeps the text writer required.
+
+Either method must accept the entire input synchronously, for example by queuing it. A normal return lets
 the host acknowledge acceptance. It cannot tell whether the process has read the bytes or run a command.
 If a numbered write throws, the host reports an error to that viewer, blocks its remaining typing and rethrows.
 Close the failed connection and let the viewer reconnect. Retrying the write can send the same command twice.
 The host does not await promises. The adapter owns failures after it accepts a write.
-
-If the PTY accepts bytes, supply `writeBytes: bytes => proc.terminal.write(bytes)` alongside `write` (Bun example).
-Legacy mouse coordinates can exceed ASCII. The client sends those reports with `binary: true` so the host can
-write the original bytes. A text-only host accepts ASCII and reports an error for a legacy packet it cannot
-represent. Update both client and server for this guarantee. Older versions ignore the flag.
 
 The host answers program queries once, even with no browser connected. Pass the same `theme` to the host and browser
 for consistent color reports, and give the host a new one with `host.setTheme(theme)`. The React component negotiates who answers.
@@ -320,8 +344,8 @@ An automatic retry could run a command twice.
 The other outcomes write nothing. `ignored` means the terminal produced no bytes. If a paste is
 `refused`, ask the user to confirm the text. With their approval, call
 `host.sendInput(paste, { allowUnsafe: true })`. The input value itself cannot grant permission.
-`unsupported` means a legacy mouse report needs
-`pty.writeBytes`. `busy` means a synchronous callback is still running. `closed` means the process
+`unsupported` means the report needs [a byte writer](#connect-a-pty).
+`busy` means a synchronous callback is still running. `closed` means the process
 exited or the host was disposed. The host never queues these actions for later.
 
 Keep this method with the session owner. Local actions share one pointer and logical focus.

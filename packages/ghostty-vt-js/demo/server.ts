@@ -12,7 +12,7 @@
 import type { ServerWebSocket } from "bun";
 
 import type { TerminalClientFrame, TerminalServerFrame } from "../src/protocol/index.ts";
-import { TerminalSessionHost, type PtyHandle, type TerminalClient } from "../src/server/index.ts";
+import { TerminalSessionHost, type BytePtyHandle, type TerminalClient } from "../src/server/index.ts";
 import { mapGhosttyShowConfig, type ResolvedGhosttyConfig } from "./ghostty-config.ts";
 import { wasmRoute } from "./wasm-response.ts";
 import index from "./index.html";
@@ -84,10 +84,12 @@ async function createSession(
     },
   });
 
-  const pty: PtyHandle = {
-    write: (data) => proc.terminal?.write(data),
-    writeBytes: (data) => proc.terminal?.write(data),
-    resize: ({ cols, rows }) => proc.terminal?.resize(cols, rows),
+  const terminal = proc.terminal!;
+  const pty: BytePtyHandle = {
+    writeBytes(data) {
+      if (terminal.closed || terminal.write(data) !== data.byteLength) throw new Error("Incomplete PTY write");
+    },
+    resize: ({ cols, rows }) => terminal.resize(cols, rows),
     kill: () => proc.kill(),
   };
 
@@ -143,7 +145,12 @@ const server = Bun.serve({
         return;
       }
       const session = await pending;
-      session.host.handle(session.client, frame);
+      try {
+        session.host.handle(session.client, frame);
+      } catch {
+        // A failed write may already have reached the program. Never retry the frame here.
+        ws.close(1011, "Session delivery failed");
+      }
     },
     async close(ws) {
       const pending = sessions.get(ws);

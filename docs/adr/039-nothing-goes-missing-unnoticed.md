@@ -92,7 +92,7 @@ the host confirm a key that never reached the PTY. Moving the counter alone woul
 echo reenter delivery and run the same key twice.
 
 The host serializes numbered typing per viewer, including across a replacement connection.
-Only a normal return from `PtyHandle.write` advances the contiguous prefix. Frames sent by a
+Only a normal return from the PTY writer advances the contiguous prefix. Frames sent by a
 synchronous callback still report the previous prefix. The next frame or attach can confirm the
 write. The adapter accepts the bytes synchronously and owns any subsequent buffering. Acknowledgement
 cannot establish that a program read the bytes or completed a command.
@@ -107,3 +107,28 @@ sequences. An interruption before the write leaves the previous position valid.
 The [input tests](../../packages/ghostty-vt-js/test/session-input.test.ts) cover both sides of a
 throw, nested typing, reattachment, synchronous echo, resize and exit. The [client tests](../../packages/ghostty-vt-js/test/client-attach.test.ts)
 also drop the error frame and check that the caller still learns about uncertain typing.
+
+## Input at the PTY boundary
+
+Two identical screens can accept different encodings of the same arrow key. An owner driving
+a detached session needs the live terminal's modes. `TerminalSessionHost.sendInput` uses the
+mirror's encoder or paste protection at the time of the call. It leaves viewer sequencing and
+geometry alone. The caller owns logical focus, a single pointer and permission to retry a refused
+paste. A call inside a synchronous delivery callback returns `busy`. An adapter throw yields
+`uncertain` and the caller must stop the sequence. The host keeps no local replay queue.
+
+The terminal and viewer can produce fixed-width mouse reports. A pair of coordinates may happen
+to spell one Unicode character. The browser preserves the byte boundary even when switching away
+from SGR leaves the UTF-8 mouse flag set. A wheel batch carries one report per step, at the same
+coordinates. Each non-ASCII coordinate in UTF-8 mode expands that report beyond six bytes.
+
+At the last step, the adapter's contract determines which representation is safe. A single
+`writeBytes` receives the exact bytes of every action and reply. Existing adapters that also
+supply `write` retain their separate text path. For a UTF-8-only adapter, strict decoding of the
+whole packet, preserving any leading byte order mark, gives a string that encodes back to the
+original bytes or fails before delivery. Never substitute a replacement character, send a prefix
+or try a second writer after the first throws.
+
+The [host tests](../../packages/ghostty-vt-js/test/hosted-input.test.ts) compare the bytes,
+including an isolated high coordinate and a pair that forms valid UTF-8. The [session check](../../scripts/check-sessions.mjs)
+reads them back from a raw PTY before and after a browser attaches.

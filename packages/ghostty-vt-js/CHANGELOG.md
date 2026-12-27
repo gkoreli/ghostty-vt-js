@@ -17,13 +17,18 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   sends keys, pastes, mouse, wheel and focus events using the running program's current modes,
   even with no viewer attached. The result distinguishes PTY acceptance, an uncertain write
   and actions that produced no write.
+- [`BytePtyHandle`](../../docs/getting-started.md#connect-a-pty) needs just one input method,
+  `writeBytes`, for local actions, viewer input and terminal replies. Existing text and dual
+  adapters still work.
 
 ### Fixed
 
 - The session host acknowledges numbered typing only after the PTY adapter accepts it.
   A resize or synchronous echo cannot confirm a pending key early. If a write throws,
   reconnecting discards the uncertain typing and reports the loss. See the
-  [PTY adapter contract](../../docs/getting-started.md#react-and-pty-sessions).
+  [PTY adapter contract](../../docs/getting-started.md#connect-a-pty).
+- Mouse and wheel reports keep their original bytes after a program resets its mouse format.
+  UTF-8-only PTYs accept every packet they can reproduce exactly and reject the rest as a whole.
 
 ### Documentation
 
