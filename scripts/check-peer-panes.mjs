@@ -1,4 +1,4 @@
-// bun scripts/check-peer-panes.mjs <new.jsonl> [--smoke]
+// bun scripts/check-peer-panes.mjs <new.jsonl> [--contexts] [--smoke]
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,13 +6,17 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { prepare, browserAssets } from "./peers/assets.mjs";
 import { schedule, seeds } from "./peers/profiles.mjs";
-import { paneModes, panePlan, observePanes } from "./peers/panes.mjs";
+import { contextModes, paneModes, panePlan, observePanes } from "./peers/panes.mjs";
 import { fixturesFor } from "./peers/pty.mjs";
 import { pathTrial } from "./peers/trial.mjs";
 
-const [out, flag] = process.argv.slice(2);
-assert(out && (!flag || flag === "--smoke"), "Supply a new .jsonl file and optionally --smoke");
-const smoke = flag === "--smoke";
+const [out, ...flags] = process.argv.slice(2);
+assert(
+  out && flags.every((f) => ["--smoke", "--contexts"].includes(f)),
+  "Supply a new .jsonl file and optionally --contexts and --smoke",
+);
+const smoke = flags.includes("--smoke");
+const contexts = flags.includes("--contexts");
 const tmp = mkdtempSync(join(tmpdir(), "terminal-panes-"));
 try {
   await prepare(tmp);
@@ -20,14 +24,19 @@ try {
   let version;
   let block = 0;
   for (const seed of seeds) {
-    for (const order of schedule(seed, paneModes)) {
+    for (const order of schedule(seed, contexts ? contextModes : paneModes)) {
       const groups = panePlan(block, smoke),
         fixtures = fixturesFor(groups);
       const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
       try {
         if (!block) {
           version = browser.version();
-          writeFileSync(out, JSON.stringify({ asset: builds.vt.report, version, seeds, smoke }) + "\n", { flag: "wx" });
+          writeFileSync(
+            out,
+            JSON.stringify({ asset: builds.vt.report, version, seeds, smoke, ...(contexts ? { contexts } : {}) }) +
+              "\n",
+            { flag: "wx" },
+          );
         }
         assert.equal(version, browser.version());
         for (const mode of order) {

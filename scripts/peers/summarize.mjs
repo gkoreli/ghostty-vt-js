@@ -348,7 +348,18 @@ export function verifiedReport(dir = archive) {
   const lines = (file) => readFileSync(join(dir, file), "utf8").trim().split("\n").map(JSON.parse);
   const surface = checkSurface(lines("surface.jsonl"), study);
   const panes = checkPaneRuns(lines("panes.jsonl"), study);
+  const contexts = checkPaneRuns(lines("contexts.jsonl"), study, false, true);
   const host = headless(dir);
   const result = summary(study, host);
-  return { study, host, ...result, dispatch, rendering, surface, panes, publicData: { ...result.publicData, hold } };
+  return {
+    study,
+    host,
+    ...result,
+    dispatch,
+    rendering,
+    surface,
+    panes,
+    contexts,
+    publicData: { ...result.publicData, hold },
+  };
 }

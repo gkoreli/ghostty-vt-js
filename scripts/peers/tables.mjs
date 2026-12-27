@@ -12,9 +12,9 @@ import {
   verifiedReport,
 } from "./summarize.mjs";
 import { profiles, visible, workloadNames } from "./profiles.mjs";
-import { plan } from "./pty.mjs";
+import { echoPlan, plan } from "./pty.mjs";
 import { engineFor, programSuites } from "./manifest.mjs";
-import { scenes } from "./panes.mjs";
+import { contextScenes, scenes } from "./panes.mjs";
 
 const formats = [0, 1, 2, 3].map(
   (digits) => new Intl.NumberFormat("en", { minimumFractionDigits: digits, maximumFractionDigits: digits }),
@@ -98,7 +98,7 @@ function delivery(records) {
   return table(["Run", "Launch delay, ms", "Same pane, Hz", "Neighbors, Hz", "Peak socket buffer, KiB"], rows);
 }
 
-export function tables({ publicData: d, byBlock, study, dispatch, rendering, surface, panes }) {
+export function tables({ publicData: d, byBlock, study, dispatch, rendering, surface, panes, contexts }) {
   const b = d.browser;
   const out = {};
   const med = (s) => f(s.median);
@@ -106,6 +106,28 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering, sur
   out["program-stages"] = stageRows(study.records.program, cases.slice(1), "ack");
   out["capture-stages"] = stageRows(study.records.capture, cases.slice(1), "captured");
   out.delivery = delivery(study.records);
+  const echoTimings = (id, suite) => {
+    const samples = study.records[suite]
+      .filter((r) => r.arm === id)
+      .flatMap((row) => {
+        if (suite === "echo") return row.samples.slice(echoPlan(row.block)[0].entries.length);
+        return plan(row.block)
+          .find((g) => g.name === "quiet")
+          .entries.map((entry) => row.samples[entry.id]);
+      })
+      .filter((s) => s.captured !== null);
+    return [
+      profiles[id].name + " · " + (suite === "echo" ? "one byte" : "status"),
+      String(samples.length),
+      ...[(s) => s.start, (s) => s.sent, (s) => s.captured - s.sent, (s) => s.captured].map((t) =>
+        med(distribution(samples.map(t))),
+      ),
+    ];
+  };
+  out.typing = table(
+    ["Quiet key, ms", "Seen", "Input received", "Response sent", "After send", "Total"],
+    defaults.flatMap((id) => [echoTimings(id, "echo"), echoTimings(id, "capture")]),
+  );
   out.overlap = table(
     ["Terminal", "Chrome", "Firefox", "WebKit"],
     visible.map((id) => [
@@ -149,6 +171,20 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering, sur
         ];
       }),
     ),
+  );
+  out.contexts = table(
+    ["WebGL2 neighbors", "Foreground alpha", "Neighbor alpha", "Key to render event, ms", "Key command to image, ms"],
+    contextScenes.map((scene) => {
+      const [front, others] = scene.split("/");
+      const observations = contexts.modes[scene + "/capture"].neighbors;
+      return [
+        (others === "rgba" ? "6" : others) + "/6",
+        front === "rgba" ? "Yes" : "No",
+        others === "0" ? "—" : others === "rgba" ? "Yes" : "No",
+        observed(observations.render),
+        observed(observations.captured),
+      ];
+    }),
   );
   out.surface = table(
     ["Setup", "Screencast before request", "Correct in screenshot", "Missing earlier, correct later"],

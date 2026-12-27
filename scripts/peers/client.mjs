@@ -38,13 +38,19 @@ function output(s) {
   } else errors.push("Unsolicited terminal response " + JSON.stringify(s));
 }
 
-async function open(host, cols, rows, small = false) {
+async function open(host, cols, rows, small = false, index = 0) {
   const fontSize = small ? 9 : 14;
   const opts = { cols, rows, cursorBlink: false };
   // Only the mixed-pane diagnostic forces a renderer on the root import.
+  const params = new URL(location.href).searchParams;
+  const choice = params.get(small ? "neighbors" : "foreground");
+  const contexts = id === "vt" && params.has("contexts");
   const forceCanvas =
-    id === "vt" && new URL(location.href).searchParams.get(small ? "neighbors" : "foreground") === "canvas";
+    id === "vt" && (choice === "canvas" || (contexts && small && choice !== "rgba" && index >= Number(choice)));
   if (forceCanvas) opts.renderer = "canvas";
+  // Use only public options. Opening on a translucent theme allocates an
+  // alpha channel. All panes return to the same opaque theme before input.
+  if (contexts) opts.theme = { background: choice === "rgba" ? "#00000080" : "#000000" };
   let term, addon;
   if (isWterm) {
     host.style.setProperty("--term-font-family", "monospace");
@@ -66,6 +72,7 @@ async function open(host, cols, rows, small = false) {
       ...(xt ? { allowProposedApi: true } : {}),
     });
     term.open(host);
+    if (contexts) term.options.theme = { background: "#000000" };
     if (id === "addon") {
       addon = new library.WebglAddon();
       addon.onContextLoss(() => {
@@ -119,7 +126,9 @@ async function open(host, cols, rows, small = false) {
       const info = gl.getExtension("WEBGL_debug_renderer_info");
       gpu = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     }
-    return { backend: actual, cols, rows, pixels: [Math.round(box.width), Math.round(box.height)], gpu };
+    const alpha = contexts && actual === "webgl2" ? el.getContext("webgl2").getContextAttributes().alpha : undefined;
+    if (contexts) verify(term.options.theme.background === "#000000", "Incorrect final pane theme");
+    return { backend: actual, cols, rows, pixels: [Math.round(box.width), Math.round(box.height)], gpu, alpha };
   };
   return { term, status };
 }
@@ -239,7 +248,7 @@ async function neighbors() {
     const el = document.createElement("div");
     el.className = "small";
     document.querySelector("#panes").append(el);
-    const pane = await open(el, 50, 10, true);
+    const pane = await open(el, 50, 10, true, n);
     pane.term.write("\x1b[?25lReady");
     others.push(pane);
   }

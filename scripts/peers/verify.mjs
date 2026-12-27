@@ -21,7 +21,7 @@ import {
   update,
 } from "./fixtures.mjs";
 import { engineFor, manifest, programSuites, session, suites, viewport } from "./manifest.mjs";
-import { paneModes, panePlan } from "./panes.mjs";
+import { contextModes, paneModes, panePlan } from "./panes.mjs";
 import { echoPlan, plan } from "./pty.mjs";
 import { controls, grid, profiles, profileFor, schedule, seeds, visible, workloadNames } from "./profiles.mjs";
 
@@ -272,7 +272,7 @@ function checkRegion({ left, right, y, w, h }) {
   assert(w > 0 && h > 0 && left >= 0 && right > left && right < w && y >= 0 && y < h);
 }
 
-function path(row, task, suite, neighbors = profileFor(row.arm)) {
+function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) {
   const ask = programSuites.includes(suite);
   const { groups, bytes, packets, keys, background, endings } = task;
   const { samples, checks, transport, panes, capture, cost } = row;
@@ -302,8 +302,8 @@ function path(row, task, suite, neighbors = profileFor(row.arm)) {
   );
   assert.equal(checks.length, groups.length);
   assert.equal(panes.length, 6);
-  for (const pane of panes) {
-    view(pane, neighbors, true);
+  for (const [i, pane] of panes.entries()) {
+    view(pane, neighbors[i], true);
     assert.equal(pane.first, endings.neighbors);
   }
   if (ask) assert(!capture);
@@ -383,11 +383,18 @@ function path(row, task, suite, neighbors = profileFor(row.arm)) {
   assert.deepEqual(row.unmatched ?? [], missed, "Unreported or incorrect load mismatch");
 }
 
-export function checkPaneRuns(lines, study, smoke = false) {
+export function checkPaneRuns(lines, study, smoke = false, contexts = false) {
   const [header, ...pages] = lines;
-  assert.deepEqual(header, { asset: study.info.assets.vt, version: study.versions.chromium, seeds, smoke });
-  const design = seeds.flatMap((seed) => schedule(seed, paneModes));
+  assert.deepEqual(header, {
+    asset: study.info.assets.vt,
+    version: study.versions.chromium,
+    seeds,
+    smoke,
+    ...(contexts ? { contexts } : {}),
+  });
+  const design = seeds.flatMap((seed) => schedule(seed, contexts ? contextModes : paneModes));
   const result = {};
+  const pixels = new Map();
   let i = 0;
   for (const [block, order] of design.entries()) {
     const groups = panePlan(block, smoke);
@@ -398,10 +405,25 @@ export function checkPaneRuns(lines, study, smoke = false) {
       assert.equal(row.arm, "vt");
       const [front, neighbors, endpoint] = mode.split("/");
       const recorded = endpoint === "capture";
-      view(row.view, front === "auto" ? "vt" : "canvas");
-      path(row, task, recorded ? "capture" : "unrecorded", neighbors === "auto" ? "vt" : "canvas");
+      view(row.view, front === "canvas" ? "canvas" : "vt");
+      const gpuCount =
+        neighbors === "canvas" ? 0 : neighbors === "auto" || neighbors === "rgba" ? 6 : Number(neighbors);
+      const renderers = Array.from({ length: 6 }, (_, i) => (i < gpuCount ? "vt" : "canvas"));
+      path(row, task, recorded ? "capture" : "unrecorded", renderers);
       const observer = row.observation;
       assert.equal(observer.mode, mode);
+      if (contexts) {
+        assert.equal(row.view.alpha, front === "rgba");
+        for (const [i, pane] of row.panes.entries())
+          assert.equal(pane.alpha, i < gpuCount ? neighbors === "rgba" : undefined);
+        const { width, height, sha256 } = observer.pixels;
+        assert.deepEqual({ width, height }, viewport);
+        digest(sha256);
+        if (gpuCount === 6) {
+          if (!pixels.has(block)) pixels.set(block, new Set());
+          pixels.get(block).add(sha256);
+        }
+      }
       assert.equal(observer.arrivals.length, row.samples.length);
       const seen = new Map();
       let last = -1;
@@ -433,6 +455,8 @@ export function checkPaneRuns(lines, study, smoke = false) {
     if (smoke) break;
   }
   assert.equal(i, pages.length);
+  if (contexts)
+    return { modes: result, compared: pixels.size, identical: [...pixels.values()].filter((s) => s.size === 1).length };
   return result;
 }
 
