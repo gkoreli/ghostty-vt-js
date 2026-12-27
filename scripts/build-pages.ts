@@ -3,6 +3,7 @@ import { mkdir, rm, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { BenchmarkData } from "../packages/ghostty-vt-js/demo/benchmarks.ts";
 import { summarizeCadence } from "./summarize-cadence.mjs";
+import { verifyCanvas } from "./check-canvas-paired.mjs";
 
 const output = resolve("dist/pages");
 const demo = "packages/ghostty-vt-js/demo";
@@ -131,6 +132,33 @@ async function benchmarks(): Promise<BenchmarkData> {
   });
   const wasm = asset("Separate WASM", "wasm", vt.wasm);
   const readOrder = [release, previous, headless].map((pkg) => agent.rounds.filter((entry) => samePackage(entry, pkg)));
+  const canvasCases = [
+    ["plain", "Plain log"],
+    ["styled", "Styled log"],
+    ["unicode", "CJK text"],
+    ["redraw", "Synchronized redraws"],
+  ];
+  const comparison = await verifyCanvas();
+  const summaryOf = ({ median, p95 }: { median: number; p95: number }) => ({ median, p95 });
+  function pairedCases(kind: "default" | "queued") {
+    return canvasCases.map(([key, label]) => ({
+      label,
+      measurements: ["candidate", "release", "coder"].map((id) => {
+        const matches = (row: { kind: string; workload: string; id: string }) =>
+          row.kind === kind && row.workload === key && row.id === id;
+        const draw = comparison.draw.find(matches);
+        const readback = comparison.pixel.find(matches);
+        assert(draw && readback, "Missing paired Canvas sample");
+        return {
+          returned: summaryOf(draw.returned),
+          reply: summaryOf(draw.reply),
+          draw: summaryOf(draw.draw),
+          submit: summaryOf(draw.submit),
+          pixel: summaryOf(readback.pixel),
+        };
+      }),
+    }));
+  }
   async function canvas(file: string, peer: Bundle) {
     const source = await Bun.file(`${dir}/${file}.jsonl`).text();
     const records = source
@@ -143,12 +171,7 @@ async function benchmarks(): Promise<BenchmarkData> {
       ghosttyPackage,
       { label: sameEngine ? "ghostty-web next" : "ghostty-web 0.4.0", tone: "coder" as const },
     ];
-    const workloads = [
-      ["plain", "Plain log"],
-      ["styled", "Styled log"],
-      ["unicode", "CJK text"],
-      ["redraw", "Synchronized redraws"],
-    ].map(([id, label]) => {
+    const workloads = canvasCases.map(([id, label]) => {
       const measurements = [release, peer].map((pkg) => {
         const row = summary.find((row) => samePackage(row, pkg) && row.workload === "burst " + id);
         assert(row, "Missing " + pkg.name + " " + id + " sample");
@@ -184,6 +207,15 @@ async function benchmarks(): Promise<BenchmarkData> {
         const delta = (k: "rss" | "external") => median(rounds.map(({ memory }) => memory.after[k] - memory.before[k]));
         return { resident: delta("rss"), external: delta("external") };
       }),
+    },
+    paired: {
+      browser: comparison.chromium,
+      packages: [
+        { label: "VT.js on main", tone: "vt" },
+        { label: "VT.js 1.17.0", tone: "prior" },
+        { label: "ghostty-web next", tone: "coder" },
+      ],
+      cases: { default: pairedCases("default"), queued: pairedCases("queued") },
     },
     canvas: await Promise.all([canvas("same-engine", next), canvas("cadence", coder)]),
     downloads: {

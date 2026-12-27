@@ -30,8 +30,10 @@ try {
       expected.map((value) => format.format(value) + " " + unit),
     );
   };
-  await page.goto(root + "benchmarks.html");
+  await page.goto(root + "benchmarks.html#paired-canvas");
   await page.locator("#benchmark-panels").waitFor();
+  const top = await page.locator("#paired-canvas").evaluate((el) => el.getBoundingClientRect().top);
+  assert(top >= 0 && top < 32);
   assert(assets.has("benchmarks.css") && assets.has("benchmarks.json"));
   assert((await page.locator("#release").textContent()).includes(data.release));
   assert.deepEqual(
@@ -42,11 +44,14 @@ try {
   for (const width of [1440, 1000, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-    assert.equal(await page.locator("select").count(), 7);
+    assert.equal(await page.locator("select").count(), 10);
     assert(
       await page.locator(".bar").evaluateAll((bars) => bars.length > 0 && bars.every((bar) => bar.offsetWidth > 0)),
     );
     if (process.env.PAGE_SCREENSHOTS) {
+      await page.locator("#paired-canvas").screenshot({
+        path: join(process.env.PAGE_SCREENSHOTS, "paired-" + width + ".png"),
+      });
       await page.screenshot({
         path: join(process.env.PAGE_SCREENSHOTS, "benchmarks-" + width + ".png"),
         fullPage: true,
@@ -75,6 +80,20 @@ try {
       data.downloads.builds.map((row) => row.assets.reduce((sum, part) => sum + part.bytes[encoding], 0) / 1024),
       "KiB",
     );
+  }
+  for (const kind of ["default", "queued"]) {
+    await select("paired-writes", kind);
+    for (const metric of ["draw", "returned", "reply", "submit", "pixel"]) {
+      await select("paired-measure", metric);
+      for (const stat of ["median", "p95"]) {
+        await select("paired-statistic", stat);
+        await values(
+          "paired",
+          data.paired.cases[kind].flatMap((w) => w.measurements.map((m) => m[metric][stat])),
+          "ms",
+        );
+      }
+    }
   }
   for (const [index, run] of data.canvas.entries()) {
     await select("canvas-build", { index });

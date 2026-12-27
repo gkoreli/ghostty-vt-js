@@ -26,7 +26,9 @@
       <div class="intro">
         <p id="release" class="release" hidden></p>
         <h1>Terminal benchmarks</h1>
-        <p class="lead">Compare headless writes, UTF-8 reads, downloads and Canvas response times.</p>
+        <p class="lead">
+          Compare headless writes, UTF-8 reads, downloads and <a href="#paired-canvas">Canvas on main</a>.
+        </p>
         <a class="methods" href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.17.0.md">
           Methods, browser timing, limitations and raw samples <span aria-hidden="true">↗</span>
         </a>
@@ -125,10 +127,61 @@
             0.4.0 embeds an older, smaller one.
           </p>
         </section>
+        <section class="panel writes" id="paired-canvas" aria-labelledby="paired-title">
+          <div class="panel-heading">
+            <div>
+              <h2 id="paired-title">Canvas on main</h2>
+              <p>
+                All three builds ran the same Ghostty engine on one page. We scheduled bursts at eight points in a frame.
+              </p>
+            </div>
+            <div class="controls">
+              <label
+                >Writes
+                <select id="paired-writes">
+                  <option value="default">No callback</option>
+                  <option value="queued">Callback per chunk</option>
+                </select>
+              </label>
+              <label
+                >Measure
+                <select id="paired-measure">
+                  <option value="draw">Draw work</option>
+                  <option value="returned">Return to caller</option>
+                  <option value="reply">Cursor reply</option>
+                  <option value="submit">Draw completion</option>
+                  <option value="pixel">Pixel readback</option>
+                </select>
+              </label>
+              <label
+                >Statistic
+                <select id="paired-statistic">
+                  <option value="median">Median</option>
+                  <option value="p95">95th percentile</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <p id="paired-description" class="workload"></p>
+          <div class="chart-key">
+            <ul class="legend" id="paired-legend" aria-label="Same-engine packages"></ul>
+            <p class="measure" id="paired-context"></p>
+          </div>
+          <div id="paired-chart" class="chart" aria-live="polite"></div>
+          <p class="workload">
+            <a href="https://github.com/gkoreli/ghostty-vt-js/commit/b97320f5e2c8c6b0ba360f3c8b5daa2ba2eae3cd"
+              >Unreleased build b97320f</a
+            >
+            · VT.js 1.17.0 · ghostty-web 0.4.0-next.66.gf027daf ·
+            <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/canvas.md"
+              >Methods and raw samples</a
+            >
+          </p>
+        </section>
         <section class="panel writes" aria-labelledby="canvas-title">
           <div class="panel-heading">
             <div>
-              <h2 id="canvas-title">Canvas response times</h2>
+              <h2 id="canvas-title">Canvas response times in 1.17.0</h2>
               <p>
                 Time from the first write to a cursor reply or a changed pixel read after animation callbacks. A display
                 may show the frame later.

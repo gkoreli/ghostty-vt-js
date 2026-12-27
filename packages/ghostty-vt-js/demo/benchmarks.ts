@@ -2,6 +2,8 @@ type Statistic = "median" | "p95";
 type Encoding = "raw" | "gzip" | "brotli";
 type PackageTone = "vt" | "prior" | "xterm" | "coder";
 type CanvasMeasure = "reply" | "pixel";
+type PairedMeasure = CanvasMeasure | "draw" | "returned" | "submit";
+type WritePath = "default" | "queued";
 type AssetTone = "js" | "wasm" | "css";
 
 interface PackageLabel {
@@ -33,6 +35,11 @@ export interface BenchmarkData {
     packages: PackageLabel[];
     workloads: { label: string; measurements: Record<CanvasMeasure, Record<Statistic, number>>[] }[];
   }[];
+  paired: {
+    browser: string;
+    packages: PackageLabel[];
+    cases: Record<WritePath, { label: string; measurements: Record<PairedMeasure, Record<Statistic, number>>[] }[]>;
+  };
   downloads: {
     bun: string;
     builds: { label: string; assets: { label: string; tone: AssetTone; bytes: Record<Encoding, number> }[] }[];
@@ -189,6 +196,37 @@ function show(data: BenchmarkData): void {
   encoding.addEventListener("change", updateDownloads);
   updateDownloads();
 
+  const path = select("paired-writes");
+  const pairedMeasure = select("paired-measure");
+  const pairedStat = select("paired-statistic");
+  const descriptions: Record<PairedMeasure, string> = {
+    draw: "Time spent drawing through the marker row. Waiting for a frame is excluded.",
+    returned: "Time until all write calls return. A queued writer still has parsing to do.",
+    reply: "Time from the first write until the terminal answers the final cursor query.",
+    submit: "Time from the first write through the first repaint of the marker row after the reply.",
+    pixel: "Time to read the changed pixel in a separate run. The monitor may show the frame later.",
+  };
+  legend("paired-legend", data.paired.packages);
+  document.getElementById("paired-context")!.textContent =
+    "Chrome " + data.paired.browser.split(".")[0] + " · 48 bursts per bar · lower is better";
+  function updatePaired() {
+    const kind = path.value as WritePath;
+    const metric = pairedMeasure.value as PairedMeasure;
+    document.getElementById("paired-description")!.textContent =
+      descriptions[metric] +
+      " " +
+      (kind === "queued"
+        ? "All three queue input and acknowledge each chunk."
+        : "VT.js queues input. This ghostty-web build parses before returning.");
+    const workloads = data.paired.cases[kind].map(({ label, measurements }) => ({
+      label,
+      measurements: measurements.map((m) => m[metric]),
+    }));
+    times(document.getElementById("paired-chart")!, data.paired.packages, workloads, pairedStat.value as Statistic);
+  }
+  for (const control of [path, pairedMeasure, pairedStat]) control.addEventListener("change", updatePaired);
+  updatePaired();
+
   const build = select("canvas-build");
   const measure = select("canvas-measure");
   const canvasStat = select("canvas-statistic");
@@ -218,6 +256,7 @@ try {
   if (!response.ok) throw new Error("Benchmark data could not be loaded");
   show((await response.json()) as BenchmarkData);
   status.hidden = true;
+  if (window.location.hash === "#paired-canvas") document.getElementById("paired-canvas")!.scrollIntoView();
 } catch {
   status.textContent = "The charts could not load. The methods and raw samples are linked above.";
 }

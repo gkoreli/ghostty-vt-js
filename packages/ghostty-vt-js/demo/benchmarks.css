@@ -92,6 +92,18 @@ h1 {
   font-size: clamp(16px, 2vw, 21px);
   text-wrap: pretty;
 }
+.lead a,
+.workload a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#paired-canvas {
+  scroll-margin-top: 16px;
+}
+#paired-canvas .workload {
+  max-width: 90ch;
+}
 .methods {
   display: inline-block;
   margin-top: 15px;
