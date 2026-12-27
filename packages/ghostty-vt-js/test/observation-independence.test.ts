@@ -9,6 +9,7 @@ import { terminalSelection } from "../src/wasm/selection.ts";
 import { applyServerFrame } from "../src/client/frames.ts";
 import { TerminalSessionHost } from "../src/server/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
+import { EventEmitter } from "../src/domain/event-emitter.ts";
 
 let engine: Engine;
 beforeAll(async () => { engine = await loadEngine(); });
@@ -150,6 +151,45 @@ test("failing to borrow selection scratch cannot drop the next PTY write", async
     expect(fail).toBe(false);
     t.write("C");
     expect(t.format()).toBe("ABC");
+  } finally { t.dispose(); }
+});
+
+test("an owned event needs only one copy per additional recipient, even under transfer", () => {
+  for (const count of [0, 1, 2, 4]) {
+    const emitter = new EventEmitter<Uint8Array>();
+    const original = new Uint8Array([1, 2, 3]);
+    const delivered: Uint8Array[] = [];
+    let copies = 0;
+    for (let i = 0; i < count; i++) {
+      emitter.event(bytes => {
+        expect(bytes === original).toBe(i === count - 1);
+        delivered.push(structuredClone(bytes, { transfer: [bytes.buffer] }));
+      });
+    }
+    emitter.fireOwned(original, bytes => { copies++; return bytes.slice(); });
+    expect(copies).toBe(Math.max(0, count - 1));
+    expect(delivered).toHaveLength(count);
+    for (const bytes of delivered) expect([...bytes]).toEqual([1, 2, 3]);
+  }
+});
+
+test("reply delivery isolates transfers across subscription changes and nested writes", () => {
+  const t = engine.createTerminal({ columns: 10, rows: 3 });
+  const received: string[] = [];
+  try {
+    const first = t.onReply(bytes => {
+      first.dispose();
+      second.dispose();
+      t.onReply(next => received.push("new " + decoder.decode(next)));
+      const owned = structuredClone(bytes, { transfer: [bytes.buffer] });
+      received.push("first " + decoder.decode(owned));
+      t.write("z" + query);
+      throw new Error("transport closed");
+    });
+    const second = t.onReply(bytes => received.push("second " + decoder.decode(bytes)));
+    expect(() => t.write("a" + query + "b" + query)).toThrow("transport closed");
+    expect(received).toEqual(["first \x1b[1;2R", "second \x1b[1;2R", "new \x1b[1;3R", "new \x1b[1;4R"]);
+    expect(t.screen().lines[0].text).toBe("abz");
   } finally { t.dispose(); }
 });
 

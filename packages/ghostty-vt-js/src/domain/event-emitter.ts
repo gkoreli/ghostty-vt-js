@@ -19,6 +19,19 @@ export class EventEmitter<T> {
   get observed(): boolean { return this.listeners.length > 0; }
 
   fire(arg: T): void {
+    this.deliver(arg);
+  }
+
+  /**
+   * Relinquish a mutable value. Each listener may keep, mutate or transfer its
+   * own value. Only earlier recipients need a copy. The final one can take
+   * the original, even if subscriptions change during delivery.
+   */
+  fireOwned(value: T, copy: (value: T) => T): void {
+    this.deliver(value, copy);
+  }
+
+  private deliver(arg: T, copy?: (value: T) => T): void {
     const listeners = this.listeners;
     if (listeners.length === 1) {
       const { listener } = listeners[0]!;
@@ -27,8 +40,9 @@ export class EventEmitter<T> {
     }
     // Preserve the caller's error contract without letting one reader suppress its peers.
     let first: { error: unknown } | undefined;
-    for (const { listener } of listeners) {
-      try { listener(arg); }
+    for (let i = 0; i < listeners.length; i++) {
+      const { listener } = listeners[i]!;
+      try { listener(copy && i + 1 < listeners.length ? copy(arg) : arg); }
       catch (error) { first ??= { error }; }
     }
     if (first) throw first.error;

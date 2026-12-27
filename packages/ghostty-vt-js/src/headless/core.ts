@@ -30,6 +30,8 @@ import { DEFAULT_GRAPHEME_WIDTH_METHOD, measureText, setModeDefault, type Graphe
 /** @internal Only mutations and ordered events can wake a wait. */
 export type TerminalActivity = TerminalEvent | "write" | "view" | "end";
 
+const copyReply = (bytes: Uint8Array): Uint8Array => bytes.slice();
+
 /** One cell in device pixels. */
 export interface CellPixels {
   readonly width: number;
@@ -140,8 +142,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   /** @internal Programs call `createHeadlessTerminal` or `Engine.createTerminal`. */
   constructor(ghostty: NativeEngine<V>, options: HeadlessTerminalOptions = {}, hooks: HeadlessTerminalHooks = {}) {
     this.onEvent = this.events.event;
-    // A mutable byte array can be overwritten or transferred by its recipient.
-    this.onReply = listener => this.replies.event(bytes => listener(bytes.slice()));
+    this.onReply = this.replies.event;
     this.options = options;
     this.scrollbackBytes = options.scrollbackBytes ?? Infinity;
     this.hooks = hooks;
@@ -547,7 +548,9 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   private queueReply(source: EngineTerminal, bytes: Uint8Array): void {
     if (this.programEnded && this.engine === source) return;
     this.outbox.push(() => {
-      if (!this.programEnded && this.engine === source) this.replies.fire(bytes);
+      // The effect and color-scheme readers already copied the native bytes.
+      // Keep the single copy for one recipient and isolate multiple readers.
+      if (!this.programEnded && this.engine === source) this.replies.fireOwned(bytes, copyReply);
     });
   }
 
