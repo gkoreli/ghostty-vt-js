@@ -1,6 +1,6 @@
 # Ghostty VT.js work queue
 
-## Resume here · 2026-12-26
+## Resume here · 2026-12-27
 
 **Release boundary.** [1.15.0](CHANGELOG.md#1150---2026-12-26) includes incremental search, wheel
 encoding and the combined scrollback limits. [#93](https://github.com/gkoreli/ghostty-vt-js/pull/93)
@@ -22,6 +22,13 @@ covers bounded staging, history caches, ownership during teardown and shared rea
 records the development toolchain. Use the [packed measurements](../../docs/benchmarks/1.17.0.md)
 to compare public calls, complete downloads and memory. Recheck the hashes against the npm install.
 Separate cursor replies from Canvas pixel timing and use the matching-engine control for engine claims.
+
+**[1.18.0](CHANGELOG.md#1180---2026-12-27).** [ADR-047](../../docs/adr/047-queued-output-and-canvas.md)
+covers the browser queue, completed frames and host grid. [ADR-048](../../docs/adr/048-input-views-and-reply-delivery.md)
+covers input views and per-listener reply ownership. The [release measurements](../../docs/benchmarks/1.18.0.md)
+include both signed engine profiles. For future comparisons keep the original cursor schedule,
+the paired frame phases and the callback control. Check the next write after a transfer or resize.
+Report time inside native writes separately from queue delay and pixel readback.
 
 ### Check before release
 
