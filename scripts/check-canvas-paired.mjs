@@ -64,6 +64,74 @@ function summarize(groups) {
   return rows;
 }
 
+function verifyStorage([header, ...runs], artifacts, chromium, baseline) {
+  assert.deepEqual(header, { artifact: artifacts[2], chromium, warmups: 4, rounds: 6 });
+  assert.equal(runs.length, 12);
+  const keys = Object.keys(baseline);
+  const buffersPerPage = (header.warmups + 8) * 32 * keys.length;
+  const rows = new Map();
+  let seen = 0,
+    reachable = 0;
+  for (const [index, run] of runs.entries()) {
+    const trace = index >= header.rounds;
+    assert.equal(run.trace, trace);
+    assert.deepEqual(run.ids, index % 2 ? ["fresh", "reuse"] : ["reuse", "fresh"]);
+    if (trace) {
+      assert.deepEqual(
+        run.afterGc.map((x) => x.id),
+        run.ids,
+      );
+      for (const gc of run.afterGc) {
+        assert(Number.isSafeInteger(gc.buffers) && gc.buffers > 0 && gc.buffers <= buffersPerPage);
+        if (gc.id === "fresh") assert.equal(gc.buffers, buffersPerPage);
+        assert(Number.isSafeInteger(gc.reachable) && gc.reachable >= 0 && gc.reachable <= gc.buffers);
+        assert(Number.isSafeInteger(gc.spare) && gc.spare >= 0 && gc.spare <= 2 * 1024 * 1024);
+        seen += gc.buffers;
+        reachable += gc.reachable;
+      }
+    }
+    assert.equal(run.samples.length, 8 * keys.length);
+    for (const [i, { workload, pair }] of run.samples.entries()) {
+      assert.equal(workload, keys[Math.floor(i / 8)]);
+      assert.equal(run.screens[workload], baseline[workload].screen);
+      assert.deepEqual(
+        pair.map((x) => x.id),
+        run.ids,
+      );
+      const entry = rows.get(workload) ?? { measurements: [], reused: 0, spare: 0, bytes: 0, controlBytes: 0 };
+      const { reuse, fresh: control } = Object.fromEntries(pair.map((r) => [r.id, r]));
+      if (trace) {
+        const bytes = baseline[workload].bytes;
+        assert.equal(control.fresh, bytes);
+        assert.equal(control.reused, 0);
+        assert.equal(control.spare, 0);
+        assert(Number.isSafeInteger(reuse.reused) && reuse.reused >= 0 && reuse.reused <= 32);
+        assert(Number.isSafeInteger(reuse.fresh) && reuse.fresh >= 0 && reuse.fresh <= bytes);
+        assert.equal(reuse.fresh === 0, reuse.reused === 32);
+        assert(Number.isSafeInteger(reuse.spare) && reuse.spare >= 0 && reuse.spare <= 2 * 1024 * 1024);
+        entry.reused += reuse.reused;
+        entry.bytes += reuse.fresh;
+        entry.controlBytes += bytes;
+        entry.spare = Math.max(entry.spare, reuse.spare);
+      } else {
+        for (const r of pair) assert(r.reply >= r.returned && r.returned >= 0);
+        entry.measurements.push({ reuse, fresh: control });
+      }
+      rows.set(workload, entry);
+    }
+  }
+  const results = [];
+  for (const [workload, { measurements, ...counts }] of rows) {
+    const times = (key) => ({
+      fresh: distribution(measurements.map((row) => row.fresh[key])),
+      reuse: distribution(measurements.map((row) => row.reuse[key])),
+      faster: measurements.filter((row) => row.reuse[key] < row.fresh[key]).length,
+    });
+    results.push({ workload, ...counts, returned: times("returned"), reply: times("reply") });
+  }
+  return { seen, reachable, results };
+}
+
 function verifyImages(pixels, artifacts, keys) {
   assert.deepEqual(pixels.artifacts, artifacts.slice(1));
   const scales = new Set();
@@ -101,7 +169,7 @@ export async function verifyCanvas(dir = "docs/benchmarks/canvas", candidate) {
     const built = await artifact("candidate", resolve(candidate), artifacts[2].package);
     assert.deepEqual(built.metadata, artifacts[2], "Different Canvas build");
   }
-  const report = {};
+  const report = { storage: verifyStorage(read("storage"), artifacts, chromium, baseline) };
   for (const name of ["cadence", "probe-first"]) {
     const records = read(name);
     for (const [i, item] of artifacts.entries()) {
