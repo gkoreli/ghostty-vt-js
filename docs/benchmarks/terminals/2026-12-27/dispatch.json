@@ -1,0 +1,4193 @@
+{
+  "assets": {
+    "vt": {
+      "assets": {
+        "terminal.js": {
+          "raw": 262080,
+          "gzip": 78300,
+          "brotli": 67619,
+          "sha256": "035103e3945a1737c3380f2665f3527702cf278b0a5f9dc4d622ad9db92d61e5"
+        },
+        "ghostty-vt.wasm": {
+          "raw": 875305,
+          "gzip": 306046,
+          "brotli": 244682,
+          "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+        }
+      },
+      "engine": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    "xterm": {
+      "assets": {
+        "terminal.js": {
+          "raw": 343691,
+          "gzip": 86605,
+          "brotli": 74267,
+          "sha256": "c90fde14f25bcc3eb589bec76bfff648c8deecef377d4a8c8307dff5a7c52cc8"
+        },
+        "terminal.css": {
+          "raw": 3576,
+          "gzip": 977,
+          "brotli": 764,
+          "sha256": "ddc6a4bb81be40821e79e3c1c7bb121eb06d42e5afcaaeefc08831e011e80c93"
+        }
+      },
+      "engine": null
+    },
+    "coder": {
+      "assets": {
+        "terminal.js": {
+          "raw": 635927,
+          "gzip": 180281,
+          "brotli": 148964,
+          "sha256": "54ccf390d3c22dd2bafd0a2a352f017781203816139d2864105fd644bea3927a"
+        }
+      },
+      "engine": "d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a"
+    },
+    "wterm": {
+      "assets": {
+        "terminal.js": {
+          "raw": 230357,
+          "gzip": 77027,
+          "brotli": 67641,
+          "sha256": "2aa8f1705928fb9e5a204c0dea9f19dd17ef05648d6ae6e308ac5282d8876384"
+        },
+        "terminal.css": {
+          "raw": 8414,
+          "gzip": 2188,
+          "brotli": 1853,
+          "sha256": "e57d4b44d0e8d520186cc5dfa0a5b75e80531852dcd667b2bb46258389cdbce1"
+        }
+      },
+      "engine": "471458b178f3dae014ce4e87278b4bdc4f33220be2bd6ca36ad7de8b2f6de57f"
+    },
+    "canvas": {
+      "assets": {
+        "terminal.js": {
+          "raw": 220043,
+          "gzip": 65624,
+          "brotli": 57247,
+          "sha256": "53c81ff9009d321d6dd9ea7caecd1f2f0b7f66f09cefae9c98ade195d248dd50"
+        },
+        "ghostty-vt.wasm": {
+          "raw": 875305,
+          "gzip": 306046,
+          "brotli": 244682,
+          "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+        }
+      },
+      "engine": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    "addon": {
+      "assets": {
+        "terminal.js": {
+          "raw": 469001,
+          "gzip": 121437,
+          "brotli": 90111,
+          "sha256": "45ea016116bae8041912afc98ecb0f612c150411a6f3260d51a951db6acd265c"
+        },
+        "terminal.css": {
+          "raw": 3576,
+          "gzip": 977,
+          "brotli": 764,
+          "sha256": "ddc6a4bb81be40821e79e3c1c7bb121eb06d42e5afcaaeefc08831e011e80c93"
+        }
+      },
+      "engine": null
+    },
+    "wgpu": {
+      "assets": {
+        "terminal.js": {
+          "raw": 230357,
+          "gzip": 77027,
+          "brotli": 67641,
+          "sha256": "2aa8f1705928fb9e5a204c0dea9f19dd17ef05648d6ae6e308ac5282d8876384"
+        },
+        "terminal.css": {
+          "raw": 8414,
+          "gzip": 2188,
+          "brotli": 1853,
+          "sha256": "e57d4b44d0e8d520186cc5dfa0a5b75e80531852dcd667b2bb46258389cdbce1"
+        }
+      },
+      "engine": "471458b178f3dae014ce4e87278b4bdc4f33220be2bd6ca36ad7de8b2f6de57f"
+    }
+  },
+  "browsers": {
+    "chromium": {
+      "version": "159.0.8154.113",
+      "results": [
+        {
+          "id": "vt",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              352
+            ],
+            "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)"
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "xterm",
+          "view": {
+            "backend": "dom",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              672,
+              320
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "coder",
+          "view": {
+            "backend": "canvas",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              260
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "wterm",
+          "view": {
+            "backend": "dom",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              340
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "canvas",
+          "view": {
+            "backend": "canvas",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              352
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "addon",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              640,
+              320
+            ],
+            "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)"
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "wgpu",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              340
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        }
+      ]
+    },
+    "firefox": {
+      "version": "162.0",
+      "results": [
+        {
+          "id": "vt",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              352
+            ],
+            "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1), or similar"
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "xterm",
+          "view": {
+            "backend": "dom",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              675,
+              340
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "coder",
+          "view": {
+            "backend": "canvas",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              300
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "wterm",
+          "view": {
+            "backend": "dom",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              340
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "canvas",
+          "view": {
+            "backend": "canvas",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              352
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "addon",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              640,
+              340
+            ],
+            "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1), or similar"
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "wgpu",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              340
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        }
+      ]
+    },
+    "webkit": {
+      "version": "27.2",
+      "results": [
+        {
+          "id": "vt",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              352
+            ],
+            "gpu": "Apple GPU"
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "xterm",
+          "view": {
+            "backend": "dom",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              672,
+              320
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "coder",
+          "view": {
+            "backend": "canvas",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              260
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "wterm",
+          "view": {
+            "backend": "dom",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              340
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "canvas",
+          "view": {
+            "backend": "canvas",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              352
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "addon",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              640,
+              320
+            ],
+            "gpu": "Apple GPU"
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "idleSplit",
+              "inline": false
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": false
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": false
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        },
+        {
+          "id": "wgpu",
+          "view": {
+            "backend": "webgl2",
+            "cols": 80,
+            "rows": 20,
+            "pixels": [
+              720,
+              340
+            ]
+          },
+          "observations": [
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "idleSplit",
+              "inline": true
+            },
+            {
+              "kind": "afterKey",
+              "inline": true
+            },
+            {
+              "kind": "idle",
+              "inline": true
+            },
+            {
+              "kind": "afterKeySplit",
+              "inline": true
+            }
+          ],
+          "trustedKeys": 16,
+          "forwarded": [
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R",
+            "\u001b[20;75R",
+            "a",
+            "\u001b[20;75R"
+          ]
+        }
+      ]
+    }
+  }
+}
