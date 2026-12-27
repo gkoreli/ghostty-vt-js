@@ -74,6 +74,27 @@ unbounded producer needs [flow control](https://xtermjs.org/docs/guides/flowcont
 Keep the same message boundaries for all implementations regardless of operating
 system PTY read sizes.
 
+### Check whether the measurement changes the answer
+
+A status marker costs hundreds of bytes and a cursor query can change scheduling.
+Add a separate capture control in Chrome where a PTY simply returns one space
+per keystroke. Set a background color once before any keys so each new space
+can be identified in the captured image. The one-byte control needs no marker
+or query in its timed path. A single image can confirm several cells.
+
+Run the program round trip on Chrome, Firefox and WebKit. Browser automation
+can contribute different delays to each, so compare libraries within a browser.
+Use Chrome for the separate capture and task counters. The same capture
+protocol is unavailable on the other two.
+
+An [xterm.js scheduling decision](https://github.com/xtermjs/xterm.js/blob/6.0.0/src/common/input/WriteBuffer.ts#L103-L126)
+depends on recent user input. In an untimed control, check when the browser
+application forwards a correct cursor report. Vary only whether the writes
+follow a real browser key and whether the query shares the first write.
+Use the identical response bytes and a drained terminal each time. This
+establishes which calls can reply before returning. It cannot apportion
+elapsed time to that behavior.
+
 ### Separate timing variation from broken work
 
 Use [blocks](https://www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm) so each
