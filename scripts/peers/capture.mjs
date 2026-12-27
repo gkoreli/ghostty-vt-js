@@ -5,10 +5,11 @@ import { code } from "./fixtures.mjs";
 // find the startup marker without using renderer internals, and retain the
 // 16 RGB observations for each distinct marker. Different renderers can
 // place the last row at different offsets, even on an identical grid.
-export async function scan({ images, region, echoCells = 0 }) {
+export async function scan({ images, region, echoCells = 0, trackSquare = false }) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const records = [];
+  const positions = [];
   const bit = (r, g, b) => (g > r + 80 && g > b + 80 ? 1 : r > g + 80 && b > g + 80 ? 0 : -1);
   for (const png of images) {
     const bytes = Uint8Array.fromBase64(png);
@@ -20,6 +21,15 @@ export async function scan({ images, region, echoCells = 0 }) {
     }
     ctx.drawImage(raw, 0, 0);
     raw.close();
+    if (trackSquare) {
+      // In the separate observation control the only object at this
+      // height is a red square outside the terminal.
+      const bottom = ctx.getImageData(0, h - 16, w, 1).data;
+      let x = 0;
+      while (x < w && !(bottom[4 * x] > 200 && bottom[4 * x + 1] < 60 && bottom[4 * x + 2] < 60)) x++;
+      if (x === w) throw Error("Missing external square");
+      positions.push(x);
+    }
     if (!region) {
       const data = ctx.getImageData(0, 0, w, h).data;
       const rows = [];
@@ -82,7 +92,7 @@ export async function scan({ images, region, echoCells = 0 }) {
     }
     records.push(hex ? { word, hex } : null);
   }
-  return { records, region };
+  return { records, region, positions };
 }
 
 export async function capture(page, echoCells = 0) {

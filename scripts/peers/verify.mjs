@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { expectedVisibleHashes } from "../check-canvas-cells.mjs";
 import { expectedRows, checkpoints } from "./proof.mjs";
 import { dispatchPlan, variants } from "./dispatch.mjs";
+import { inspectAfter, modes, screenPlan } from "./surface.mjs";
 import { packages as headless } from "../peers-node-fixtures.mjs";
 import {
   banner,
@@ -166,8 +167,79 @@ export function checkRendering(proof, study) {
   return outcomes;
 }
 
-function work(block, ask, smoke, inputs) {
-  const groups = plan(block, smoke, ask);
+// An independent copy can show what is on the surface at inspection.
+// Never fill a missing screencast latency using that copy.
+export function checkSurface(lines, study, smoke = false) {
+  const [header, ...pages] = lines;
+  assert.equal(header.version, study.versions.chromium);
+  assert.deepEqual(header.assets, study.info.assets);
+  assert.equal(header.inspectAfter, inspectAfter);
+  assert.equal(header.smoke, smoke);
+  assert.equal(header.seed, seeds[0]);
+  const summary = {};
+  const order = schedule(header.seed);
+  let i = 0;
+  for (const [block, arms] of order.entries()) {
+    const groups = screenPlan(block, smoke);
+    const { bytes, packets, keys } = work(groups, false, study.info.controls.inputs);
+    const expected = groups
+      .filter((g) => workloadNames.includes(g.name))
+      .flatMap((g) => g.entries.map((e) => [e.id, g.name]));
+    for (const arm of arms)
+      for (const mode of modes(block)) {
+        const row = pages[i++];
+        assert.equal(row.arm, arm);
+        assert.equal(row.block, block);
+        assert.equal(row.mode, mode);
+        assert.equal(row.bytes, bytes);
+        assert.equal(row.packets, packets);
+        assert.equal(row.trustedKeys, keys);
+        count(row.peak);
+        assert(row.peak <= 4 * 1024 * 1024);
+        count(row.invalid);
+        positive(row.frames);
+        view(row.view, profileFor(arm));
+        verifyMarker(row.calibration, 0);
+        assert.equal(row.samples.length, expected.length);
+        const seen = new Set();
+        const total = ((summary[mode] ??= {})[arm] ??= { n: 0, early: 0, exact: 0, later: 0 });
+        for (const [index, s] of row.samples.entries()) {
+          const [serial, name] = expected[index];
+          assert.equal(s.serial, serial);
+          assert.equal(s.screen, hashes[name]);
+          count(s.history);
+          finite(s.at);
+          if (index) {
+            const before = row.samples[index - 1];
+            assert(s.at > before.at + before.completed, "Overlapping inspections");
+          } else assert.equal(s.at, 0);
+          positive(s.sent);
+          assert(s.requested >= inspectAfter && s.completed >= s.requested);
+          count(s.position);
+          assert(s.position >= 9 && s.position <= 511);
+          seen.add(s.position);
+          if (s.captured === null) assert.equal(s.rgb, null);
+          else {
+            assert(s.captured >= s.sent);
+            verifyMarker(s.rgb, serial);
+          }
+          const early = s.captured !== null && s.captured < s.requested;
+          const exact = s.surface !== null && markerWord(s.surface) === code(serial);
+          total.n++;
+          if (early) total.early++;
+          if (exact) total.exact++;
+          if (!early && exact) total.later++;
+        }
+        if (mode === "fixed") assert.deepEqual([...seen], [10]);
+        else assert(seen.size >= Math.min(6, expected.length), "External motion missing");
+      }
+    if (smoke) break;
+  }
+  assert.equal(pages.length, i);
+  return summary;
+}
+
+function work(groups, ask, inputs) {
   let bytes = 0,
     packets = 0,
     keys = 0;
@@ -374,7 +446,10 @@ export function checkSeries(header, rows, controlsManifest) {
     view(row.view, profileFor(row.arm));
     if (suite === "echo") verifyEcho(row, smoke);
     else if (session(suite)) {
-      if (i % controls.length === 0) task = work(block, suite !== "capture", smoke, controlsManifest.inputs);
+      if (i % controls.length === 0) {
+        const ask = suite !== "capture";
+        task = work(plan(block, smoke, ask), ask, controlsManifest.inputs);
+      }
       path(row, task, suite);
     } else {
       direct(row, smoke);

@@ -97,7 +97,7 @@ function delivery(records) {
   return table(["Run", "Launch delay, ms", "Same pane, Hz", "Neighbors, Hz", "Peak socket buffer, KiB"], rows);
 }
 
-export function tables({ publicData: d, byBlock, study, dispatch, rendering }) {
+export function tables({ publicData: d, byBlock, study, dispatch, rendering, surface }) {
   const b = d.browser;
   const out = {};
   const med = (s) => f(s.median);
@@ -105,6 +105,20 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering }) {
   out["program-stages"] = stageRows(study.records.program, cases.slice(1), "ack");
   out["capture-stages"] = stageRows(study.records.capture, cases.slice(1), "captured");
   out.delivery = delivery(study.records);
+  out.surface = table(
+    ["Setup", "Screencast before request", "Correct in screenshot", "Missing earlier, correct later"],
+    visible.flatMap((id) =>
+      ["fixed", "moving"].map((mode) => {
+        const m = surface[mode][id];
+        return [
+          profiles[id].name + " · " + mode,
+          m.early + "/" + m.n,
+          m.exact + "/" + m.n,
+          m.n === m.early ? "—" : m.later + "/" + (m.n - m.early),
+        ];
+      }),
+    ),
+  );
   out.overview = publicTable(
     "Key to captured output, ms",
     rows(
