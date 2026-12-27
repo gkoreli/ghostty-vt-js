@@ -41,21 +41,33 @@ afterEach(() => {
 function surface(atlasPageSize?: number) {
   const uploads: { page: number; x: number; y: number; width: number; height: number; pixels: Uint8Array }[] = [];
   const state = { fail: false, wakes: 0, timeouts: 0, incomplete: false, copyError: false,
+    allocationError: false, error: 0, checked: 0, textures: 0, deleted: [] as number[],
     copies: 0, freed: 0, reader: null as object | null, layers: [] as number[] };
   const gl = new Proxy({
     getParameter: () => 8192,
     FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0, READ_FRAMEBUFFER: 2,
-    createTexture: () => state.fail ? null : {},
+    createBuffer: () => state.fail ? null : {},
+    createTexture: () => state.fail ? null : { id: ++state.textures },
+    deleteTexture(texture: { id: number } | null) { if (texture) state.deleted.push(texture.id); },
     texStorage3D(_target: number, _levels: number, _format: number, _w: number, _h: number, layers: number) {
       state.layers.push(layers);
+      if (state.allocationError) state.error = 0x0505; // OUT_OF_MEMORY is a GL error, not an exception.
     },
     bindFramebuffer(target: number, reader: object | null) {
       expect(target).toBe(2);
       state.reader = reader;
     },
     checkFramebufferStatus: () => state.incomplete ? 0 : 1,
-    copyTexSubImage3D() { state.copies++; },
-    getError: () => state.copyError ? 1 : 0,
+    copyTexSubImage3D() {
+      state.copies++;
+      if (state.copyError) state.error = 0x0502;
+    },
+    getError() {
+      state.checked++;
+      const error = state.error;
+      state.error = 0;
+      return error;
+    },
     deleteFramebuffer() { state.freed++; },
     texSubImage3D(_target: number, _level: number, x: number, y: number, page: number,
       width: number, height: number, _depth: number, _format: number, _type: number, pixels: Uint8Array) {
@@ -101,7 +113,32 @@ test('fresh texture layers only receive glyphs, recycled layers are cleared befo
   draw('C');
   expect(uploads.map(u => [u.page, u.x, u.y, u.width, u.height])).toEqual([[0, 0, 0, 3, 3], [0, 1, 1, 1, 1]]);
   expect(uploads[0].pixels.some(Boolean)).toBe(false);
+  expect(state.checked).toBe(3); // Two allocations and the one-time copy. Never in a normal paint.
   core.dispose();
+});
+
+test.each([false, true])('a GL storage failure cannot commit missing texels (growth: %s)', (growth) => {
+  const { core, draw, uploads, state, frame } = surface(3);
+  if (growth) {
+    frame.ensureSize(1, 2);
+    frame.codepoints[1] = 65;
+    draw('A');
+  }
+  frame.beginWrite(false);
+  frame.dirtyRows[0] = 1;
+  state.allocationError = true;
+  expect(() => draw('B')).toThrow('glyph texture');
+  expect(state.copies).toBe(0);
+  expect(uploads).toEqual([]);
+  expect(state.deleted).toEqual([growth ? 2 : 1]);
+  state.allocationError = false;
+  frame.beginWrite(false, false);
+  expect(draw('B')).toBe(true);
+  expect(uploads.filter(u => u.width === 1).map(u => u.pixels[0]).sort()).toEqual(growth ? [65, 66] : [66]);
+  expect(state.layers).toEqual(growth ? [1, 2, 2] : [1, 1]);
+  expect(draw('B')).toBe(false);
+  core.dispose();
+  expect(state.deleted.sort()).toEqual(growth ? [1, 2, 3] : [1, 2]);
 });
 
 test.each(['incomplete', 'copyError'] as const)('rebuild clean rows if the GPU copy fails (%s)', (fault) => {

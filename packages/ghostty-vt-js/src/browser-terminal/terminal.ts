@@ -1011,8 +1011,11 @@ export abstract class BrowserTerminal implements ITerminalCore {
       cursorBlink: this.options.cursorBlink,
       theme: this.options.theme,
       requestRender: () => this.requestRender(),
-      onBackendFailure: (failure) => this.rendererFailureEmitter.fire(failure),
-      onContextLost: preference === 'auto' ? () => this.fallBackToCanvas() : undefined,
+      onBackendFailure: (failure) => {
+        if (preference === 'auto' && failure.reason === 'glyph-storage') this.fallBackToCanvas(failure.message);
+        else this.rendererFailureEmitter.fire(failure);
+      },
+      onContextLost: preference === 'auto' ? () => this.fallBackToCanvas('The browser took the WebGL2 context') : undefined,
       ligatures: ligaturesOf(this.options.ligatures),
     }, preference);
   }
@@ -1023,9 +1026,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
    * page to remount it. A canvas that held a WebGL context cannot give a 2D one, so a new one takes its place; every
    * pointer listener is on the root, and the renderer is the only thing that held the old canvas.
    */
-  private fallBackToCanvas(): void {
+  private fallBackToCanvas(reason: string): void {
     if (this.isDisposed || !this.canvas || !this.renderer || this.renderer.backend === 'canvas') return;
-    console.warn('[ghostty-vt] The browser took the WebGL2 context; this terminal goes on with the Canvas renderer.');
+    console.warn(`[ghostty-vt] ${reason}. Continuing with the Canvas renderer.`);
     this.forceCanvas = true;
     this.replaceRenderer();
   }

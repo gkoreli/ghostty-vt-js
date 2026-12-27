@@ -20,7 +20,8 @@ export const DEFAULT_RENDERER_PREFERENCE = 'auto' as const satisfies TerminalRen
 
 export interface RendererFailure {
   backend: TerminalRendererBackend;
-  reason: 'context-loss-timeout';
+  /** The browser failed to restore a context or rejected the atlas allocation twice. */
+  reason: 'context-loss-timeout' | 'glyph-storage';
   message: string;
 }
 
@@ -62,6 +63,7 @@ export interface ITerminalOptions {
    * Paint backend preference; default auto. Auto and gpu fall back to Canvas when WebGL2 is unavailable. Under auto a
    * WebGL context the browser takes later (Chromium drops the oldest past its limit) also falls back, at once; under
    * gpu the terminal waits for it to return and reports `onRendererFailure` when it does not.
+   * If the browser refuses glyph storage twice, auto switches to Canvas and gpu reports `glyph-storage`.
    */
   renderer?: TerminalRendererPreference;
   /** Scheduler-owned per-frame renderer timing instrumentation. */

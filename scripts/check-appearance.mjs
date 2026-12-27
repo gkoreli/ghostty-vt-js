@@ -140,7 +140,9 @@ const checks = {
         t.select(0, 1, 4);
         menuAtCursor();
         const data = new window.DataTransfer();
-        input.dispatchEvent(new window.ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data }));
+        input.dispatchEvent(
+          new window.ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data }),
+        );
         if (data.getData("text/plain") !== "copy") throw Error("Menu lost the selection");
         await move(8);
         at(7, 1);
@@ -148,7 +150,9 @@ const checks = {
         const pasted = [];
         const listener = t.onData((s) => pasted.push(s));
         data.setData("text/plain", "pasted");
-        input.dispatchEvent(new window.ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+        input.dispatchEvent(
+          new window.ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }),
+        );
         await move(7);
         at(6, 1);
         listener.dispose();
@@ -247,6 +251,97 @@ const checks = {
   },
 };
 
+// Inject allocation failures on a live context. The terminal must retry on an idle page,
+// keep acknowledging PTY queries, and emit render events only for completed images.
+async function checkStorageFailure() {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.goto(server.url.href);
+    const run = (renderer, failures) =>
+      page.evaluate(
+        async ({ renderer, failures }) => {
+          const { init, Terminal } = await import("/terminal.js");
+          await init();
+          const proto = window.WebGL2RenderingContext.prototype;
+          const allocate = proto.texStorage3D;
+          const getError = proto.getError;
+          const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+          const settle = async () => {
+            for (let i = 0; i < 6; i++) await frame();
+          };
+          const t = new Terminal({ renderer, cols: 20, rows: 4, cursorBlink: false });
+          const replies = [],
+            reports = [],
+            paints = [];
+          const write = (data) => new Promise((done) => t.write(data, done));
+          let allocations = 0;
+          let blocked = null;
+          try {
+            t.open(document.getElementById("terminal"));
+            await settle();
+            if (t.renderer.backend !== "webgl2") throw Error("No WebGL2 context");
+            t.onData((s) => replies.push(s));
+            t.onRender(() => paints.push(t.renderer.backend));
+            t.onRendererFailure((e) => reports.push(e.reason));
+            proto.texStorage3D = function (...args) {
+              if (++allocations <= failures) blocked = this;
+              else allocate.apply(this, args);
+            };
+            proto.getError = function () {
+              if (blocked !== this) return getError.call(this);
+              blocked = null;
+              return this.OUT_OF_MEMORY;
+            };
+            await write("\x1b[?25l\x1b[Htest\x1b[6n");
+            await settle();
+            const first = { backend: t.renderer.backend, allocations, reports: [...reports], paints: [...paints] };
+            await write("!\x1b[6n");
+            await settle();
+            return {
+              first,
+              allocations,
+              reports,
+              paints,
+              replies,
+              text: t.buffer.active.getLine(0).translateToString(true),
+            };
+          } finally {
+            proto.getError = getError;
+            proto.texStorage3D = allocate;
+            t.dispose();
+          }
+        },
+        { renderer, failures },
+      );
+    for (const [renderer, failures] of [
+      ["auto", 1],
+      ["auto", 2],
+      ["gpu", 2],
+    ]) {
+      const result = await run(renderer, failures);
+      const exhausted = failures === 2;
+      const explicit = renderer === "gpu";
+      const backend = exhausted && !explicit ? "canvas" : "webgl2";
+      const reports = explicit ? ["glyph-storage"] : [];
+      const paints = explicit ? [] : [backend];
+      assert.deepEqual(result, {
+        first: { backend, allocations: 2, reports, paints },
+        allocations: explicit ? 3 : 2,
+        reports,
+        paints: [...paints, backend],
+        replies: ["\x1b[1;5R", "\x1b[1;6R"],
+        text: "test!",
+      });
+    }
+    assert.deepEqual(errors, []);
+    console.log("ok   gpu: retry and report failed glyph allocations without losing terminal state");
+  } finally {
+    await page.close();
+  }
+}
+
 // Exercise the real WebGL copy with known RGBA values, including colored glyphs with partial coverage.
 // This runs outside timing. A framebuffer readback can stall the pipeline.
 async function checkAtlasGrowth() {
@@ -263,6 +358,7 @@ async function checkAtlasGrowth() {
         return gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY);
       };
       const first = write(0, 1, 0, [17, 230, 65, 91]);
+      write(0, 0, 1, [55, 95, 35, 0]);
       const grown = write(1, 0, 1, [220, 120, 40, 255]);
       if (first === grown || gl.isTexture(first) || gl.getParameter(gl.READ_FRAMEBUFFER_BINDING))
         throw Error("Atlas growth retained a resource");
@@ -283,6 +379,7 @@ async function checkAtlasGrowth() {
     });
     const expected = Array.from({ length: 4 }, () => Array(16).fill(0));
     expected[0].splice(4, 4, 17, 230, 65, 91);
+    expected[0].splice(8, 4, 55, 95, 35, 0);
     expected[1].splice(8, 4, 220, 120, 40, 255);
     expected[3].splice(0, 4, 66, 90, 210, 3);
     assert.deepEqual(pixels, expected);
@@ -294,6 +391,7 @@ async function checkAtlasGrowth() {
 
 try {
   await checkAtlasGrowth();
+  await checkStorageFailure();
   const failed = [];
   await Promise.all(
     ["gpu", "canvas"].flatMap((renderer) =>

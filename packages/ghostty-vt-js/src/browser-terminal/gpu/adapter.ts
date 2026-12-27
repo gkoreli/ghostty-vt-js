@@ -23,6 +23,7 @@ import type { SelectionSource } from '../renderer-interface.ts';
 import type { SearchRows } from '../search.ts';
 import type { RenderState } from '../../engine/vt/render-state.ts';
 import { GpuFrame, packRgba } from './core/frame.ts';
+import { AtlasStorageError } from './core/atlas-texture.ts';
 import {
   WebGl2RendererCore,
   type GpuRenderGeometry,
@@ -67,6 +68,8 @@ export class GpuRenderer implements ITerminalRenderer {
   private fontFamily: string;
   private cursorStyle: 'block' | 'underline' | 'bar';
   private readonly requestRender?: () => void;
+  private readonly storageFailed: (error: AtlasStorageError) => void;
+  private storageFailures = 0;
   private cursorBlink: boolean;
   private cursorVisible = true;
   private cursorBlinkInterval?: number;
@@ -91,6 +94,17 @@ export class GpuRenderer implements ITerminalRenderer {
     this.fontFamily = options.fontFamily ?? 'monospace';
     this.cursorStyle = options.cursorStyle ?? 'block';
     this.requestRender = options.requestRender;
+    this.storageFailed = error => {
+      // Real context loss has its own recovery and timeout. For a live context, allow one
+      // new frame to retry the allocation. A persistent shortage must not spin an idle pane.
+      if (gl.isContextLost()) return;
+      if (!options.onBackendFailure || !this.requestRender) throw error;
+      this.storageFailures++;
+      if (this.storageFailures === 1) this.requestRender();
+      if (this.storageFailures === 2) {
+        options.onBackendFailure({ backend: this.backend, reason: 'glyph-storage', message: error.message });
+      }
+    };
     this.cursorBlink = options.cursorBlink ?? false;
     this.ligatures = options.ligatures ?? NO_LIGATURES;
     this.translucent = themeOpacity(options.theme) < 1;
@@ -169,7 +183,8 @@ export class GpuRenderer implements ITerminalRenderer {
       }
       this.frame.search = search;
     }
-    let drawn: boolean;
+    let drawn = false;
+    let failure: AtlasStorageError | undefined;
     try {
       drawn = this.core.render(
         this.frame,
@@ -185,6 +200,9 @@ export class GpuRenderer implements ITerminalRenderer {
         },
         forceAll || scrolledRows > 0 || this.showedHistory ? 'all' : this.visualDirty ? 'view' : 'damage',
       );
+    } catch (error) {
+      if (!(error instanceof AtlasStorageError)) throw error;
+      failure = error;
     } finally {
       // Painting consumed a copied SoA frame, so the shared render state can
       // immediately resnapshot the restored bottom viewport. Terminal's
@@ -192,6 +210,13 @@ export class GpuRenderer implements ITerminalRenderer {
       // temporary scrolled snapshot.
       if (scrolledRows > 0) renderState.updateInto(terminal.handle, this.frame);
     }
+    if (failure) {
+      // Notify the owner only after restoring the live viewport. It may swap backends immediately.
+      this.visualDirty = true;
+      this.storageFailed(failure);
+      return;
+    }
+    this.storageFailures = 0;
     this.visualDirty = false;
     this.showedHistory = scrolledRows > 0;
     // Context loss suspends drawing. Retain engine damage until restoration
