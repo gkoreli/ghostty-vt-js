@@ -26,9 +26,6 @@ export interface LigatureRow {
   style(x: number): string | number | null;
 }
 
-/** A row's range of columns `[start, end)` drawn together. */
-export type LigatureRange = readonly [start: number, end: number];
-
 /** Sequences ready to match: each as its characters, longest first, by first character. */
 export interface LigatureSequences {
   readonly byFirst: ReadonlyMap<string, ReadonlyArray<readonly string[]>>;
@@ -56,42 +53,35 @@ export function ligatureSequences(sequences: readonly string[]): LigatureSequenc
 }
 
 /**
- * The ranges of a row to draw together: a sequence on consecutive cells of one style, never holding the cursor's
- * column (Ghostty breaks its runs around the cursor, `font-shaping-break = cursor`). At each column the longest
- * sequence that fits wins, as in xterm.js; a range starts after the one before it ends.
+ * The longest sequence starting at this column that the font can shape together (ADR-036).
+ * Each renderer walks the row once. It can draw the returned text at the first cell and
+ * keep painting the backgrounds and decorations of the remaining cells.
  */
-export function ligatureRanges(
+export function ligatureAt(
   row: LigatureRow,
   sequences: LigatureSequences,
-  cursorColumn: number | null = null,
-): readonly LigatureRange[] {
-  if (!sequences.byFirst.size) return NO_RANGES;
-  let ranges: LigatureRange[] | undefined;
-  for (let x = 0; x + 1 < row.length; x++) {
-    const first = row.codepoint(x);
-    if (!first || x === cursorColumn) continue;
-    const candidates = sequences.byFirst.get(String.fromCodePoint(first));
-    if (!candidates) continue;
-    // Colons in timestamps and slashes in paths may start a sequence. Most
-    // have no matching suffix. Avoid computing paint for any of those rows.
-    candidate: for (const sequence of candidates) {
-      const end = x + sequence.length;
-      if (end > row.length) continue;
-      if (cursorColumn !== null && cursorColumn >= x && cursorColumn < end) continue;
-      for (let i = 1; i < sequence.length; i++) {
-        if (row.codepoint(x + i) !== sequence[i]!.codePointAt(0)) continue candidate;
-      }
-      const style = row.style(x);
-      if (style === null) break;
-      for (let i = x + 1; i < end; i++) {
-        if (row.style(i) !== style) continue candidate;
-      }
-      (ranges ??= []).push([x, end]);
-      x = end - 1;
-      break;
-    }
-  }
-  return ranges ?? NO_RANGES;
-}
+  x: number,
+  cursorColumn: number,
+): readonly string[] | undefined {
+  if (x === cursorColumn || x + 1 >= row.length) return;
+  const first = row.codepoint(x);
+  if (!first) return;
+  const candidates = sequences.byFirst.get(String.fromCodePoint(first));
+  if (!candidates) return;
 
-const NO_RANGES: readonly LigatureRange[] = [];
+  // A colon in a timestamp or slash in a path rarely matches. Check text before resolving paint.
+  candidate: for (const sequence of candidates) {
+    const end = x + sequence.length;
+    if (end > row.length || (cursorColumn >= x && cursorColumn < end)) continue;
+    for (let i = 1; i < sequence.length; i++) {
+      const codepoint = row.codepoint(x + i);
+      if (!codepoint || codepoint !== sequence[i]!.codePointAt(0)) continue candidate;
+    }
+    const style = row.style(x);
+    if (style === null) return;
+    for (let i = x + 1; i < end; i++) {
+      if (row.style(i) !== style) continue candidate;
+    }
+    return sequence;
+  }
+}

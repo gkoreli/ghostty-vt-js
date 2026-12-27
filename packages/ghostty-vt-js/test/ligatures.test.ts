@@ -1,8 +1,20 @@
 // Which cells of a row are drawn together for the font's ligatures (ADR-036, src/domain/ligatures.ts).
 import { expect, test } from "bun:test";
-import { ligatureRanges, ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureRow } from "../src/domain/ligatures.ts";
+import { ligatureAt, type LigatureSequences, ligatureSequences, NO_LIGATURES, PROGRAMMING_LIGATURES, type LigatureRow } from "../src/domain/ligatures.ts";
 
 const list = ligatureSequences(PROGRAMMING_LIGATURES);
+
+function ligatureRanges(input: LigatureRow, sequences: LigatureSequences, cursor: number | null = null) {
+  const ranges: number[][] = [];
+  for (let x = 0; x < input.length; x++) {
+    const match = ligatureAt(input, sequences, x, cursor ?? -1);
+    if (match) {
+      ranges.push([x, x + match.length]);
+      x += match.length - 1;
+    }
+  }
+  return ranges;
+}
 /** A row of plain cells, one character each, all in one style; a space is a blank. */
 const row = (text: string, style: (x: number) => number | null = () => 0): LigatureRow => {
   const characters = [...text];
@@ -51,4 +63,18 @@ test("the sequences: VS Code's and xterm.js's 60, or any given; none joins nothi
   expect(ligatureRanges(row("a -> b"), ligatureSequences([]))).toEqual([]);
   expect([...own.characters].sort()).toEqual(["a", "b", "→"]);
   expect(list.characters.has("-") && list.characters.has("!") && !list.characters.has("a")).toBe(true);
+});
+
+test("a blank or a wide spacer cannot match an embedded zero in a custom sequence", () => {
+  expect(ligatureRanges(row("a b"), ligatureSequences(["a\0b"]))).toEqual([]);
+});
+
+test("the shared matcher keeps the configured text and counts columns by code point", () => {
+  const input = row("𝒜𝒝𝒞");
+  const candidates = ligatureSequences(["𝒜𝒝", "𝒜𝒝𝒞"]);
+  const longest = ligatureAt(input, candidates, 0, -1);
+  expect(longest).toEqual(["𝒜", "𝒝", "𝒞"]);
+  expect(ligatureAt(input, candidates, 0, -1)).toBe(longest);
+  expect(ligatureAt(input, candidates, 0, 2)?.join("")).toBe("𝒜𝒝");
+  expect(ligatureAt(input, candidates, 0, 1)).toBeUndefined();
 });

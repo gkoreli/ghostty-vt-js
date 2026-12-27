@@ -180,6 +180,27 @@ test('frame pinning prevents same-frame placement invalidation', () => {
   assert.ok(atlas.get(request('c')), 'page recycling resumes after the frame ends');
 });
 
+test('repeated glyph hits pin the current page again after each frame and keep eviction order', () => {
+  const rasterizer = new FakeRasterizer(() => bitmap(4, 4));
+  const atlas = new GlyphAtlas({ rasterizer, pageSize: 6, maxPages: 2, padding: 1 });
+  const glyph = (cp: number) => atlas.getCodepoint(cp, false, false, 1);
+  const a = glyph(65)!;
+  const b = glyph(66)!;
+  atlas.beginFrame();
+  for (let i = 0; i < 100; i++) assert.strictEqual(glyph(66), b);
+  const c = glyph(67)!;
+  assert.equal(c.page, a.page);
+  assert.equal(glyph(68), null);
+  atlas.endFrame();
+  atlas.beginFrame();
+  atlas.pin(c.page);
+  assert.strictEqual(glyph(66), b);
+  assert.equal(glyph(68), null);
+  atlas.endFrame();
+  assert.equal(glyph(68)?.page, c.page);
+  atlas.dispose();
+});
+
 test('transparent/empty/oversized/malformed glyphs do not corrupt packing', () => {
   const rasterizer = new FakeRasterizer((glyph) => {
     if (glyph.text === ' ') return null;

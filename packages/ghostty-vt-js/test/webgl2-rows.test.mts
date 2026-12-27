@@ -243,3 +243,27 @@ test.each(['block', 'bar', 'underline'] as const)('%s cursor changes can arrive 
   expect(core.render(frame, view)).toBe(false);
   core.dispose();
 });
+
+test('blank cells can still have fills, decorations, links and overlays', () => {
+  const { frame, view } = session();
+  const { core, picture } = surface(512, 4);
+  frame.backgrounds.fill(frame.defaultBackground);
+  const counts = () => {
+    core.render(frame, view, 'all');
+    return picture().length;
+  };
+  expect(counts()).toBe(0);
+  frame.backgrounds[0] = packRgba(0, 255, 0);
+  expect(counts()).toBe(1);
+  frame.cursor = { x: 1, y: 0, visible: true };
+  expect(counts()).toBe(2);
+  frame.selection = { start: { x: 2, y: 0 }, end: { x: 2, y: 0 }, rectangle: false };
+  expect(counts()).toBe(3);
+  frame.search = [Uint8Array.of(0, 0, 0, 1)];
+  expect(counts()).toBe(4);
+  frame.hyperlinks[4] = view.hoveredHyperlinkId = 2;
+  expect(counts()).toBe(5);
+  view.hoveredLinkRange = { startX: 5, startY: 0, endX: 5, endY: 0 };
+  expect(counts()).toBe(6);
+  core.dispose();
+});

@@ -109,6 +109,7 @@ interface AtlasPage {
   nextY: number;
   keys: Set<string>;
   lastUsed: number;
+  pinned: boolean;
 }
 
 interface Placement {
@@ -147,7 +148,6 @@ export class GlyphAtlas {
   private readonly misses = new Set<string>();
   private readonly pages: AtlasPage[] = [];
   private readonly pendingUpdates: GlyphAtlasUpdate[] = [];
-  private readonly pinnedPages = new Set<number>();
   /**
    * Placements of single codepoints by number, null for a permanent miss. Nearly every cell is one, and looking it up
    * by {@link entries}' key would build a string for it.
@@ -191,7 +191,6 @@ export class GlyphAtlas {
     }
     this.inFrame = true;
     this.exhaustedInFrame = false;
-    this.pinnedPages.clear();
   }
 
   /** Keep a page for this frame: instances made for an earlier one still point into it. */
@@ -205,7 +204,7 @@ export class GlyphAtlas {
   }
 
   endFrame(): void {
-    this.pinnedPages.clear();
+    for (const page of this.pages) page.pinned = false;
     this.inFrame = false;
   }
 
@@ -319,7 +318,6 @@ export class GlyphAtlas {
     this.byCodepoint.clear();
     this.misses.clear();
     this.pendingUpdates.length = 0;
-    this.pinnedPages.clear();
     this.inFrame = false;
     for (const page of this.pages) {
       this.resetPage(page);
@@ -334,7 +332,6 @@ export class GlyphAtlas {
     this.misses.clear();
     this.pages.length = 0;
     this.pendingUpdates.length = 0;
-    this.pinnedPages.clear();
     this.inFrame = false;
     this.rasterizer.dispose?.();
   }
@@ -357,7 +354,7 @@ export class GlyphAtlas {
 
     let candidate: AtlasPage | undefined;
     for (const page of this.pages) {
-      if (this.pinnedPages.has(page.index)) continue;
+      if (page.pinned) continue;
       if (!candidate || page.lastUsed < candidate.lastUsed) candidate = page;
     }
     if (!candidate) return null;
@@ -395,6 +392,7 @@ export class GlyphAtlas {
       nextY: 0,
       keys: new Set(),
       lastUsed: ++this.clock,
+      pinned: false,
     };
     this.pages.push(page);
     this.pendingUpdates.push({
@@ -413,6 +411,7 @@ export class GlyphAtlas {
     page.shelves.length = 0;
     page.nextY = 0;
     page.generation++;
+    page.pinned = false;
     page.lastUsed = ++this.clock;
     this.pendingUpdates.push({
       kind: 'reset-page',
@@ -423,8 +422,10 @@ export class GlyphAtlas {
   }
 
   private touch(page: AtlasPage): void {
+    // Consecutive glyphs often use the same page. It is already pinned and the most recent.
+    if (page.pinned && page.lastUsed === this.clock) return;
     page.lastUsed = ++this.clock;
-    if (this.inFrame) this.pinnedPages.add(page.index);
+    page.pinned = this.inFrame;
   }
 
   private validateBitmap(bitmap: RasterizedGlyph): void {

@@ -17,7 +17,7 @@ import { GLYPH_WORDS, InstanceList, RECT_WORDS, RowInstances } from './instances
 import { emitProceduralShape } from './procedural-shapes.ts';
 import { scrollbarShape } from '../../../domain/scrollbar.ts';
 import { rangeColumns } from '../../../domain/screen-range.ts';
-import { ligatureRanges, type LigatureRange, type LigatureSequences } from '../../../domain/ligatures.ts';
+import { ligatureAt, type LigatureRow, type LigatureSequences } from '../../../domain/ligatures.ts';
 
 const GLYPH_STRIDE = GLYPH_WORDS * 4;
 const RECT_STRIDE = RECT_WORDS * 4;
@@ -70,8 +70,6 @@ interface CellPaint {
   /** Selected, or under the block cursor: painted whatever its color. */
   covered: boolean;
 }
-
-const NO_RANGES: readonly LigatureRange[] = [];
 
 export interface WebGl2RendererOptions {
   fontFamily: string;
@@ -460,42 +458,35 @@ export class WebGl2RendererCore {
     const height = Math.max(1, this.rowEdges[row + 1] - y);
     const underlineY = Math.min(y + height - lineThickness, Math.round(y + baseline + 2 * dpr));
 
-    const ranges = this.rowLigatures(frame, view, row, cursorColumn, joinColumn, selectedFrom, selectedTo);
-    let nextRange = 0;
+    const sequences = view.ligatures;
+    const cells = sequences?.byFirst.size ? this.ligatureRow(frame, row, cursorColumn, selectedFrom, selectedTo) : null;
+    // Even an empty cell can have paint of its own or sit under a search result or a link.
+    const plain = selectedFrom < 0 && !frame.search?.[row] && !view.hoveredHyperlinkId && !view.hoveredLinkRange;
+    let joinedUntil = 0;
     for (let col = 0; col < frame.cols; col++) {
       const index = row * frame.cols + col;
       const span = frame.widths[index];
       if (span === 0) continue;
 
+      const codepoint = frame.codepoints[index];
       const style = frame.styles[index];
+      if (!codepoint && !style && plain && col !== cursorColumn && frame.backgrounds[index] === frame.defaultBackground) {
+        continue;
+      }
       const { foreground, background, covered } = this.paintOf(
         frame, index, col === cursorColumn, col >= selectedFrom && col <= selectedTo, paint,
       );
-
-      // The glyph: the cell's own, or a joined range's at its first cell and none at the others.
-      let drawsGlyph = true;
-      let joined: string | null = null;
-      let glyphSpan: number = span;
-      const range = ranges[nextRange];
-      if (range !== undefined && col >= range[0]) {
-        if (col === range[0]) {
-          joined = '';
-          for (let at = range[0]; at < range[1]; at++) joined += frame.cellText(row * frame.cols + at);
-          glyphSpan = range[1] - range[0];
-        } else {
-          drawsGlyph = false;
-        }
-        if (col === range[1] - 1) nextRange++;
-      }
 
       const x = columnEdges[col];
       const width = Math.max(1, columnEdges[col + span] - x);
       if (background !== frame.defaultBackground || covered) backgrounds.rect(x, y, width, height, background);
 
       if ((style & GpuCellFlags.INVISIBLE) !== 0) continue;
-      const codepoint = frame.codepoints[index];
-      if (drawsGlyph && codepoint !== 0) {
-        const procedural = glyphSpan === span ? emitProceduralShape(codepoint) : null;
+      if (col >= joinedUntil && codepoint !== 0) {
+        const joined = cells ? ligatureAt(cells, sequences!, col, joinColumn) : undefined;
+        const glyphSpan = joined?.length ?? span;
+        if (joined) joinedUntil = col + glyphSpan;
+        const procedural = joined ? null : emitProceduralShape(codepoint);
         if (procedural !== null) {
           for (const shape of procedural) {
             foregrounds.rect(
@@ -509,9 +500,9 @@ export class WebGl2RendererCore {
         } else {
           const bold = (style & GpuCellFlags.BOLD) !== 0;
           const italic = (style & GpuCellFlags.ITALIC) !== 0;
-          const glyph = joined === null && frame.graphemeLengths[index] === 0
+          const glyph = !joined && frame.graphemeLengths[index] === 0
             ? this.atlas.getCodepoint(codepoint, bold, italic, glyphSpan)
-            : this.atlas.get({ text: joined ?? frame.cellText(index), bold, italic, cellSpan: glyphSpan });
+            : this.atlas.get({ text: joined?.join('') ?? frame.cellText(index), bold, italic, cellSpan: glyphSpan });
           if (glyph) {
             if (!pages.includes(glyph.page)) pages.push(glyph.page);
             glyphs.glyph(
@@ -850,24 +841,16 @@ export class WebGl2RendererCore {
     return out;
   }
 
-  /**
-   * The ranges of a row drawn together (ADR-036). A cell joins by its character and by how its glyph is drawn: its
-   * painted foreground and its bold and italic, so a selection edge or a color change breaks a range. A row with no
-   * character that starts a sequence costs one pass over its codepoints.
-   */
-  private rowLigatures(
+  /** Match against the same effective colors and font that the glyph pass uses. */
+  private ligatureRow(
     frame: GpuFrame,
-    view: GpuRenderView,
     row: number,
     cursorColumn: number,
-    joinColumn: number,
     selectedFrom: number,
     selectedTo: number,
-  ): readonly LigatureRange[] {
-    const sequences = view.ligatures;
-    if (!sequences || sequences.byFirst.size === 0) return NO_RANGES;
+  ): LigatureRow {
     const start = row * frame.cols;
-    return ligatureRanges({
+    return {
       length: frame.cols,
       codepoint: col => {
         const index = start + col;
@@ -881,7 +864,7 @@ export class WebGl2RendererCore {
           col >= selectedFrom && col <= selectedTo, this.joinPaint);
         return foreground * 4 + (style & (GpuCellFlags.BOLD | GpuCellFlags.ITALIC));
       },
-    }, sequences, joinColumn < 0 ? null : joinColumn);
+    };
   }
 
   /**

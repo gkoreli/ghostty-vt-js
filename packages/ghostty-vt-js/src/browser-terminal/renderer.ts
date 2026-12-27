@@ -23,7 +23,7 @@ import type { ITheme, RendererFailure } from './interfaces.ts';
 import type { ITerminalRenderer, RenderedRows } from './renderer-interface.ts';
 import { rangeColumns, sameRange, type ScreenRange } from '../domain/screen-range.ts';
 import { scrollbarShape, type ScrollbarShape, type SurfaceSize } from '../domain/scrollbar.ts';
-import { ligatureRanges, NO_LIGATURES, type LigatureRange, type LigatureSequences } from '../domain/ligatures.ts';
+import { ligatureAt, NO_LIGATURES, type LigatureRow, type LigatureSequences } from '../domain/ligatures.ts';
 import type { SearchRows } from './search.ts';
 import type { SelectionSource } from './renderer-interface.ts';
 import { CellFlags, type GhosttyCell } from '../engine/types.ts';
@@ -600,16 +600,17 @@ export class CanvasRenderer implements ITerminalRenderer {
     // PASS 2: Draw all cell text and decorations
     // Now text can safely extend beyond cell boundaries (for complex scripts). A joined range (ADR-036) draws its
     // text once, at its first cell, so the browser shapes the font's ligature; its other cells draw no glyph.
-    const ranges = this.lineLigatures(line, y);
-    let nextRange = 0;
+    const cells = this.ligatures.byFirst.size ? this.ligatureRow(line, y) : null;
+    const cursor = this.joinCursor?.y === y ? this.joinCursor.x : -1;
+    let joinedUntil = 0;
     this.paintedFill = undefined;
     for (let x = 0; x < line.length; x++) {
       const cell = line[x];
       if (cell.width === 0) continue; // Skip spacer cells for wide characters
-      const range = ranges[nextRange];
-      if (range !== undefined && x >= range[0]) {
-        this.renderCellText(cell, x, y, undefined, x === range[0] ? this.joinedText(line, range) : '');
-        if (x === range[1] - 1) nextRange++;
+      const joined = cells && x >= joinedUntil ? ligatureAt(cells, this.ligatures, x, cursor) : undefined;
+      if (joined || x < joinedUntil) {
+        if (joined) joinedUntil = x + joined.length;
+        this.renderCellText(cell, x, y, undefined, joined?.join('') ?? '');
       } else {
         const text = cell.grapheme_len > 0 ? cell.grapheme ?? clusterAt(y, x) : undefined;
         this.renderCellText(cell, x, y, undefined, text);
@@ -617,10 +618,9 @@ export class CanvasRenderer implements ITerminalRenderer {
     }
   }
 
-  /** The ranges of a line drawn together: by character and by how the text is drawn (font and fill). */
-  private lineLigatures(line: GhosttyCell[], y: number): readonly LigatureRange[] {
-    const cursor = this.joinCursor;
-    return ligatureRanges({
+  /** Narrow characters and their effective font and fill for the shared matcher. */
+  private ligatureRow(line: GhosttyCell[], y: number): LigatureRow {
+    return {
       length: line.length,
       codepoint: x => {
         const cell = line[x]!;
@@ -630,13 +630,7 @@ export class CanvasRenderer implements ITerminalRenderer {
         const style = this.textStyle(line[x]!, x, y);
         return style ? `${style.font}|${style.fill}|${style.faint}` : null;
       },
-    }, this.ligatures, cursor && cursor.y === y ? cursor.x : null);
-  }
-
-  private joinedText(line: GhosttyCell[], range: LigatureRange): string {
-    let text = '';
-    for (let x = range[0]; x < range[1]; x++) text += String.fromCodePoint(line[x]!.codepoint);
-    return text;
+    };
   }
 
   /** The sequences drawn together for the font's ligatures; the next frame draws every row with them. */
