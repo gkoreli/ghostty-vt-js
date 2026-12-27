@@ -18,7 +18,8 @@ import { Terminal } from '../src/browser-terminal/index.ts';
 
 const geometry = {
   metrics: { width: 8, height: 16, baseline: 12 },
-} as TerminalGeometry;
+  canvasBox: () => ({ deviceWidth: 900, deviceHeight: 480 }),
+} as unknown as TerminalGeometry;
 
 function options(): RendererOptions {
   return {
@@ -119,5 +120,29 @@ test('explicit canvas never probes or constructs a GPU backend', () => {
   assert.equal(renderer.backend, 'canvas');
   assert.deepEqual(calls, []);
   assert.deepEqual(factoryCalls, ['canvas']);
+  renderer.dispose();
+});
+
+test('WebGL2 gets the decided backing size and alpha mode on its only acquisition', () => {
+  const gl = {} as WebGL2RenderingContext;
+  const requests: unknown[] = [];
+  const canvas = {
+    width: 0, height: 0,
+    getContext(kind: string, attributes: WebGLContextAttributes) {
+      requests.push([kind, canvas.width, canvas.height, attributes.alpha]);
+      return gl;
+    },
+  } as unknown as HTMLCanvasElement;
+  const renderer = createTerminalRenderer(canvas, {
+    ...options(), theme: { background: '#00112280' },
+  }, 'auto', {
+    ...fakeFactories([]),
+    gpu: (surface, _, acquired) => {
+      assert.equal(surface, canvas);
+      assert.equal(acquired, gl);
+      return { backend: 'webgl2', dispose() {} } as ITerminalRenderer;
+    },
+  });
+  assert.deepEqual(requests, [['webgl2', 900, 480, true]]);
   renderer.dispose();
 });

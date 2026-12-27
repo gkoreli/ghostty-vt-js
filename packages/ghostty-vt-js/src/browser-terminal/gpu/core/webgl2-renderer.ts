@@ -11,6 +11,7 @@
 import { CanvasGlyphRasterizer } from './canvas-glyph-rasterizer.ts';
 import { ContextLossWatchdog } from './context-loss-watchdog.ts';
 import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
+import { createPrograms } from './programs.ts';
 import { GlyphAtlas, type GlyphAtlasUpdate } from './glyph-atlas.ts';
 import { GLYPH_WORDS, InstanceList, RECT_WORDS, RowInstances } from './instances.ts';
 import { emitProceduralShape } from './procedural-shapes.ts';
@@ -82,8 +83,6 @@ export interface WebGl2RendererOptions {
   onContextLossTimeout?: (message: string) => void;
   /** The browser took the context. An owner that moves to another backend disposes this one, which stops the wait. */
   onContextLost?: () => void;
-  /** The page may show through the background ({@link webgl2ContextAttributes}). Default false. */
-  translucent?: boolean;
   /** Schedule a frame to repaint or retry resource creation after context restoration. */
   onContextRestored?: () => void;
 }
@@ -144,41 +143,6 @@ class DoubleStaging {
     }
     return this.buffers[this.index];
   }
-}
-
-function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
-  const shader = gl.createShader(type);
-  if (!shader) throw new Error('WebGL2 failed to create shader');
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const message = gl.getShaderInfoLog(shader) ?? 'unknown shader compile error';
-    gl.deleteShader(shader);
-    throw new Error(message);
-  }
-  return shader;
-}
-
-function createProgram(
-  gl: WebGL2RenderingContext,
-  vertexSource: string,
-  fragmentSource: string,
-): WebGLProgram {
-  const vertex = compileShader(gl, gl.VERTEX_SHADER, vertexSource);
-  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  const program = gl.createProgram();
-  if (!program) throw new Error('WebGL2 failed to create program');
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  gl.linkProgram(program);
-  gl.deleteShader(vertex);
-  gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const message = gl.getProgramInfoLog(program) ?? 'unknown program link error';
-    gl.deleteProgram(program);
-    throw new Error(message);
-  }
-  return program;
 }
 
 /** sRGB's transfer function for each of a channel's 256 values. */
@@ -309,12 +273,10 @@ export class WebGl2RendererCore {
   private readonly contextLostCallback?: () => void;
   private readonly contextRestoredCallback?: () => void;
 
-  constructor(canvas: HTMLCanvasElement, options: WebGl2RendererOptions) {
+  constructor(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, options: WebGl2RendererOptions) {
     this.canvas = canvas;
     this.contextLostCallback = options.onContextLost;
     this.contextRestoredCallback = options.onContextRestored;
-    const gl = canvas.getContext('webgl2', webgl2ContextAttributes(options.translucent));
-    if (!gl) throw new Error('WebGL2 is unavailable');
     this.gl = gl;
     this.geometry = options.geometry;
     this.fontFamily = options.fontFamily;
@@ -343,8 +305,13 @@ export class WebGl2RendererCore {
 
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
-    this.createResources();
-    this.resize(options.geometry);
+    try {
+      this.createResources();
+      this.resize(options.geometry);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
   }
 
   resize(geometry: GpuRenderGeometry): void {
@@ -670,8 +637,9 @@ export class WebGl2RendererCore {
   private createResources(): void {
     const gl = this.gl;
     this.deleteResources();
-    this.rectProgram = createProgram(gl, RECT_VERTEX, RECT_FRAGMENT);
-    this.glyphProgram = createProgram(gl, GLYPH_VERTEX, GLYPH_FRAGMENT);
+    const programs = createPrograms(gl);
+    this.rectProgram = programs.rect;
+    this.glyphProgram = programs.glyph;
     this.rectSurface = gl.getUniformLocation(this.rectProgram, 'u_surface');
     this.glyphSurface = gl.getUniformLocation(this.glyphProgram, 'u_surface');
     this.glyphTexture = gl.getUniformLocation(this.glyphProgram, 'u_atlas');
@@ -953,92 +921,3 @@ export class WebGl2RendererCore {
     if (this.disposed) throw new Error('WebGl2RendererCore used after dispose()');
   }
 }
-
-const QUAD_VERTEX = `
-  vec2 corner(int id) {
-    if (id == 0) return vec2(0.0, 0.0);
-    if (id == 1) return vec2(1.0, 0.0);
-    if (id == 2) return vec2(0.0, 1.0);
-    return vec2(1.0, 1.0);
-  }
-`;
-
-const COLOR_GLSL = `
-  vec4 unpackColor(uint value) {
-    return vec4(
-      float(value & 255u),
-      float((value >> 8u) & 255u),
-      float((value >> 16u) & 255u),
-      float((value >> 24u) & 255u)
-    ) / 255.0;
-  }
-`;
-
-const RECT_VERTEX = `#version 300 es
-  precision highp float;
-  precision highp int;
-  layout(location = 0) in vec4 a_rect;
-  layout(location = 1) in uint a_color;
-  uniform vec2 u_surface;
-  flat out uint v_color;
-  ${QUAD_VERTEX}
-  void main() {
-    vec2 p = a_rect.xy + corner(gl_VertexID) * a_rect.zw;
-    gl_Position = vec4(p.x / u_surface.x * 2.0 - 1.0, 1.0 - p.y / u_surface.y * 2.0, 0.0, 1.0);
-    v_color = a_color;
-  }
-`;
-
-const RECT_FRAGMENT = `#version 300 es
-  precision highp float;
-  precision highp int;
-  flat in uint v_color;
-  out vec4 outColor;
-  ${COLOR_GLSL}
-  void main() {
-    vec4 color = unpackColor(v_color);
-    outColor = vec4(color.rgb * color.a, color.a);
-  }
-`;
-
-const GLYPH_VERTEX = `#version 300 es
-  precision highp float;
-  precision highp int;
-  layout(location = 0) in vec4 a_rect;
-  layout(location = 1) in vec4 a_uv;
-  layout(location = 2) in uint a_color;
-  layout(location = 3) in uint a_meta;
-  uniform vec2 u_surface;
-  out vec2 v_uv;
-  flat out uint v_color;
-  flat out uint v_meta;
-  ${QUAD_VERTEX}
-  void main() {
-    vec2 c = corner(gl_VertexID);
-    vec2 p = a_rect.xy + c * a_rect.zw;
-    gl_Position = vec4(p.x / u_surface.x * 2.0 - 1.0, 1.0 - p.y / u_surface.y * 2.0, 0.0, 1.0);
-    v_uv = mix(a_uv.xy, a_uv.zw, c);
-    v_color = a_color;
-    v_meta = a_meta;
-  }
-`;
-
-const GLYPH_FRAGMENT = `#version 300 es
-  precision highp float;
-  precision highp int;
-  uniform highp sampler2DArray u_atlas;
-  in vec2 v_uv;
-  flat in uint v_color;
-  flat in uint v_meta;
-  out vec4 outColor;
-  ${COLOR_GLSL}
-  void main() {
-    uint page = v_meta & 65535u;
-    bool colored = (v_meta & 65536u) != 0u;
-    vec4 sampleColor = texture(u_atlas, vec3(v_uv, float(page)));
-    vec4 foreground = unpackColor(v_color);
-    float alpha = sampleColor.a * foreground.a;
-    vec3 rgb = colored ? sampleColor.rgb * alpha : foreground.rgb * alpha;
-    outColor = vec4(rgb, alpha);
-  }
-`;

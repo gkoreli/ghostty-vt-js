@@ -84,7 +84,7 @@ export class GpuRenderer implements ITerminalRenderer {
   private geometryKey = '';
   private ligatures: LigatureSequences;
 
-  constructor(canvas: HTMLCanvasElement, options: GpuRendererOptions) {
+  constructor(canvas: HTMLCanvasElement, options: GpuRendererOptions, gl: WebGL2RenderingContext) {
     this.canvas = canvas;
     this.geometry = options.geometry;
     this.fontSize = options.fontSize ?? 15;
@@ -98,11 +98,10 @@ export class GpuRenderer implements ITerminalRenderer {
 
     const renderGeometry = this.readGeometry();
     this.geometryKey = this.fontGeometryKey(renderGeometry);
-    this.core = new WebGl2RendererCore(canvas, {
+    this.core = new WebGl2RendererCore(canvas, gl, {
       geometry: renderGeometry,
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
-      translucent: this.translucent,
       onContextLost: options.onContextLost,
       onContextRestored: this.requestRender,
       onContextLossTimeout: (message) => {

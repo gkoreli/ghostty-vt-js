@@ -52,7 +52,7 @@ function surface(atlasPageSize?: number) {
     get: (target, key) => Reflect.get(target, key) ?? (() => ({})),
   });
   const canvas = Object.assign(new EventTarget(), { style: {}, getContext: () => gl }) as unknown as HTMLCanvasElement;
-  const core = new WebGl2RendererCore(canvas, {
+  const core = new WebGl2RendererCore(canvas, gl as unknown as WebGL2RenderingContext, {
     geometry, fontFamily: 'monospace', fontSize: 12, atlasPageSize, atlasPages: 2,
     contextLossTimeoutMs: 100,
     onContextRestored: () => state.wakes++,
