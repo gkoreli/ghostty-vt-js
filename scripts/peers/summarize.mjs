@@ -178,10 +178,14 @@ export function collect(study) {
   const byBlock = {},
     tables = {};
   const add = (panel, key, samples, deadline = false) => {
-    const perArm = mapping(controls, (id) => samples.filter((s) => s.arm === id).map((s) => s.values));
+    const missed = mapping(controls, (id) => samples.filter((s) => s.arm === id && s.unmatched).length);
+    const perArm = mapping(controls, (id) =>
+      samples.filter((s) => s.arm === id).map((s) => (missed[id] ? s.values.map(() => null) : s.values)),
+    );
     const table = mapping(visible, (id) => {
       const values = perArm[id].flat();
       const d = distribution(values);
+      if (missed[id]) Object.assign(d, { missedBlocks: missed[id], blocks: perArm[id].length });
       if (deadline) Object.assign(d, captureTargets(values));
       return d;
     });
@@ -205,11 +209,12 @@ export function collect(study) {
     const pages = records[suite].map((row) => {
       const groups = plan(row.block, info.smoke, ask);
       const groupsByName = Object.fromEntries(groups.map((g) => [g.name, g.entries.map((e) => row.samples[e.id])]));
-      return { arm: row.arm, groupsByName, cost: row.cost };
+      return { arm: row.arm, groupsByName, cost: row.cost, unmatched: row.unmatched };
     });
     for (const key of Object.keys(pathLabels)) {
       if (!pages[0].groupsByName[key]) continue;
-      const measurements = (fn) => pages.map((p) => ({ arm: p.arm, values: p.groupsByName[key].map(fn) }));
+      const measurements = (fn) =>
+        pages.map((p) => ({ arm: p.arm, values: p.groupsByName[key].map(fn), unmatched: p.unmatched?.includes(key) }));
       add(
         suite,
         key,
@@ -218,6 +223,11 @@ export function collect(study) {
       );
       if (ask) {
         const suffix = suite.slice("program".length);
+        add(
+          "scheduled" + suffix,
+          key,
+          measurements((s) => s.ack + s.late),
+        );
         add(
           "sent" + suffix,
           key,

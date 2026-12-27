@@ -325,6 +325,7 @@ function path(row, task, suite, neighbors = profileFor(row.arm)) {
     assert(samples[0].captured !== null);
     assert(capture.frames >= samples.filter((s) => s.captured !== null).length);
   }
+  const missed = [];
   for (const [i, { name, entries }] of groups.entries()) {
     assert.deepEqual(checks[i].view, row.view);
     assert.equal(checks[i].screen, hashes[name]);
@@ -340,11 +341,14 @@ function path(row, task, suite, neighbors = profileFor(row.arm)) {
         [4, first.keyAt, last.keyAt],
         [2, first.at, last.at],
       ]) {
-        assert(packets[0][col] < from && packets.at(-1)[col] > to, "Load did not span the keys");
-        assert(
-          packets.some((row) => row[col] > from && row[col] < to),
-          "No concurrent output",
-        );
+        if (
+          packets[0][col] >= from ||
+          packets.at(-1)[col] <= to ||
+          !packets.some((row) => row[col] > from && row[col] < to)
+        ) {
+          missed.push(name);
+          break;
+        }
       }
     }
     const origin = first.at - first.late - entries[0].offset;
@@ -375,6 +379,8 @@ function path(row, task, suite, neighbors = profileFor(row.arm)) {
       }
     }
   }
+  if (!ask) assert.deepEqual(missed, [], "Load did not span the keys");
+  assert.deepEqual(row.unmatched ?? [], missed, "Unreported or incorrect load mismatch");
 }
 
 export function checkPaneRuns(lines, study, smoke = false) {

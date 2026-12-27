@@ -115,6 +115,24 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
     assert.deepEqual(server.requests.toSorted(), Object.keys(build.files).sort());
     const bridge = pty.finish(incoming);
     const observation = probe ? await probe.results(page, bridge, incoming, fixtures) : undefined;
+    const unmatched = [];
+    let firstKey = 0;
+    for (const { name, entries } of groups) {
+      if (entries[0].key === "!" || entries[0].key === "m") continue;
+      if (name === "busy" || name === "neighbors") {
+        const traffic = bridge.background.filter(([group]) => group === name);
+        const onPage = traffic.map((packet) => incoming[packet[4]][1]);
+        const onHost = traffic.map((packet) => packet[2]);
+        const spans = (stamps, start, end) =>
+          stamps[0] < start && stamps.at(-1) > end && stamps.some((at) => at > start && at < end);
+        if (
+          !spans(onPage, keys[firstKey].at, keys[firstKey + entries.length - 1].at) ||
+          !spans(onHost, times[entries[0].id].at, times[entries.at(-1).id].at)
+        )
+          unmatched.push(name);
+      }
+      firstKey += entries.length;
+    }
     for (const name of ["busy", "neighbors"]) {
       const last = bridge.background.filter((row) => row[0] === name).at(-1)[1];
       const updates = name === "busy" ? [checks[groups.findIndex((g) => g.name === name)]] : panes;
@@ -160,6 +178,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
       panes,
       checks,
       samples,
+      ...(unmatched.length ? { unmatched } : {}),
       observation,
       cost,
       transport: {

@@ -208,6 +208,22 @@ test("a program result requires the right PTY reply, traffic, key schedule and a
       for (const message of r.transport.background) message[column] = 1;
     });
   series.rejects((r) => (r.cost.messages = 0));
+  series.rejects((r) => (r.unmatched = ["neighbors"]));
+});
+
+test("one unmatched load withholds the whole group without hiding a different workload", () => {
+  const { header, rows } = recording("program");
+  const row = rows.find((r) => r.arm === "vt");
+  row.unmatched = ["neighbors"];
+  for (const packet of row.transport.background) if (packet[0] === "neighbors") packet[2] += 10000;
+  expect(() => checkSeries(header, rows, manifest())).not.toThrow();
+  const { tables, byBlock } = collect({ info: { smoke: false }, records: { program: rows } });
+  for (const metric of ["program", "scheduled", "sent", "afterSend"]) {
+    const d = tables[metric].neighbors.vt;
+    expect(d).toEqual({ median: null, p95: null, n: 128, observed: 0, blocks: 8, missedBlocks: 1 });
+    expect(byBlock[metric].neighbors.vt.flat().every((v) => v === null)).toBe(true);
+    expect(tables[metric].busy.vt.median).toBeGreaterThan(0);
+  }
 });
 
 test("a program suite can use other browser engines without manufacturing Chrome counters", () => {

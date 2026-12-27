@@ -106,6 +106,20 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering, sur
   out["program-stages"] = stageRows(study.records.program, cases.slice(1), "ack");
   out["capture-stages"] = stageRows(study.records.capture, cases.slice(1), "captured");
   out.delivery = delivery(study.records);
+  out.overlap = table(
+    ["Terminal", "Chrome", "Firefox", "WebKit"],
+    visible.map((id) => [
+      profiles[id].name,
+      ...programSuites.map((suite) =>
+        ["busy", "neighbors"]
+          .map((k) => {
+            const rows = study.records[suite].filter((r) => r.arm === id);
+            return rows.filter((r) => !r.unmatched?.includes(k)).length + "/" + rows.length;
+          })
+          .join(" · "),
+      ),
+    ]),
+  );
   const observed = (values) => {
     const s = distribution(values);
     return f(s.median) + " (" + (s.observed ?? s.n) + "/" + s.n + ")";

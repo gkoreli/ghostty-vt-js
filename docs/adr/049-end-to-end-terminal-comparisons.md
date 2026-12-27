@@ -119,6 +119,21 @@ damage can offer further opportunities to capture a completed update.
 This control can also affect scheduling. Keep its results separate from
 the timings and do not infer physical visibility from either observation.
 
+### When a page falls behind the offered load
+
+A Firefox preflight completed all program replies, but some key events
+arrived after the finite output stream ended. An average over those keys
+would claim load that was absent. Extending the stream just for one
+library would change both the amount of work and the comparison.
+
+Keep the identical finite schedule, all raw results and explicit counts
+of blocks where the load spanned the input. If any block fails that check,
+withhold the entire affected browser, configuration and workload from the
+timed comparison, including its pairwise differences. Do not select only
+the blocks that kept up. Require the recording and the offline check to
+agree on each failed condition. All bytes, key events, replies, final
+screens and message boundaries still have to pass.
+
 ### Locate the delay with multiple panes
 
 In the first Chrome capture cycle, the foreground terminal could have a
