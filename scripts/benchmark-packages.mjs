@@ -67,8 +67,13 @@ export function vtControl(pkg) {
   return { id, version: controls[id][1] };
 }
 
-export async function published(root, id) {
+export function packagePin(id) {
   const [name, version, integrity] = controls[id];
+  return { name, version, integrity };
+}
+
+export async function published(root, id) {
+  const { name, version, integrity } = packagePin(id);
   const url = `https://registry.npmjs.org/${name}/-/${name.split("/").at(-1)}-${version}.tgz`;
   const response = await fetch(url);
   assert(response.ok, `${url}: ${response.status}`);

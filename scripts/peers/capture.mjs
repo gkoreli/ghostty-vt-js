@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { code } from "./fixtures.mjs";
+
+// Runs in the page only AFTER screencasting stops. Decode the captured PNG,
+// find the startup marker without using renderer internals, and retain the
+// 16 RGB observations for each distinct marker. Different renderers can
+// place the last row at different offsets, even on an identical grid.
+async function scan({ images, region }) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const records = [];
+  const bit = (r, g, b) => (g > r + 80 && g > b + 80 ? 1 : r > g + 80 && b > g + 80 ? 0 : -1);
+  for (const png of images) {
+    const bytes = Uint8Array.fromBase64(png);
+    const raw = await window.createImageBitmap(new window.Blob([bytes], { type: "image/png" }));
+    const { width: w, height: h } = raw;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    ctx.drawImage(raw, 0, 0);
+    raw.close();
+    if (!region) {
+      const data = ctx.getImageData(0, 0, w, h).data;
+      const rows = [];
+      for (let y = Math.floor(h * 0.24); y < h * 0.49; y++) {
+        let left = w,
+          right = 0,
+          n = 0;
+        for (let x = 0; x < w * 0.71; x++) {
+          const i = 4 * (w * y + x);
+          if (bit(data[i], data[i + 1], data[i + 2]) < 0) continue;
+          left = Math.min(left, x);
+          right = x;
+          n++;
+        }
+        if (n > w * 0.4 && n > 0.85 * (right - left)) rows.push({ left, right, y, w, h });
+      }
+      if (rows.length >= 3) region = rows[Math.floor(rows.length / 2)];
+    }
+    if (!region) {
+      records.push(null);
+      continue;
+    }
+    if (region.w !== w || region.h !== h) throw Error("Capture size changed");
+    const { left, right, y } = region;
+    const stripe = ctx.getImageData(left, y, right - left + 1, 1).data;
+    let word = 0,
+      hex = "";
+    for (let n = 0; n < 16; n++) {
+      const at = 4 * Math.floor(((right - left + 1) * (n + 0.5)) / 16);
+      const rgb = stripe.subarray(at, at + 3);
+      const value = bit(...rgb);
+      if (value < 0) {
+        hex = "";
+        break;
+      }
+      word = (word << 1) | value;
+      hex += new Uint8Array(rgb).toHex();
+    }
+    records.push(hex ? { word, hex } : null);
+  }
+  return { records, region };
+}
+
+export async function capture(page) {
+  const session = await page.context().newCDPSession(page);
+  const frames = [],
+    errors = [];
+  session.on("Page.screencastFrame", (event) => {
+    const at = performance.now();
+    frames.push({ at, png: event.data });
+    session.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch((e) => errors.push(e));
+  });
+  await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1, maxWidth: 500, maxHeight: 380 });
+  return async function stop() {
+    await session.send("Page.stopScreencast");
+    assert.deepEqual(errors, []);
+    await session.detach();
+    let region = null;
+    const found = new Map();
+    let invalid = 0;
+    for (let begin = 0; begin < frames.length; begin += 30) {
+      const result = await page.evaluate(scan, { images: frames.slice(begin, begin + 30).map((f) => f.png), region });
+      region = result.region;
+      for (const [i, sample] of result.records.entries()) {
+        if (!sample) continue;
+        const id = (sample.word >> 3) & 1023;
+        if (code(id) !== sample.word) {
+          invalid++;
+          continue;
+        }
+        if (!found.has(id)) found.set(id, { at: frames[begin + i].at, hex: sample.hex });
+      }
+    }
+    assert(found.has(0), "Missing boot marker in " + frames.length + " captured frames");
+    return { region, invalid, count: frames.length, found };
+  };
+}

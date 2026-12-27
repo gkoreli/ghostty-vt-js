@@ -9,7 +9,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { published, vtControl } from "./benchmark-packages.mjs";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const sizes = (bytes) => ({
+export const sizes = (bytes) => ({
   raw: bytes.length,
   gzip: gzipSync(bytes, { level: 9 }).length,
   brotli: brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length,

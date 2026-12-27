@@ -6,7 +6,7 @@
 
 A host can own its input again, a program can receive a cursor report, and the browser
 can still be waiting to show the result. In the [WebGL2 investigation](../benchmarks/1.18.0/webgl/README.md)
-an earlier render event coincided with *more* time inside renderer methods. An observer
+an earlier render event coincided with _more_ time inside renderer methods. An observer
 that waits for the previous reply before sending the next key can also hide queue growth.
 Each endpoint answers a different question.
 
