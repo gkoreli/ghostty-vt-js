@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyPeerNode } from "../check-peers-node.mjs";
-import { checkDispatch, checkRendering, checkSurface, readStudy } from "./verify.mjs";
+import { checkDispatch, checkPaneRuns, checkRendering, checkSurface, readStudy } from "./verify.mjs";
 import { controls, grid, visible, profiles, workloadNames, workloadLabels } from "./profiles.mjs";
 import { echoPlan, plan } from "./pty.mjs";
 import { directSuites, programSuites } from "./manifest.mjs";
@@ -335,9 +335,10 @@ export function verifiedReport(dir = archive) {
   const rendering = readJson(join(dir, "rendering.json"));
   const hold = checkRendering(rendering, study);
   const dispatch = checkDispatch(readJson(join(dir, "dispatch.json")), study);
-  const surfaces = readFileSync(join(dir, "surface.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
-  const surface = checkSurface(surfaces, study);
+  const lines = (file) => readFileSync(join(dir, file), "utf8").trim().split("\n").map(JSON.parse);
+  const surface = checkSurface(lines("surface.jsonl"), study);
+  const panes = checkPaneRuns(lines("panes.jsonl"), study);
   const host = headless(dir);
   const result = summary(study, host);
-  return { study, host, ...result, dispatch, rendering, surface, publicData: { ...result.publicData, hold } };
+  return { study, host, ...result, dispatch, rendering, surface, panes, publicData: { ...result.publicData, hold } };
 }

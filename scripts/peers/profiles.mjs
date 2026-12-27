@@ -18,7 +18,7 @@ export const workloadLabels = ["Plain log", "Styled log", "CJK text", "Synchroni
 
 // A randomized Williams square for an even number of treatments. Every arm
 // appears once in each slot and follows every other arm once within a square.
-export function schedule(seed) {
+export function schedule(seed, treatments = controls) {
   let state = seed;
   function permute(array) {
     const result = [...array];
@@ -29,7 +29,7 @@ export function schedule(seed) {
     }
     return result;
   }
-  const labels = permute(controls);
+  const labels = permute(treatments);
   const n = labels.length;
   return permute(
     labels.map((_, base) =>

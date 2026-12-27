@@ -20,7 +20,8 @@ import {
   report,
   update,
 } from "./fixtures.mjs";
-import { engineFor, manifest, session, suites, viewport } from "./manifest.mjs";
+import { engineFor, manifest, programSuites, session, suites, viewport } from "./manifest.mjs";
+import { paneModes, panePlan } from "./panes.mjs";
 import { echoPlan, plan } from "./pty.mjs";
 import { controls, grid, profiles, profileFor, schedule, seeds, visible, workloadNames } from "./profiles.mjs";
 
@@ -271,8 +272,8 @@ function checkRegion({ left, right, y, w, h }) {
   assert(w > 0 && h > 0 && left >= 0 && right > left && right < w && y >= 0 && y < h);
 }
 
-function path(row, task, suite) {
-  const ask = suite !== "capture";
+function path(row, task, suite, neighbors = profileFor(row.arm)) {
+  const ask = programSuites.includes(suite);
   const { groups, bytes, packets, keys, background, endings } = task;
   const { samples, checks, transport, panes, capture, cost } = row;
   assert.equal(
@@ -302,7 +303,7 @@ function path(row, task, suite) {
   assert.equal(checks.length, groups.length);
   assert.equal(panes.length, 6);
   for (const pane of panes) {
-    view(pane, profileFor(row.arm), true);
+    view(pane, neighbors, true);
     assert.equal(pane.first, endings.neighbors);
   }
   if (ask) assert(!capture);
@@ -316,7 +317,8 @@ function path(row, task, suite) {
     assert(cost.gaps.length > 0);
     cost.gaps.forEach(finite);
   } else assert(!cost);
-  if (!ask) {
+  if (suite === "unrecorded") assert(!capture);
+  else if (!ask) {
     positive(capture.frames);
     count(capture.invalid);
     checkRegion(capture.region);
@@ -366,12 +368,66 @@ function path(row, task, suite) {
       } else if (s.captured === null) {
         assert.equal(s.rgb, null);
       } else {
+        assert(capture);
         positive(s.captured);
         assert(s.captured >= s.sent, "Captured marker predates output");
         verifyMarker(s.rgb, id);
       }
     }
   }
+}
+
+export function checkPaneRuns(lines, study, smoke = false) {
+  const [header, ...pages] = lines;
+  assert.deepEqual(header, { asset: study.info.assets.vt, version: study.versions.chromium, seeds, smoke });
+  const design = seeds.flatMap((seed) => schedule(seed, paneModes));
+  const result = {};
+  let i = 0;
+  for (const [block, order] of design.entries()) {
+    const groups = panePlan(block, smoke);
+    const task = work(groups, false, study.info.controls.inputs);
+    for (const mode of order) {
+      const row = pages[i++];
+      assert.equal(row.block, block);
+      assert.equal(row.arm, "vt");
+      const [front, neighbors, endpoint] = mode.split("/");
+      const recorded = endpoint === "capture";
+      view(row.view, front === "auto" ? "vt" : "canvas");
+      path(row, task, recorded ? "capture" : "unrecorded", neighbors === "auto" ? "vt" : "canvas");
+      const observer = row.observation;
+      assert.equal(observer.mode, mode);
+      assert.equal(observer.arrivals.length, row.samples.length);
+      const seen = new Map();
+      let last = -1;
+      for (const [key, at] of observer.events) {
+        assert.match(key, /^DONE-\d{4}$/);
+        const id = Number(key.slice(5));
+        assert(id < row.samples.length && id > last);
+        last = id;
+        positive(at);
+        assert(at >= observer.arrivals[id][0]);
+        seen.set(id, at);
+      }
+      assert.equal(last, row.samples.length - 1, "No final render event for the last status");
+      const totals = (result[mode] ??= {});
+      for (const { name, entries } of groups) {
+        if (name === "open" || name === "warm") continue;
+        const d = (totals[name] ??= { keys: [], render: [], after: [], captured: [] });
+        for (const { id } of entries) {
+          const s = row.samples[id],
+            [start, end] = observer.arrivals[id];
+          assert(start >= s.keyAt && end >= start);
+          d.keys.push(start - s.keyAt);
+          d.render.push(seen.has(id) ? seen.get(id) - s.keyAt : null);
+          d.after.push(seen.has(id) ? seen.get(id) - start : null);
+          if (recorded) d.captured.push(s.captured);
+        }
+      }
+    }
+    if (smoke) break;
+  }
+  assert.equal(i, pages.length);
+  return result;
 }
 
 export function verifyEcho(row, smoke) {

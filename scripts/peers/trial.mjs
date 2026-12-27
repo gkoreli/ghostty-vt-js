@@ -76,7 +76,7 @@ async function streamingCost(page, pty, packets) {
     panes,
   };
 }
-export async function pathTrial(browser, builds, arm, groups, fixtures) {
+export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
   const id = profileFor(arm);
   const build = builds[id];
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
@@ -84,7 +84,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
   const pty = await connect(groups, fixtures);
   const server = serve(id, build, pty.socket);
   try {
-    const stop = fixtures.ask ? null : await capture(page);
+    const stop = fixtures.ask || probe?.capture === false ? null : await capture(page);
     const times = [];
     const checks = [];
     for (const group of groups) {
@@ -92,9 +92,10 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
       const last = entries.at(-1).id;
       if (name === "open") {
         times[0] = { at: now(), late: 0 };
-        await page.goto(server.url + (fixtures.ask ? "&query" : ""), { waitUntil: "load" });
+        await page.goto(server.url + (fixtures.ask ? "&query" : "") + (probe?.search ?? ""), { waitUntil: "load" });
         await pty.complete(0);
         await Bun.sleep(250);
+        if (probe) await page.evaluate(probe.install);
       } else {
         if (name === "neighbors") await page.evaluate(() => window.study.neighbors());
         const busy = name === "busy" || name === "neighbors";
@@ -113,6 +114,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
     assert.deepEqual(issues, []);
     assert.deepEqual(server.requests.toSorted(), Object.keys(build.files).sort());
     const bridge = pty.finish(incoming);
+    const observation = probe ? await probe.results(page, bridge, incoming, fixtures) : undefined;
     for (const name of ["busy", "neighbors"]) {
       const last = bridge.background.filter((row) => row[0] === name).at(-1)[1];
       const updates = name === "busy" ? [checks[groups.findIndex((g) => g.name === name)]] : panes;
@@ -158,6 +160,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures) {
       panes,
       checks,
       samples,
+      observation,
       cost,
       transport: {
         bytes: fixtures.expected.reduce((sum, bytes) => sum + bytes.length, 0),

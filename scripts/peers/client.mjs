@@ -41,6 +41,10 @@ function output(s) {
 async function open(host, cols, rows, small = false) {
   const fontSize = small ? 9 : 14;
   const opts = { cols, rows, cursorBlink: false };
+  // Only the mixed-pane diagnostic forces a renderer on the root import.
+  const forceCanvas =
+    id === "vt" && new URL(location.href).searchParams.get(small ? "neighbors" : "foreground") === "canvas";
+  if (forceCanvas) opts.renderer = "canvas";
   let term, addon;
   if (isWterm) {
     host.style.setProperty("--term-font-family", "monospace");
@@ -90,9 +94,13 @@ async function open(host, cols, rows, small = false) {
             ? "canvas"
             : "unknown"
           : term.renderer.backend;
-    verify(actual === backend && !lost, "Expected " + backend + ", got " + actual);
+    const expected = forceCanvas ? "canvas" : backend;
+    verify(actual === expected && !lost, "Expected " + expected + ", got " + actual);
     if (pkg === "vt118")
-      verify(term.options.renderer === (id === "vt" ? "auto" : "canvas"), "Unexpected renderer preference");
+      verify(
+        term.options.renderer === (id === "vt" && !forceCanvas ? "auto" : "canvas"),
+        "Unexpected renderer preference",
+      );
     const el = isWterm ? host : host.querySelector(actual === "dom" ? ".xterm-rows" : "canvas");
     const box = el?.getBoundingClientRect();
     verify(

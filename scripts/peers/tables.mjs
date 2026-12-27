@@ -14,6 +14,7 @@ import {
 import { profiles, visible, workloadNames } from "./profiles.mjs";
 import { plan } from "./pty.mjs";
 import { engineFor, programSuites } from "./manifest.mjs";
+import { scenes } from "./panes.mjs";
 
 const formats = [0, 1, 2, 3].map(
   (digits) => new Intl.NumberFormat("en", { minimumFractionDigits: digits, maximumFractionDigits: digits }),
@@ -97,7 +98,7 @@ function delivery(records) {
   return table(["Run", "Launch delay, ms", "Same pane, Hz", "Neighbors, Hz", "Peak socket buffer, KiB"], rows);
 }
 
-export function tables({ publicData: d, byBlock, study, dispatch, rendering, surface }) {
+export function tables({ publicData: d, byBlock, study, dispatch, rendering, surface, panes }) {
   const b = d.browser;
   const out = {};
   const med = (s) => f(s.median);
@@ -105,6 +106,36 @@ export function tables({ publicData: d, byBlock, study, dispatch, rendering, sur
   out["program-stages"] = stageRows(study.records.program, cases.slice(1), "ack");
   out["capture-stages"] = stageRows(study.records.capture, cases.slice(1), "captured");
   out.delivery = delivery(study.records);
+  const observed = (values) => {
+    const s = distribution(values);
+    return f(s.median) + " (" + (s.observed ?? s.n) + "/" + s.n + ")";
+  };
+  out.panes = table(
+    [
+      "Foreground + neighbors",
+      "Screencast",
+      "Key to arrival",
+      "Arrival to render event",
+      "Key to render event",
+      "Key command to image",
+    ],
+    scenes.flatMap((scene) =>
+      ["event", "capture"].map((endpoint) => {
+        const measured = panes[scene + "/" + endpoint].neighbors;
+        return [
+          scene
+            .split("/")
+            .map((s) => (s === "auto" ? "WebGL2" : "Canvas"))
+            .join(" + "),
+          endpoint === "event" ? "Off" : "On",
+          med(distribution(measured.keys)),
+          observed(measured.after),
+          observed(measured.render),
+          endpoint === "event" ? "—" : observed(measured.captured),
+        ];
+      }),
+    ),
+  );
   out.surface = table(
     ["Setup", "Screencast before request", "Correct in screenshot", "Missing earlier, correct later"],
     visible.flatMap((id) =>
