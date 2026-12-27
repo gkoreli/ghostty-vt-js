@@ -107,6 +107,58 @@ test("even a height-only shrink cannot keep a blank row just because it was sele
   }
 });
 
+test("mixed readers preserve replies and the next write across repeated reflow and history eviction", () => {
+  const seed = "prior row\r\n".repeat(1_024);
+  const burst = Array.from({ length: 2_048 }, (_, i) => "later row " + i + "\r\n").join("");
+  function run(readers: "absent" | "active" | "disposed") {
+    const t = engine.createTerminal({ columns: 120, rows: 4, scrollback: 100 });
+    const replies: string[] = [];
+    try {
+      t.onReply(bytes => replies.push(decoder.decode(bytes)));
+      if (readers !== "absent") t.trackCommands(options);
+      t.write(seed + C + "x".repeat(121) + "\r\x1b[2K");
+      if (readers !== "absent") {
+        // Read and select the erased continuation while a command is still open.
+        const view = t.screen();
+        expect(view.history).toBeGreaterThan(0);
+        expect(t.commands?.running).toBeDefined();
+        t.setSelection({ start: point(0, view.top), end: point(3, view.top + 3), rectangle: false });
+        t.scroll("top");
+        expect(t.screen().lines[0].text).toBe("prior row");
+        expect(t.search("prior row").length).toBeGreaterThan(0);
+        t.scroll("bottom");
+        t.screen({ scrollback: 8 });
+        t.replayBytes({ scrollback: 16 });
+        t.snapshot();
+        if (readers === "disposed") {
+          t.setSelection(null);
+          t.commands?.dispose();
+          expect(t.commands).toBeUndefined();
+        }
+      }
+      t.resize(120, 2);
+      t.resize(78, 6);
+      t.write("\r\nZ\x1b[?1049hhi" + query);
+      if (readers === "active") expect(t.screen().buffer).toBe("alternate");
+      t.resize(82, 3);
+      t.write("\x1b[?1049l" + query + burst + D);
+      t.resize(120, 4);
+      t.write(C + "漢" + query + "!" + query + D);
+      if (readers === "active") expect(t.commands?.last()?.output).toEqual({ kind: "text", text: "漢!", complete: true });
+      const text = t.format({ scrollback: Infinity });
+      expect(text).not.toContain("prior row");
+      expect(text).not.toContain("later row 0\n");
+      expect(text).toContain("later row 2047\n漢!");
+      expect(replies).toHaveLength(4);
+      expect(replies.slice(-2)).toEqual(["\x1b[4;3R", "\x1b[4;4R"]);
+      return { replies, text, screen: t.screen({ scrollback: 8 }) };
+    } finally { t.dispose(); }
+  }
+  const control = run("absent");
+  expect(run("active")).toEqual(control);
+  expect(run("disposed")).toEqual(control);
+});
+
 const grid = { cols: 20, rows: 6 };
 async function session(log: unknown[], onClientError = (_client: TerminalClient, _error: unknown) => {}) {
   return TerminalSessionHost.create({
