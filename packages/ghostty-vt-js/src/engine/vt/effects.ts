@@ -195,10 +195,10 @@ function allocateCallbacks(exports: GhosttyExports, handlers: EffectHandlers, in
   if (handlers.onWritePty) {
     const onWritePty = handlers.onWritePty;
     const fn = install("GhosttyTerminalWritePtyFn", (_term, _userdata, dataPtr, len) => {
-      // Rule 4: copy out of borrowed WASM memory before dispatching. `slice()` copies, and the view is built per call
-      // because memory.buffer detaches when the memory grows.
-      const copy = new Uint8Array(exports.memory.buffer, dataPtr as number, len as number).slice();
-      onWritePty(copy);
+      // Rule 4: the view lasts only for this call. The typed-array
+      // constructor copies exactly its range into independent storage.
+      const borrowed = new Uint8Array(exports.memory.buffer, dataPtr as number, len as number);
+      onWritePty(new Uint8Array(borrowed));
     });
     installed.push({ option: GhosttyTerminalOption.WRITE_PTY, fn });
   }

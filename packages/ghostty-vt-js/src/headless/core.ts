@@ -30,7 +30,7 @@ import { DEFAULT_GRAPHEME_WIDTH_METHOD, measureText, setModeDefault, type Graphe
 /** @internal Only mutations and ordered events can wake a wait. */
 export type TerminalActivity = TerminalEvent | "write" | "view" | "end";
 
-const copyReply = (bytes: Uint8Array): Uint8Array => bytes.slice();
+const copyReply = (bytes: Uint8Array): Uint8Array => new Uint8Array(bytes);
 
 /** One cell in device pixels. */
 export interface CellPixels {
