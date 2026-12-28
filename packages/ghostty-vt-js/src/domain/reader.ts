@@ -40,6 +40,8 @@ export interface TerminalChange {
   readonly revision: number;
   /** Program exit has been reported. Trailing output may still change the view. */
   readonly programEnded: boolean;
+  /** The producer finished delivering output. This can happen before or after program exit. */
+  readonly outputDrained: boolean;
 }
 
 /** An independent cursor. Breaking a for-await loop or disposing it stops observation. */

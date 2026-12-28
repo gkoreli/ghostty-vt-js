@@ -50,8 +50,8 @@ the terminal replied `ESC [ 2 ; 2 R`. Dropping the reader alone would leave both
    through the live area at D with a bounded lookback into history. The limit bounds retained
    UTF-16 units. Formatting can temporarily use more memory. Treat ambiguous emptiness as
    unavailable. No screen read can establish the original PTY bytes or authenticate a shell mark.
-4. **Separate process, terminal and connection lifetimes.** A PTY exit ends active program records,
-   interrupts a running command without inventing a status, and ends waits. The browser puts that
+4. **Separate process, terminal and connection lifetimes.** A process exit ends active program records,
+   interrupts a running command without inventing a status, and ends program waits. The browser puts that
    transition after earlier writes and before the exit callback. A late attachment receives the final
    screen and exit. A transport disconnect alone makes no such transition. A new observation epoch
    starts after stream replacement. Retained command records stay local. `SessionLifecycle` gates
@@ -98,11 +98,11 @@ dashboard part of the program's behavior.
    while preserving every row. A repeated write can preserve the entire screen. Comparing rows or
    parsing a second copy of the bytes would answer a different question.
 3. **Let each reader set its own pace.** The [revision source](../../packages/ghostty-vt-js/src/headless/observe.ts)
-   retains only outstanding pulls. The first pull reads the current revision. Later pulls compare
+   keeps only outstanding pulls for passive readers. The first pull reads the current revision. Later pulls compare
    the last delivered revision with the current one before parking. A writer only wakes pending
    promises. Each reader resumes outside the writer, checks its lifetime again and decides what
    to read. A stopped consumer accumulates no frames. Its exception belongs to its own loop.
-4. **End the right lifetime.** Program exit ends ordered waits and advances the view with
+4. **End the right lifetime.** Program exit ends program waits and advances the view with
    `programEnded` set. Pending output still belongs to the same stream. Reset, a successful
    restore and disposal retire that stream, including cursors between pulls. Failed restoration
    leaves it intact. A revision is local to this stream. It identifies a reason to refresh and
@@ -112,6 +112,40 @@ The [guide](../getting-started.md#follow-a-terminal-without-joining-it) shows th
 Use [ordered waits](043-observing-programs-and-commands.md) for a command or permission request
 that may be superseded before a reader runs.
 
+## Output completion
+
+A process can exit with bytes in a pipe or a descendant still holding the write end. It can also
+close its output while it keeps running. An exit code, a quiet interval and an empty viewer queue
+each describe a different fact. Only the adapter that delivered the last read knows when its
+output stream has reached clean end of file.
+
+The owner calls `endOutput()` on a headless terminal or a session host. Both resolve
+`until(outputDrained())` from the same local stream and retain the result for late waits.
+The condition does not join delivery or wait for a browser. The adapter reports process exit
+separately and handles read failures. A viewer disconnect has no effect on either lifetime.
+No new wire message is needed.
+
+1. **Close one direction.** The end of output seals the stream to further writes. It leaves
+   program status, input and the view alive. Process exit still closes input and can precede
+   the last write. Passive changes carry `programEnded` and `outputDrained` independently.
+2. **Keep observation ordered.** The terminal rejects a late write immediately. A listener can
+   signal the end from inside a bell callback. In that case, publish completion to existing
+   waiters after the earlier write's remaining effects, including command records. A new stream
+   cannot inherit those waiters. A drain alone needs no per-write listener or screen read.
+3. **Report unfinished input faithfully.** Read the engine's retained continuation once using
+   `ghostty_terminal_continuation_buf`. A three-byte buffer can hold any partial UTF-8 character.
+   A longer continuation belongs to a control sequence. A shorter one that decodes to no text
+   in a streaming UTF-8 decoder is a partial character. An unavailable continuation stays
+   explicit. Preserve the parser, screen and replay bytes. Injecting a terminator could act on
+   an unfinished instruction, and a replacement character would invent process output.
+4. **Let each alternative end on its own terms.** At process exit a wait that includes
+   `outputDrained()` drops program conditions and cancels their quiet timer. Known command IDs
+   can still yield an interruption or a retained outcome. Reset, successful restore and disposal
+   retire pending output waits. A failed restore leaves the original stream in place.
+
+See [the two signals in the guide](../getting-started.md#wait-for-output-to-drain) and
+[the Bash PTY example](../../packages/ghostty-vt-js/demo/no-viewers.ts).
+
 ## Verification
 
 Run `mise run check`. These fixtures run with the signed engine and need no display.
@@ -119,6 +153,8 @@ Run `mise run check`. These fixtures run with the signed engine and need no disp
 - [Passive observation](../../packages/ghostty-vt-js/test/passive-observation.test.ts) runs the
   same contract against a headless terminal and a session host. It exercises cancellation while
   waiting, coalescing, ordered events, replacement and exit with trailing output.
+- [Output completion](../../packages/ghostty-vt-js/test/output-drained.test.ts) checks both exit
+  orders, a split character, parser limits, ordered delivery and cleanup on both surfaces.
 - [Differential contract](../../packages/ghostty-vt-js/test/observation-contract.test.ts) runs 270
   combinations of initial text, edits and widths with nine reader configurations against a reader-free control.
   Compare replies before and after the next write, the grid, history and formatted text. Separate

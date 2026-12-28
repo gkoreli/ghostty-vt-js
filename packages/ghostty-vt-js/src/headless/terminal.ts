@@ -19,7 +19,7 @@ import {
 } from "../wasm/abi.ts";
 import { formatTerminal, formatTerminalBytes, type FormatRequest } from "../wasm/formatter.ts";
 import { cursorAtPrompt, viewportTop } from "../wasm/prompts.ts";
-import { encodeSnapshot } from "../wasm/snapshot.ts";
+import { continuationKind, encodeSnapshot } from "../wasm/snapshot.ts";
 import { HeadlessTerminalCore } from "./core.ts";
 import { TerminalRevisions } from "./observe.ts";
 import { waitFor } from "./until.ts";
@@ -112,7 +112,20 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
 
   /** Wait for the first matching event or state, including transient events. */
   until<C extends WaitCondition>(condition: C, options?: WaitOptions) {
-    return waitFor(this, condition, options, () => this.commandObservation());
+    return waitFor(this, condition, options, () => this.commandObservation(), this.revisions);
+  }
+
+  /**
+   * Seal this stream after its last write. Process exit alone still permits
+   * trailing output. Repeating this call is harmless. Reset or restore opens a new stream.
+   * A partial character or control sequence stays exactly as the parser received it.
+   */
+  endOutput(): void {
+    this.assertReadable();
+    if (this.revisions.outputCompletion) return;
+    const continuation = this.call(vt => continuationKind(this.ghostty.exports, vt.handle));
+    const publish = this.revisions.endOutput(continuation);
+    if (publish) this.afterEffects(publish);
   }
 
   /** What the terminal shows now. While its text stays in place, this reads only the rows that changed since the last call. */

@@ -163,13 +163,13 @@ for (const kind of ["headless", "host"] as const) {
     end();
     await expect(wait).rejects.toThrow(/observation ended/);
     const ended = await pull(changes);
-    expect(ended).toEqual({ revision: first.revision + 1, programEnded: true });
+    expect(ended).toEqual({ revision: first.revision + 1, programEnded: true, outputDrained: false });
     const late = source.observe();
     expect(await pull(late)).toEqual(ended);
     end();
     write("tail\x1b[6n");
     const tail = await pull(changes);
-    expect(tail).toEqual({ revision: ended.revision + 1, programEnded: true });
+    expect(tail).toEqual({ revision: ended.revision + 1, programEnded: true, outputDrained: false });
     expect(await pull(late)).toEqual(tail);
     expect(source.format()).toBe("tail");
     expect(replies).toEqual([]);

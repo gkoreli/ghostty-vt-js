@@ -50,5 +50,6 @@ export type { FocusInput, KeyInput, Modifier, MouseButtonName, MouseInput, Termi
 // ─── Wait for a fact or a state ──────────────────────────────────────────────
 export { until, TerminalTimeoutError } from "./until.ts";
 export {
-  anyOf, atPrompt, commandEnded, programBlocked, quietFor, text, type WaitCondition, type WaitResult,
+  anyOf, atPrompt, commandEnded, outputDrained, programBlocked, quietFor, text,
+  type OutputCompletion, type WaitCondition, type WaitResult,
 } from "../domain/conditions.ts";

@@ -4,6 +4,7 @@ import type { CommandHistory, CommandId, CommandLookup } from "../domain/command
 import type { IDisposable, IEvent } from "../domain/event-emitter.ts";
 import type { ObservableTerminal, TerminalReader, WaitOptions } from "../domain/reader.ts";
 import type { TerminalActivity } from "./core.ts";
+import type { TerminalRevisions } from "./observe.ts";
 
 /** The ordered observations needed to answer a wait. */
 interface WaitSource extends Pick<TerminalReader, "screen"> {
@@ -39,15 +40,23 @@ export function until<C extends WaitCondition>(
  * event wins even if the same write supersedes it before a passive read. */
 export function waitFor<C extends WaitCondition>(
   terminal: WaitSource, condition: C, { timeout = 30_000, signal }: WaitOptions = {},
-  tracking: () => CommandObservation,
+  tracking: () => CommandObservation, stream: Pick<TerminalRevisions, "outputCompletion" | "onOutputEnd">,
 ): Promise<WaitResult<C>> {
   return new Promise((resolve, reject) => {
     if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) throw new RangeError("Invalid terminal timeout");
     if (signal?.aborted) return reject(signal.reason);
     const conditions = alternatives(condition);
-    const tracked = conditions.some(test => test.type === "indexed-command") ? tracking() : undefined;
+    const followsOutput = conditions.some(test => test.type === "output-drained");
+    const followsCommand = conditions.some(test => test.type === "indexed-command");
+    const followsProgram = conditions.some(test => test.type !== "indexed-command" && test.type !== "output-drained");
+    const tracked = tracking();
+    // A different alternative can read the screen and replace the stream.
+    // Keep the answer this stream had when the wait began.
+    const completed = followsOutput ? stream.outputCompletion : undefined;
+    let programEnded = tracked.programEnded;
     let subscription: IDisposable | undefined;
     let commandSubscription: IDisposable | undefined;
+    let outputSubscription: IDisposable | undefined;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let silence: ReturnType<typeof setTimeout> | undefined;
     let done = false;
@@ -55,6 +64,7 @@ export function waitFor<C extends WaitCondition>(
       done = true;
       subscription?.dispose();
       commandSubscription?.dispose();
+      outputSubscription?.dispose();
       clearTimeout(deadline);
       clearTimeout(silence);
       signal?.removeEventListener("abort", abort);
@@ -70,19 +80,31 @@ export function waitFor<C extends WaitCondition>(
     }
     function observe(change: TerminalActivity | "initial" | "index") {
       if (done) return;
-      if (change === "end") return fail(new Error("Terminal observation ended"));
+      if (change === "end") {
+        if (!followsOutput) return fail(new Error("Terminal observation ended"));
+        // Exit retires program conditions, including an armed silence timer.
+        // Stream replacement reaches the output subscription separately.
+        programEnded = true;
+        subscription?.dispose();
+        clearTimeout(silence);
+        return;
+      }
       try {
         let screen: Screen | undefined;
         let quiet: number | undefined;
         for (const test of conditions) {
           if (done) return;
+          if (test.type === "output-drained") {
+            if (change === "initial" && completed) return match(completed);
+            continue;
+          }
           if (test.type === "indexed-command") {
             if (change !== "initial" && change !== "index") continue;
-            const result = matchCommand(test, tracked?.index?.lookup(test.id) ?? "not-tracked");
+            const result = matchCommand(test, tracked.index?.lookup(test.id) ?? "not-tracked");
             if (result) return match(result);
             continue;
           }
-          if (change === "index") continue;
+          if (programEnded || change === "index") continue;
           if (typeof change === "object") {
             const result = matchEvent(test, change, change.type === "command" ? terminal.commands?.last() : undefined);
             if (result) return match(result);
@@ -93,7 +115,7 @@ export function waitFor<C extends WaitCondition>(
             quiet = Math.min(quiet ?? Infinity, test.ms);
           }
         }
-        if (!done && quiet !== undefined) {
+        if (!done && !programEnded && quiet !== undefined) {
           const ms = quiet;
           clearTimeout(silence);
           silence = setTimeout(() => match({ type: "quiet", ms }), ms);
@@ -101,11 +123,14 @@ export function waitFor<C extends WaitCondition>(
       } catch (error) { fail(error); }
     }
     try {
-      // After exit the index still answers, but the screen cannot satisfy a new program wait.
-      if (tracked?.programEnded) return observe("index");
-      // Subscribe before evaluating any alternative. An ID alone never needs a per-write listener.
-      if (!tracked || conditions.some(test => test.type !== "indexed-command")) subscription = terminal.onActivity(observe);
-      commandSubscription = tracked?.index?.onChange(() => observe("index"));
+      if (programEnded && !followsCommand && !followsOutput) return fail(new Error("Terminal observation ended"));
+      // Subscribe before evaluating any alternative. Neither an ID nor a drain needs a per-write listener.
+      if (followsProgram && !programEnded) subscription = terminal.onActivity(observe);
+      if (followsCommand) commandSubscription = tracked.index?.onChange(() => observe("index"));
+      if (followsOutput && !completed) outputSubscription = stream.onOutputEnd(result => {
+        if (result) match(result);
+        else fail(new Error("Terminal observation ended"));
+      });
       deadline = setTimeout(() => {
         try { fail(new TerminalTimeoutError(timeout, terminal.screen())); }
         catch (error) { fail(error); }

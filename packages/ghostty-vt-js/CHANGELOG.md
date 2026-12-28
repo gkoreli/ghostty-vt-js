@@ -13,6 +13,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- [Output completion](../../docs/getting-started.md#wait-for-output-to-drain) on headless terminals
+  and session hosts. Call `endOutput()` after the last read. `until(outputDrained())` survives
+  process exit and reports unfinished UTF-8 or control sequences. `TerminalChange` adds
+  `outputDrained`. Exhaustive `WaitResult` switches should handle `output-drained`.
 - [Byte-exact process output](../../docs/getting-started.md#feed-process-output) through
   `host.ingest(string | Uint8Array)`. Native clients negotiate bytes for live output and VT replay.
   Existing clients keep receiving text, including characters split between reads. `host.serializeBytes()`

@@ -23,6 +23,16 @@ export function programBlocked(filter: { kind?: ProgramStatus["kind"]; id?: stri
   return { type: "blocked", kind: filter.kind, id: filter.id } as const;
 }
 export function atPrompt() { return { type: "prompt" } as const; }
+
+/** The owner delivered all output. The parser can still hold an unfinished sequence. */
+export interface OutputCompletion {
+  readonly type: "output-drained";
+  readonly continuation: "none" | "utf8" | "control" | "unavailable";
+}
+
+/** Wait for explicit end of output, including after process exit. */
+export function outputDrained() { return { type: "output-drained" } as const; }
+
 export function text(needle: string, options: { in?: "output" | "screen" } = {}) {
   if (!needle.length) throw new RangeError("A text wait needs nonempty text");
   return { type: "text", needle, in: options.in ?? "output" } as const;
@@ -34,7 +44,7 @@ export function quietFor(ms: number) {
   return { type: "quiet", ms } as const;
 }
 
-type Single = ReturnType<typeof commandEnded | typeof programBlocked | typeof atPrompt | typeof text | typeof quietFor>;
+type Single = ReturnType<typeof commandEnded | typeof programBlocked | typeof atPrompt | typeof text | typeof quietFor | typeof outputDrained>;
 export function anyOf<const T extends readonly [Single, ...Single[]]>(...conditions: T) {
   if (!conditions.length) throw new RangeError("A wait needs at least one condition");
   return { type: "any", conditions } as const;
@@ -54,6 +64,7 @@ export type WaitResult<C extends WaitCondition = WaitCondition> =
     | { type: "indexed-command"; indexed: IndexedCommand }
     | { type: "command-unavailable"; id: CommandId; reason: CommandUnavailableReason } :
   C extends { type: "command" } ? { type: "command"; command: Command; indexed?: IndexedCommand } :
+  C extends { type: "output-drained" } ? OutputCompletion :
   C extends { type: "blocked" } ? { type: "blocked"; status: ProgramStatus } :
   C extends { type: "quiet" } ? { type: "quiet"; ms: number } :
   { type: C["type"]; screen: Screen };

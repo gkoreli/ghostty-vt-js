@@ -67,6 +67,7 @@ export type {
 } from "../domain/reader.ts";
 export type { HostedInputResult, SessionInput } from "./input.ts";
 export type { ControlledInputResult, SessionControl } from "./control.ts";
+export type { OutputCompletion } from "../domain/conditions.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
 const utf8 = new TextEncoder();
@@ -591,7 +592,15 @@ export class TerminalSessionHost implements ObservableTerminal {
     return this.mirror.replayBytes();
   }
 
-  /** Notify clients that the process exited. */
+  /**
+   * Report EOF after the final PTY read. This closes ingestion independently
+   * of process exit and viewer delivery. Further ingestion throws.
+   */
+  endOutput(): void {
+    if (!this.lifecycle.disposed) this.mirror.endOutput();
+  }
+
+  /** Notify clients that the process exited. Ingest any trailing bytes before calling endOutput. */
   notifyExit(code: number | null): void {
     const exit = this.lifecycle.end(code);
     if (!exit) return;

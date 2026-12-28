@@ -184,6 +184,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
 
   /** Output of the program: text (as UTF-8) or bytes. A sequence or a character may be split between two writes. */
   write(data: string | Uint8Array): void {
+    if (this.revisions?.outputCompletion) throw new Error("Terminal output has ended");
     this.call((vt) => {
       const tracker = this.commandIndex;
       const afterOsc = !this.programEnded && tracker?.active ? tracker.afterOsc : undefined;
@@ -431,7 +432,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     this.commandIndex = undefined;
   }
 
-  /** End outstanding waits and active work at PTY exit. Keep completed commands for review. */
+  /** End program waits and active work at process exit. Output may still arrive. */
   endProgram(): void {
     this.assertIdle();
     if (this.programEnded) return;
@@ -636,6 +637,12 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
 
   private assertIdle(): void {
     if (this.busy) throw new Error("The terminal is parsing output: clipboardWrite must return before the terminal is used again.");
+  }
+
+  /** A boundary reported by a listener follows all effects of the write it is handling. */
+  protected afterEffects(action: () => void): void {
+    if (this.busy || this.delivering) this.outbox.push(action);
+    else action();
   }
 
   /**

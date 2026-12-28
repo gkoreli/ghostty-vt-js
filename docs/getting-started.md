@@ -207,6 +207,7 @@ bun packages/ghostty-vt-js/demo/no-viewers.ts
 1. Bun starts Bash in a PTY. The output callback passes the bytes directly to `host.ingest()`.
 2. Ghostty updates the host's screen and produces the cursor reply. The host waits until parsing returns before writing the reply to the PTY.
 3. Bash checks the actual bytes it read and exits. A wrong reply or a three-second timeout fails the example.
+4. The host waits for both the process status and the PTY reader's clean end of output.
 
 ### Let a browser join later
 
@@ -216,8 +217,9 @@ A new viewer proposes a grid size and identifies its engine version. The host de
 
 Call `host.notifyExit(code)` once the process exits. The first exit wins. You can still pass trailing
 output to `host.ingest` and attach a viewer to inspect the screen and exit code. The host stops
-forwarding input, replies, size changes, signals and flow control to the PTY. Call `host.dispose()`
-after the output stream closes and you have finished with the mirror. Your application owns process termination.
+forwarding input, replies, size changes, signals and flow control to the PTY. Call `host.endOutput()`
+after the last successful read to [signal output completion](#wait-for-output-to-drain).
+Call `host.dispose()` once you have finished with the mirror. Your application owns process termination.
 
 If a client's `send` throws synchronously, the host detaches that connection and continues delivering
 frames to its peers. Supply `onClientError(client, error)` when creating the host to close the failed
@@ -612,6 +614,7 @@ PROMPT=$'%{\e]133;A\a%}$ %{\e]133;B\a%}'
 | --- | --- |
 | `commandEnded()` | The next paired OSC 133 end, including a failure or an unknown exit code. `indexed` is optional. |
 | [`commandEnded(id)`](#follow-a-known-command) | The outcome of one tracked command or the reason its record is unavailable. |
+| [`outputDrained()`](#wait-for-output-to-drain) | The owner called `endOutput()` for this stream, including before this wait began. |
 | `programBlocked({ kind: "permission" })` | A new OSC 7501 blocked report. Filter by `id`, `kind`, both or neither. Read `terminal.programs` for existing reports. |
 | `atPrompt()` | The visible cursor is at a marked prompt, including one already present. |
 | `text("ready")` | The current visible text or a later view contains the text. Soft wraps join. Marked input and prompts are excluded by default. Without marks the terminal cannot distinguish echo. Use `{ in: "screen" }` to include all spans. |
@@ -620,8 +623,9 @@ PROMPT=$'%{\e]133;A\a%}$ %{\e]133;B\a%}'
 
 Events arrive in order within each write. Screen conditions inspect the resulting view, so text erased in the same write can go unseen.
 Pass `{ signal, timeout }` to cancel or set a deadline in milliseconds. The default is 30 seconds.
-A `TerminalTimeoutError` carries the last `screen`, which may contain secrets. Reset, restore, disposal and session exit
-end outstanding waits. Both a headless terminal and a session host accept `source.until(condition, options)`
+A `TerminalTimeoutError` carries the last `screen`, which may contain secrets. Process exit ends program
+waits. The command index and output stream can still answer their own conditions.
+Both a headless terminal and a session host accept `source.until(condition, options)`
 and `until(source, condition, options)`. A session host accepts `host.trackCommands({ epoch, capacity, maxOutputLength })`.
 The host supplies its own session ID. Retained results stay local to the observer.
 
@@ -684,9 +688,58 @@ restoring a snapshot or disposing the owner ends a pending ID wait with `not-tra
 Starting a wait on a disposed terminal rejects. An explicit `undefined` ID is an error.
 
 Use `commandEnded()` without an ID for the next paired shell end. You can combine either
-form with `anyOf()`. An unavailable ID is an immediate result. After process exit, only the
-index can answer a new wait containing an ID. Timeout and cancellation reject the wait and
+form with `anyOf()`. An unavailable ID is an immediate result. After process exit, a mixed
+wait can still match a known ID or output completion. Timeout and cancellation reject the wait and
 leave the command history intact.
+
+### Wait for output to drain
+
+`await host.until(outputDrained())` waits for the owner to call `host.endOutput()`. A headless
+terminal supports the same pair of calls. The owner reports two independent events.
+
+| Event | Session host | Headless terminal | Effect |
+| --- | --- | --- | --- |
+| Process exit | `host.notifyExit(code)` | `terminal.endProgram()` | Stop replies and active program work. The host also stops input. Trailing output can still arrive. |
+| End of output | `host.endOutput()` | `terminal.endOutput()` | Seal the stream after its last write and report what the parser still holds. The process may still be running. |
+
+For example, the process can exit while the PTY reader still has half a character to deliver.
+
+```ts
+import { outputDrained } from "@gkoreli/ghostty-vt-js/headless";
+
+const finished = host.until(outputDrained());
+host.ingest(Uint8Array.of(0xf0, 0x9f));
+host.notifyExit(7);
+host.ingest(Uint8Array.of(0x92, 0xa1));
+host.endOutput();
+
+const result = await finished;
+// { type: "output-drained", continuation: "none" }
+// The screen now shows 💡.
+```
+
+Call `endOutput()` only on clean end of file (EOF), after delivering all buffered output.
+In the [Bun example](../packages/ghostty-vt-js/demo/no-viewers.ts), `terminal.exit` reports
+the PTY reader's status and `proc.exited` supplies the process code. The PTY's `drain` callback
+concerns writes **to** the program. On a read error, abort the wait with its `signal` and
+handle the error in the adapter. A timeout or a quiet interval cannot establish EOF.
+
+| `result.continuation` | State at EOF |
+| --- | --- |
+| `none` | The parser has no unfinished sequence. This makes no claim about earlier malformed input. |
+| `utf8` | An incomplete UTF-8 character remains. Ending after `f0 9f` alone leaves the screen unchanged. |
+| `control` | An unfinished VT control sequence remains, possibly including partial text. |
+| `unavailable` | The engine could not retain the continuation, for example after a control string exceeded 64 KiB. |
+
+Completion adds no replacement character or terminator. It describes the local terminal and
+does not wait for remote viewers to render or acknowledge output. The same frozen result is
+available to late callers. Repeating `endOutput()` is safe. Further writes to that stream
+throw. A reset or successful restore starts a fresh headless stream. Replacement and disposal
+reject pending drain waits. A failed restore leaves the stream intact.
+
+In `anyOf(commandEnded(), outputDrained())`, process exit retires the first alternative while
+the second can still finish. To require both the process status and the final output, wait for
+both promises as in the Bun example.
 
 ### Read the screen
 
@@ -751,9 +804,9 @@ Many writes during `display` cost one pending update. Each loop has its own pace
 The terminal never copies a screen for a notification. Use `source.format()` instead when you
 only need text. Do expensive work off the terminal's JavaScript thread.
 
-Each `TerminalChange` is a frozen pair of `revision` and `programEnded`. A revision is local to
-one stream. It advances on nonempty writes, scrolling, resizing, theme or history budget changes
-and program exit. A cursor can move while every row stays the same. A rewrite can also leave the
+Each `TerminalChange` carries `revision`, `programEnded` and `outputDrained` in a frozen value.
+A revision is local to one stream. It advances on nonempty writes, scrolling, resizing, theme or
+history budget changes, program exit and output completion. A cursor can move while every row stays the same. A rewrite can also leave the
 whole screen unchanged. Read the live view when the notification arrives. Keep the returned
 `Screen` if you need that exact view after an `await`.
 
@@ -761,7 +814,8 @@ Use a separate `observe()` call for each consumer. Each iterator accepts one out
 `next()`. Leaving the loop, aborting the signal, or calling `dispose()` ends that observation.
 Reset, successful restore and terminal disposal end all observations of the previous stream.
 Process exit ends program waits and sets `programEnded` to true. The view stays observable
-because the PTY can deliver trailing output. Stop the loop when your application is finished.
+because the PTY can deliver trailing output. `endOutput()` sets `outputDrained`. Neither event
+ends the loop. Break when both flags are true if you need the view after both events.
 
 For a command completion or a permission request, start `until()` before sending input.
 It follows ordered events even when the next passive read sees only a later state.

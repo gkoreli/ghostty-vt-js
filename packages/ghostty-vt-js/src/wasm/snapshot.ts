@@ -64,6 +64,28 @@ export function continuationOf(exports: GhosttyExports, terminal: number): Uint8
 }
 
 /**
+ * At EOF only the kind of unfinished parser state matters. A UTF-8 prefix
+ * occupies at most three bytes. A larger retained suffix must be VT control
+ * data and can stay in the terminal, even for a long OSC clipboard payload.
+ */
+export function continuationKind(exports: GhosttyExports, terminal: number): "none" | "utf8" | "control" | "unavailable" {
+  const limit = 3;
+  return withMemory(exports, 4 + limit, written => {
+    const buffer = written + 4;
+    const result = exports.ghostty_terminal_continuation_buf(terminal, buffer, limit, written);
+    if (result === GhosttyResult.INVALID_VALUE) return "unavailable";
+    if (result === GhosttyResult.OUT_OF_SPACE) return "control";
+    check("ghostty_terminal_continuation_buf", result);
+    const memory = exports.memory.buffer;
+    const length = new DataView(memory).getUint32(written, true);
+    if (!length) return "none";
+    const prefix = new Uint8Array(memory, buffer, length);
+    // A partial UTF-8 character alone produces no text. Even a one-byte ESC does.
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(prefix, { stream: true }) ? "control" : "utf8";
+  });
+}
+
+/**
  * Encode the terminal's complete state once through Ghostty’s buffered writer. The terminal must hold still for the call,
  * which a synchronous caller guarantees.
  *

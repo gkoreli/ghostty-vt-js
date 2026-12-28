@@ -70,6 +70,7 @@ async function createSession(
   // those bytes rather than dropping the beginning of the deterministic corpus.
   let host: TerminalSessionHost | undefined = undefined;
   const pendingOutput: Uint8Array[] = [];
+  let pendingEnd = false;
   const proc = Bun.spawn(command, {
     env: { ...process.env, TERM: "xterm-256color" },
     terminal: {
@@ -78,6 +79,14 @@ async function createSession(
       data: (_terminal, chunk: Uint8Array) => {
         if (host) host.ingest(chunk);
         else pendingOutput.push(new Uint8Array(chunk));
+      },
+      exit: (_, status) => {
+        if (status !== 0) {
+          console.error("The session PTY read failed");
+          return;
+        }
+        if (host) host.endOutput();
+        else pendingEnd = true;
       },
     },
   });
@@ -95,6 +104,7 @@ async function createSession(
   host = resolvedHost;
   for (const output of pendingOutput) resolvedHost.ingest(output);
   pendingOutput.length = 0;
+  if (pendingEnd) resolvedHost.endOutput();
   void proc.exited.then((code) => resolvedHost.notifyExit(code));
 
   return { host: resolvedHost, proc, client: { send } };
