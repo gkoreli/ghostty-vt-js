@@ -22,7 +22,7 @@ import {
   summary,
 } from "./peers/summarize.mjs";
 import { panePlot } from "./peers/pane-plot.mjs";
-import { engineFor, manifest } from "./peers/manifest.mjs";
+import { comparisonArms, engineFor, manifest } from "./peers/manifest.mjs";
 import { headlessPackages } from "./peers-node-fixtures.mjs";
 import { currentWterm, wtermRelease } from "./peers/wterm.mjs";
 import { echoPlan, plan } from "./peers/pty.mjs";
@@ -62,6 +62,7 @@ import {
   checkSeries,
   checkSurface,
   parseRecords,
+  planCycles,
   readRecords,
   recordingRows,
   readStudy,
@@ -90,6 +91,50 @@ test("local measurements can never use the published VT.js identity, even at an 
   expect(local.packages).toEqual(peers);
   expect(() => readStudy(archive, { only: [] })).not.toThrow();
   expect(() => readStudy(archive, { only: [], candidate: artifact })).toThrow();
+});
+
+test("replay validates completed browser cycles and plans only the missing visits", () => {
+  const dir = "docs/benchmarks/1.19.0";
+  const info = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  const plan = planCycles(dir, ["capture", "program", "program-webkit"], info);
+  expect(plan.reused).toEqual(["capture", "program"].flatMap((suite) => [0, 1].map((cycle) => ({ suite, cycle }))));
+  expect(plan.pending).toEqual([0, 1].map((cycle) => ({ suite: "program-webkit", cycle })));
+  expect(plan.versions.chromium).toMatch(/^159\./);
+  const tmp = mkdtempSync(join(tmpdir(), "resume-"));
+  try {
+    const rows = readRecords(join(dir, "program-1.jsonl"));
+    const file = join(tmp, "program-1.jsonl");
+    const write = () => writeFileSync(file, rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
+    write();
+    expect(planCycles(tmp, ["program"], info).pending).toEqual([{ suite: "program", cycle: 1 }]);
+    rows[0].cycle = 1;
+    write();
+    expect(() => planCycles(tmp, ["program"], info)).toThrow();
+    rows[0].cycle = 0;
+    rows.pop();
+    write();
+    expect(() => planCycles(tmp, ["program"], info)).toThrow();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("one changed peer gets its own complete, balanced session comparison", () => {
+  const candidate = JSON.parse(readFileSync(join(paneArchive, "build.json"), "utf8")).package;
+  for (const peer of ["xterm", "wterm"]) {
+    const narrow = manifest(candidate, { peer, includeOffscreen: true });
+    const arms = comparisonArms(narrow);
+    expect(arms).toEqual(["vt", "offscreen", peer, peer === "wterm" ? "wgpu" : "addon"]);
+    for (const seed of seeds) {
+      const cycle = schedule(seed, arms);
+      for (const i of arms.keys()) expect(new Set(cycle.map((row) => row[i])).size).toBe(arms.length);
+      expect(new Set(cycle.flatMap((row) => row.slice(1).map((id, i) => row[i] + "/" + id))).size).toBe(12);
+    }
+    expect(() => readStudy("docs/benchmarks/1.19.0", { candidate, peer, includeOffscreen: true, only: [] })).toThrow();
+    expect(() => manifest(candidate, { peer })).toThrow();
+  }
+  expect(() => manifest(candidate, { peer: "unknown", includeOffscreen: true })).toThrow();
+  expect(() => headlessPackages("0.6.2", "latest")).toThrow("Unpinned");
 });
 
 test("a pane recording must pin the renderer, its matching engine and the exact WASM", () => {

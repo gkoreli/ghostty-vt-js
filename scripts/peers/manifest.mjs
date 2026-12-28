@@ -3,7 +3,7 @@ import { hash } from "../benchmark-canvas.mjs";
 import { packagePin } from "../benchmark-packages.mjs";
 import { corpora, marker, packetSize, banner, report, update } from "./fixtures.mjs";
 import { wtermRelease } from "./wterm.mjs";
-import { grid, visible } from "./profiles.mjs";
+import { grid, studyArms, visible } from "./profiles.mjs";
 
 const programs = { program: "chromium", "program-firefox": "firefox", "program-webkit": "webkit" };
 export const browsers = Object.values(programs);
@@ -19,7 +19,16 @@ export function engineFor(suite) {
 export const viewport = { width: 1000, height: 760 };
 export const pins = ["vt118", "xterm", "webgl", "coder", "wterm", "wcore", "headless"];
 
-export function manifest(candidate, { includeOffscreen = false, wtermVersion } = {}) {
+// When a single peer changes, use a new balanced block for its two renderer
+// choices and both VT.js surfaces. Do not pool these blocks with an older study.
+export function comparisonArms({ includeOffscreen, peer }) {
+  if (peer === undefined) return studyArms(includeOffscreen);
+  assert(includeOffscreen && (peer === "wterm" || peer === "xterm"), "Select wterm or xterm with --include-offscreen");
+  return ["vt", "offscreen", peer, peer === "wterm" ? "wgpu" : "addon"];
+}
+
+export function manifest(candidate, { includeOffscreen = false, wtermVersion, peer } = {}) {
+  comparisonArms({ includeOffscreen, peer });
   assert(!includeOffscreen || candidate, "--include-offscreen requires --candidate");
   const inputs = {};
   for (const [name, chunks] of Object.entries(corpora())) {
@@ -36,6 +45,7 @@ export function manifest(candidate, { includeOffscreen = false, wtermVersion } =
     schema: 1,
     packages,
     ...(candidate ? { candidate } : {}),
+    ...(peer ? { peer } : {}),
     ...(includeOffscreen ? { includeOffscreen: true } : {}),
     viewport,
     grid,

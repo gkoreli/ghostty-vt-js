@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyPeerNode } from "../check-peers-node.mjs";
 import { checkDispatch, checkPaneRuns, checkRendering, checkSurface, parseRecords, readStudy } from "./verify.mjs";
-import { grid, visible, profiles, studyArms, studyProfiles, workloadNames, workloadLabels } from "./profiles.mjs";
+import { grid, visible, profiles, studyProfiles, workloadNames, workloadLabels } from "./profiles.mjs";
 import { echoPlan, plan } from "./pty.mjs";
-import { directSuites, programSuites } from "./manifest.mjs";
+import { comparisonArms, directSuites, programSuites } from "./manifest.mjs";
 
 export const archive = "docs/benchmarks/terminals/2026-12-27";
 export const defaults = visible.filter((id) => !profiles[id].option);
@@ -187,8 +187,8 @@ function repetitions({ agent, long }) {
 export function collect(study) {
   const { info, records } = study;
   const includeOffscreen = info.controls?.includeOffscreen === true;
-  const arms = studyArms(includeOffscreen);
-  const reported = studyProfiles(includeOffscreen);
+  const arms = comparisonArms(info.controls ?? {});
+  const reported = info.controls?.peer ? arms : studyProfiles(includeOffscreen);
   const byBlock = {},
     tables = {};
   const add = (panel, key, samples, deadline = false) => {

@@ -22,10 +22,19 @@ import {
   report,
   update,
 } from "./fixtures.mjs";
-import { engineFor, manifest, programSuites, session, sessionSuites, suites, viewport } from "./manifest.mjs";
+import {
+  comparisonArms,
+  engineFor,
+  manifest,
+  programSuites,
+  session,
+  sessionSuites,
+  suites,
+  viewport,
+} from "./manifest.mjs";
 import { contextModes, paneModes, panePlan } from "./panes.mjs";
 import { echoPlan, plan } from "./pty.mjs";
-import { grid, profiles, profileFor, schedule, seeds, studyArms, visible, workloadNames } from "./profiles.mjs";
+import { grid, profiles, profileFor, schedule, seeds, visible, workloadNames } from "./profiles.mjs";
 
 const hashes = expectedVisibleHashes(false);
 const positive = (n) => assert(Number.isFinite(n) && n > 0);
@@ -618,7 +627,7 @@ export function checkSeries(header, rows, controlsManifest) {
   assert(!includeOffscreen || (controlsManifest.candidate && session(suite)));
   assert.equal(header.seed, seeds[cycle]);
   assert(typeof header.browser === "string" && header.browser.length > 0);
-  const controls = studyArms(includeOffscreen);
+  const controls = comparisonArms(controlsManifest);
   const design = schedule(header.seed, controls);
   assert.equal(rows.length, controls.length * (smoke ? 1 : controls.length));
   let t = Date.parse(header.started);
@@ -693,7 +702,41 @@ export function* recordingRows(path) {
   }
 }
 
-export function readStudy(dir, { smoke = false, only, candidate, includeOffscreen } = {}) {
+export function cyclePath(dir, suite, cycle) {
+  return join(dir, suite + "-" + (cycle + 1) + ".jsonl");
+}
+
+function readCycle(dir, suite, cycle, info, versions) {
+  const [header, ...data] = readRecords(cyclePath(dir, suite, cycle));
+  assert.equal(header.suite, suite);
+  assert.equal(header.cycle, cycle);
+  assert.equal(header.smoke, info.smoke);
+  const name = engineFor(suite);
+  versions[name] ??= header.browser;
+  assert.equal(versions[name], header.browser);
+  checkSeries(header, data, info.controls);
+  return data;
+}
+
+// Validate each existing cycle before launching any browser. A partial or corrupt
+// file needs inspection. Never append to it or silently replace it with new data.
+export function planCycles(dir, selected, info) {
+  const reused = [],
+    pending = [],
+    versions = {};
+  for (const suite of selected) {
+    for (let cycle = 0; cycle < (info.smoke ? 1 : seeds.length); cycle++) {
+      const file = cyclePath(dir, suite, cycle);
+      if (existsSync(file) || existsSync(file + ".gz")) {
+        readCycle(dir, suite, cycle, info, versions);
+        reused.push({ suite, cycle });
+      } else pending.push({ suite, cycle });
+    }
+  }
+  return { reused, pending, versions };
+}
+
+export function readStudy(dir, { smoke = false, only, candidate, includeOffscreen, peer } = {}) {
   const info = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   const recordedOffscreen = info.controls.includeOffscreen === true;
   if (includeOffscreen !== undefined)
@@ -702,7 +745,7 @@ export function readStudy(dir, { smoke = false, only, candidate, includeOffscree
   assert(!recordedOffscreen || selected.every(session), "Offscreen studies only record PTY sessions");
   assert.equal(info.smoke, smoke);
   const wtermVersion = info.controls.packages.wterm.version;
-  assert.deepEqual(info.controls, manifest(candidate, { includeOffscreen: recordedOffscreen, wtermVersion }));
+  assert.deepEqual(info.controls, manifest(candidate, { includeOffscreen: recordedOffscreen, wtermVersion, peer }));
   checkBuilds(info.assets, candidate, wtermRelease(wtermVersion));
   assert.equal(info.environment.bun, "1.5.0");
   if (info.latest) assert(Number.isFinite(Date.parse(info.latest)));
@@ -710,16 +753,8 @@ export function readStudy(dir, { smoke = false, only, candidate, includeOffscree
   const versions = {};
   for (const suite of selected) {
     records[suite] = [];
-    const name = engineFor(suite);
     for (let cycle = 0; cycle < (smoke ? 1 : seeds.length); cycle++) {
-      const [header, ...data] = readRecords(join(dir, suite + "-" + (cycle + 1) + ".jsonl"));
-      assert.equal(header.suite, suite);
-      assert.equal(header.cycle, cycle);
-      assert.equal(header.smoke, smoke);
-      versions[name] ??= header.browser;
-      assert.equal(versions[name], header.browser);
-      checkSeries(header, data, info.controls);
-      records[suite].push(...data);
+      records[suite].push(...readCycle(dir, suite, cycle, info, versions));
     }
   }
   return { info, records, versions };

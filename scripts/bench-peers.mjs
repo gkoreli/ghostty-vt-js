@@ -1,4 +1,4 @@
-// bun scripts/bench-peers.mjs <directory> [--only suite1,suite2] [--smoke] [--latest] [--candidate unpacked-package] [--include-offscreen]
+// bun scripts/bench-peers.mjs <directory> [--only suite1,suite2] [--plan] [--smoke] [--latest] [--candidate unpacked-package] [--include-offscreen] [--peer xterm|wterm]
 // Pin all published packages by integrity. A local VT.js build has its own identity. Browser requests stay on loopback.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -8,16 +8,19 @@ import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { identity } from "./benchmark-packages.mjs";
 import { browserAssets, prepare } from "./peers/assets.mjs";
-import { assetsOf, engineFor, manifest, session, sessionSuites, suites } from "./peers/manifest.mjs";
-import { schedule, seeds, studyArms } from "./peers/profiles.mjs";
+import { assetsOf, comparisonArms, engineFor, manifest, session, sessionSuites, suites } from "./peers/manifest.mjs";
+import { schedule, seeds } from "./peers/profiles.mjs";
 import { fixturesFor, plan } from "./peers/pty.mjs";
 import { directTrial, pathTrial } from "./peers/trial.mjs";
+import { cyclePath, planCycles, readStudy } from "./peers/verify.mjs";
 import { echoTrial } from "./peers/echo.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     only: { type: "string" },
+    plan: { type: "boolean" },
+    peer: { type: "string" },
     smoke: { type: "boolean" },
     latest: { type: "boolean" },
     candidate: { type: "string" },
@@ -34,7 +37,9 @@ assert(selected.every((s) => suites.includes(s)) && new Set(selected).size === s
 assert(!includeOffscreen || selected.every(session), "--include-offscreen is only supported for PTY sessions");
 const candidatePath = values.candidate && resolve(values.candidate);
 const candidate = candidatePath ? identity(candidatePath) : undefined;
-const controls = manifest(candidate, { includeOffscreen });
+const peer = values.peer;
+const controls = manifest(candidate, { includeOffscreen, peer });
+const arms = comparisonArms(controls);
 const environment = {
   cpu: cpus()[0].model,
   os: platform(),
@@ -60,8 +65,8 @@ async function series(builds, suite, cycle) {
   const browserName = engineFor(suite);
   const engine = { chromium, firefox, webkit }[browserName];
   const executablePath = process.env["PLAYWRIGHT_" + browserName.toUpperCase() + "_EXECUTABLE"];
-  const file = join(out, suite + "-" + (cycle + 1) + ".jsonl");
-  const design = schedule(seeds[cycle], studyArms(includeOffscreen));
+  const file = cyclePath(out, suite, cycle);
+  const design = schedule(seeds[cycle], arms);
   let browserVersion;
   for (const [index, order] of design.entries()) {
     const block = index + design.length * cycle;
@@ -71,6 +76,8 @@ async function series(builds, suite, cycle) {
     const browser = await engine.launch({ executablePath });
     try {
       if (!index) {
+        versions[browserName] ??= browser.version();
+        assert.equal(browser.version(), versions[browserName], "Browser version differs from saved recordings");
         browserVersion = browser.version();
         writeFileSync(
           file,
@@ -105,23 +112,36 @@ async function series(builds, suite, cycle) {
   }
 }
 
+const file = join(out, "manifest.json");
+const existing = existsSync(file) ? readStudy(out, { only: [], candidate, smoke, includeOffscreen, peer }).info : null;
+if (existing) {
+  assert.deepEqual(existing.controls, controls, "Different packages or workloads. Keep separate recordings.");
+  assert.deepEqual(existing.environment, environment, "Cannot mix environments");
+}
+const { pending, reused, versions } = planCycles(out, selected, existing ?? { smoke, controls });
+assert(existing || !reused.length, "Missing manifest for saved cycles");
+const pages = arms.length ** (smoke ? 1 : 2);
+for (const { suite, cycle } of reused) console.log("Verified saved cycle", suite, cycle + 1);
+for (const { suite, cycle } of pending) console.log("Missing cycle", suite, cycle + 1, pages, "visits");
+console.log(reused.length * pages, "saved visits,", pending.length * pages, "new visits required");
+if (values.plan) process.exit(0);
+const latest = values.latest ? await verifyStable() : null;
+if (!pending.length) process.exit(0);
+
 const root = mkdtempSync(join(tmpdir(), "stable-terminals-"));
 try {
-  const latest = values.latest ? await verifyStable() : null;
   await prepare(root, candidatePath, controls.packages);
   const builds = await browserAssets(root, candidate);
   const assets = assetsOf(builds);
-  const file = join(out, "manifest.json");
   if (!existsSync(out)) mkdirSync(out);
-  if (existsSync(file)) {
-    const existing = JSON.parse(readFileSync(file));
+  if (existing) {
     assert.deepEqual(
       existing,
       { controls, environment, assets, smoke, latest: existing.latest },
       "Cannot mix environments",
     );
   } else save(file, { controls, environment, assets, smoke, latest });
-  for (const suite of selected) for (let i = 0; i < (smoke ? 1 : seeds.length); i++) await series(builds, suite, i);
+  for (const { suite, cycle } of pending) await series(builds, suite, cycle);
   console.log("Completed", selected.join(", "), new Date().toISOString());
 } finally {
   rmSync(root, { recursive: true, force: true });

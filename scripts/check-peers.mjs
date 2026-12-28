@@ -11,19 +11,21 @@ const { values, positionals } = parseArgs({
     json: { type: "boolean" },
     smoke: { type: "boolean" },
     only: { type: "string" },
+    peer: { type: "string" },
     candidate: { type: "string" },
     "include-offscreen": { type: "boolean" },
   },
 });
 assert(!values["include-offscreen"] || values.candidate, "--include-offscreen requires --candidate");
 const dir = positionals[0] ?? archive;
-if (values.smoke || values.only || values.candidate || values["include-offscreen"]) {
+if (values.peer || values.smoke || values.only || values.candidate || values["include-offscreen"]) {
   const candidate = values.candidate ? identity(values.candidate) : undefined;
   const study = readStudy(dir, {
     smoke: Boolean(values.smoke),
     only: values.only?.split(","),
     candidate,
     includeOffscreen: values["include-offscreen"],
+    peer: values.peer,
   });
   if (values.json) console.log(JSON.stringify(collect(study).tables, null, 2));
   else console.log("Verified browser records", Object.keys(study.records).join(", "));
