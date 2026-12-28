@@ -32,6 +32,7 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
 | `bun scripts/check-sessions.mjs` | Break and slow the connection of a viewer in Chromium, with React and without, and check that typing and output survive and that the session fits whoever uses it. Same requirements as the last one. |
 | `bun scripts/check-appearance.mjs` | Read the pixels after a theme change, through a transparent background and with a late web font, with both renderers. Same requirements as the next one. |
+| `bun scripts/check-appearance.mjs --atlas firefox` | Check WebGL2 glyph storage, interrupted draws and recovery with Playwright Firefox. Choose `chromium` or `webkit` for the same tests on another engine. |
 | `bun scripts/check-scrollback.mjs` | Check that idle Canvas and WebGL2 panes stop requesting frames and wake on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
 | `bun scripts/check-peers.mjs --json` | Recompute the four-library chart data from the [stable comparison](benchmarks/terminals.md). |
 | `bun scripts/peers/tables.mjs` | Print the Markdown tables for the report and both READMEs. |

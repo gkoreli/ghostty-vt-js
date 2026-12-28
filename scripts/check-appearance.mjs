@@ -1,9 +1,16 @@
 // How a terminal looks can change while it runs: another theme, a background the page shows through, a web font that
 // loads late. Reads the pixels in Chromium, with both renderers. Run from the root with bun scripts/check-appearance.mjs.
+// Use --atlas chromium|firefox|webkit to exercise glyph storage, interrupted frames and recovery in one engine.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { chromium } from "playwright";
+import { parseArgs } from "node:util";
+import { chromium, firefox, webkit } from "playwright";
+
+const { values } = parseArgs({ options: { atlas: { type: "string" } } });
+const engine = values.atlas ?? "chromium";
+const engines = { chromium, firefox, webkit };
+assert(Object.hasOwn(engines, engine), "Choose chromium, firefox or webkit");
 
 const pkg = resolve("packages/ghostty-vt-js");
 const entry = join(pkg, "check-appearance.ts");
@@ -25,7 +32,7 @@ const font = [
   "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
   "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
 ].find(existsSync);
-assert(font, "This check needs a TrueType font of the system");
+assert(font || values.atlas, "The appearance check needs a TrueType font of the system");
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -39,6 +46,7 @@ const server = Bun.serve({
     "/terminal.js": () => new Response(script, { headers: { "Content-Type": "text/javascript" } }),
     "/ghostty-vt.wasm": () => new Response(Bun.file(join(pkg, "wasm/ghostty-vt.wasm"))),
     "/late.ttf": async () => {
+      if (!font) return new Response(null, { status: 404 });
       await Bun.sleep(400);
       return new Response(Bun.file(font));
     },
@@ -46,7 +54,9 @@ const server = Bun.serve({
   },
 });
 
-const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+const browser = await engines[engine].launch({
+  executablePath: process.env["PLAYWRIGHT_" + engine.toUpperCase() + "_EXECUTABLE"],
+});
 async function open(renderer, options = {}) {
   const page = await browser.newPage();
   await page.goto(server.url.href);
@@ -525,11 +535,7 @@ async function checkAtlasPressure(translucent) {
   }
 }
 
-try {
-  await checkAtlasGrowth();
-  await checkAtlasPressure(false);
-  await checkAtlasPressure(true);
-  await checkStorageFailure();
+async function checkAppearance() {
   const failed = [];
   await Promise.all(
     ["gpu", "canvas"].flatMap((renderer) =>
@@ -542,6 +548,14 @@ try {
     ),
   );
   assert.deepEqual(failed, []);
+}
+
+try {
+  await checkAtlasGrowth();
+  await checkAtlasPressure(false);
+  await checkAtlasPressure(true);
+  await checkStorageFailure();
+  if (!values.atlas) await checkAppearance();
 } finally {
   await browser.close();
   server.stop(true);
