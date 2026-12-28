@@ -46,8 +46,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - Opening a pane skips an identical resize notification. WebGL2 sizes the canvas before
   context creation, queues both shader links together and allocates glyph texture layers
   as needed. Unfocused panes with a hidden cursor avoid moving the text input on each update.
-- An unsuccessful glyph allocation gets one retry. After two failures, `auto` switches to
-  Canvas. Hosts using `renderer: "gpu"` can handle the new `glyph-storage` reason on
+- WebGL2 uploads 24 bytes per glyph instance. Both renderers reuse the configured
+  text when shaping a programming ligature.
+- If a glyph exceeds one texture page or a storage allocation fails, the renderer
+  retries once. After two failures, `auto` switches to Canvas.
+  Hosts using `renderer: "gpu"` can handle the new `glyph-storage` reason on
   `onRendererFailure`. Update any exhaustive checks of `RendererFailure.reason`.
 
 ### Fixed
@@ -56,6 +59,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   replacement screen goes missing, the next one still identifies a fresh typing sequence.
 - A cursor can move, hide or change color on WebGL2 when the cells stay the same.
   Both renderers rejoin ligatures when a program hides a blinking cursor.
+- WebGL2 repacks visible glyphs when old entries leave no room. A screen with more
+  distinct glyphs than the texture can hold still draws them all, in order.
+  Blank glyphs use a bounded cache. A lost rasterization context cannot turn
+  missing pixels into a permanent blank on browsers that report the loss.
 - A pane that regains focus, finishes a local clipboard action or resumes text composition
   places the input at the current cursor. Failed layout attempts can retry at the same size.
 - The session host acknowledges numbered typing only after the PTY adapter accepts it.

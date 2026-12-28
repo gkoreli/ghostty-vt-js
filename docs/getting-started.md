@@ -15,8 +15,9 @@ WebGL2 first and falls back to Canvas 2D if the context is unavailable or lost.
 Use `renderer: "canvas"` to select Canvas explicitly. Server and headless entry points
 target Node.js 22+ or Bun 1.4.2+. The React adapter requires React 18+.
 
-On the development branch, a WebGL2 pane also retries a rejected glyph texture
-allocation once. After a second failure `auto` keeps the session open on Canvas.
+On the development branch, large alphabets can span several WebGL2 draws.
+If a single glyph exceeds a texture page or glyph storage becomes unavailable,
+the pane tries again once. After a second failure `auto` keeps the session open on Canvas.
 With `renderer: "gpu"`, listen to `onRendererFailure` for `glyph-storage` or
 `context-loss-timeout`. The host can then offer to remount the pane on Canvas.
 
