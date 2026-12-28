@@ -50,6 +50,12 @@ Keep the [one-record history cases](test/command-wait.test.ts) and [Bash and zsh
 together. An active wait keeps its record through eviction. A later lookup must report the
 loss instead of following the next occupant of the slot. See [ADR-043](../../docs/adr/043-observing-programs-and-commands.md#following-a-known-command).
 
+**[Unreleased control handoff](../../docs/getting-started.md#hand-off-control).**
+Reuse a `SessionControl` across a writer's reconnects. Revoke it when control changes hands.
+Keep the [handoff tests](test/session-control.test.ts) and [browser checks](../../scripts/check-sessions.mjs)
+together. Lose the first replacement screen and verify the bytes at the PTY. Fresh typing can
+start after a loss without replaying the old answer. See [ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md#control-handoff).
+
 **[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Keep both runs and
 distinguish render events from renderer calls, GPU queries and pixel readback. Use the
 archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
