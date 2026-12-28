@@ -6,7 +6,8 @@ const output = resolve("dist/pages");
 const demo = "packages/ghostty-vt-js/demo";
 // The publication check rebuilds this projection from every raw observation.
 // Page builds and local previews only need the chart values.
-const benchmarkData: BenchmarkData = await Bun.file("docs/benchmarks/terminals/charts.json").json();
+const benchmarkData: BenchmarkData = await Bun.file("docs/benchmarks/1.19.0/charts.json").json();
+const previous: BenchmarkData = await Bun.file("docs/benchmarks/terminals/charts.json").json();
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 const pages = ["landing", "playground", "showcase", "benchmarks"];
@@ -22,7 +23,8 @@ const build = await Bun.build({
 if (!build.success) throw new AggregateError(build.logs, "Pages build failed");
 await rename(`${output}/landing.html`, `${output}/index.html`);
 await Bun.write(`${output}/benchmarks.json`, JSON.stringify(benchmarkData));
-// Keep the separate development study out of every application bundle and the stable comparison.
+// A visit loads only the selected study. Raw recordings stay out of the site.
+await Bun.write(`${output}/benchmarks-2026-12-27.json`, JSON.stringify(previous));
 await mkdir(`${output}/webgl2-panes`, { recursive: true });
 for (const asset of ["index.html", "style.css", "paired.svg", "offscreen.svg"])
   await copyFile(`docs/benchmarks/webgl2-panes/${asset}`, `${output}/webgl2-panes/${asset}`);

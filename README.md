@@ -79,10 +79,10 @@ without a completion callback.
 Both VT.js columns use the same WebGL2 renderer. The second uses
 `new Terminal({ offscreenCanvas: true })` on all seven panes.
 For a shell and several logs, [try the option on the logs first](docs/getting-started.md#stream-several-visible-panes).
-The default surface reached half the answers sooner on every large
-single-pane command. Some final images were missed.
+On all four large single-pane commands, the default surface reached 50%
+capture coverage sooner. Chrome missed some final images.
 
-[Full results, CPU and downloads](docs/benchmarks/1.19.0.md) · [Defaults and renderer options](docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
+[Compare the renderers](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/typing/capture/offscreen/median) · [Full results, CPU and downloads](docs/benchmarks/1.19.0.md) · [Defaults and renderer options](docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
 
 ### Writing and reading from an agent
 
@@ -106,7 +106,7 @@ Across Node.js and Bun, VT.js finished first in **191 of 192** sustained-write c
 On Bun, xterm.js and ghostty-web used less memory per populated pane.
 VT.js had the largest complete browser download.
 
-[Node.js and Bun results](docs/benchmarks/1.19.0.md#headless-writes) · [Paired comparisons](docs/benchmarks/1.19.0.md#consistency-across-processes) · [Memory and correctness](docs/benchmarks/1.19.0.md#memory-and-output-checks) · [Reproduce](docs/benchmarks/1.19.0.md#verify-the-results)
+[Explore agent reads](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#agents/node/median) · [Node.js and Bun results](docs/benchmarks/1.19.0.md#headless-writes) · [Paired comparisons](docs/benchmarks/1.19.0.md#consistency-across-processes) · [Memory and correctness](docs/benchmarks/1.19.0.md#memory-and-output-checks) · [Reproduce](docs/benchmarks/1.19.0.md#verify-the-results)
 
 ## Choose an entry point
 

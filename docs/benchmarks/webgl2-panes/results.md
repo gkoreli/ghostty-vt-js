@@ -2,7 +2,7 @@
 
 [Study design and reproduction](README.md) · [VT.js package identity](build.json) · [Recording manifest](data/manifest.json)
 
-We tested **one unreleased VT.js build** against xterm.js 6.0.0 with the 0.19.0 WebGL addon, wterm 0.6.1 and ghostty-web 0.4.0. VT.js uses WebGL2 by default here. Its OffscreenCanvas row uses the same WebGL2 renderer and JavaScript with the offscreenCanvas option enabled on all seven panes. xterm.js and wterm use WebGL2 with their GPU options and DOM by default. ghostty-web uses Canvas. We also tested VT.js Canvas.
+We tested **one pre-release VT.js build** against xterm.js 6.0.0 with the 0.19.0 WebGL addon, wterm 0.6.1 and ghostty-web 0.4.0. VT.js uses WebGL2 by default here. Its OffscreenCanvas row uses the same WebGL2 renderer and JavaScript with the offscreenCanvas option enabled on all seven panes. xterm.js and wterm use WebGL2 with their GPU options and DOM by default. ghostty-web uses Canvas. We also tested VT.js Canvas.
 
 We checked npm’s latest tags and archive integrity on 2026-12-28. The recording used Apple M5 on darwin 27.2.0 arm64, Bun 1.5.0 and Playwright 1.66.0. We ran Chrome 159.0.8154.113, Firefox 162.0 and WebKit 27.2 separately. The terminal grid was 80 × 20.
 

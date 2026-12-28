@@ -41,7 +41,8 @@ export interface BenchmarkData {
   headless: Values<RuntimeResults>;
   repetitions: Values<{ long: Values<Ratios>; short: Values<Ratios>; agent: Values<Ratios>; memory: BlockCounts }>;
   reuse: Values<{ exact: number; n: number }>;
-  hold: Values<Values<string>>;
+  hold?: Values<Values<string>>;
+  offscreenPairs?: BenchmarkData["pairs"];
 }
 const labels: Values<string> = {
   open: "Fresh page",
@@ -60,6 +61,7 @@ const labels: Values<string> = {
   colored: "Styled redraw",
   history: "Append and read history",
   tasks: "Main thread busy",
+  thread: "Main-thread CPU",
   gap: "Animation callback gap",
   heap: "JavaScript heap",
   backing: "V8 backing storage",
@@ -72,19 +74,26 @@ const configurations: Values<string[]> = {
   default: ["vt", "xterm", "coder", "wterm"],
   webgl: ["vt", "addon", "wgpu"],
   canvas: ["canvas", "coder"],
+  offscreen: ["offscreen", "vt", "addon", "wgpu", "coder"],
+  matched: ["vt", "offscreen", "wterm", "wgpu"],
 };
 const bursts = ["plain", "styled", "unicode", "redraw"];
 const typing = ["quiet", "busy", "neighbors"];
 const streams = ["stream30", "stream120"];
 const scenarios: Values<string[]> = { typing, echo: ["echo"], bursts, open: ["open"], stream: streams };
-const report = "https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/terminals.md";
+const reports = "https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/";
+const archivePage = "./benchmarks.html?study=2026-12-27";
+const archiveOnly = (hash: string) => /^#(?:api|cursor-replies|session\/echo)(?:\/|$)/.test(hash);
+const archived = new URLSearchParams(location.search).get("study") === "2026-12-27" || archiveOnly(location.hash);
+const report = reports + (archived ? "terminals.md" : "1.19.0.md");
+const chartData = archived ? "./benchmarks-2026-12-27.json" : "./benchmarks.json";
 const sources: Values<string> = {
-  session: "browser-sessions",
+  session: archived ? "browser-sessions" : "six-streaming-neighbors",
   api: "browser-api",
   headless: "headless-writes",
   agents: "agent-reads",
-  resources: "memory-and-cpu",
-  downloads: "downloads",
+  resources: archived ? "memory-and-cpu" : "memory-and-output-checks",
+  downloads: archived ? "downloads" : "browser-download",
 };
 const historical: Values<string[]> = {
   webgl: ["session", "bursts", "capture", "webgl"],
@@ -163,7 +172,15 @@ function show(data: BenchmarkData) {
   const on = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(
     new Date(data.date),
   );
-  get("platform").textContent = "Measured " + on + " · " + data.cpu;
+  get("platform").textContent = (archived ? "Archive · " : "") + "Measured " + on + " · " + data.cpu;
+  get("study-note").textContent = archived
+    ? "These measurements use the npm versions available on December 27, including VT.js 1.18.0 and wterm 0.6.1."
+    : "Chrome and the headless tests compare four packages. The Firefox and WebKit follow-up covers VT.js and wterm only.";
+  if (!archived) {
+    const api = get("browser-api") as HTMLAnchorElement;
+    api.href = archivePage + "#api";
+    api.textContent = "Browser API · Dec 27 ↗";
+  }
   get("platform").hidden = false;
   const chrome = "Chrome " + data.versions.chromium.split(".")[0];
   const grid = data.grid.cols + "×" + data.grid.rows;
@@ -178,18 +195,26 @@ function show(data: BenchmarkData) {
     const menu = get("against") as HTMLSelectElement;
     const previous = menu.value;
     const peers = configurations[which].slice(1);
-    if (which !== "canvas") peers.push("duplicate");
+    const offscreen = which === "offscreen";
+    const reference = offscreen ? "offscreenRepeat" : "duplicate";
+    const differences = offscreen ? data.offscreenPairs! : data.pairs;
+    if (which !== "canvas" && which !== "matched") peers.push(reference);
+    const compared = offscreen ? "VT.js offscreen" : which === "canvas" ? "VT.js Canvas" : "VT.js default";
+    get("paired-description").textContent =
+      "Negative values mean " +
+      compared +
+      " took less time. We match the same workload and input position in each block. We show the median and range of block medians, even on the p95 chart. Only pairs with both results contribute.";
     menu.replaceChildren(
-      ...peers.map((id) => new Option(id === "duplicate" ? "Same build (repeat)" : data.profiles[id].name, id)),
+      ...peers.map((id) => new Option(id === reference ? "Same build (repeat)" : data.profiles[id].name, id)),
     );
     if (peers.includes(previous)) menu.value = previous;
     function render() {
       const id = which === "canvas" ? "canvas" : menu.value;
       const ms = (n: number | null) => (n === null ? "—" : display(n, "ms"));
-      get("repeat-note").hidden = id !== "duplicate";
+      get("repeat-note").hidden = id !== reference;
       get("pairs").replaceChildren(
         ...keys.map((key) => {
-          const p = data.pairs[panel][key][id];
+          const p = differences[panel][key][id];
           const row = el("div", "pair");
           row.append(
             el("strong", "", labels[key]),
@@ -254,6 +279,10 @@ function show(data: BenchmarkData) {
     else save();
   }
   function update(next?: { panel: string; fields: Map<string, string> }) {
+    if (!archived && archiveOnly(location.hash)) {
+      location.replace(archivePage + location.hash);
+      return;
+    }
     get("pairing").hidden = true;
     get("process-blocks").hidden = true;
     const [entry, ...rest] = next ? [next.panel] : location.hash.slice(1).split("/");
@@ -266,8 +295,7 @@ function show(data: BenchmarkData) {
     };
     get("historical").hidden = !Object.hasOwn(oldSections, entry);
     if (!get("historical").hidden)
-      (get("previous") as HTMLAnchorElement).href =
-        report.replace("terminals.md", "1.18.0.md") + "#" + oldSections[entry];
+      (get("previous") as HTMLAnchorElement).href = reports + "1.18.0.md#" + oldSections[entry];
     const panel = Object.hasOwn(sources, preset) ? preset : "session";
     for (const link of links) {
       if (link.hash === "#" + panel) link.setAttribute("aria-current", "page");
@@ -289,8 +317,11 @@ function show(data: BenchmarkData) {
       children.push(label);
       return box.value;
     }
-    const compare = () =>
-      select("renderers", "Compare", { default: "Package defaults", webgl: "WebGL2", canvas: "Canvas 2D" });
+    const compare = (limited = false) => {
+      const options: Values<string> = { default: "Package defaults", webgl: "WebGL2", canvas: "Canvas 2D" };
+      if (!archived && panel !== "downloads") options.offscreen = "Offscreen vs peers";
+      return select("renderers", "Compare", limited ? { matched: "VT.js and wterm" } : options);
+    };
     const statistic = () =>
       select("stat", "Statistic", { median: "Median", p95: "95th percentile" }) as "median" | "p95";
     const runtime = () => select("runtime", "Runtime", runtimeOptions);
@@ -359,7 +390,7 @@ function show(data: BenchmarkData) {
     if (panel === "session") {
       const scenario = select("scenario", "Workload", {
         typing: "Typing under load",
-        echo: "One-byte echo",
+        ...(archived ? { echo: "One-byte echo" } : {}),
         bursts: "Command output",
         open: "Fresh open",
         stream: "Updating status",
@@ -403,7 +434,8 @@ function show(data: BenchmarkData) {
             firefox: versions.firefox,
             webkit: versions.webkit,
           });
-      const which = compare();
+      const limited = !archived && platform !== "chromium";
+      const which = compare(limited);
       const stat =
         signal === "deadline" || signal === "coverage"
           ? signal
@@ -486,6 +518,20 @@ function show(data: BenchmarkData) {
         }),
       );
       const counts = keys.map((k) => rows[k].vt.n);
+      const pages = rows.open?.vt.n ?? data.browser.capture.open.vt.n;
+      const setupNote = limited
+        ? "These blocks compared the two VT.js surfaces with wterm DOM and WebGL2. "
+        : which === "offscreen"
+          ? "OffscreenCanvas is opt-in. Both VT.js modes run on the main thread. "
+          : "";
+      if (!archived)
+        (get("source") as HTMLAnchorElement).href =
+          report +
+          (limited
+            ? "#firefox-and-webkit"
+            : isCapture
+              ? "#when-did-a-browser-image-show-the-answer"
+              : "#when-could-the-program-continue");
       const n = counts.every((count) => count === counts[0]) ? counts[0] + " per bar" : "Issued counts shown per bar";
       const note = targets
         ? "Each response is timed from its own launch through receipt of the matching image. We use the first latency that covers the selected share. Missing images stay in the denominator. Capture includes image encoding and transport."
@@ -498,12 +544,16 @@ function show(data: BenchmarkData) {
         title,
         context + " " + subtitle,
         share ? higher : lower,
-        versions[platform] + " · " + grid + " · 16 pages per setup · " + n,
-        note +
+        versions[platform] + " · " + grid + " · " + pages + " pages per setup · " + n,
+        setupNote +
+          note +
           (exclusions.length
             ? " " + exclusions.join(" ") + " The chart withholds the whole affected measurement."
             : "") +
-          (scenario === "open" ? " Opening uses local, uncompressed files. With 16 pages p95 is the maximum." : ""),
+          (scenario === "open"
+            ? " Opening uses local, uncompressed files." +
+              (pages < 20 ? " With " + pages + " pages p95 is the maximum." : "")
+            : ""),
       );
       plot(rows, keys, which, stat, share ? "%" : "ms", 1, isCapture);
       if (!share && !targets && data.pairs[key]) pairing(key, keys, which);
@@ -577,7 +627,8 @@ function show(data: BenchmarkData) {
     } else if (panel === "resources") {
       const k = select("resource", "Resource", {
         memory: "Headless memory",
-        tasks: "Browser main thread",
+        ...(!archived ? { thread: "Main-thread CPU" } : {}),
+        tasks: "Time in main-thread tasks",
         gap: "Animation callbacks",
         heap: "JS heap",
         backing: "V8 backing storage",
@@ -605,8 +656,11 @@ function show(data: BenchmarkData) {
       } else {
         const which = compare(),
           stat = statistic();
-        const cpu = k === "tasks" || k === "gap";
+        const percentage = k === "tasks" || k === "thread";
+        const cpu = percentage || k === "gap";
+        if (!archived) (get("source") as HTMLAnchorElement).href = report + "#six-streaming-neighbors";
         const text: Values<string> = {
+          thread: "Chrome renderer main-thread CPU time as a share of one core.",
           tasks: "Chrome main-thread task duration as a share of elapsed time.",
           gap: "Median gap between successive animation callbacks in each window. Callback counts cannot establish how many images appeared.",
           heap: "JavaScript heap used by the Chrome isolate after forced garbage collection.",
@@ -616,12 +670,12 @@ function show(data: BenchmarkData) {
           "Six streaming panes and a foreground terminal",
           text[k] + " Each neighbor receives 60 scheduled updates per second after the latency tests.",
           k === "gap" ? "Compare with the frame interval" : lower,
-          chrome + " · 16 pages per setup · 2 seconds per window",
+          chrome + " · " + data.browser.resources[k].vt.n + " pages per setup · 2 seconds per window",
           cpu
             ? "The 36 warmup updates precede 120 measured updates. Each pane must reach the last status. This separate window has no frame capture."
             : "These isolate counters exclude some browser and GPU costs. Keep them separate from process RSS and from each other.",
         );
-        plot(data.browser.resources, [k], which, stat, k === "tasks" ? "%" : k === "gap" ? "ms" : "MiB");
+        plot(data.browser.resources, [k], which, stat, percentage ? "%" : k === "gap" ? "ms" : "MiB");
       }
     } else {
       const coding = select("encoding", "Encoding", { brotli: "Brotli 11", gzip: "gzip 9", raw: "Uncompressed" });
@@ -684,10 +738,19 @@ function show(data: BenchmarkData) {
   get("benchmark-panels").hidden = false;
 }
 
+if (archived) {
+  if (!location.search) history.replaceState(null, "", archivePage + location.hash);
+  const link = get("other-study") as HTMLAnchorElement;
+  link.href = "./benchmarks.html";
+  link.textContent = "Current results";
+  document.querySelector<HTMLAnchorElement>(".methods")!.href = report;
+  (get("chart-data") as HTMLAnchorElement).href = chartData;
+  get("scope").textContent = "December 27 archive with direct browser writes and the one-byte echo.";
+}
 const status = get("benchmark-status");
 status.textContent = "Loading the recorded results…";
 try {
-  const response = await fetch(new URL("./benchmarks.json", import.meta.url));
+  const response = await fetch(new URL(chartData, import.meta.url));
   if (!response.ok) throw Error("No benchmark data");
   show((await response.json()) as BenchmarkData);
   status.hidden = true;

@@ -1,6 +1,6 @@
 # How the terminal comparison works
 
-[Results](../terminals.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Raw observations](2026-12-27/) · [Study design](../../adr/049-end-to-end-terminal-comparisons.md) · [Run it locally](#reproduce)
+[Results](../terminals.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27) · [Raw observations](2026-12-27/) · [Study design](../../adr/049-end-to-end-terminal-comparisons.md) · [Run it locally](#reproduce)
 
 ## Scope
 
@@ -427,7 +427,11 @@ bun scripts/peers/tables.mjs
 bun run check:benchmarks
 ```
 
-For fresh measurements, install the Playwright browsers and use an idle machine
+This is the December 27 archive. The commands below use the [original recorder](https://github.com/gkoreli/ghostty-vt-js/tree/2f6a5f8fbce398a00201593af44489ce8282a0e4).
+Check out that revision for an independent run with these versions. For
+new measurements on `main`, use the [current protocol](../1.19.0.md#verify-the-results).
+
+Install the Playwright browsers and use an idle machine
 with WebGL2, loopback sockets and a raw PTY. The published run used macOS arm64
 and system Chrome 159.0.8154.113. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE`,
 `PLAYWRIGHT_FIREFOX_EXECUTABLE` or `PLAYWRIGHT_WEBKIT_EXECUTABLE` to override
@@ -445,13 +449,13 @@ bun scripts/check-peer-dispatch.mjs "$work/dispatch.json"
 bun scripts/check-peer-surface.mjs "$work/surface.jsonl"
 bun scripts/check-peer-panes.mjs "$work/panes.jsonl"
 bun scripts/check-peer-panes.mjs "$work/contexts.jsonl" --contexts
-bun scripts/bench-peers.mjs "$work" --latest
-bun scripts/check-peers.mjs "$work" --json > "$work/summary.json"
-bun scripts/peers/tables.mjs "$work"
+bun scripts/bench-peers.mjs "$work"
+bun scripts/check-peers.mjs "$work" --only chromium,firefox,webkit,alternate,program,program-firefox,program-webkit,capture,echo --json > "$work/summary.json"
 ```
 
-The `--latest` check fails if any npm tag has moved. To investigate the frozen
-browser releases after that, omit `--latest` and use `--only` with the verifier.
+The `--latest` check fails if any npm tag has moved. Use the archived observations
+for the published comparison. The full report requires its original tag check.
+For a fresh run with frozen peers after a tag moves, use `--only` with the verifier.
 For a quick installation test use a separate directory and `--smoke` on both
 browser commands. The full report rejects abbreviated runs. Results are never
 written over existing recordings.

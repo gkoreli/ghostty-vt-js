@@ -1,6 +1,6 @@
 # Comparing web terminal libraries
 
-The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare four stable npm packages](benchmarks/terminals.md). The feature review includes upstream development work. The stable benchmarks use published releases. A [separate study](benchmarks/webgl2-panes/README.md) covers WebGL2 in the 1.19.0 release candidate.
+The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare the four releases](benchmarks/1.19.0.md). The feature review includes upstream development work. The stable benchmarks use published releases. A [separate study](benchmarks/webgl2-panes/README.md) covers WebGL2 in the 1.19.0 release candidate.
 
 ## The architectural difference
 
@@ -67,25 +67,27 @@ How far each is checked:
 
 ## Performance evidence
 
-The [current comparison](benchmarks/terminals.md) uses the stable packages installed
-on December 27, 2026. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
-open on their default renderers. Choose WebGL2 or Canvas 2D to compare renderer choices.
+The [December 28 comparison](benchmarks/1.19.0.md) checks the VT.js 1.19.0
+release against the measured code. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
+open on default renderers. Choose a specific renderer to see optional setups.
+Chrome and headless results cover all four libraries. The Firefox and WebKit
+follow-up pairs VT.js with wterm.
 
 | Published package | Default renderer | Other browser path tested | Agent interface |
 | --- | --- | --- | --- |
-| VT.js 1.18.0 | Automatic, WebGL2 here | Canvas-only import | `/headless` |
+| VT.js 1.19.0 | Automatic, WebGL2 here | OffscreenCanvas or Canvas-only import | `/headless` |
 | xterm.js 6.0.0 | DOM | [WebGL addon 0.19.0](https://github.com/xtermjs/xterm.js/blob/6.0.0/addons/addon-webgl/README.md) | `@xterm/headless` |
 | ghostty-web 0.4.0 | Canvas 2D | — | `Ghostty.createTerminal` |
-| [wterm 0.6.1](https://github.com/vercel-labs/wterm) | DOM | WebGL option | `@wterm/core` |
+| [wterm 0.6.2](https://github.com/vercel-labs/wterm) | DOM | WebGL option | `@wterm/core` |
 
 A [local PTY test](benchmarks/terminals/README.md#a-real-terminal-session) measures
 a trusted key through a verified program reply and, in a separate pass, through
-receipt of the captured terminal image. A second test asks how soon direct
-browser writes yield a cursor reply. Agent results include the cost of obtaining
+receipt of the captured terminal image. The [December 27 archive](benchmarks/terminals.md#browser-api) also tests
+direct browser writes through the cursor reply. Agent results include the cost of obtaining
 usable UTF-8 bytes. Each test verifies its output.
 
-The [seven-pane study](benchmarks/webgl2-panes/README.md) uses the same
-published peers and the VT.js 1.19.0 release candidate. Its
+The [seven-pane study](benchmarks/webgl2-panes/README.md) uses wterm 0.6.1
+and the VT.js 1.19.0 release candidate. Its
 [charts](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) compare
 the default WebGL2 surface and the OffscreenCanvas option under load.
 Check the program reply, the matching image, CPU time and whether the

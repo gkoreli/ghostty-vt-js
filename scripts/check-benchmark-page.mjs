@@ -4,14 +4,23 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
 import { checkPanePage } from "./check-pane-page.mjs";
+import { releaseCharts } from "./peers/release-charts.mjs";
 import { verifiedReport } from "./peers/summarize.mjs";
 
 const root = "https://pages.test/ghostty-vt-js/";
 const pageFile = (name) => join("dist/pages", name);
-const data = JSON.parse(readFileSync(pageFile("benchmarks.json")));
-assert.deepEqual(data, verifiedReport().publicData);
+const previous = JSON.parse(readFileSync(pageFile("benchmarks-2026-12-27.json")));
+assert.deepEqual(previous, verifiedReport().publicData);
+let data = JSON.parse(readFileSync(pageFile("benchmarks.json")));
+assert.deepEqual(data, releaseCharts().data);
+let entry = "benchmarks.html";
 const format = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 const ids = { default: ["vt", "xterm", "coder", "wterm"], webgl: ["vt", "addon", "wgpu"], canvas: ["canvas", "coder"] };
+const setups = {
+  ...ids,
+  offscreen: ["offscreen", "vt", "addon", "wgpu", "coder"],
+  matched: ["vt", "offscreen", "wterm", "wgpu"],
+};
 const bursts = ["plain", "styled", "unicode", "redraw"];
 const scenarios = {
   typing: ["quiet", "busy", "neighbors"],
@@ -34,8 +43,11 @@ try {
   await page.route("**/*", (route) => {
     const url = route.request().url();
     assert(url.startsWith(root), url);
-    const name = url.slice(root.length);
-    assert.match(name, /^(?:benchmarks\.(?:html|json)|chunk-[a-z0-9]+\.(?:js|css)|favicon\.svg)$/);
+    const name = url.slice(root.length).split("?")[0];
+    assert.match(
+      name,
+      /^(?:benchmarks\.(?:html|json)|benchmarks-2026-12-27\.json|chunk-[a-z0-9]+\.(?:js|css)|favicon\.svg)$/,
+    );
     assets.add(name);
     return route.fulfill({ path: pageFile(name) });
   });
@@ -45,7 +57,7 @@ try {
       names = [],
       details = [];
     for (const key of keys)
-      for (const id of ids[group]) {
+      for (const id of setups[group]) {
         const v = rows[key][id],
           seen = v.observed ?? v.n;
         const numeric =
@@ -90,7 +102,7 @@ try {
     checked++;
   };
   const goto = async (hash) => {
-    await page.goto(root + "benchmarks.html#" + hash);
+    await page.goto(root + entry + "#" + hash);
     await page.locator("#benchmark-panels").waitFor();
     const panel = hash.split("/")[0];
     await page.locator('#experiments a[aria-current][href="#' + panel + '"]').waitFor();
@@ -101,8 +113,106 @@ try {
     await control.selectOption(value);
     assert.equal(await control.inputValue(), value);
   };
+  // Check the current release first. Never fetch a prior release to fill a
+  // missing renderer, input type or browser in these results.
   await goto("session");
   assert(assets.has("benchmarks.json"));
+  assert(!assets.has("benchmarks-2026-12-27.json"));
+  assert((await page.locator(".methods").getAttribute("href")).endsWith("/docs/benchmarks/1.19.0.md"));
+  assert((await page.locator("#legend").innerText()).includes("1.19.0"));
+  assert.equal(await page.locator("#scenario option[value=echo]").count(), 0);
+  assert.equal(await page.locator("#renderers").inputValue(), "default");
+  await compare(data.browser.capture, scenarios.typing, "default", "median", "ms", 1, true);
+  await select("renderers", "offscreen");
+  assert((await page.locator("#context").innerText()).includes("20 pages per setup"));
+  const releasePairs = page.locator("#pairing");
+  await releasePairs.locator("summary").click();
+  for (const peer of ["vt", "addon", "wgpu", "coder", "offscreenRepeat"]) {
+    await select("against", peer);
+    const values = scenarios.typing.map((key) => data.offscreenPairs.capture[key][peer]);
+    assert.deepEqual(
+      await releasePairs.locator(".delta").allTextContents(),
+      values.map((p) => format.format(p.median) + " ms"),
+    );
+    assert.equal(await page.locator("#repeat-note").isVisible(), peer === "offscreenRepeat");
+  }
+  for (const width of [1440, 1000, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await compare(data.browser.capture, scenarios.typing, "offscreen", "median", "ms", 1, true);
+    if (process.env.PAGE_SCREENSHOTS && (width === 1440 || width === 390)) {
+      await page.screenshot({ path: join(process.env.PAGE_SCREENSHOTS, "release-" + width + ".png"), fullPage: true });
+    }
+  }
+  await select("endpoint", "program");
+  await compare(data.browser.program, scenarios.typing, "offscreen", "median", "ms");
+  await select("stat", "p95");
+  await page.waitForURL(root + "benchmarks.html#session/typing/program/chromium/offscreen/p95");
+  await page.reload();
+  await page.locator("#benchmark-panels").waitFor();
+  await compare(data.browser.program, scenarios.typing, "offscreen", "p95", "ms");
+  for (const platform of ["firefox", "webkit"]) {
+    await select("session-browser", platform);
+    assert.equal(await page.locator("#renderers option").count(), 1);
+    assert.equal(await page.locator("#renderers").inputValue(), "matched");
+    assert.equal(await page.locator("#against option").count(), 3);
+    assert((await page.locator("#context").innerText()).includes("8 pages per setup"));
+    assert((await page.locator("#source").getAttribute("href")).endsWith("#firefox-and-webkit"));
+    for (const group of ["typing", "bursts", "open"]) {
+      await select("scenario", group);
+      for (const metric of ["program", "scheduled", "sent", "afterSend"]) {
+        await select("endpoint", metric);
+        await compare(data.browser[metric + "-" + platform], scenarios[group], "matched", "p95", "ms");
+      }
+    }
+  }
+  await select("endpoint", "capture");
+  assert.equal(await page.locator("#renderers").inputValue(), "default");
+  await select("scenario", "bursts");
+  await select("endpoint", "targets");
+  await select("stat", "ninetyFive");
+  await select("renderers", "offscreen");
+  await compare(data.browser.capture, bursts, "offscreen", "ninetyFive", "ms", 1, true);
+  for (const runtime of ["node", "bun"]) {
+    await goto("headless");
+    await select("runtime", runtime);
+    await select("measure", "elapsedMs");
+    await compare(data.headless[runtime].long.elapsedMs, bursts, "default", "median", "ms");
+    await goto("agents");
+    await select("runtime", runtime);
+    await compare(data.headless[runtime].agent, ["sparse", "dense", "colored", "history"], "default", "median", "µs");
+  }
+  await goto("resources");
+  await compare(
+    { node: data.headless.node.memory, bun: data.headless.bun.memory },
+    ["node", "bun"],
+    "default",
+    "median",
+    "MiB",
+  );
+  await select("resource", "thread");
+  await select("renderers", "offscreen");
+  await compare(data.browser.resources, ["thread"], "offscreen", "median", "%");
+  await goto("downloads");
+  const totals = Object.fromEntries(ids.default.map((id) => [id, { median: data.downloads.brotli[id].total, n: 1 }]));
+  await compare({ bytes: totals }, ["bytes"], "default", "median", "KiB", 1 / 1024);
+  assert.equal(await page.locator("#renderers option[value=offscreen]").count(), 0);
+  await page.locator("#browser-api").click();
+  await page.locator("#browser").waitFor();
+  assert((await page.locator("#platform").innerText()).includes("Archive"));
+  assert((await page.locator("#legend").innerText()).includes("1.18.0"));
+  await page.locator("#other-study").click();
+  await page.locator("#scenario").waitFor();
+  assert((await page.locator("#legend").innerText()).includes("1.19.0"));
+  await page.goto(root + "benchmarks.html#session/echo/capture/canvas/median");
+  await page.waitForURL(root + "benchmarks.html?study=2026-12-27#session/echo/capture/canvas/median");
+  await page.locator("#scenario").waitFor();
+  assert.equal(await page.locator("#scenario").inputValue(), "echo");
+  assert((await page.locator("#platform").innerText()).includes("Archive"));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  data = previous;
+  entry = "benchmarks.html?study=2026-12-27";
+  await goto("session");
+  assert(assets.has("benchmarks-2026-12-27.json"));
   assert.equal(
     await page.getByRole("link", { name: "Six streaming neighbors on WebGL2" }).getAttribute("href"),
     "./webgl2-panes/",
@@ -130,12 +240,12 @@ try {
   await select("stat", "p95");
   await select("endpoint", "program");
   await select("session-browser", "webkit");
-  await page.waitForURL(root + "benchmarks.html#session/typing/program/webkit/webgl/p95");
+  await page.waitForURL(root + entry + "#session/typing/program/webkit/webgl/p95");
   await page.reload();
   await page.locator("#benchmark-panels").waitFor();
   await compare(data.browser["program-webkit"], scenarios.typing, "webgl", "p95", "ms");
   await select("scenario", "echo");
-  await page.waitForURL(root + "benchmarks.html#session/echo/capture/webgl/p95");
+  await page.waitForURL(root + entry + "#session/echo/capture/webgl/p95");
   await compare(data.browser.capture, scenarios.echo, "webgl", "p95", "ms", 1, true);
   await goto("session");
   await pairing.locator("summary").click();
@@ -225,7 +335,7 @@ try {
       stat.dispatchEvent(new window.Event("change", { bubbles: true }));
     }
   });
-  const saved = root + "benchmarks.html#api/alternate/returned/canvas/p95";
+  const saved = root + entry + "#api/alternate/returned/canvas/p95";
   await page.waitForURL(saved);
   await page.reload();
   await page.locator("#benchmark-panels").waitFor();
@@ -315,7 +425,7 @@ try {
     ["cursor-replies", "canvas"],
     ["headless-costs", "default"],
   ]) {
-    await page.goto(root + "benchmarks.html#" + hash);
+    await page.goto(root + entry + "#" + hash);
     await page.reload();
     await page.locator("#benchmark-panels").waitFor();
     assert(await page.locator("#historical").isVisible());
@@ -323,7 +433,7 @@ try {
     if (hash === "headless-costs") await page.locator("#runtime").waitFor();
     else assert.equal(await page.locator("#renderers").inputValue(), group);
   }
-  await page.route("**/benchmarks.json", (route) => route.fulfill({ status: 404 }));
+  await page.route("**/benchmarks-2026-12-27.json", (route) => route.fulfill({ status: 404 }));
   await page.reload();
   await page.getByRole("status").filter({ hasText: "could not load" }).waitFor();
   assert(await page.locator("#benchmark-panels").isHidden());

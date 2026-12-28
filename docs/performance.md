@@ -10,7 +10,7 @@ Responsiveness comes from how work is scheduled, how much data is rebuilt, and h
 
 ### Stable browser and headless terminals on an Apple M5
 
-[Four-library results](benchmarks/terminals.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Protocol and raw evidence](benchmarks/terminals/README.md) · [ADR-049](adr/049-end-to-end-terminal-comparisons.md)
+[Four-library results](benchmarks/1.19.0.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Protocol and raw evidence](benchmarks/1.19.0.md#verify-the-results) · [ADR-049](adr/049-end-to-end-terminal-comparisons.md)
 
 Choose the endpoint your application cares about. For a TUI waiting for the
 terminal, measure the correct reply reaching the process. For an interactive
@@ -26,17 +26,18 @@ parsing. Wait for `onRender` to place an overlay on the newly drawn rows.
 
 ### Six terminals streaming beside a seventh
 
-Start with the [1.19.0 Chrome measurements](benchmarks/1.19.0.md) for the
-latest session data with wterm 0.6.2. The numbers below describe the
-earlier investigation with wterm 0.6.1.
+With six neighboring streams, Chrome 159 on an Apple M5 captured
+the answer in **18.41 ms** at the median with VT.js OffscreenCanvas,
+33.83 ms with default WebGL2, 33.35 ms with xterm.js WebGL2 and
+34.92 ms with wterm WebGL2. The default and the xterm.js addon were close
+enough to change order between cycles. All four captured 320/320 answers.
 
-The [interactive WebGL2 study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) measured the 1.19.0
-release candidate against wterm 0.6.1, xterm.js 6.0.0 and ghostty-web 0.4.0. It follows a key through a local program to the first capture showing
-the answer. Six more terminals keep updating during the test. Their individual
-sequence numbers let us measure how recent each pane's captured output was
-when the next key went out. Separate traces show when Chrome delivered the
-reply and when the terminal issued a draw. See the [full results](benchmarks/webgl2-panes/results.md)
-and [reproduction guide](benchmarks/webgl2-panes/README.md).
+In a separate pass the program received a verified cursor reply in
+**1.57 ms** with OffscreenCanvas, 10.03 ms with default VT.js, 9.52 ms
+with xterm.js WebGL2 and 10.40 ms with wterm WebGL2. OffscreenCanvas
+used more main-thread CPU than default VT.js, 12.88% versus 8.61% of
+a core. See the [1.19.0 results with wterm 0.6.2](benchmarks/1.19.0.md)
+for 95th percentiles, repeats and the DOM and Canvas alternatives.
 
 The [renderer decision](adr/050-webgl2-streaming-panes.md) explains how the
 terminal handles the initial resize notification, avoids layout for a hidden
@@ -47,15 +48,10 @@ frame is pending after a key. An [opt-in WebGL2 surface](adr/051-offscreen-webgl
 lets the renderer submit a draw after a completed drain without always
 requesting that window frame. `offscreenCanvas` defaults to `false`.
 
-With six neighboring streams, Chrome 159 on an Apple M5 captured the
-matching image in **32.85 ms** at the median for default WebGL2 and
-**19.00 ms** for OffscreenCanvas. xterm.js WebGL2 took 33.06 ms and
-wterm WebGL2 took 34.92 ms. Each setup captured 320 of 320 responses.
-In a separate run the program confirmed its cursor report in 1.99 ms
-with OffscreenCanvas, compared with 10.89 ms for the xterm.js addon
-and 11.35 ms for wterm WebGL2. The default VT.js surface used the least
-main-thread CPU in the isolated streaming test at 10.16% of a core.
-OffscreenCanvas used 13.73%.
+The [earlier WebGL2 investigation](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
+used wterm 0.6.1. Its [traces](benchmarks/webgl2-panes/results.md#separate-chrome-traces)
+follow socket delivery and drawing. Independent markers measure how
+current each neighboring pane was when the next key went out.
 
 The transferred surface also helped when the active pane itself
 streamed. The default reached half the responses sooner for four

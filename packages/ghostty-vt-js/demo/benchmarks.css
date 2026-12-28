@@ -106,6 +106,14 @@ h1 {
   line-height: 1.07;
   margin: 7px 0 10px;
 }
+.reports {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+#study-note:not(:empty) {
+  margin-bottom: 0.6em;
+}
 .methods,
 #source {
   font-weight: 650;
@@ -234,6 +242,9 @@ aside p {
 }
 [data-tone="vt"] {
   --tone: #503ee4;
+}
+[data-tone="offscreen"] {
+  --tone: #922a8e;
 }
 [data-tone="xterm"] {
   --tone: #087e77;

@@ -10,11 +10,11 @@
 </head>
 <body>
   <header><a class="brand" href="https://gkoreli.github.io/ghostty-vt-js/">ghostty-vt-js</a>
-    <nav aria-label="Benchmarks"><a href="https://gkoreli.github.io/ghostty-vt-js/benchmarks.html">Stable packages</a><a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/README.md">Methods &amp; data ↗</a></nav>
+    <nav aria-label="Benchmarks"><a href="https://gkoreli.github.io/ghostty-vt-js/benchmarks.html">Current results</a><a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/README.md">Methods &amp; data ↗</a></nav>
   </header>
   <main>
     <div class="intro">
-      <p class="kicker">Development build · 2026-12-28 · Apple M5</p>
+      <p class="kicker">Earlier WebGL2 study · 2026-12-28 · Apple M5</p>
       <h1>Six streaming neighbors</h1>
       <p>Type in one terminal while six others each get 60 updates per second. How soon does the answer appear, and do the other panes keep up?</p>
     </div>
@@ -22,7 +22,7 @@
       <span class="vt">VT.js default · WebGL2</span><span class="offscreen">VT.js offscreen · WebGL2</span><span class="addon">xterm.js 6.0.0 · WebGL 0.19.0</span>
       <span class="wgpu">wterm 0.6.1 · WebGL2</span><span class="coder">ghostty-web 0.4.0 · Canvas</span>
     </div>
-    <p class="modes">Both VT.js modes use the same unreleased build. <b>Default</b> draws directly to the page canvas. <b>Offscreen</b> sets <code>offscreenCanvas: true</code> on all seven terminals. Both run on the main thread. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/README.md#when-to-use-offscreencanvas">When to use it ↗</a></p>
+    <p class="modes">Both VT.js modes used one pre-release build. <b>Default</b> draws directly to the page canvas. <b>Offscreen</b> sets <code>offscreenCanvas: true</code> on all seven terminals. Both run on the main thread. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/README.md#when-to-use-offscreencanvas">When to use it ↗</a></p>
     <section>
       <h2 id="typing"><span>01</span>Two ways to finish a keystroke</h2><p class="lede">In Chrome 159, a trusted key travels over a local WebSocket to a program in a pseudoterminal. The program can continue while the browser prepares the image.</p>
       <fieldset><legend>Summary statistic</legend>
@@ -1353,7 +1353,7 @@
       <p class="note">These are separate host experiments. A second process can add memory and communication costs. The library leaves this decision to the application. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#does-placing-the-neighbors-in-another-renderer-process-help">View the paired results ↗</a></p>
     </section>
   </main>
-  <footer><p>One unreleased build of VT.js · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/build.json">Verify package f2690d08df</a></p>
+  <footer><p>Recorded VT.js build · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/build.json">Verify package f2690d08df</a></p>
   <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md">Full results ↗</a></footer>
 </body>
 </html>

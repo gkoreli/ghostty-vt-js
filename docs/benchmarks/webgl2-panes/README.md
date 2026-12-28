@@ -2,7 +2,7 @@
 
 [Explore the measurements](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) · [Full results](results.md) · [Recordings](data/) · [Build identity](build.json) · [WebGL2 design](../../adr/050-webgl2-streaming-panes.md) · [OffscreenCanvas](../../adr/051-offscreen-webgl2.md)
 
-The [1.19.0 Chrome results with wterm 0.6.2](../1.19.0.md) use a separate
+The [1.19.0 results with wterm 0.6.2](../1.19.0.md) use a separate
 set of sessions. This study measured the **VT.js release candidate at
 [fe40d6e](https://github.com/gkoreli/ghostty-vt-js/commit/fe40d6e86d35f759746d33fc126827a166984546)**.
 We compare the default WebGL2 setup and an opt-in OffscreenCanvas setup from
@@ -11,7 +11,7 @@ of the seven terminals for the requested surface and a live WebGL2 context.
 The package manifest still carries the last release number.
 The checksums identify the actual JavaScript, declarations
 and signed WebAssembly used here. The [stable comparison](../terminals.md) and
-[interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
+[interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27)
 cover packages installed from npm.
 
 This run used xterm.js 6.0.0 with WebGL addon 0.19.0, wterm 0.6.1 and

@@ -322,11 +322,11 @@ export function panePage({ info, versions, t, b, resources, replies, streams, su
 </head>
 <body>
   <header><a class="brand" href="https://gkoreli.github.io/ghostty-vt-js/">ghostty-vt-js</a>
-    <nav aria-label="Benchmarks"><a href="https://gkoreli.github.io/ghostty-vt-js/benchmarks.html">Stable packages</a><a href="${methods}README.md">Methods &amp; data ↗</a></nav>
+    <nav aria-label="Benchmarks"><a href="https://gkoreli.github.io/ghostty-vt-js/benchmarks.html">Current results</a><a href="${methods}README.md">Methods &amp; data ↗</a></nav>
   </header>
   <main>
     <div class="intro">
-      <p class="kicker">Development build · ${text(info.latest?.slice(0, 10) ?? "Pinned packages")} · ${text(info.environment.cpu)}</p>
+      <p class="kicker">Earlier WebGL2 study · ${text(info.latest?.slice(0, 10) ?? "Pinned packages")} · ${text(info.environment.cpu)}</p>
       <h1>Six streaming neighbors</h1>
       <p>Type in one terminal while six others each get 60 updates per second. How soon does the answer appear, and do the other panes keep up?</p>
     </div>
@@ -334,7 +334,7 @@ export function panePage({ info, versions, t, b, resources, replies, streams, su
       <span class="vt">VT.js default · WebGL2</span><span class="offscreen">VT.js offscreen · WebGL2</span><span class="addon">xterm.js ${version("xterm")} · WebGL ${version("webgl")}</span>
       <span class="wgpu">wterm ${version("wterm")} · WebGL2</span><span class="coder">ghostty-web ${version("coder")} · Canvas</span>
     </div>
-    <p class="modes">Both VT.js modes use the same unreleased build. <b>Default</b> draws directly to the page canvas. <b>Offscreen</b> sets <code>offscreenCanvas: true</code> on all seven terminals. Both run on the main thread. <a href="${methods}README.md#when-to-use-offscreencanvas">When to use it ↗</a></p>
+    <p class="modes">Both VT.js modes used one pre-release build. <b>Default</b> draws directly to the page canvas. <b>Offscreen</b> sets <code>offscreenCanvas: true</code> on all seven terminals. Both run on the main thread. <a href="${methods}README.md#when-to-use-offscreencanvas">When to use it ↗</a></p>
     <section>
       ${heading("01", "typing", "Two ways to finish a keystroke", `In Chrome ${text(versions.chromium.split(".")[0])}, a trusted key travels over a local WebSocket to a program in a pseudoterminal. The program can continue while the browser prepares the image.`)}
       ${latency}
@@ -373,7 +373,7 @@ export function panePage({ info, versions, t, b, resources, replies, streams, su
       <p class="note">These are separate host experiments. A second process can add memory and communication costs. The library leaves this decision to the application. ${link("does-placing-the-neighbors-in-another-renderer-process-help", "View the paired results")}</p>
     </section>
   </main>
-  <footer><p>One unreleased build of VT.js · <a href="${methods}build.json">Verify package ${text(info.controls.candidate.javascript.sha256.slice(0, 10))}</a></p>
+  <footer><p>Recorded VT.js build · <a href="${methods}build.json">Verify package ${text(info.controls.candidate.javascript.sha256.slice(0, 10))}</a></p>
   <a href="${methods}results.md">Full results ↗</a></footer>
 </body>
 </html>

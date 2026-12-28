@@ -1,6 +1,6 @@
 # Terminal benchmark details
 
-[Main results](../terminals.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Method and reproduction](README.md) · [Raw records](2026-12-27/)
+[Main results](../terminals.md) · [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27) · [Method and reproduction](README.md) · [Raw records](2026-12-27/)
 
 December 27, 2026 on one Apple M5. VT.js 1.18.0, xterm.js 6.0.0,
 ghostty-web 0.4.0 and wterm 0.6.1 use the package defaults unless a renderer
@@ -324,7 +324,7 @@ particularly relevant to the redraw workload.
 
 ### WebGL2
 
-[Captured output](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/bursts/capture/webgl/median)
+[Captured output](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27#session/bursts/capture/webgl/median)
 
 | Workload, ms | VT.js | xterm.js WebGL | wterm WebGL |
 | --- | ---: | ---: | ---: |
@@ -352,7 +352,7 @@ particularly relevant to the redraw workload.
 | 30 updates/s | 474/480 | 476/480 | 477/480 |
 | 120 updates/s | 973/1920 | 972/1920 | 966/1920 |
 
-[Program reply](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/bursts/program/chromium/webgl/median)
+[Program reply](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27#session/bursts/program/chromium/webgl/median)
 
 | Workload, ms | VT.js | xterm.js WebGL | wterm WebGL |
 | --- | ---: | ---: | ---: |
@@ -367,7 +367,7 @@ particularly relevant to the redraw workload.
 
 ### Canvas 2D
 
-[Captured output](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/bursts/capture/canvas/median)
+[Captured output](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27#session/bursts/capture/canvas/median)
 
 | Workload, ms | VT.js Canvas | ghostty-web |
 | --- | ---: | ---: |
@@ -395,7 +395,7 @@ particularly relevant to the redraw workload.
 | 30 updates/s | 419/480 | 466/480 |
 | 120 updates/s | 939/1920 | 972/1920 |
 
-[Program reply](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/bursts/program/chromium/canvas/median)
+[Program reply](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27#session/bursts/program/chromium/canvas/median)
 
 | Workload, ms | VT.js Canvas | ghostty-web |
 | --- | ---: | ---: |
@@ -514,7 +514,7 @@ and history policy.
 The times below stop when all 33 public writes have returned. Immediate
 writers can already have produced a reply. Queued writers can still have
 most of the work ahead of them. The values here are milliseconds. The
-[interactive view](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#api/chromium/returned)
+[interactive view](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27#api/chromium/returned)
 uses microseconds to show the smaller numbers.
 
 | Chrome, ms | VT.js | xterm.js | ghostty-web | wterm |
@@ -633,7 +633,7 @@ the identical VT.js binary in a different position to estimate variation.
 It does not enter any product's latency distribution.
 
 A difference can reverse when the same binary runs again. Treat small
-differences on that scale as unresolved. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
+differences on that scale as unresolved. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27)
 include the range of block differences and the number of matched pairs.
 These are descriptive comparisons on this host.
 

@@ -27,11 +27,14 @@
         <div>
           <p id="platform" hidden></p>
           <h1>Terminal benchmarks</h1>
-          <p>Compare four stable npm releases in the browser, Node.js and Bun.</p>
+          <p id="scope">Compare VT.js, xterm.js, ghostty-web and wterm in the browser, Node.js and Bun.</p>
         </div>
-        <a class="methods" href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/terminals.md">
-          Methods and raw samples <span aria-hidden="true">↗</span>
-        </a>
+        <div class="reports">
+          <a class="methods" href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.19.0.md">
+            Methods and raw samples <span aria-hidden="true">↗</span>
+          </a>
+          <a id="other-study" href="./benchmarks.html?study=2026-12-27">December 27 archive</a>
+        </div>
       </div>
       <p id="benchmark-status" role="status">Interactive charts require JavaScript. The full report is linked above.</p>
       <div id="benchmark-panels" hidden>
@@ -41,7 +44,7 @@
         </p>
         <nav id="experiments" aria-label="Measurements">
           <a href="#session">Browser session</a>
-          <a href="#api">Browser API</a>
+          <a href="#api" id="browser-api">Browser API</a>
           <a href="#headless">Headless writes</a>
           <a href="#agents">Agent reads</a>
           <a href="#resources">Resources</a>
@@ -61,7 +64,7 @@
           <div id="chart" aria-live="polite" aria-atomic="true"></div>
           <details id="pairing" hidden>
             <summary>How consistent was the difference?</summary>
-            <p>
+            <p id="paired-description">
               Match the same workload and input position in each block. Negative values mean VT.js took less time. We
               take the median difference in each block and show the median and range across blocks. This always uses
               medians, even when the chart shows p95. Only pairs with both results contribute.
@@ -86,6 +89,7 @@
         <aside aria-label="Reading the evidence">
           <div>
             <h2>What counts as a result?</h2>
+            <p id="study-note"></p>
             <p>
               Each test checks its output. Browser captures also report how many responses arrived. The rankings can
               change with the workload, browser and hardware.
@@ -94,7 +98,7 @@
           <div>
             <h2>Check the data</h2>
             <p>
-              <a href="./benchmarks.json">Chart data (JSON)</a> ·
+              <a id="chart-data" href="./benchmarks.json">Chart data (JSON)</a> ·
               <a
                 href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/adr/049-end-to-end-terminal-comparisons.md"
                 >Study design</a
@@ -102,9 +106,7 @@
               ·
               <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.18.0.md">Release archive</a>
             </p>
-            <p>
-              <a href="./webgl2-panes/">Six streaming neighbors on WebGL2</a> · Separate study of the 1.19.0 release candidate
-            </p>
+            <p><a href="./webgl2-panes/">Six streaming neighbors on WebGL2</a> · Detailed traces with wterm 0.6.1</p>
           </div>
         </aside>
       </div>

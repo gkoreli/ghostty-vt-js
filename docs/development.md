@@ -42,8 +42,8 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `bun scripts/check-peer-surface.mjs <new.jsonl>` | Compare a passive screencast with a later screenshot before the next command, with and without motion outside the terminal. |
 | `bun scripts/check-peer-panes.mjs <new.jsonl>` | Change the foreground and neighbor renderers independently, with capture off and on, and check the render event against the displayed row. |
 | `bun scripts/check-peer-panes.mjs <new.jsonl> --contexts` | Vary the number of WebGL2 neighbors, verify context attributes and compare settled pixels. |
-| `bun scripts/bench-peers.mjs <directory> --latest` | Run the browser and PTY timings with verified npm packages. See the [complete protocol](benchmarks/terminals/README.md#reproduce) for browser prerequisites, the independent replay, headless timings and memory. |
-| `bun run check:benchmarks` | Verify the [stable comparison](benchmarks/terminals.md), [seven-pane study](benchmarks/webgl2-panes/README.md), [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
+| `bun scripts/bench-peers.mjs <directory> --plan --only capture,program` | Preview which cycles need new observations. Use [the current protocol](benchmarks/1.19.0.md#verify-the-results) for the published release. |
+| `bun run check:benchmarks` | Verify the [current comparison](benchmarks/1.19.0.md), [December 27 archive](benchmarks/terminals.md), [seven-pane study](benchmarks/webgl2-panes/README.md), [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
 | `bun scripts/check-webgl.mjs [directory] --json` | Verify one WebGL2 run. Omit the directory for the first run or supply `docs/benchmarks/1.18.0/webgl/repeat` for the repeat. JSON times use milliseconds. |
 | `bun scripts/webgl-tables.mjs` | Print the archived 1.18.0 WebGL2 tables for both runs. |
 | `bun scripts/bench-webgl.mjs <new-directory>` | [Repeat the WebGL2 comparison](benchmarks/1.18.0/webgl/README.md#reproduce) with pinned npm packages, hardware WebGL2 and timer queries. |
@@ -113,8 +113,8 @@ engine is Chromium. Pass `firefox` or `webkit` to check the other browsers.
 The page updates the chart immediately but groups rapid changes to the URL,
 since [browsers limit History API calls](https://developer.mozilla.org/en-US/docs/Web/API/History/replaceState#exceptions).
 The test also reloads a link after 120 consecutive selections.
-The [current protocol](benchmarks/terminals/README.md#reproduce)
-measures the latest pinned releases. Check npm tags explicitly before publishing new numbers.
+The [current protocol](benchmarks/1.19.0.md#verify-the-results)
+uses the pinned releases and a verified pre-release build. Check npm tags explicitly before publishing new numbers.
 Use the [release harness](benchmarks/1.18.0.md#reproduce) separately for version history.
 Run `bun run check:benchmarks` to verify all saved evidence without starting a
 browser. For the [1.19.0 session tables](benchmarks/1.19.0.md), run
@@ -125,12 +125,31 @@ matched comparison for the affected workloads. Preserve the original
 protocol and package versions for every other result.
 
 The [seven-pane WebGL2 study](benchmarks/webgl2-panes/README.md) measures
-a specific development build. The chart test also opens that page with
+the build shipped in 1.19.0 alongside wterm 0.6.1. The chart test also opens that page with
 JavaScript disabled and checks its controls, paired plots and file requests.
 Run `bun scripts/report-panes.mjs --html` to regenerate it from the compressed
 observations. Pages copies the HTML, CSS and both SVGs. The recordings
-stay in the repository. Keep the stable figures tied to npm until the
-released package has its own measurements.
+stay in the repository. Each interactive visit fetches only its chosen study.
+The [December 27 archive](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27)
+keeps direct API timings and the one-byte echo with their original packages.
+
+**Check existing measurements first.**
+
+- `bun run check:benchmarks` verifies output and recomputes the checked-in
+  reports. `bun scripts/peers/release-charts.mjs --json` prints the current chart
+  data. Neither command starts a browser.
+- `bun scripts/bench-peers.mjs <directory> --plan --only capture,program` lists
+  saved and missing cycles for the requested packages. Include the same
+  candidate and surface options used to record them. Without `--plan` the
+  recorder runs only missing cycles. With `--latest` it checks registry tags
+  before collection. A file containing only part of a cycle fails validation.
+  Keep it separately to investigate why collection stopped.
+- The Node.js and Bun recorders also verify and reuse a matching output file.
+  A new path explicitly requests fresh observations.
+- Use `--peer wterm` or `--peer xterm` with `--include-offscreen` and an
+  unpacked `--candidate` for a focused comparison with one changed library.
+  Keep that recording in its own directory. The [decision record](adr/049-end-to-end-terminal-comparisons.md#reuse-completed-measurements--2026-12-28)
+  explains when results can be reused.
 
 The [consumer configuration](../packages/ghostty-vt-js/tsconfig.consumer.json) checks the actual declarations in
 `dist`. It keeps `skipLibCheck` off and [limits global types](https://www.typescriptlang.org/tsconfig/types.html)

@@ -12,6 +12,7 @@ import { verifyScreens } from "./bench-screens.mjs";
 import { verifyWebglArchive } from "./check-webgl.mjs";
 import { webglTables } from "./webgl-tables.mjs";
 import { paneArchive, verifyPanePublication } from "./peers/pane-tables.mjs";
+import { verifyReleaseCharts } from "./peers/release-charts.mjs";
 import { verifyHost } from "./peers/release-headless.mjs";
 import { verifySessions } from "./peers/release-sessions.mjs";
 import { verifyPublication } from "./peers/tables.mjs";
@@ -38,8 +39,8 @@ else {
   assert(guide.includes(highlights), "Refresh the seven-pane summary with bun scripts/report-panes.mjs --readme");
   console.log("Verified the seven-pane archive, WebGL2 calls, three browsers and interactive charts");
   const chrome = verifySessions();
-  verifyHost(chrome);
-  console.log("Verified the 1.19.0 Chrome captures, replies, Node.js, Bun and both READMEs");
+  verifyReleaseCharts(chrome, verifyHost(chrome));
+  console.log("Verified 1.19.0 session charts, Node.js, Bun, the wterm follow-up and both READMEs");
 }
 
 async function verifyRelease(dir, unpacked, archived) {

@@ -1,9 +1,9 @@
-# Terminal benchmarks
+# Terminal benchmarks · December 27, 2026
 
-[Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Detailed results](terminals/results.md) · [How to reproduce](terminals/README.md#reproduce) · [Raw samples](terminals/2026-12-27/) · [Study design](../adr/049-end-to-end-terminal-comparisons.md)
+[Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27) · [Detailed results](terminals/results.md) · [How to reproduce](terminals/README.md#reproduce) · [Raw samples](terminals/2026-12-27/) · [Study design](../adr/049-end-to-end-terminal-comparisons.md)
 
-**[VT.js 1.19.0 in Chrome with wterm 0.6.2](1.19.0.md)** covers key-to-image
-latency, confirmed program replies, CPU and download sizes. The tables below
+**[VT.js 1.19.0 with wterm 0.6.2](1.19.0.md)** covers sessions, agent
+reads, memory, CPU and downloads. The tables below
 and the interactive charts retain their December 27 package versions.
 
 We tested the stable npm releases on **December 27, 2026**. We checked which
@@ -296,7 +296,7 @@ after collection. These counters omit some native and GPU allocations.
 | V8 backing storage, MiB | 0.84 / 0.84 | 1.55 / 1.55 | 1.17 / 1.17 | 1.19 / 1.19 |
 
 VT.js spent less main-thread time than the three other defaults. With
-[WebGL2 enabled](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#resources/tasks/webgl/median),
+[WebGL2 enabled](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27#resources/tasks/webgl/median),
 xterm.js used 11.52% and wterm used 10.78%, both below VT.js at 13.11%.
 The median animation callback interval was the same. That does not tell
 us how many distinct frames reached a display.
@@ -323,7 +323,7 @@ The WebGL2 option in wterm uses the same bundle as its DOM renderer.
 
 VT.js had the largest initial download. Its separate WebAssembly file can be
 cached across pages. ghostty-web and wterm embed their engines in JavaScript.
-The [download chart](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#downloads)
+The [download chart](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html?study=2026-12-27#downloads)
 breaks down each asset. A small JavaScript entry alone understates the cost
 of loading the terminal.
 
