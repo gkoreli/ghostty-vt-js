@@ -2,10 +2,23 @@ import type { TerminalEvent } from "./events.ts";
 import type { ProgramStatus } from "./program.ts";
 import { textOf, type Screen } from "./screen.ts";
 import type { Command } from "./shell.ts";
-import type { IndexedCommand } from "./command-index.ts";
+import {
+  commandIdentity, type CommandId, type CommandLookup, type CommandUnavailableReason, type IndexedCommand,
+} from "./command-index.ts";
 
-/** Events must arrive after subscription. State conditions also check the current view. */
-export function commandEnded() { return { type: "command" } as const; }
+type NextCommand = { readonly type: "command" };
+type KnownCommand = { readonly type: "indexed-command"; readonly id: CommandId };
+
+/** With no argument, wait for the next paired shell end. With a CommandId,
+ * follow that exact record, including interruption. An unavailable ID
+ * resolves immediately. An explicit undefined must never mean "next". */
+export function commandEnded<A extends [] | [id: CommandId]>(...args: A) {
+  const condition = args.length === 0
+    ? { type: "command" } as const
+    : Object.freeze({ type: "indexed-command", id: commandIdentity(args[0]) });
+  return condition as A extends [] ? NextCommand : KnownCommand;
+}
+
 export function programBlocked(filter: { kind?: ProgramStatus["kind"]; id?: string } = {}) {
   return { type: "blocked", kind: filter.kind, id: filter.id } as const;
 }
@@ -27,16 +40,30 @@ export function anyOf<const T extends readonly [Single, ...Single[]]>(...conditi
   return { type: "any", conditions } as const;
 }
 export type WaitCondition = Single | ReturnType<typeof anyOf>;
+
+/** A condition may have crossed a worker or JSON boundary. Own the choices
+ * and copy the nested ID before a later mutation can redirect a live wait. */
 export function alternatives(condition: WaitCondition): readonly Single[] {
-  return condition.type === "any" ? condition.conditions : [condition];
+  const choices = condition.type === "any" ? condition.conditions : [condition];
+  return choices.map(test => test.type === "indexed-command" ? commandEnded(test.id) : { ...test });
 }
 
 export type WaitResult<C extends WaitCondition = WaitCondition> =
   C extends { type: "any"; conditions: readonly (infer S extends Single)[] } ? WaitResult<S> :
+  C extends KnownCommand ?
+    | { type: "indexed-command"; indexed: IndexedCommand }
+    | { type: "command-unavailable"; id: CommandId; reason: CommandUnavailableReason } :
   C extends { type: "command" } ? { type: "command"; command: Command; indexed?: IndexedCommand } :
   C extends { type: "blocked" } ? { type: "blocked"; status: ProgramStatus } :
   C extends { type: "quiet" } ? { type: "quiet"; ms: number } :
   { type: C["type"]; screen: Screen };
+
+/** Only a known, running ID can produce a different answer later. */
+export function matchCommand(test: KnownCommand, lookup: CommandLookup): WaitResult<KnownCommand> | undefined {
+  if (lookup === "running") return;
+  if (typeof lookup === "string") return { type: "command-unavailable", id: test.id, reason: lookup };
+  return { type: "indexed-command", indexed: lookup };
+}
 
 /** Only explicit program reports indicate permission, question or authentication requests. */
 export function matchEvent(test: Single, event: TerminalEvent, indexed?: IndexedCommand): WaitResult | undefined {

@@ -530,6 +530,7 @@ PROMPT=$'%{\e]133;A\a%}$ %{\e]133;B\a%}'
 | Condition from `/headless` | What satisfies it |
 | --- | --- |
 | `commandEnded()` | The next paired OSC 133 end, including a failure or an unknown exit code. `indexed` is optional. |
+| [`commandEnded(id)`](#follow-a-known-command) | The outcome of one tracked command or the reason its record is unavailable. |
 | `programBlocked({ kind: "permission" })` | A new OSC 7501 blocked report. Filter by `id`, `kind`, both or neither. Read `terminal.programs` for existing reports. |
 | `atPrompt()` | The visible cursor is at a marked prompt, including one already present. |
 | `text("ready")` | The current visible text or a later view contains the text. Soft wraps join. Marked input and prompts are excluded by default. Without marks the terminal cannot distinguish echo. Use `{ in: "screen" }` to include all spans. |
@@ -562,6 +563,49 @@ If that area contains old text, the command result reports `unavailable` with re
 At D a cursor above the last printed line does not by itself exclude that line. Check `output.kind`
 first. For text, `complete: false` means only part of the rendered result is available. Even a
 complete result describes the rendered cells. Record PTY bytes separately if you need a transcript.
+
+### Follow a known command
+
+Call `trackCommands` before the shell reports a start. Save the ID from `history.running`
+or a completed record. The same function works on a headless terminal or a session host.
+
+```ts
+import { commandEnded, type CommandId, type ObservableTerminal } from "@gkoreli/ghostty-vt-js/headless";
+
+async function followCommand(source: ObservableTerminal, id: CommandId) {
+  const result = await source.until(commandEnded(id));
+  if (result.type === "command-unavailable") {
+    return { id: result.id, reason: result.reason };
+  }
+  return result.indexed;
+}
+```
+
+`until(source, commandEnded(id))` does the same thing. The ID includes the session,
+the observation epoch and the command's ordinal. The host supplies its session ID.
+Choose a fresh epoch when starting a new observation of the shell. A PTY acknowledgement
+cannot tell you which command a keystroke started. Never guess the next ordinal.
+
+| Command state | Result |
+| --- | --- |
+| Running | Wait for the index to publish this record. Even a later end that evicts it in the same write cannot change the result. |
+| Finished and retained | Return the same frozen record as `history.get(id)` immediately, including after process exit. |
+| Interrupted | Return `outcome: "interrupted"` with null `exitCode` and `endedAt`. A replacement start, a reset sequence (RIS) or process exit can interrupt a command. |
+| End reported without status | Return `outcome: "unknown"` with an end time and a null exit code. |
+| Evicted | Return `type: "command-unavailable"` with `reason: "evicted"` immediately. |
+
+An `indexed-command` result carries the retained record in `indexed`. Check
+`indexed.output.kind` separately. Output can be unavailable even for a known success.
+
+Other unavailable reasons are `not-tracked`, `other-session`, `other-epoch` and `not-observed`
+(an ordinal this index has never issued). Stopping tracking, calling `reset()`, successfully
+restoring a snapshot or disposing the owner ends a pending ID wait with `not-tracked`.
+Starting a wait on a disposed terminal rejects. An explicit `undefined` ID is an error.
+
+Use `commandEnded()` without an ID for the next paired shell end. You can combine either
+form with `anyOf()`. An unavailable ID is an immediate result. After process exit, only the
+index can answer a new wait containing an ID. Timeout and cancellation reject the wait and
+leave the command history intact.
 
 ### Read the screen
 

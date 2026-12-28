@@ -1,7 +1,7 @@
-import { alternatives, matchEvent, matchView, type WaitCondition, type WaitResult } from "../domain/conditions.ts";
+import { alternatives, matchCommand, matchEvent, matchView, type WaitCondition, type WaitResult } from "../domain/conditions.ts";
 import type { Screen } from "../domain/screen.ts";
-import type { CommandHistory } from "../domain/command-index.ts";
-import type { IEvent } from "../domain/event-emitter.ts";
+import type { CommandHistory, CommandId, CommandLookup } from "../domain/command-index.ts";
+import type { IDisposable, IEvent } from "../domain/event-emitter.ts";
 import type { ObservableTerminal, TerminalReader, WaitOptions } from "../domain/reader.ts";
 import type { TerminalActivity } from "./core.ts";
 
@@ -9,6 +9,14 @@ import type { TerminalActivity } from "./core.ts";
 interface WaitSource extends Pick<TerminalReader, "screen"> {
   readonly onActivity: IEvent<TerminalActivity>;
   readonly commands: Pick<CommandHistory, "last"> | undefined;
+}
+
+interface CommandObservation {
+  readonly index: {
+    lookup(id: CommandId): CommandLookup;
+    onChange(listener: () => void): IDisposable;
+  } | undefined;
+  readonly programEnded: boolean;
 }
 
 export class TerminalTimeoutError extends Error {
@@ -31,16 +39,22 @@ export function until<C extends WaitCondition>(
  * event wins even if the same write supersedes it before a passive read. */
 export function waitFor<C extends WaitCondition>(
   terminal: WaitSource, condition: C, { timeout = 30_000, signal }: WaitOptions = {},
+  tracking: () => CommandObservation,
 ): Promise<WaitResult<C>> {
   return new Promise((resolve, reject) => {
     if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 0x7fffffff) throw new RangeError("Invalid terminal timeout");
     if (signal?.aborted) return reject(signal.reason);
     const conditions = alternatives(condition);
+    const tracked = conditions.some(test => test.type === "indexed-command") ? tracking() : undefined;
+    let subscription: IDisposable | undefined;
+    let commandSubscription: IDisposable | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     let silence: ReturnType<typeof setTimeout> | undefined;
     let done = false;
     function cleanup() {
       done = true;
-      subscription.dispose();
+      subscription?.dispose();
+      commandSubscription?.dispose();
       clearTimeout(deadline);
       clearTimeout(silence);
       signal?.removeEventListener("abort", abort);
@@ -54,13 +68,21 @@ export function waitFor<C extends WaitCondition>(
       cleanup();
       resolve(result as WaitResult<C>);
     }
-    function observe(change: TerminalActivity | "initial") {
+    function observe(change: TerminalActivity | "initial" | "index") {
       if (done) return;
       if (change === "end") return fail(new Error("Terminal observation ended"));
       try {
         let screen: Screen | undefined;
         let quiet: number | undefined;
         for (const test of conditions) {
+          if (done) return;
+          if (test.type === "indexed-command") {
+            if (change !== "initial" && change !== "index") continue;
+            const result = matchCommand(test, tracked?.index?.lookup(test.id) ?? "not-tracked");
+            if (result) return match(result);
+            continue;
+          }
+          if (change === "index") continue;
           if (typeof change === "object") {
             const result = matchEvent(test, change, change.type === "command" ? terminal.commands?.last() : undefined);
             if (result) return match(result);
@@ -71,19 +93,25 @@ export function waitFor<C extends WaitCondition>(
             quiet = Math.min(quiet ?? Infinity, test.ms);
           }
         }
-        if (quiet !== undefined) {
+        if (!done && quiet !== undefined) {
           const ms = quiet;
           clearTimeout(silence);
           silence = setTimeout(() => match({ type: "quiet", ms }), ms);
         }
       } catch (error) { fail(error); }
     }
-    const subscription = terminal.onActivity(observe);
-    const deadline = setTimeout(() => {
-      try { fail(new TerminalTimeoutError(timeout, terminal.screen())); }
-      catch (error) { fail(error); }
-    }, timeout);
-    signal?.addEventListener("abort", abort, { once: true });
-    observe("initial");
+    try {
+      // After exit the index still answers, but the screen cannot satisfy a new program wait.
+      if (tracked?.programEnded) return observe("index");
+      // Subscribe before evaluating any alternative. An ID alone never needs a per-write listener.
+      if (!tracked || conditions.some(test => test.type !== "indexed-command")) subscription = terminal.onActivity(observe);
+      commandSubscription = tracked?.index?.onChange(() => observe("index"));
+      deadline = setTimeout(() => {
+        try { fail(new TerminalTimeoutError(timeout, terminal.screen())); }
+        catch (error) { fail(error); }
+      }, timeout);
+      signal?.addEventListener("abort", abort, { once: true });
+      observe("initial");
+    } catch (error) { fail(error); }
   });
 }

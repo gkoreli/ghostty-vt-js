@@ -292,6 +292,12 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     return this.commandIndex?.active ? this.commandIndex : undefined;
   }
 
+  /** Bind an ID wait to this observation epoch. Retained evidence survives program exit. */
+  protected commandObservation() {
+    this.assertReadable();
+    return { index: this.commandIndex, programEnded: this.programEnded };
+  }
+
   /** Only a snapshot or replay source needs a second copy of unfinished input. */
   protected get exportsSnapshots(): boolean { return false; }
 

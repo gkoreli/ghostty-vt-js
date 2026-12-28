@@ -112,7 +112,7 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
 
   /** Wait for the first matching event or state, including transient events. */
   until<C extends WaitCondition>(condition: C, options?: WaitOptions) {
-    return waitFor(this, condition, options);
+    return waitFor(this, condition, options, () => this.commandObservation());
   }
 
   /** What the terminal shows now. While its text stays in place, this reads only the rows that changed since the last call. */

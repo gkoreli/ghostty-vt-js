@@ -35,7 +35,16 @@ for (const [shell, stream] of Object.entries(traces)) {
       try {
         const h = t.trackCommands({ ...options, capacity: 1 });
         const seen: IndexedCommand[] = [];
-        t.onEvent(e => { if (e.type === "command") seen.push(h.last()!); });
+        const followed: Promise<IndexedCommand>[] = [];
+        t.onEvent(e => {
+          if (e.type === "command") seen.push(h.last()!);
+          if (e.type === "shell-step" && e.step.kind === "output") {
+            followed.push(t.until(commandEnded(h.running!.id)).then(result => {
+              if (result.type === "command-unavailable") throw new Error(result.reason);
+              return result.indexed;
+            }));
+          }
+        });
         const first = until(t, commandEnded());
         for (let i = 0; i < bytes.length; i += size) t.write(bytes.subarray(i, i + size));
         expect(seen.map(c => c.exitCode)).toEqual([1, 0, 0, 0]);
@@ -43,6 +52,8 @@ for (const [shell, stream] of Object.entries(traces)) {
           captured("fail"), captured(""), captured("100%"), { kind: "unavailable", reason: "redrawn" },
         ]);
         expect((await first).indexed).toBe(seen[0]);
+        expect(followed).toHaveLength(seen.length);
+        for (const [i, result] of (await Promise.all(followed)).entries()) expect(result).toBe(seen[i]);
       } finally { t.dispose(); }
     }
   });

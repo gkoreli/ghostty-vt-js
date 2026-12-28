@@ -22,6 +22,21 @@ export interface CommandId {
   readonly ordinal: number;
 }
 
+/** A missing record and a running command require different decisions. */
+export type CommandUnavailableReason = 'not-tracked' | 'other-session' | 'other-epoch' | 'not-observed' | 'evicted';
+export type CommandLookup = IndexedCommand | 'running' | CommandUnavailableReason;
+
+/** Freeze a caller's copy before using the identity across an asynchronous boundary. */
+export function commandIdentity(id: CommandId): CommandId {
+  if (!id) throw new TypeError('Expected a command ID');
+  const { sessionId, epoch, ordinal } = id;
+  if (typeof sessionId !== 'string' || !sessionId.trim() || typeof epoch !== 'string' || !epoch.trim()) {
+    throw new TypeError('A command ID needs a sessionId and epoch');
+  }
+  if (!Number.isSafeInteger(ordinal) || ordinal < 1) throw new RangeError('Invalid command ordinal');
+  return Object.freeze({ sessionId, epoch, ordinal });
+}
+
 export interface RunningCommand {
   readonly id: CommandId;
   readonly startedAt: number;
@@ -89,10 +104,21 @@ export class CommandIndex implements CommandHistory {
     return undefined;
   }
 
-  get({ sessionId, epoch, ordinal }: CommandId): IndexedCommand | undefined {
-    if (sessionId !== this.sessionId || epoch !== this.epoch) return undefined;
+  get(id: CommandId): IndexedCommand | undefined {
+    const result = this.lookup(id);
+    return typeof result === 'string' ? undefined : result;
+  }
+
+  /** Only an ID already issued for the running command can still settle.
+   * Ordinals are contiguous, so an older absent record has been evicted. */
+  lookup({ sessionId, epoch, ordinal }: CommandId): CommandLookup {
+    if (!this.active) return 'not-tracked';
+    if (sessionId !== this.sessionId) return 'other-session';
+    if (epoch !== this.epoch) return 'other-epoch';
+    if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal > this.ordinal) return 'not-observed';
+    if (ordinal === this.current?.id.ordinal) return 'running';
     const record = this.records[(ordinal - 1) % this.capacity];
-    return record?.id.ordinal === ordinal ? record : undefined;
+    return record?.id.ordinal === ordinal ? record : 'evicted';
   }
 
   /** Called exactly once per reduction. Tracking can begin mid-command, so only pair an observed start. */

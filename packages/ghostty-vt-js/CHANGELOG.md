@@ -13,6 +13,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- [`until(commandEnded(id))`](../../docs/getting-started.md#follow-a-known-command) follows one
+  tracked command, including interruption and results retained after exit. Exhaustive switches
+  over `WaitResult` can now encounter `indexed-command` and `command-unavailable`.
+  `commandEnded()` still waits for the next shell end.
 - [Passive observation](../../docs/getting-started.md#follow-a-terminal-without-joining-it) on
   headless terminals and session hosts. `observe()` yields the current revision and coalesces
   later changes without attaching a viewer. Both surfaces support `source.until(condition)`

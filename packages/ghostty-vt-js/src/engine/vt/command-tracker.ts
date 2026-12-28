@@ -2,6 +2,7 @@ import {
   CommandIndex, type CommandHistory, type CommandId, type CommandIndexOptions, type CommandOutput,
 } from "../../domain/command-index.ts";
 import { CommandOutputTail, outputArea, planOutput } from "../../domain/command-output.ts";
+import { EventEmitter } from "../../domain/event-emitter.ts";
 import type { ScreenCell } from "../../domain/screen-range.ts";
 import type { Command, CommandState, ShellStep } from "../../domain/shell.ts";
 import { GhosttyCellData, GhosttyCellSemanticContent, GhosttyPointTag } from "../../wasm/abi.ts";
@@ -21,6 +22,7 @@ const REDRAWN = Object.freeze({ kind: "unavailable", reason: "redrawn" } as cons
  */
 export class CommandTracker implements CommandHistory {
   private readonly index: CommandIndex;
+  private changes?: EventEmitter<void>;
   private vt?: NativeTerminal;
   private initialRow = 0;
   private marked = false;
@@ -51,6 +53,13 @@ export class CommandTracker implements CommandHistory {
   get running() { return this.index.running; }
   last(filter?: Parameters<CommandHistory["last"]>[0]) { return this.index.last(filter); }
   get(id: CommandId) { return this.index.get(id); }
+  lookup(id: CommandId) { return this.index.lookup(id); }
+
+  /** An exact wait follows this index only. Wake it at publication, before
+   * the next shell step in the same outbox can recycle the record. */
+  onChange(listener: () => void) {
+    return (this.changes ??= new EventEmitter<void>()).event(listener);
+  }
 
   /** Called inside the engine. Only schedule work here. */
   stage(kind: ShellStep["kind"], state: CommandState, ended: Command | null): () => void {
@@ -87,7 +96,10 @@ export class CommandTracker implements CommandHistory {
         this.release();
       };
     }
-    return () => this.index.observe(kind, state, ended, output);
+    return () => {
+      this.index.observe(kind, state, ended, output);
+      if (kind === "output" || ended) this.changes?.fire();
+    };
   }
 
   /** RIS can precede another command in the very same write. Detach its old pin immediately. */
@@ -97,6 +109,7 @@ export class CommandTracker implements CommandHistory {
     return () => {
       pin?.dispose();
       this.index.interrupt();
+      this.changes?.fire();
     };
   }
 
@@ -114,6 +127,7 @@ export class CommandTracker implements CommandHistory {
   end(): void {
     this.release();
     this.index.end();
+    this.changes?.fire();
   }
 
   dispose(): void {
@@ -121,6 +135,8 @@ export class CommandTracker implements CommandHistory {
     this.release();
     this.vt = undefined;
     this.index.dispose();
+    this.changes?.fire();
+    this.changes?.dispose();
   }
 
   private release(): void {
