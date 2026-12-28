@@ -87,10 +87,16 @@ export async function measureStream(page, read, send) {
   }
   await until(start + 2000);
   const after = await read();
-  const { stamps, panes, messages, errors } = await page.evaluate(() => window.study.endMonitor());
+  const { stamps, panes, messages, errors, offset, receipts } = await page.evaluate(() => window.study.endMonitor());
   assert.deepEqual(errors, []);
+  assert.equal(before.NavigationStart, after.NavigationStart);
+  // Timestamp and NavigationStart use the same monotonic clock. Keep the local start,
+  // so that a message delivered after sampling remains visible in the replay.
+  const startInPage = ms((before.Timestamp - before.NavigationStart) * 1000 - offset);
+  assert(Number.isFinite(startInPage) && startInPage > 0);
   return {
     ...performanceWindow(before, after),
+    delivery: { start: startInPage, receipts },
     gaps: stamps.slice(1).map((v, i) => ms(v - stamps[i])),
     panes,
     messages,
@@ -124,6 +130,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
   try {
     if (probe?.prepare) await probe.prepare(page);
     const stop = fixtures.ask || probe?.capture === false ? null : await capture(page);
+    let side;
     const times = [];
     const checks = [];
     for (const group of groups) {
@@ -138,13 +145,14 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
       } else {
         if (name === "neighbors") {
           if (probe?.beforeNeighbors) await probe.beforeNeighbors(page);
-          await page.evaluate(() => window.study.neighbors());
+          if (probe?.attach) side = await probe.attach(page, id, build);
+          else await page.evaluate(() => window.study.neighbors());
         }
         const busy = name === "busy" || name === "neighbors";
         const base = now() + (busy ? 201 : 5);
         await Promise.all([
           handleInputs(group, base, page, pty, times),
-          busy ? load(group, base, pty, probe?.streams) : undefined,
+          busy ? load(group, base, side ?? pty, probe?.streams) : undefined,
         ]);
         await pty.complete(last);
         await Bun.sleep(100);
@@ -159,6 +167,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
     assert.deepEqual(issues, []);
     assert.deepEqual(server.requests.toSorted(), Object.keys(build.files).sort());
     const bridge = pty.finish(incoming);
+    if (side) await side.finish(bridge, panes, incoming);
     const observation = probe
       ? await probe.results(page, bridge, incoming, fixtures, { origin: times[0].at, images: captureResult?.found })
       : undefined;
@@ -253,6 +262,7 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
     throw e;
   } finally {
     await page.close();
+    await probe?.close?.();
     await server.close();
     await pty.close();
   }

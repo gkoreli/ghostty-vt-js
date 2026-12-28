@@ -128,10 +128,18 @@ export function streamProbe(streams) {
         }
       }
     },
-    results(_page, bridge, _incoming, _fixtures, { origin }) {
+    results(_page, bridge, incoming, fixtures, { origin }) {
       const relative = (t) => Math.round((t - origin) * 1000) / 1000;
       const deadlines = bridge.background.filter(([name]) => name === "neighbors").map((row) => relative(row[5]));
-      return { regions, images, invalid, stamps: stamps.map(relative), deadlines };
+      // The active pane receives one short status per key in this protocol. Exclude the
+      // interleaved background writes using the bridge's packet identities.
+      const background = new Set(bridge.background.map((row) => row[4]));
+      const arrivals = incoming.filter((_, i) => !background.has(i)).map(([bytes, at]) => [bytes, at]);
+      assert.deepEqual(
+        arrivals.map(([n]) => n),
+        fixtures.expected.map((bytes) => bytes.length),
+      );
+      return { regions, images, invalid, stamps: stamps.map(relative), deadlines, arrivals };
     },
   };
 }
@@ -139,9 +147,11 @@ export function streamProbe(streams) {
 export function streamMetrics(row, smoke = false) {
   const streams = sendPlan(row.block, row.mode, smoke);
   const inputs = checkCapturedPanes(row, smoke, streams);
-  const { images, regions, stamps, invalid, deadlines } = row.observation;
+  const { images, regions, stamps, invalid, deadlines, arrivals } = row.observation;
   const traffic = row.transport.background.filter(([group]) => group === "neighbors");
   const keys = inputs.map(({ id }) => row.samples[id]);
+  const delivery = inputs.map(({ id }) => arrivals[id][1] - row.samples[id].keyAt);
+  const spacing = traffic.slice(1).map((message, i) => message[4] - traffic[i][4]);
   const visible = keys.map((sample) => sample.captured);
   const base = keys[0].at - keys[0].late - panePlan(row.block, smoke).at(-1).entries[0].offset;
   assert.equal(deadlines.length, traffic.length);
@@ -193,7 +203,7 @@ export function streamMetrics(row, smoke = false) {
       ages.push(image ? at - issued.get(image[1])[2] : null);
     }
   }
-  return { visible, counts, delays, ages, late, invalid: invalid.reduce((a, b) => a + b, 0) };
+  return { delivery, visible, counts, delays, ages, late, spacing, invalid: invalid.reduce((a, b) => a + b, 0) };
 }
 
 export const verifyStreams = (lines, study) =>

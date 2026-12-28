@@ -129,6 +129,9 @@ export async function cpuTrial(browser, builds, order) {
     }
     assert.deepEqual(failures, []);
     return { start, block, boxes, before, after, windows };
+  } catch (error) {
+    if (failures.length) console.error(failures);
+    throw error;
   } finally {
     await page.close();
     await desk.close();
@@ -172,6 +175,10 @@ export function checkCpuBlock(page, order) {
     }
     assert(cost.counters);
     checkClock(cost);
+    assert.deepEqual(
+      cost.delivery.receipts.map(([length, start]) => [length, start]),
+      receipts.slice(-120),
+    );
     assert.equal(cost.messages, 1 + (pass + 1) * passLength);
     assert.deepEqual(cost.panes, Array(6).fill(last[pass]));
     assert(cost.gaps.length > 0 && cost.gaps.every((n) => Number.isFinite(n) && n >= 0));

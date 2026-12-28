@@ -1,4 +1,4 @@
-// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu] [--smoke] [--candidate unpacked-package]
+// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu|--host|--uploads] [--smoke] [--candidate unpacked-package]
 // Trace only isolated pages served by the loopback fixture. Keep these recordings out of the main timing tables.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,24 +11,44 @@ import { browserAssets, prepare } from "./peers/assets.mjs";
 import { frameMetrics, traceOrder, traceProbe } from "./peers/frame-trace.mjs";
 import { drawMetrics, drawOrder, drawProbe } from "./peers/draw-order.mjs";
 import { cadences, sendPlan, streamMetrics, streamProbe } from "./peers/pane-streams.mjs";
+import { sites, hostMetrics, hostProbe } from "./peers/pane-host.mjs";
+import { uploadMetrics, uploadOrder, uploadTrial } from "./peers/pane-uploads.mjs";
 import { checkCpuBlock, cpuOrder, cpuTrial } from "./peers/stream-cpu.mjs";
 import { panePlan } from "./peers/panes.mjs";
 import { fixturesFor } from "./peers/pty.mjs";
 import { pathTrial } from "./peers/trial.mjs";
 import { manifest } from "./peers/manifest.mjs";
 
+const trials = {
+  frames: { schedule: traceOrder, check: frameMetrics, probe: ({ arm }) => traceProbe(arm) },
+  streams: {
+    schedule: (small) => traceOrder(small, cadences),
+    check: streamMetrics,
+    packets: sendPlan,
+    probe: ({ streams }) => streamProbe(streams),
+  },
+  host: {
+    schedule: (small) => traceOrder(small, sites),
+    check: hostMetrics,
+    packets: (block, _, small) => sendPlan(block, "together", small),
+    probe: ({ streams, mode }) => hostProbe(streams, mode),
+  },
+  draw: { schedule: drawOrder, check: drawMetrics, probe: ({ mode }) => drawProbe(mode) },
+  cpu: { schedule: cpuOrder },
+  uploads: { schedule: uploadOrder },
+};
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     smoke: { type: "boolean" },
-    streams: { type: "boolean" },
-    draw: { type: "boolean" },
-    cpu: { type: "boolean" },
+    ...Object.fromEntries(Object.keys(trials).map((key) => [key, { type: "boolean" }])),
     candidate: { type: "string" },
   },
 });
 assert.equal(positionals.length, 1, "Supply a new output file");
-assert([values.streams, values.draw, values.cpu].filter(Boolean).length <= 1, "Choose just one diagnostic");
+const selected = Object.keys(trials).filter((key) => values[key]);
+assert(selected.length <= 1, "Choose just one diagnostic");
+const trial = trials[selected[0] ?? "frames"];
 assert.equal(Bun.version, "1.5.0", "Use the pinned Bun toolchain");
 const out = positionals[0];
 const smoke = values.smoke ?? false;
@@ -38,12 +58,7 @@ const dir = mkdtempSync(join(tmpdir(), "frame-trace-"));
 try {
   await prepare(dir, pkg);
   const builds = await browserAssets(dir, candidate);
-  const order = values.cpu
-    ? cpuOrder(smoke)
-    : values.draw
-      ? drawOrder(smoke)
-      : traceOrder(smoke, values.streams ? cadences : undefined);
-  const measure = values.draw ? drawMetrics : values.streams ? streamMetrics : frameMetrics;
+  const order = trial.schedule(smoke);
   const assets = Object.fromEntries(order[0].arms.map((id) => [id, builds[id].report]));
   let version;
   for (const step of order) {
@@ -59,6 +74,15 @@ try {
         writeFileSync(out, JSON.stringify({ assets, controls, version, smoke }) + "\n", { flag: "wx" });
       }
       assert.equal(browser.version(), version);
+      if (values.uploads) {
+        for (const arm of arms) {
+          console.log(new Date().toISOString(), block, "WebGL2", step.scale, arm);
+          const row = await uploadTrial(browser, builds[arm], arm, step, smoke);
+          uploadMetrics(row, step, smoke);
+          appendFileSync(out, JSON.stringify(row) + "\n");
+        }
+        continue;
+      }
       if (values.cpu) {
         console.log(new Date().toISOString(), block, "CPU", step.visits.join(" "));
         const row = await cpuTrial(browser, builds, step);
@@ -68,19 +92,19 @@ try {
       }
       const groups = panePlan(block, smoke);
       const fixtures = fixturesFor(groups);
-      const streams = values.streams && sendPlan(block, mode, smoke);
+      const streams = trial.packets?.(block, mode, smoke);
       if (streams) fixtures.neighbors = streams.events.map((e) => e.bytes);
       for (const arm of arms) {
         const start = new Date().toISOString();
         console.log(start, block, mode, arm);
-        const probe = values.draw ? drawProbe(mode) : streams ? streamProbe(streams) : traceProbe(arm);
+        const probe = trial.probe({ arm, mode, streams, groups });
         const row = {
           start,
           block,
           mode,
           ...(await pathTrial(browser, builds, arm, groups, fixtures, probe)),
         };
-        measure(row, smoke);
+        trial.check(row, smoke);
         appendFileSync(out, JSON.stringify(row) + "\n");
       }
     } finally {

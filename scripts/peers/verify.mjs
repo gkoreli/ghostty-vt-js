@@ -279,9 +279,30 @@ function checkRegion({ left, right, y, w, h }) {
   assert(w > 0 && h > 0 && left >= 0 && right > left && right < w && y >= 0 && y < h);
 }
 
+// The common CPU load uses the same sequence of packet lengths on both visits.
+const streamLengths = Array.from({ length: 120 }, (_, i) => Buffer.byteLength(update(36 + i, 10)) + 1);
+export function checkDelivery({ delivery, elapsed }) {
+  const { start, receipts } = delivery;
+  positive(start);
+  positive(elapsed);
+  assert.equal(receipts.length, streamLengths.length);
+  for (const [i, [length, began, returned, multi]] of receipts.entries()) {
+    assert.equal(multi, 1);
+    assert.equal(length, streamLengths[i]);
+    finite(began);
+    finite(returned);
+    assert(began >= (receipts[i - 1]?.[2] ?? 0) && returned >= began);
+  }
+  return {
+    delivered: receipts.filter(([, began, returned]) => began >= start && returned <= start + elapsed).length,
+    remaining: start + elapsed - receipts.at(-1)[2],
+  };
+}
+
 export function checkClock(cost) {
   positive(cost.elapsed);
   positive(cost.tasks);
+  if (cost.delivery !== undefined) checkDelivery(cost);
   if (cost.counters !== undefined) {
     const { thread, process, scripts, layouts, restyles } = cost.counters;
     if (thread !== null) positive(thread);
@@ -407,6 +428,14 @@ export function checkCapturedPanes(row, smoke, streams) {
   view(row.view, profileFor(row.arm));
   const task = work(panePlan(row.block, smoke), false, {}, streams);
   path(row, task, "capture");
+  if (streams) {
+    const { arrivals } = row.observation;
+    assert.equal(arrivals.length, task.responseBytes.length);
+    for (const [id, [bytes, at]] of arrivals.entries()) {
+      assert.equal(bytes, task.responseBytes[id]);
+      assert(Number.isFinite(at) && at >= (row.samples[id].keyAt ?? 0) && at >= (arrivals[id - 1]?.[1] ?? 0));
+    }
+  }
   // The short status on each key fits one WebSocket message. Use the same independent
   // byte accounting as the full study without building the large foreground corpora.
   return task.groups.at(-1).entries.map(({ id }) => ({ id, bytes: task.responseBytes[id] }));

@@ -51,7 +51,7 @@ export function drawProbe(mode) {
 export function drawMetrics(row, smoke = false) {
   assert.equal(row.arm, "vt");
   assert(drawModes.includes(row.mode));
-  const { submissions, references, captured } = frameMetrics(row, smoke);
+  const { submissions, references, captured, draws } = frameMetrics(row, smoke);
   const { delivered, atlas, requests } = row.observation;
   const arrivals = delivered.filter(([, multi]) => !multi).map((message) => message[2]);
   const ticks = atlas.find((p) => p.main).draws;
@@ -72,6 +72,7 @@ export function drawMetrics(row, smoke = false) {
   }
   return {
     draws: submissions.map((m) => m?.fromArrival ?? null),
+    neighbors: draws,
     references,
     visible: captured,
   };

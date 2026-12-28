@@ -47,7 +47,7 @@ function watchAtlas() {
 }
 
 // Chrome traces use microseconds on a monotonic clock. No URLs, socket payloads, process IDs or raw traces leave memory.
-async function finishTrace(session) {
+export async function readTrace(session) {
   const complete = new Promise((resolve) => session.once("Tracing.tracingComplete", resolve));
   await session.send("Tracing.end");
   const { stream, dataLossOccurred } = await complete;
@@ -63,7 +63,11 @@ async function finishTrace(session) {
     await session.send("IO.close", { handle: stream });
     await session.detach();
   }
-  const { traceEvents } = JSON.parse(gunzipSync(Buffer.concat(chunks)));
+  return JSON.parse(gunzipSync(Buffer.concat(chunks))).traceEvents;
+}
+
+async function finishTrace(session) {
+  const traceEvents = await readTrace(session);
   const key = traceEvents.find((e) => e.name === "pane-key");
   assert(key, "Missing trusted input");
   const events = traceEvents.filter((e) => e.pid === key.pid).sort((a, b) => a.ts - b.ts);
@@ -139,15 +143,24 @@ export function traceProbe(arm) {
       const start = bridge.background.find((packet) => packet[0] === "neighbors")[4];
       const delivered = incoming.slice(start).map(([length, at, , multi]) => [length, multi, at]);
       const atlas = arm === "vt" ? await page.evaluate(() => window.paneAtlas()) : undefined;
+      // Link the page clock to the trace with the same named marks on both clocks.
+      const marks = await page.evaluate(
+        (count) =>
+          performance
+            .getEntriesByName("pane-key", "mark")
+            .slice(-count)
+            .map((e) => Math.round(e.startTime * 1000)),
+        trace.keys.length,
+      );
       const frames = matchedFrames(images, fixtures.expected.length - trace.keys.length, trace.keys.length, origin);
-      return { trace, delivered, atlas, frames };
+      return { trace, delivered, atlas, frames, marks };
     },
   };
 }
 
 export function frameMetrics(row, smoke = false) {
   const inputs = checkCapturedPanes(row, smoke);
-  const { trace, delivered, atlas, frames } = row.observation;
+  const { trace, delivered, atlas, frames, marks } = row.observation;
   const { keys, messages, mainFrames, policy, activations, draws } = trace;
   const traffic = row.transport.background.filter(([group]) => group === "neighbors");
   assert.equal(messages.length, delivered.length);
@@ -164,7 +177,19 @@ export function frameMetrics(row, smoke = false) {
   }
   for (const [, duration] of mainFrames) assert(Number.isFinite(duration) && duration >= 0);
   for (const [, state] of policy) assert(typeof state === "string" && state.length > 0);
+  if (row.mode === "without-input-deferral") {
+    assert(!policy.some(([, state]) => state === "discrete_input_response"), "Input deferral still active");
+  }
   assert.equal(messages[0][0], 0);
+  assert.equal(marks.length, keys.length);
+  const offsets = marks.map((mark, i) => {
+    assert(Number.isSafeInteger(mark) && mark >= row.samples[inputs[i].id].keyAt * 1000 - 1);
+    return mark - keys[i];
+  });
+  // A page clock can be rounded to 100 µs. Allow one quantum on each side.
+  assert(Math.max(...offsets) - Math.min(...offsets) <= 200, "Key clocks disagree");
+  const fromTrace = median(offsets);
+  const deliveryGaps = [];
   let next = 0;
   const foreground = [];
   for (const [i, [bytes, multi, at]] of delivered.entries()) {
@@ -173,6 +198,9 @@ export function frameMetrics(row, smoke = false) {
     const fragment = messages[i][1];
     assert(Number.isSafeInteger(fragment) && fragment >= 0 && fragment <= bytes);
     assert(Number.isFinite(at) && at >= (delivered[i - 1]?.[2] ?? 0));
+    const gap = (at * 1000 - fromTrace - messages[i][0]) / 1000;
+    assert(gap >= -0.2, "The browser handled a packet before the recorded receive");
+    deliveryGaps.push(gap);
     if (multi === 1) {
       assert.equal(bytes, traffic[next][3]);
       assert.equal(at, traffic[next++][4]);
@@ -224,7 +252,7 @@ export function frameMetrics(row, smoke = false) {
     return (frame.swap - keys[i]) / 1000;
   });
   const png = frames.map((frame) => (frame ? frame.bytes / 1024 : null));
-  const stats = { receives, held, afterMain, drawWait: median(waits), references, stale, captured, png };
+  const stats = { receives, held, afterMain, drawWait: median(waits), references, stale, captured, png, deliveryGaps };
   if (row.arm === "vt") {
     assert.equal(atlas.length, 7);
     assert.equal(atlas.filter((p) => p.main).length, 1);

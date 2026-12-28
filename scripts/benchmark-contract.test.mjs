@@ -9,7 +9,7 @@ import { replyStages } from "./check-canvas-paired.mjs";
 import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
 import { controls, profileFor, schedule, seeds } from "./peers/profiles.mjs";
-import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
+import { code, expectedReply, marker, question, update } from "./peers/fixtures.mjs";
 import {
   archive,
   blockComparison,
@@ -26,8 +26,10 @@ import { matchedFrames, traceOrder, traced } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
 import { drawOrder } from "./peers/draw-order.mjs";
 import { cpuOrder } from "./peers/stream-cpu.mjs";
+import { gpuArms, uploadOrder } from "./peers/pane-uploads.mjs";
 import { performanceWindow } from "./peers/trial.mjs";
 import {
+  checkDelivery,
   checkDispatch,
   checkPaneRuns,
   checkSeries,
@@ -168,6 +170,13 @@ test("each CPU setup gets two mirrored visits and every position equally often",
     }
 });
 
+test("a reverse pass repeats all WebGL2 upload fixtures with the same device pixel ratios", () => {
+  const expanded = uploadOrder().flatMap(({ arms, scale }) => arms.map((id) => [scale, id]));
+  const first = [1, 1.5, 2].flatMap((scale) => gpuArms.map((id) => [scale, id]));
+  expect(expanded).toEqual([...first, ...first.toReversed()]);
+  expect(uploadOrder(true)).toEqual([{ block: 0, scale: 1, arms: gpuArms }]);
+});
+
 test("Chrome task duration, thread CPU and process CPU stay distinct across a streaming window", () => {
   const before = {
     Timestamp: 24,
@@ -195,6 +204,24 @@ test("Chrome task duration, thread CPU and process CPU stay distinct across a st
   const clock = performanceWindow(before, { ...after, ThreadTime: 11, ProcessTime: 0 });
   expect(clock.counters.thread).toBeNull();
   expect(clock.counters.process).toBeNull();
+});
+
+test("account for the whole browser write interval in the CPU window and keep late work visible", () => {
+  const receipts = Array.from({ length: 120 }, (_, i) => [
+    Buffer.byteLength(update(36 + i, 10)) + 1,
+    100 + i * 16,
+    101 + i * 16,
+    1,
+  ]);
+  const check = () => checkDelivery({ delivery: { start: 100, receipts }, elapsed: 2000 });
+  expect(check()).toEqual({ delivered: 120, remaining: 95 });
+  receipts[0][1] = 99.99;
+  receipts.at(-1)[2] = 2105;
+  expect(check()).toEqual({ delivered: 118, remaining: -5 });
+  receipts[2][2] = receipts[2][1] - 1;
+  expect(check).toThrow();
+  receipts.pop();
+  expect(check).toThrow();
 });
 
 test("a missing recipient or a different launch order invalidates a reply comparison", () => {

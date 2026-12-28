@@ -134,9 +134,14 @@ async function open(host, cols, rows, small = false, index = 0) {
 }
 
 if (library.init) await library.init();
-const main = await open(document.querySelector("#terminal"), grid.cols, grid.rows);
-const term = main.term;
-term.focus();
+const side = new URL(location.href).searchParams.has("side");
+const main = side ? null : await open(document.querySelector("#terminal"), grid.cols, grid.rows);
+const term = main?.term;
+term?.focus();
+if (side) {
+  document.querySelector("#terminal").remove();
+  document.querySelector("#panes").style.top = "0";
+}
 const others = [];
 const settle = async () => {
   await frame();
@@ -252,7 +257,7 @@ async function neighbors() {
     pane.term.write("\x1b[?25lReady");
     others.push(pane);
   }
-  term.focus();
+  term?.focus();
   await settle();
 }
 async function finish() {
@@ -261,7 +266,7 @@ async function finish() {
     keys,
     incoming,
     errors,
-    view: main.status(),
+    view: main?.status(),
     panes: others.map((o) => ({ ...o.status(), first: row(0, o.term).join("").slice(0, 4) })),
   };
 }
@@ -295,10 +300,18 @@ async function endMonitor() {
   const stamps = ticks;
   ticks = null;
   await settle();
-  return { stamps, panes: others.map((o) => row(0, o.term).join("").slice(0, 4)), messages: incoming.length, errors };
+  return {
+    stamps,
+    panes: others.map((o) => row(0, o.term).join("").slice(0, 4)),
+    messages: incoming.length,
+    errors,
+    // CDP samples the parent. These same-origin frames can have different time origins.
+    offset: performance.timeOrigin - window.parent.performance.timeOrigin,
+    receipts: incoming.slice(-120),
+  };
 }
 window.study = { direct, finish, state, settle, neighbors, startMonitor, endMonitor };
-if (location.search.includes("proof")) window.study.inspect = { term, row };
+if (location.search.includes("proof")) window.study.inspect = { term, row, others };
 if (location.search.includes("socket")) {
   const addressed = location.search.includes("addressed");
   socket = new WebSocket("ws://" + location.host + new URL("pty", location.href).pathname);
