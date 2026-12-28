@@ -18,7 +18,14 @@ const geometry = {
 
 /** A glyph is one pixel that says what was rasterized: its number in this list. */
 const drawn: string[] = [];
-const numberOf = (glyph: string) => drawn.includes(glyph) ? drawn.indexOf(glyph) : drawn.push(glyph) - 1;
+const glyphIds = new Map<string, number>();
+function numberOf(glyph: string): number {
+  const known = glyphIds.get(glyph);
+  if (known !== undefined) return known;
+  const id = drawn.push(glyph) - 1;
+  glyphIds.set(glyph, id);
+  return id;
+}
 const offscreen = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas');
 beforeAll(() => {
   Object.defineProperty(globalThis, 'OffscreenCanvas', {
@@ -220,12 +227,16 @@ test('more distinct glyphs than the atlas can hold draw in order even across a r
   roomy.core.dispose();
 });
 
-test.each([
+const atlasCases = [
   ['a roomy atlas', 512, 4, '=>-<!:abcdefghijklmnopqrstuvwxyz ABC│─█⠿'],
   // The screen nearly fills the pages, so new glyphs keep taking pages that hold others.
   ['an atlas that keeps running out', 32, 4, Array.from({ length: 400 }, (_, i) => String.fromCharCode(0x4e00 + i)).join('')],
-] as const)('rows kept from earlier frames draw the picture of a full rebuild: %s', (_name, pageSize, pages, alphabet) => {
-  for (let seed = 1; seed <= 6; seed++) {
+] as const;
+
+// Each seed starts from an empty terminal. Keep all 250 dependent steps in one
+// test so a slow runner can name and replay one sequence within the usual timeout.
+for (const [name, pageSize, pages, alphabet] of atlasCases) {
+  test.each([1, 2, 3, 4, 5, 6])(`rows kept from earlier frames match a full rebuild with ${name} (seed %i)`, (seed) => {
     const roll = dice(seed);
     const { frame, view } = session();
     const kept = surface(pageSize, pages);
@@ -241,8 +252,8 @@ test.each([
       frame.beginWrite(false, false);
     }
     kept.core.dispose();
-  }
-});
+  });
+}
 
 test('a character typed rebuilds its row, and an unchanged frame draws nothing', () => {
   const { frame, view } = session();
