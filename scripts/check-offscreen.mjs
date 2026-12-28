@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
+import { checkOffscreenStreams } from "./check-offscreen-streams.mjs";
 
 const engines = { chromium, firefox, webkit };
 const [engine = "chromium", extra] = process.argv.slice(2);
@@ -318,6 +319,57 @@ async function checkPixelsAndLifecycle(page, dpr, resizeOnly = false) {
   return { support, resizeCaptures };
 }
 
+// Defer the window callbacks so the normal asynchronous writer always gets
+// to finish first. A host overlay must be able to read that completed output.
+async function checkOverlayOrder(page) {
+  await page.evaluate(async () => {
+    const { mount, settle, write, verify } = window.check;
+    for (const change of ["search", "composition", "replacement"]) {
+      const { terminal, host } = mount("offscreen", { offscreenCanvas: true });
+      await settle();
+      const old = terminal.renderer.offscreenCanvas;
+      verify(old, "Missing transferred surface");
+      const request = window.requestAnimationFrame;
+      const cancel = window.cancelAnimationFrame;
+      const batch = new Map();
+      let next = 0;
+      try {
+        window.requestAnimationFrame = (fn) => {
+          batch.set(++next, fn);
+          return next;
+        };
+        window.cancelAnimationFrame = (id) => batch.delete(id);
+        const done = write({ terminal }, "needle");
+        let seen;
+        window.requestAnimationFrame(() => {
+          seen = terminal.buffer.active.getLine(0).translateToString(true);
+        });
+        if (change === "search") terminal.search("needle");
+        else if (change === "composition") {
+          terminal.focus();
+          host
+            .querySelector("textarea")
+            .dispatchEvent(new window.CompositionEvent("compositionstart", { data: "あ", bubbles: true }));
+        } else {
+          terminal.options.theme = { background: "rgba(17,24,42,0.5)" };
+          verify(
+            terminal.renderer.offscreenCanvas && terminal.renderer.offscreenCanvas !== old,
+            "The transparent theme must replace the opaque surface",
+          );
+        }
+        await done;
+        const stamp = performance.now();
+        for (const [key, fn] of [...batch]) if (batch.delete(key)) fn(stamp);
+        verify(seen === "needle", "Stale host overlay after " + change);
+      } finally {
+        window.requestAnimationFrame = request;
+        window.cancelAnimationFrame = cancel;
+        terminal.dispose();
+      }
+    }
+  });
+}
+
 async function checkAcquisitionFailures(page, support) {
   await page.evaluate(
     async ({ support, text }) => {
@@ -467,6 +519,9 @@ try {
     const whole = await withPage((page) => checkPixelsAndLifecycle(page, 1, true), 1);
     assert(whole.support, "Transferred WebGL2 disappeared at DPR 1");
     await withPage(checkExplicitRecovery);
+    await withPage(checkOverlayOrder);
+    await withPage(checkOffscreenStreams);
+    console.log(`${engine} matched all seven final panes and 672 cursor replies per surface mode`);
     console.log(`${engine} ${browser.version()} passed OffscreenCanvas pixels, resize, holds, fallback and recovery`);
     console.log(`  Resize captures at DPR 1 and 1.25: ${whole.resizeCaptures}, ${fractional.resizeCaptures}`);
   } else {
