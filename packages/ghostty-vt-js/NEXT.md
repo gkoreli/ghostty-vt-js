@@ -85,6 +85,34 @@ seven-pane capture delay on other devices before changing WebGL2 defaults.
 Keep release comparisons in their archives. Check other machines before generalizing
 small differences, and track missing frames separately from latency.
 
+**[WebGL2 with streaming neighbors](../../docs/benchmarks/webgl2-panes/README.md) · unreleased.**
+[ADR-050](../../docs/adr/050-webgl2-streaming-panes.md) covers geometry, input positioning,
+row reuse and glyph storage. Recheck the program reply, the first matching image and each
+neighbor’s progress together. Buffer traffic can fall while a response waits for the same
+browser frame. Repeat on other displays and GPUs before generalizing small gaps.
+Exercise a selection listener that resizes or closes the terminal during a drag.
+The old gesture must stop. Selection reads must still reach the engine after memory
+growth, even when a nested read needs separate storage.
+
+Check an interrupted glyph batch against the previous complete image, then retry without
+another write. The default falls back to Canvas after two storage failures. Explicit GPU
+hosts should handle `glyph-storage` in addition to `context-loss-timeout`.
+
+[ADR-051](../../docs/adr/051-offscreen-webgl2.md) keeps OffscreenCanvas opt-in.
+Check actual surface selection, host animation, the first matching capture after a
+resize and the ordinary fallback when transfer fails. A submitted draw can reach
+the HTML element later. Check WebKit with no extra terminal write or forced redraw.
+
+The terminal owns a draw reservation through search, composition, a surface
+replacement and a partial write drain. Verify the host overlay after a write.
+Ordered control operations alone must leave no reservation for the next burst.
+A second submission at one document time can shorten waits at high output rates.
+Check which branch a drain reached, how old the six captured images were and
+what the revision cost in CPU time and uploaded bytes.
+
+Keep the development comparison tied to its measured commit. Recheck the
+published package before promoting any result to the stable charts or README.
+
 ### Check before release
 
 1. Verify [CI](../../.github/workflows/ci.yml) on the exact candidate. Run `mise run check` and
