@@ -1,0 +1,12 @@
+{
+  "vt": {
+    "name": "@gkoreli/ghostty-vt-js",
+    "version": "1.19.0",
+    "integrity": "sha512-vKscz7cVBHaIogxInJyGpN9/rfYxYAYpbP9oScS5HCnKuxFtGYvBbG+dh/A08uHDnUg5rqwMv2Fk+cRhV+bYKQ=="
+  },
+  "recorder": "601e4ec7d9405010738edde2673853ee101776ea",
+  "recordings": {
+    "headless.json": "000429b89f916e3314caba3ab22e0a081e2858d2823faa0bb375a2e5c168ed90",
+    "steady.json": "c0f808bd01c73f98d634d40107b05d4a8014aa18b95c2b511d4b93567b89336c"
+  }
+}

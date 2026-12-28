@@ -53,8 +53,8 @@ integration when exit status matters. Treat program reports as untrusted input.
 
 ### A shell beside six streaming terminals
 
-In Chrome 159 on an Apple M5, **VT.js with OffscreenCanvas captured the
-answer in 18.41 ms** at the median, **45% sooner than xterm.js WebGL2**
+On an Apple M5, Chrome 159 captured the answer from VT.js with
+OffscreenCanvas in **18.41 ms** at the median, **45% sooner than xterm.js WebGL2**
 and **47% sooner than wterm WebGL2**. Default VT.js and xterm.js WebGL2
 were too close to call. The option costs more CPU than the default.
 
@@ -72,41 +72,41 @@ the program’s confirmation of a cursor reply. The deadline starts at the
 scheduled key time. CPU is the median share of one core on the renderer
 main thread. Each neighbor received 60 updates per second.
 
-We tested the VT.js 1.19.0 release candidate, xterm.js 6.0.0 with addon
-0.19.0, wterm 0.6.2 and ghostty-web 0.4.0 on December 28, 2026.
+We tested the code shipped in VT.js 1.19.0 against xterm.js 6.0.0 with
+addon 0.19.0, wterm 0.6.2 and ghostty-web 0.4.0 on December 28, 2026.
+The browser bundles match the published package. All used `write(bytes)`
+without a completion callback.
 Both VT.js columns use the same WebGL2 renderer. The second uses
 `new Terminal({ offscreenCanvas: true })` on all seven panes.
 For a shell and several logs, [try the option on the logs first](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.19.0/docs/getting-started.md#stream-several-visible-panes).
 The default surface reached half the answers sooner on every large
 single-pane command. Some final images were missed.
 
-[Full results, CPU and downloads](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.19.0/docs/benchmarks/1.19.0.md) · [Defaults and renderer options](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.19.0/docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
+[Full results, CPU and downloads](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.19.0.md) · [Defaults and renderer options](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
 
 ### Writing and reading from an agent
 
-The [December 27 npm study](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.19.0/docs/benchmarks/terminals.md) used VT.js 1.18.0, xterm.js 6.0.0,
-ghostty-web 0.4.0 and wterm 0.6.1. These are the original headless results.
-The first four rows measure writing 7.80–7.92 MiB through completion. The last
-four measure a screen change through obtaining the updated UTF-8 text.
-Each number is a median across 24 Node.js 24.22.2 processes. The xterm.js timer includes asynchronous
-completion. We checked the output of every timed task.
+These are medians across 24 fresh Node.js 24.22.2 processes per package.
+We timed 7.80–7.92 MiB of writes through completion, then used a separate
+test to time a change through reading the updated UTF-8 text. The xterm.js
+times include its asynchronous completion. Every timed output was checked.
 
 | Node.js task | VT.js | xterm.js | ghostty-web | wterm |
 | --- | ---: | ---: | ---: | ---: |
-| Plain log | 8.24 ms | 54.99 ms | 85.31 ms | 105.77 ms |
-| Styled log | 18.04 ms | 51.91 ms | 90.80 ms | 85.23 ms |
-| CJK text | 22.43 ms | 63.23 ms | 90.56 ms | 107.45 ms |
-| Full-screen redraws | 7.39 ms | 47.77 ms | 80.79 ms | 94.42 ms |
-| One changed cell | 9.03 µs | 1,333.00 µs | 33.33 µs | 59.94 µs |
-| Full redraw | 10.89 µs | 1,345.57 µs | 51.44 µs | 80.43 µs |
-| Styled redraw | 13.16 µs | 1,355.11 µs | 69.48 µs | 122.33 µs |
-| Append and read history | 36.34 µs | 1,461.92 µs | 568.04 µs | 742.76 µs |
+| Plain log | 8.95 ms | 58.00 ms | 92.41 ms | 28.01 ms |
+| Styled log | 19.70 ms | 56.95 ms | 100.28 ms | 27.56 ms |
+| CJK text | 24.39 ms | 69.22 ms | 97.74 ms | 40.12 ms |
+| Full-screen redraws | 8.04 ms | 51.31 ms | 88.06 ms | 11.37 ms |
+| One changed cell | 11.63 µs | 1185.00 µs | 34.16 µs | 58.89 µs |
+| Full redraw | 11.36 µs | 1195.70 µs | 52.19 µs | 60.57 µs |
+| Styled redraw | 13.52 µs | 1206.22 µs | 70.17 µs | 121.95 µs |
+| Append and read history | 37.44 µs | 1272.45 µs | 580.67 µs | 777.35 µs |
 
-VT.js had the lowest time in [all 192 sustained-write comparisons and all 192 agent-read comparisons](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals/results.md#consistency-across-processes)
-across Node.js and Bun. On Bun, xterm.js and ghostty-web used less additional
-resident memory per populated pane. VT.js had the largest browser download.
+Across Node.js and Bun, VT.js finished first in **191 of 192** sustained-write comparisons and **192 of 192** agent reads.
+On Bun, xterm.js and ghostty-web used less memory per populated pane.
+VT.js had the largest complete browser download.
 
-[Compare Bun](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals/results.md#bun-150) · [Memory and CPU](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals.md#memory-and-cpu) · [Complete downloads](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals.md#downloads) · [Output checks](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals.md#output-checks)
+[Node.js and Bun results](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.19.0.md#headless-writes) · [Paired comparisons](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.19.0.md#consistency-across-processes) · [Memory and correctness](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.19.0.md#memory-and-output-checks) · [Reproduce](https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/1.19.0.md#verify-the-results)
 
 ## Choose an entry point
 

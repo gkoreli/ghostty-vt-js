@@ -11,11 +11,12 @@ import { seeds } from "./profiles.mjs";
 import { collect, downloadTables, paired, pathLabels } from "./summarize.mjs";
 import { readStudy } from "./verify.mjs";
 
-const dir = "docs/benchmarks/1.19.0";
+export const releaseDir = "docs/benchmarks/1.19.0";
+const dir = releaseDir;
 const suites = ["capture", "program"];
 const read = (path) => readFileSync(path, "utf8");
 const json = (path) => JSON.parse(read(path));
-const table = (headers, rows) =>
+export const table = (headers, rows) =>
   [headers, headers.map((_, i) => (i ? "---:" : "---")), ...rows]
     .map((row) => "| " + row.join(" | ") + " |")
     .join("\n");
@@ -27,7 +28,7 @@ export function checksums() {
   return Object.fromEntries(files.map((file) => [file, hash(readFileSync(join(dir, file)))]));
 }
 
-export function sessions(pkg) {
+export function chromeSessions(pkg) {
   const build = json(join(dir, "build.json"));
   assert.deepEqual(checksums(), build.recordings, "Release recording checksums differ");
   const source = json(join(paneArchive, "build.json"));
@@ -41,13 +42,22 @@ export function sessions(pkg) {
       "The release differs from the timed build",
     );
   const study = readStudy(dir, { candidate, includeOffscreen: true, only: suites });
-  const { info, records, versions } = study;
+  const { info, versions } = study;
   assert(info.latest);
   assert.equal(info.controls.packages.wterm.version, "0.6.2");
   assert.equal(versions.chromium, source.browsers.chromium);
   for (const id of ["vt", "canvas"]) assert.deepEqual(info.assets[id], source.assets[id]);
   const { tables, byBlock } = collect(study);
-  const resources = paneResources(records.program, []);
+  const resources = paneResources(study.records.program, []);
+  tables.resources.thread = Object.fromEntries(setups.map((id) => [id, resources[id].thread]));
+  return { build, study, tables, byBlock, resources };
+}
+
+export function sessions(pkg) {
+  return sessionTables(chromeSessions(pkg));
+}
+
+function sessionTables({ build, study: { info }, tables, byBlock, resources }) {
   const row = (label, fn) => [label, ...featured.map(fn)];
   const image = tables.capture.neighbors;
   const reply = tables.program.neighbors;
@@ -111,13 +121,15 @@ export function sessions(pkg) {
 }
 
 export function verifySessions() {
-  const { commit, ...tables } = sessions();
+  const samples = chromeSessions();
+  const { commit, ...tables } = sessionTables(samples);
   const doc = read(dir + ".md");
   assert(doc.includes("/commit/" + commit));
   for (const [name, body] of Object.entries(tables))
     assert(doc.includes(body), "Regenerate the 1.19.0 " + name + " table");
   for (const path of ["README.md", "packages/ghostty-vt-js/README.md"])
     assert(read(path).includes(tables.highlights), "Stale Chrome results in " + path);
+  return samples;
 }
 
 if (import.meta.main) {

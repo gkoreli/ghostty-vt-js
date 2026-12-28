@@ -11,7 +11,11 @@ import { comparisonArms, directSuites, programSuites } from "./manifest.mjs";
 
 export const archive = "docs/benchmarks/terminals/2026-12-27";
 export const defaults = visible.filter((id) => !profiles[id].option);
-export const headIds = { vt: "vt118", xterm: "headless", coder: "coder", wterm: "wcore" };
+const headIds = { xterm: "headless", coder: "coder", wterm: "wcore" };
+function headId(id, series) {
+  if (id !== "vt") return headIds[id];
+  return Object.hasOwn(series, "vt119") ? "vt119" : "vt118";
+}
 export const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 export const mapping = (items, map) => Object.fromEntries(items.map((key) => [key, map(key)]));
 export const pathLabels = {
@@ -112,7 +116,9 @@ export function headless(dir) {
   const agent = verifyPeerNode(short);
   const long = verifyPeerNode(steady);
   const reuse = mapping(defaults, (id) => {
-    const rows = short.blocks.flatMap((b) => b.observations.filter((x) => x.id === headIds[id]).map((x) => x.reuse));
+    const rows = short.blocks.flatMap((b) =>
+      b.observations.filter((x) => x.id === headId(id, short.packages)).map((x) => x.reuse),
+    );
     return { n: rows.length, exact: rows.filter((x) => x.status === "exact").length };
   });
   return { short, steady, agent, long, reuse };
@@ -120,7 +126,7 @@ export function headless(dir) {
 
 function fromHeadless(series, runtime) {
   return mapping(defaults, (id) => {
-    const { median, p95, n } = series[runtime][headIds[id]];
+    const { median, p95, n } = series[runtime][headId(id, series[runtime])];
     return { median: round(median), p95: round(p95), n };
   });
 }
@@ -148,7 +154,7 @@ export function headlessTables({ agent, long }) {
 // libraries lead in different blocks. Memory deltas can be zero or negative.
 export function blockComparison(series, memory = false) {
   const other = defaults.filter((id) => id !== "vt").map((id) => series[headIds[id]].observations);
-  const baseline = series[headIds.vt].observations;
+  const baseline = series[headId("vt", series)].observations;
   let lower = 0;
   const ratios = [];
   for (const { block, value } of baseline) {
@@ -174,7 +180,7 @@ export function blockComparison(series, memory = false) {
   };
 }
 
-function repetitions({ agent, long }) {
+export function repetitions({ agent, long }) {
   return mapping(nodeNames, (rt) => ({
     agent: mapping(Object.keys(agentLabels), (key) => blockComparison(agent[key].series[rt])),
     memory: blockComparison(long.memory.series[rt], true),
@@ -319,8 +325,10 @@ export function comparisons(byBlock) {
   return mapping(panels, (panel) =>
     mapping(Object.keys(byBlock[panel]), (key) => {
       const arms = byBlock[panel][key];
-      return mapping(["xterm", "coder", "wterm", "addon", "wgpu", "duplicate", "canvas"], (id) =>
-        id === "canvas" ? paired(arms.canvas, arms.coder) : paired(arms.vt, arms[id]),
+      const references = ["xterm", "coder", "wterm", "addon", "wgpu", "duplicate", "canvas", "offscreen"];
+      return mapping(
+        references.filter((id) => Object.hasOwn(arms, id)),
+        (id) => (id === "canvas" ? paired(arms.canvas, arms.coder) : paired(arms.vt, arms[id])),
       );
     }),
   );
