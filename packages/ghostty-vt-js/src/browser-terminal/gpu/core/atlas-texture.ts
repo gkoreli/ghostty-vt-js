@@ -9,6 +9,21 @@ let atlasClearPixels = new Uint8Array(0);
 export class AtlasStorageError extends Error {}
 
 /**
+ * A failed GPU operation can set more than one error flag. Clear them all at the
+ * same boundary so a successful retry cannot inherit one. An invalid operation
+ * remains a programming error even if storage pressure was reported first.
+ */
+export function takeStorageError(gl: WebGL2RenderingContext, operation: string): Error | undefined {
+  let failure: Error | undefined;
+  for (let error = gl.getError(); error !== gl.NO_ERROR; error = gl.getError()) {
+    const message = `${operation} (${error})`;
+    if (error === gl.OUT_OF_MEMORY || error === gl.CONTEXT_LOST_WEBGL) failure ??= new AtlasStorageError(message);
+    else failure = new Error(message);
+  }
+  return failure;
+}
+
+/**
  * texStorage3D fixes a texture's dimensions. A pane with a small alphabet only needs one page.
  * Allocate on the first glyph upload and grow once to the atlas limit if a second page is needed.
  * Page numbers, UVs and the glyphs used by clean rows must survive this transition.
@@ -107,19 +122,18 @@ export class AtlasTexture {
     const next = gl.createTexture();
     // A null handle can leave OUT_OF_MEMORY pending. Read it now so that a
     // successful retry never inherits the previous allocation's error.
-    if (!next) throw new AtlasStorageError(`WebGL2 failed to create the glyph texture (${gl.getError()})`);
+    if (!next) {
+      const reason = "WebGL2 failed to create the glyph texture";
+      throw takeStorageError(gl, reason) ?? new AtlasStorageError(reason);
+    }
     let copied: boolean;
     try {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, next);
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, this.size, this.size, layers);
       // Storage failure sets a GL error without throwing. Only pay for this round trip at
       // allocation, before publishing the new capacity or losing the previous texture.
-      const error = gl.getError();
-      if (error !== gl.NO_ERROR) {
-        const message = `WebGL2 failed to allocate the glyph texture (${error})`;
-        if (error === gl.OUT_OF_MEMORY || error === gl.CONTEXT_LOST_WEBGL) throw new AtlasStorageError(message);
-        throw new Error(message);
-      }
+      const error = takeStorageError(gl, "WebGL2 failed to allocate the glyph texture");
+      if (error) throw error;
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -140,7 +154,7 @@ export class AtlasTexture {
     const gl = this.gl;
     const reader = gl.createFramebuffer();
     if (!reader) {
-      gl.getError();
+      takeStorageError(gl, "WebGL2 failed to create a glyph copy framebuffer");
       return false;
     }
     try {
@@ -148,7 +162,7 @@ export class AtlasTexture {
       gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, previous, 0, 0);
       const complete = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
       if (complete) gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 0, 0, this.size, this.size);
-      return gl.getError() === gl.NO_ERROR && complete;
+      return !takeStorageError(gl, "WebGL2 failed to copy the first glyph page") && complete;
     } finally {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.deleteFramebuffer(reader);

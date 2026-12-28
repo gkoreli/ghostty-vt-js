@@ -16,6 +16,7 @@ function staging(failure?: Failure) {
     outputs: 0,
     started: 0,
     error: 0,
+    pending: [] as number[],
   };
   const gl = {
     FRAMEBUFFER: 1,
@@ -50,7 +51,7 @@ function staging(failure?: Failure) {
     checkFramebufferStatus: () => (failure === "incomplete" ? 0 : 3),
     getError() {
       const error = state.error;
-      state.error = 0;
+      state.error = state.pending.shift() ?? 0;
       return error;
     },
     disable: (cap: number) => expect(cap).toBe(10),
@@ -64,10 +65,11 @@ function staging(failure?: Failure) {
       else state.outputs++;
     },
   };
-  const present = () =>
+  const present = (during?: () => void) =>
     drawStagedFrame(gl as unknown as WebGL2RenderingContext, () => {
       state.started++;
       expect(state.draw).toBe(frame);
+      during?.();
       if (failure === "paint") throw new AtlasStorageError("Scratch canvas lost");
       if (failure === "out-of-memory") state.error = 4;
       if (failure === "program") state.error = 0x502;
@@ -110,5 +112,52 @@ test("an invalid GL operation remains a programming error", () => {
   expect(issue).toBeInstanceOf(Error);
   expect(issue).not.toBeInstanceOf(AtlasStorageError);
   expect(state.outputs).toBe(0);
+  checkReleased();
+});
+
+test("a scratch failure after GL ran out of memory cannot spend the next frame's retry", () => {
+  const { state, present } = staging();
+  const lost = new AtlasStorageError("Scratch canvas lost after one batch");
+  expect(() =>
+    present(() => {
+      state.error = 4;
+      throw lost;
+    }),
+  ).toThrow(lost);
+  expect(state.outputs).toBe(0);
+  present();
+  expect([state.started, state.outputs, state.error]).toEqual([2, 1, 0]);
+});
+
+test.each([
+  [4, 0x502],
+  [0x502, 4],
+])("drain both flags and surface a GL programming error (%i, %i)", (first, second) => {
+  const { state, present, checkReleased } = staging();
+  let issue: unknown;
+  try {
+    present(() => {
+      state.error = first;
+      state.pending.push(second);
+      throw new AtlasStorageError("Scratch canvas lost");
+    });
+  } catch (error) {
+    issue = error;
+  }
+  expect(issue).toBeInstanceOf(Error);
+  expect(issue).not.toBeInstanceOf(AtlasStorageError);
+  expect(state.outputs).toBe(0);
+  checkReleased();
+});
+
+test("preserve a programming exception even if the driver also reported storage pressure", () => {
+  const { state, present, checkReleased } = staging();
+  const issue = new TypeError("Draw contract violated");
+  expect(() =>
+    present(() => {
+      state.error = 4;
+      throw issue;
+    }),
+  ).toThrow(issue);
   checkReleased();
 });

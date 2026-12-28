@@ -42,7 +42,7 @@ afterEach(() => {
 function surface(atlasPageSize?: number) {
   const uploads: { page: number; x: number; y: number; width: number; height: number; pixels: Uint8Array }[] = [];
   const state = { fail: false, wakes: 0, timeouts: 0, incomplete: false, copyError: false,
-    allocationError: false, error: 0, checked: 0, textures: 0, deleted: [] as number[],
+    allocationError: false, error: 0, pending: [] as number[], checked: 0, textures: 0, deleted: [] as number[],
     failReader: false, lost: false, loseOnCopy: false,
     copies: 0, freed: 0, reader: null as object | null, layers: [] as number[] };
   const gl = new Proxy({
@@ -78,7 +78,7 @@ function surface(atlasPageSize?: number) {
     getError() {
       state.checked++;
       const error = state.error;
-      state.error = 0;
+      state.error = state.pending.shift() ?? 0;
       return error;
     },
     deleteFramebuffer() { state.freed++; },
@@ -173,6 +173,21 @@ test('a GL programming error is never classified as a storage shortage', () => {
   expect(issue).toBeInstanceOf(Error);
   expect(issue).not.toBeInstanceOf(AtlasStorageError);
   core.dispose();
+});
+
+test('multiple GL errors belong to the allocation that caused them, regardless of flag order', () => {
+  for (const [first, second] of [[0x0505, 0x0502], [0x0502, 0x0505]] as const) {
+    const { core, draw, state } = surface();
+    state.error = first;
+    state.pending.push(second);
+    let issue: unknown;
+    try { draw(); } catch (error) { issue = error; }
+    expect(issue).toBeInstanceOf(Error);
+    expect(issue).not.toBeInstanceOf(AtlasStorageError);
+    expect(state.error).toBe(0);
+    expect(draw()).toBe(true);
+    core.dispose();
+  }
 });
 
 test.each(['incomplete', 'copyError', 'failReader'] as const)('rebuild clean rows if the GPU copy fails (%s)', (fault) => {

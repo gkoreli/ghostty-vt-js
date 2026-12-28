@@ -473,10 +473,21 @@ async function checkAtlasPressure(translucent) {
       const { core, gl } = small;
       const before = small.read();
       const submit = gl.drawArraysInstanced.bind(gl);
-      let glyphBatches = 0;
+      const readError = gl.getError.bind(gl);
+      let glyphBatches = 0,
+        pending = false;
       gl.drawArraysInstanced = (...args) => {
         submit(...args);
-        if (gl.getParameter(gl.CURRENT_PROGRAM) === core.glyphProgram) glyphBatches++;
+        if (gl.getParameter(gl.CURRENT_PROGRAM) === core.glyphProgram) {
+          glyphBatches++;
+          // Exercise a concurrent driver error on one of the two surfaces.
+          if (translucent) pending = true;
+        }
+      };
+      gl.getError = () => {
+        if (!pending) return readError();
+        pending = false;
+        return gl.OUT_OF_MEMORY;
       };
       const scratch = core.atlas.rasterizer.context;
       scratch.isContextLost = () => glyphBatches > 0;
@@ -491,8 +502,10 @@ async function checkAtlasPressure(translucent) {
       } finally {
         delete scratch.isContextLost;
         gl.drawArraysInstanced = submit;
+        delete gl.getError;
       }
       if (!failed || glyphBatches !== 1) throw Error("The test did not interrupt the second glyph batch");
+      if (pending) throw Error("An interrupted batch passed its driver error to the retry");
       if (gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) || gl.getParameter(gl.READ_FRAMEBUFFER_BINDING))
         throw Error("Interrupted render retained a framebuffer");
       const interrupted = small.read();

@@ -1,4 +1,6 @@
-import { AtlasStorageError } from "./atlas-texture.ts";
+import { AtlasStorageError, takeStorageError } from "./atlas-texture.ts";
+
+const staging = "WebGL2 could not stage a glyph frame";
 
 /**
  * A screen larger than the atlas still needs the rasterizer after its first draw.
@@ -10,7 +12,7 @@ export function drawStagedFrame(gl: WebGL2RenderingContext, draw: () => void): v
   const frame = gl.createFramebuffer();
   const color = gl.createRenderbuffer();
   try {
-    if (!frame || !color) throw new AtlasStorageError(`Cannot stage a WebGL2 glyph frame (${gl.getError()})`);
+    if (!frame || !color) throw takeStorageError(gl, staging) ?? new AtlasStorageError(staging);
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     gl.bindRenderbuffer(gl.RENDERBUFFER, color);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
@@ -18,7 +20,15 @@ export function drawStagedFrame(gl: WebGL2RenderingContext, draw: () => void): v
     const ready = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     checkBatch(gl);
     if (!ready) throw new AtlasStorageError("Incomplete WebGL2 glyph framebuffer");
-    draw();
+    try {
+      draw();
+    } catch (error) {
+      // A scratch read can throw after an earlier batch set a GL error. Keep
+      // the original exception unless a programming error would be hidden.
+      const pending = takeStorageError(gl, staging);
+      if (error instanceof AtlasStorageError && pending && !(pending instanceof AtlasStorageError)) throw pending;
+      throw error;
+    }
     checkBatch(gl);
     // Leave the staged image bound for reading. Only this blit can affect the page.
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -34,9 +44,6 @@ export function drawStagedFrame(gl: WebGL2RenderingContext, draw: () => void): v
 }
 
 function checkBatch(gl: WebGL2RenderingContext): void {
-  const error = gl.getError();
-  if (error === gl.NO_ERROR) return;
-  const message = `WebGL2 could not stage a glyph frame (${error})`;
-  if (error === gl.OUT_OF_MEMORY || error === gl.CONTEXT_LOST_WEBGL) throw new AtlasStorageError(message);
-  throw new Error(message);
+  const error = takeStorageError(gl, staging);
+  if (error) throw error;
 }
