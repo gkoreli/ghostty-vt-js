@@ -68,7 +68,7 @@ export function captureTargets(values) {
 
 // Differences are measured in pairs. The difference of two separately
 // sorted values may refer to different positions within a frame.
-export function paired(a, b) {
+export function blockDifferences(a, b) {
   assert.equal(a.length, b.length);
   let kept = 0;
   const perBlock = a.map((values, i) => {
@@ -83,6 +83,11 @@ export function paired(a, b) {
     // Remove cancellation error before counting strict wins and ties.
     return differences.length ? round(median(differences)) : null;
   });
+  return { perBlock, kept };
+}
+
+export function paired(a, b) {
+  const { perBlock, kept } = blockDifferences(a, b);
   const n = perBlock.length;
   const available = perBlock.filter((x) => x !== null);
   const mid = (arr) => (arr.some((x) => x !== null) ? round(median(arr.filter((x) => x !== null))) : null);

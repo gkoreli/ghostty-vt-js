@@ -10,12 +10,22 @@ import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
 import { controls, profileFor, schedule, seeds } from "./peers/profiles.mjs";
 import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
-import { archive, blockComparison, captureTargets, collect, distribution, paired } from "./peers/summarize.mjs";
+import {
+  archive,
+  blockComparison,
+  blockDifferences,
+  captureTargets,
+  collect,
+  distribution,
+  paired,
+} from "./peers/summarize.mjs";
+import { panePlot } from "./peers/pane-plot.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
 import { matchedFrames, traceOrder, traced } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
 import { drawOrder } from "./peers/draw-order.mjs";
+import { cpuOrder } from "./peers/stream-cpu.mjs";
 import { performanceWindow } from "./peers/trial.mjs";
 import {
   checkDispatch,
@@ -141,6 +151,21 @@ test("the draw experiment keeps one build and balances which schedule goes first
     expect(pair.map((row) => row.mode).sort()).toEqual(["after-parse", "animation-frame"]);
   }
   expect(blocks.filter(([first]) => first.mode === "animation-frame")).toHaveLength(8);
+});
+
+test("each CPU setup gets two mirrored visits and every position equally often", () => {
+  const blocks = cpuOrder();
+  expect(blocks).toHaveLength(16);
+  for (const { arms, visits } of blocks) {
+    expect(arms.toSorted()).toEqual(traced.toSorted());
+    expect(visits.slice(0, 4).toSorted()).toEqual(traced.toSorted());
+    expect(visits.slice(4)).toEqual(visits.slice(0, 4).toReversed());
+  }
+  for (const arm of traced)
+    for (let i = 0; i < 4; i++) {
+      expect(blocks.filter((b) => b.arms[i] === arm)).toHaveLength(4);
+      expect(blocks.filter((b) => b.visits[i] === arm)).toHaveLength(4);
+    }
 });
 
 test("Chrome task duration, thread CPU and process CPU stay distinct across a streaming window", () => {
@@ -314,10 +339,25 @@ test("unseen updates stay in the denominator and paired differences retain input
       [5, 8, 8],
     ];
   const result = paired(a, b);
+  expect(blockDifferences(a, b)).toEqual({ perBlock: [-1, -1], kept: 5 });
   expect(result.median).toBe(-1);
   expect(result.lower).toBe(2);
   expect(result.kept).toBe(5);
   expect(distribution(a[0]).median).toBeGreaterThan(distribution(b[0]).median);
+});
+
+test("the pane plot keeps each paired block on its measured side and omits unmatched positions", () => {
+  const ids = ["addon", "wgpu", "coder", "xterm", "wterm", "duplicate"];
+  const names = Object.fromEntries(ids.map((id) => [id, id]));
+  const samples = Object.fromEntries(ids.map((id) => [id, [[1], [1], [1], [1]]]));
+  samples.vt = [[0.5], [null], [1], [1.5]];
+  const svg = panePlot(samples, names);
+  expect(svg.match(/<title>Block /g)).toHaveLength(18);
+  expect(svg).not.toContain("Block 2");
+  expect(svg).toContain("Block 1 · −0.50 ms");
+  expect(svg).toContain("Block 3 · 0.00 ms");
+  expect(svg).toContain("Block 4 · +0.50 ms");
+  expect(svg.match(/>1 \/ 3<\/text>/g)).toHaveLength(6);
 });
 
 test("equal paired times remain ties after subtraction and JSON publication", () => {

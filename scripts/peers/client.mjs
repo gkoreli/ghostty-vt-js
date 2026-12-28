@@ -2,7 +2,7 @@
 // or polling of the terminal while input is in flight.
 import { profiles, grid, workloadNames } from "./profiles.mjs";
 import { corpora, label, marker, report } from "./fixtures.mjs";
-import * as library from "/terminal.js";
+import * as library from "../terminal.js";
 
 const id = new URL(location.href).searchParams.get("profile");
 const { pkg, backend } = profiles[id];
@@ -301,7 +301,7 @@ window.study = { direct, finish, state, settle, neighbors, startMonitor, endMoni
 if (location.search.includes("proof")) window.study.inspect = { term, row };
 if (location.search.includes("socket")) {
   const addressed = location.search.includes("addressed");
-  socket = new WebSocket("ws://" + location.host + "/pty");
+  socket = new WebSocket("ws://" + location.host + new URL("pty", location.href).pathname);
   socket.binaryType = "arraybuffer";
   socket.onmessage = (e) => {
     const bytes = new Uint8Array(e.data);

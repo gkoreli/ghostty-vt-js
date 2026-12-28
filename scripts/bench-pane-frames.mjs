@@ -1,4 +1,4 @@
-// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw] [--smoke] [--candidate unpacked-package]
+// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu] [--smoke] [--candidate unpacked-package]
 // Trace only isolated pages served by the loopback fixture. Keep these recordings out of the main timing tables.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +11,7 @@ import { browserAssets, prepare } from "./peers/assets.mjs";
 import { frameMetrics, traceOrder, traceProbe } from "./peers/frame-trace.mjs";
 import { drawMetrics, drawOrder, drawProbe } from "./peers/draw-order.mjs";
 import { cadences, sendPlan, streamMetrics, streamProbe } from "./peers/pane-streams.mjs";
+import { checkCpuBlock, cpuOrder, cpuTrial } from "./peers/stream-cpu.mjs";
 import { panePlan } from "./peers/panes.mjs";
 import { fixturesFor } from "./peers/pty.mjs";
 import { pathTrial } from "./peers/trial.mjs";
@@ -22,11 +23,12 @@ const { values, positionals } = parseArgs({
     smoke: { type: "boolean" },
     streams: { type: "boolean" },
     draw: { type: "boolean" },
+    cpu: { type: "boolean" },
     candidate: { type: "string" },
   },
 });
 assert.equal(positionals.length, 1, "Supply a new output file");
-assert(!(values.streams && values.draw), "Choose one of --streams or --draw");
+assert([values.streams, values.draw, values.cpu].filter(Boolean).length <= 1, "Choose just one diagnostic");
 assert.equal(Bun.version, "1.5.0", "Use the pinned Bun toolchain");
 const out = positionals[0];
 const smoke = values.smoke ?? false;
@@ -36,15 +38,16 @@ const dir = mkdtempSync(join(tmpdir(), "frame-trace-"));
 try {
   await prepare(dir, pkg);
   const builds = await browserAssets(dir, candidate);
-  const order = values.draw ? drawOrder(smoke) : traceOrder(smoke, values.streams ? cadences : undefined);
+  const order = values.cpu
+    ? cpuOrder(smoke)
+    : values.draw
+      ? drawOrder(smoke)
+      : traceOrder(smoke, values.streams ? cadences : undefined);
   const measure = values.draw ? drawMetrics : values.streams ? streamMetrics : frameMetrics;
   const assets = Object.fromEntries(order[0].arms.map((id) => [id, builds[id].report]));
   let version;
-  for (const { arms, block, mode } of order) {
-    const groups = panePlan(block, smoke);
-    const fixtures = fixturesFor(groups);
-    const streams = values.streams && sendPlan(block, mode, smoke);
-    if (streams) fixtures.neighbors = streams.events.map((e) => e.bytes);
+  for (const step of order) {
+    const { arms, block, mode } = step;
     const browser = await chromium.launch({
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
       args: mode === "without-input-deferral" ? ["--disable-features=DeferRendererTasksAfterInput"] : [],
@@ -56,6 +59,17 @@ try {
         writeFileSync(out, JSON.stringify({ assets, controls, version, smoke }) + "\n", { flag: "wx" });
       }
       assert.equal(browser.version(), version);
+      if (values.cpu) {
+        console.log(new Date().toISOString(), block, "CPU", step.visits.join(" "));
+        const row = await cpuTrial(browser, builds, step);
+        checkCpuBlock(row, step);
+        appendFileSync(out, JSON.stringify(row) + "\n");
+        continue;
+      }
+      const groups = panePlan(block, smoke);
+      const fixtures = fixturesFor(groups);
+      const streams = values.streams && sendPlan(block, mode, smoke);
+      if (streams) fixtures.neighbors = streams.events.map((e) => e.bytes);
       for (const arm of arms) {
         const start = new Date().toISOString();
         console.log(start, block, mode, arm);

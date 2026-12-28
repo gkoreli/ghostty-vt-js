@@ -55,7 +55,7 @@ const checkBuilds = (assets) => {
   assert.deepEqual(assets.xterm.assets["terminal.css"], assets.addon.assets["terminal.css"]);
   assert.deepEqual(assets.canvas.assets["ghostty-vt.wasm"], assets.vt.assets["ghostty-vt.wasm"]);
 };
-function view(v, id, small = false) {
+export function view(v, id, small = false) {
   assert.equal(v.backend, profiles[id].backend);
   assert.equal(v.cols, small ? 50 : grid.cols);
   assert.equal(v.rows, small ? 10 : grid.rows);
@@ -279,6 +279,19 @@ function checkRegion({ left, right, y, w, h }) {
   assert(w > 0 && h > 0 && left >= 0 && right > left && right < w && y >= 0 && y < h);
 }
 
+export function checkClock(cost) {
+  positive(cost.elapsed);
+  positive(cost.tasks);
+  if (cost.counters !== undefined) {
+    const { thread, process, scripts, layouts, restyles } = cost.counters;
+    if (thread !== null) positive(thread);
+    if (process !== null) positive(process);
+    finite(scripts);
+    count(layouts);
+    count(restyles);
+  }
+}
+
 function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) {
   const ask = programSuites.includes(suite);
   const { groups, bytes, packets, keys, background, endings } = task;
@@ -315,16 +328,7 @@ function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) 
   }
   if (ask) assert(!capture);
   if (suite === "program") {
-    positive(cost.elapsed);
-    positive(cost.tasks);
-    if (cost.counters !== undefined) {
-      const { thread, process, scripts, layouts, restyles } = cost.counters;
-      if (thread !== null) positive(thread);
-      if (process !== null) positive(process);
-      finite(scripts);
-      count(layouts);
-      count(restyles);
-    }
+    checkClock(cost);
     positive(cost.usedSize);
     count(cost.backingStorageSize);
     assert.equal(cost.messages, 156);

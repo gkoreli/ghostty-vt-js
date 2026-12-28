@@ -268,16 +268,21 @@ export function verifyFrameTraces(lines, study) {
   return verifyPagePairs(lines, study, traceOrder(study.info.smoke), frameMetrics);
 }
 
-export function verifyPagePairs(lines, study, order, measure) {
-  const [header, ...pages] = lines;
+export function checkProbeHeader(header, study, arms) {
   const { info, versions } = study;
   const smoke = info.smoke;
   assert.deepEqual(header, {
-    assets: Object.fromEntries(order[0].arms.map((arm) => [arm, info.assets[arm]])),
+    assets: Object.fromEntries(arms.map((arm) => [arm, info.assets[arm]])),
     controls: info.controls,
     version: versions.chromium,
     smoke,
   });
+}
+
+export function verifyPagePairs(lines, study, order, measure) {
+  const [header, ...pages] = lines;
+  const smoke = study.info.smoke;
+  checkProbeHeader(header, study, order[0].arms);
   const metrics = [];
   let previous = 0;
   for (const { block, mode, arms } of order) {

@@ -65,40 +65,53 @@ export function performanceWindow(before, after) {
   };
 }
 
-// Separate, post-latency window. Never treat animation callbacks as images.
-async function streamingCost(page, pty, packets) {
-  const cdp = await page.context().newCDPSession(page);
+export async function chromeMetrics(cdp) {
   await cdp.send("Performance.enable");
-  const read = async () =>
+  return async () =>
     Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value]));
+}
+
+// Separate, post-latency window. Never treat animation callbacks as images.
+export async function measureStream(page, read, send) {
   const warm = now();
   for (let i = 0; i < 36; i++) {
     await until(warm + (i * 1000) / 60);
-    pty.stream(i);
+    send(i);
   }
   await page.evaluate(() => window.study.startMonitor());
   const before = await read();
   const start = now();
   for (let i = 0; i < 120; i++) {
     await until(start + (i * 1000) / 60);
-    pty.stream(i + 36);
+    send(i + 36);
   }
   await until(start + 2000);
   const after = await read();
   const { stamps, panes, messages, errors } = await page.evaluate(() => window.study.endMonitor());
+  assert.deepEqual(errors, []);
+  return {
+    ...performanceWindow(before, after),
+    gaps: stamps.slice(1).map((v, i) => ms(v - stamps[i])),
+    panes,
+    messages,
+  };
+}
+
+async function streamingCost(page, pty, packets) {
+  const cdp = await page.context().newCDPSession(page);
+  const read = await chromeMetrics(cdp);
+  const cost = await measureStream(page, read, pty.stream);
+  const { panes, messages } = cost;
   assert.deepEqual(panes, Array(6).fill("0155"));
   assert.equal(messages, packets + 156);
-  assert.deepEqual(errors, []);
   await cdp.send("HeapProfiler.collectGarbage");
   const { usedSize, backingStorageSize } = await cdp.send("Runtime.getHeapUsage");
   await cdp.detach();
   return {
-    ...performanceWindow(before, after),
-    gaps: stamps.slice(1).map((v, i) => ms(v - stamps[i])),
+    ...cost,
     usedSize,
     backingStorageSize,
     messages: 156,
-    panes,
   };
 }
 export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
