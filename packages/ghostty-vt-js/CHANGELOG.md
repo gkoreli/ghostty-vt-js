@@ -89,6 +89,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Documentation
 
+- The [seven-pane study](../../docs/benchmarks/webgl2-panes/README.md) measures how
+  soon a key gets an answer while six visible terminals stream output. Use the
+  [interactive charts](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) to
+  check the active pane, the age of the other panes’ images and CPU costs.
+  The study identifies the unreleased build separately from the npm packages.
 - [Terminal benchmarks](../../docs/benchmarks/terminals.md) compare the published VT.js,
   xterm.js, ghostty-web and wterm packages. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
   separate captured output, program replies, browser writes, headless throughput, agent reads,

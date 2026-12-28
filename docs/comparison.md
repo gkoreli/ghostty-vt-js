@@ -1,6 +1,6 @@
 # Comparing web terminal libraries
 
-The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare four stable npm packages](benchmarks/terminals.md). The feature review includes upstream development work. The benchmarks use published releases.
+The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare four stable npm packages](benchmarks/terminals.md). The feature review includes upstream development work. The stable benchmarks use published releases. A [separate study](benchmarks/webgl2-panes/README.md) tests one development build of VT.js.
 
 ## The architectural difference
 
@@ -83,6 +83,13 @@ a trusted key through a verified program reply and, in a separate pass, through
 receipt of the captured terminal image. A second test asks how soon direct
 browser writes yield a cursor reply. Agent results include the cost of obtaining
 usable UTF-8 bytes. Each test verifies its output.
+
+The [seven-pane study](benchmarks/webgl2-panes/README.md) uses the same
+published peers and a development build of VT.js. Its
+[charts](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) compare
+the default WebGL2 surface and the OffscreenCanvas option under load.
+Check the program reply, the matching image, CPU time and whether the
+other panes kept up.
 
 The [release archive](benchmarks/1.18.0.md) retains the earlier same-engine
 Canvas and WebGL2 investigations. Use those for specific implementation questions.

@@ -22,6 +22,10 @@ const build = await Bun.build({
 if (!build.success) throw new AggregateError(build.logs, "Pages build failed");
 await rename(`${output}/landing.html`, `${output}/index.html`);
 await Bun.write(`${output}/benchmarks.json`, JSON.stringify(benchmarkData));
+// Keep the separate development study out of every application bundle and the stable comparison.
+await mkdir(`${output}/webgl2-panes`, { recursive: true });
+for (const asset of ["index.html", "style.css", "paired.svg", "offscreen.svg"])
+  await copyFile(`docs/benchmarks/webgl2-panes/${asset}`, `${output}/webgl2-panes/${asset}`);
 await copyFile("packages/ghostty-vt-js/wasm/ghostty-vt.wasm", `${output}/ghostty-vt.wasm`);
 for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) await copyFile(file, `${output}/${file}`);
 await Bun.write(`${output}/.nojekyll`, "");

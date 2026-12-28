@@ -27,13 +27,15 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `bun run format:check` | Check formatting without changing files |
 | `bun run format` | Format tooling, MCP code and staged additions |
 | `bun run lint` | Check all JavaScript and TypeScript with four workers |
-| `bun run test:contracts` | Verify the Bun pins, workflows, rule coverage and commands |
+| `bun run test:contracts` | Check the toolchain, benchmark protocols, run order and detection of corrupted samples |
 | `bun test --changed` (in `packages/ghostty-vt-js`) | Only the tests the changed files reach; `-t <name>` for one test, `--watch` to rerun on save |
 | `mise run demo` | Interactive terminal, renderer comparison, and `/showcase` |
 | `bun scripts/check-sessions.mjs` | Break and slow the connection of a viewer in Chromium, with React and without, and check that typing and output survive and that the session fits whoever uses it. Same requirements as the last one. |
 | `bun scripts/check-appearance.mjs` | Read the pixels after a theme change, through a transparent background and with a late web font, with both renderers. Same requirements as the next one. |
 | `bun scripts/check-appearance.mjs --atlas firefox` | Check WebGL2 glyph storage, interrupted draws and recovery with Playwright Firefox. Choose `chromium` or `webkit` for the same tests on another engine. |
 | `bun scripts/check-offscreen.mjs chromium` | Compare WebGL2 surfaces at native and fractional scale. Check resize, display timing, input, context loss and fallback. Also accepts `firefox` and `webkit`. |
+| `bun scripts/report-panes.mjs` | Replay the [seven-pane study](benchmarks/webgl2-panes/README.md#reproduce). Use `--readme` for highlights, `--rates` for the three update rates, `--plot` or `--offscreen` for matched differences and `--html` for the interactive page. |
+| `bun scripts/check-pane-observer.mjs` | Track wterm WebGL2 submissions from output and an isolated class removal in Chromium, independently of timing. |
 | `bun scripts/check-scrollback.mjs` | Check that idle Canvas and WebGL2 panes stop requesting frames and wake on selection, output and scrolling. Requires Playwright Chromium or `PLAYWRIGHT_CHROMIUM_EXECUTABLE` |
 | `bun scripts/check-peers.mjs --json` | Recompute the four-library chart data from the [stable comparison](benchmarks/terminals.md). |
 | `bun scripts/peers/tables.mjs` | Print the Markdown tables for the report and both READMEs. |
@@ -41,7 +43,7 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `bun scripts/check-peer-panes.mjs <new.jsonl>` | Change the foreground and neighbor renderers independently, with capture off and on, and check the render event against the displayed row. |
 | `bun scripts/check-peer-panes.mjs <new.jsonl> --contexts` | Vary the number of WebGL2 neighbors, verify context attributes and compare settled pixels. |
 | `bun scripts/bench-peers.mjs <directory> --latest` | Run the browser and PTY timings with verified npm packages. See the [complete protocol](benchmarks/terminals/README.md#reproduce) for browser prerequisites, the independent replay, headless timings and memory. |
-| `bun run check:benchmarks` | Verify the [current comparison](benchmarks/terminals.md), the [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
+| `bun run check:benchmarks` | Verify the [stable comparison](benchmarks/terminals.md), [seven-pane study](benchmarks/webgl2-panes/README.md), [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
 | `bun scripts/check-webgl.mjs [directory] --json` | Verify one WebGL2 run. Omit the directory for the first run or supply `docs/benchmarks/1.18.0/webgl/repeat` for the repeat. JSON times use milliseconds. |
 | `bun scripts/webgl-tables.mjs` | Print the archived 1.18.0 WebGL2 tables for both runs. |
 | `bun scripts/bench-webgl.mjs <new-directory>` | [Repeat the WebGL2 comparison](benchmarks/1.18.0/webgl/README.md#reproduce) with pinned npm packages, hardware WebGL2 and timer queries. |
@@ -116,6 +118,14 @@ measures the latest pinned releases. Check npm tags explicitly before publishing
 Use the [release harness](benchmarks/1.18.0.md#reproduce) separately for version history.
 Normal validation checks the recorded evidence without timing the machine.
 
+The [seven-pane WebGL2 study](benchmarks/webgl2-panes/README.md) measures
+a specific development build. The chart test also opens that page with
+JavaScript disabled and checks its controls, paired plots and file requests.
+Run `bun scripts/report-panes.mjs --html` to regenerate it from the compressed
+observations. Pages copies the HTML, CSS and both SVGs. The recordings
+stay in the repository. Keep the stable figures tied to npm until the
+released package has its own measurements.
+
 The [consumer configuration](../packages/ghostty-vt-js/tsconfig.consumer.json) checks the actual declarations in
 `dist`. It keeps `skipLibCheck` off and [limits global types](https://www.typescriptlang.org/tsconfig/types.html)
 to Node. A source build can see a React namespace through a hook import that disappears from the
@@ -139,7 +149,8 @@ the entire study. When parsing the evidence, use [`Bun.JSONL.parseChunk`](https:
 on the original bytes and check both `error` and `done`. The simpler `parse`
 can silently accept a complete prefix if a later record is corrupt.
 
-These are development commands on one Apple M5, Bun 1.5.0, macOS arm64.
+The following measurements cover the stable charts before the seven-pane
+archive was added. They used an Apple M5, Bun 1.5.0 and macOS arm64.
 Each cell shows median wall time in milliseconds and maximum resident set
 size in MiB. [Individual runs and output hashes](benchmarks/terminals/tooling.json)
 use `old` for the previous charts, `first` for the first four-library build

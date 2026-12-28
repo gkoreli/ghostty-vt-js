@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
+import { checkPanePage } from "./check-pane-page.mjs";
 import { verifiedReport } from "./peers/summarize.mjs";
 
 const root = "https://pages.test/ghostty-vt-js/";
@@ -102,6 +103,10 @@ try {
   };
   await goto("session");
   assert(assets.has("benchmarks.json"));
+  assert.equal(
+    await page.getByRole("link", { name: "Six streaming neighbors on WebGL2" }).getAttribute("href"),
+    "./webgl2-panes/",
+  );
   for (const ext of [".css", ".js"]) assert.equal([...assets].filter((name) => name.endsWith(ext)).length, 1);
   assert((await page.locator("#platform").innerText()).includes(data.cpu));
   assert.equal(await page.locator("#renderers").inputValue(), "default");
@@ -324,6 +329,7 @@ try {
   assert(await page.locator("#benchmark-panels").isHidden());
   assert((await page.locator(".methods").getAttribute("href")).endsWith("/docs/benchmarks/terminals.md"));
   assert.deepEqual(errors, []);
+  await checkPanePage(browser, root);
   console.log(
     "Verified",
     checked,

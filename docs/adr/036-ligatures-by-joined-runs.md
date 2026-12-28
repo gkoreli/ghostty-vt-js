@@ -115,6 +115,21 @@ a joined sequence draws it as it draws the characters one by one: monospace adva
 - A full redraw of 88 by 27 cells of code in Fira Code, every row with sequences, 200 times: Canvas 6.8 to 7.9 ms
   with ligatures and 7.0 to 7.5 ms without; WebGL2 (SwiftShader) 0.72 to 0.78 ms and 0.67 to 0.86 ms.
 
+## Amendment of 2026-12-28
+
+The rule for a joined run is unchanged. The [shared matcher](../../packages/ghostty-vt-js/src/domain/ligatures.ts)
+now indexes sequences by their first code point. Each entry keeps the exact
+configured text, numeric code points and number of columns. Both renderers
+call `ligatureAt` during their ordinary row walk and use the same entry for
+every match. This avoids a second pass over each row and rebuilding a string
+for every match. A non-BMP character occupies two UTF-16 code units and can
+still represent a single narrow cell.
+
+Check the longest valid match when the cursor or a style change interrupts a
+longer one. Even while the cursor blinks off, its cell still interrupts the
+run. A program that hides it permits the cells to join again. See
+[ADR-050](050-webgl2-streaming-panes.md) for the rendering tests.
+
 ## References
 
 - xterm.js master: `addons/addon-ligatures/src/LigaturesAddon.ts`, `index.ts`, `font.ts`;

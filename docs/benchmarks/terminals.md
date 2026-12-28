@@ -70,6 +70,18 @@ switching just the foreground to Canvas reduced the captured median from
 44.60 to 33.12 ms. The render event barely moved. Enabling an alpha channel
 [did not consistently close the gap](terminals/results.md#webgl2-contexts-and-opaque-output).
 
+The [seven-pane WebGL2 investigation](webgl2-panes/README.md) uses an
+**unreleased build**. It tests the default surface and an opt-in
+OffscreenCanvas on the same engine, traces input delivery and measures
+visible progress in each neighbor.
+
+With six streaming neighbors its captured medians were **32.85 ms** for
+default WebGL2 and **19.00 ms** for OffscreenCanvas, alongside **33.06 ms**
+for xterm.js WebGL2 and **34.92 ms** for wterm WebGL2.
+
+[Explore the separate charts](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/).
+The release tables on this page use the stable npm packages throughout.
+
 For plain output the VT.js median covers **102 of 128** markers, versus
 128 of 128 for xterm.js, ghostty-web and wterm. For synchronized updates
 the VT.js count is 110 of 128. The times below put those gaps back into

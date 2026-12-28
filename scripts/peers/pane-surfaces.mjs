@@ -110,7 +110,10 @@ export function surfaceMetrics(row, smoke = false) {
     assert(hostTicks.every((t, i) => Number.isFinite(t) && t > (hostTicks[i - 1] ?? 0)));
     assert(hostTicks[0] < first && hostTicks.at(-1) > last && during.length, "Host animation missed the key interval");
   } else assert.deepEqual(hostTicks, []);
-  return { ...stats, neighbor, ticks: during.length };
+  // The trusted key must precede its arrival at the bridge. Retain the
+  // enclosing controller duration for the post-delivery sensitivity check.
+  const toBridge = entries.map(({ id }) => row.samples[id].start);
+  return { ...stats, neighbor, ticks: during.length, toBridge };
 }
 
 export function verifySurfaces(lines, study) {

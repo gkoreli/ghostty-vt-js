@@ -1,4 +1,4 @@
-import { coalescingOrder } from "./peers/pane-coalescing.mjs";
+import { coalescingOrder, coalescingMetrics, verifyCoalescing } from "./peers/pane-coalescing.mjs";
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,12 +23,26 @@ import {
 import { panePlot } from "./peers/pane-plot.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan, plan } from "./peers/pty.mjs";
-import { matchedFrames, traceOrder, traced, paneArms } from "./peers/frame-trace.mjs";
-import { sendPlan } from "./peers/pane-streams.mjs";
-import { rateOrder, surfaceModes, surfaceOrder, surfacePackets } from "./peers/pane-surfaces.mjs";
-import { drawOrder } from "./peers/draw-order.mjs";
-import { cpuOrder } from "./peers/stream-cpu.mjs";
-import { gpuArms, uploadOrder, allGpuArms } from "./peers/pane-uploads.mjs";
+import { frameMetrics, matchedFrames, traceOrder, traced, paneArms, verifyFrameTraces } from "./peers/frame-trace.mjs";
+import { sendPlan, streamMetrics, verifyStreams } from "./peers/pane-streams.mjs";
+import {
+  rateOrder,
+  rateMetrics,
+  surfaceModes,
+  surfaceOrder,
+  surfacePackets,
+  surfaceMetrics,
+  verifySurfaces,
+  verifyRates,
+} from "./peers/pane-surfaces.mjs";
+import { drawOrder, drawMetrics, verifyDrawOrder } from "./peers/draw-order.mjs";
+import { checkCpuBlock, cpuOrder, verifyCpu } from "./peers/stream-cpu.mjs";
+import { gpuArms, uploadOrder, allGpuArms, uploadMetrics, verifyUploads } from "./peers/pane-uploads.mjs";
+import { replyMetrics, verifyReplyPaths } from "./peers/pane-replies.mjs";
+import { hostMetrics, verifyHosts } from "./peers/pane-host.mjs";
+import { hundredths } from "./peers/pane-setups.mjs";
+import { copyMetrics, verifyCopies } from "./peers/pane-copies.mjs";
+import { paneArchive, pairSurfaceLayout, replyOrder, reportDelays, slowestReplies } from "./peers/pane-tables.mjs";
 import { performanceWindow } from "./peers/trial.mjs";
 import {
   checkDelivery,
@@ -373,6 +387,8 @@ test("unseen updates stay in the denominator and paired differences retain input
   expect(result.median).toBe(-1);
   expect(result.lower).toBe(2);
   expect(result.kept).toBe(5);
+  const span = paired([[null], [2, 6, 91], [12, 9, null]], [[3], [5, 8, 3], [7, 6, 0]]);
+  expect([span.low, span.high, span.blocks, span.kept]).toEqual([-2, 4, 2, 5]);
   expect(distribution(a[0]).median).toBeGreaterThan(distribution(b[0]).median);
 });
 
@@ -738,6 +754,46 @@ test("surface placement rotates every traffic pattern, position and preceding co
   expect(offsets("on-demand")).not.toEqual(offsets("staggered"));
 });
 
+test("each surface comparison keeps its own panes, traffic, matching keys and both cycles", () => {
+  const sample = (block, arm, neighbor, ms) => ({
+    block,
+    arm,
+    neighbor,
+    mode: "continuous",
+    delivery: [ms / 2, ms / 2],
+    toBridge: [1, 1],
+    visible: [ms, block === 0 ? null : ms + 1],
+    ages: [ms + 10, null, ms + 20],
+  });
+  const data = [4, 6, 13, 15].flatMap((ms, i) => [
+    sample(i, "offscreen", "vt", ms),
+    sample(i, "vt", "offscreen", 18),
+    sample(i, "addon", "addon", 10),
+    { ...sample(i, "offscreen", "vt", 99), mode: "broadcast" },
+    { ...sample(i, "addon", "addon", 11), mode: "broadcast" },
+  ]);
+  const compare = (rows) => pairSurfaceLayout(rows, "continuous", "offscreen", "vt", "addon");
+  const pair = compare(data);
+  expect(pair.image.halves).toEqual([-5, 4]);
+  expect(pair.image.median).toBe(-0.5);
+  expect(pair.image.lower).toBe(2);
+  expect(pair.image.kept).toBe(7);
+  expect(pair.delivery.median).toBe(-0.25);
+  // A 1 ms dispatch window on each side plus 0.2 ms clock slack on
+  // both samples gives [-1.65, 1.15] around the -0.25 ms difference.
+  expect(pair.after).toEqual([-1.65, 1.15]);
+  const missing = data.map((page) => ({ ...page, visible: [null, null] }));
+  expect(compare(missing).after).toEqual([null, null]);
+  const reversed = globalThis.structuredClone(data);
+  reversed[0].delivery[0] = 8;
+  expect(() => compare(reversed)).toThrow(/capture clocks/);
+  expect(pair.ages.kept).toBe(8);
+  expect(pairSurfaceLayout(data, "continuous", "vt", "offscreen", "addon").image.median).toBe(8);
+  expect(pairSurfaceLayout(data, "broadcast", "offscreen", "vt", "addon").ages).toBeNull();
+  expect(() => compare(data.filter((p) => p.block !== 2 || p.arm !== "addon"))).toThrow();
+  expect(() => compare(data.toReversed())).toThrow();
+});
+
 test("the rate sweep rotates each frequency and surface assignment and uses every marker once", () => {
   const order = rateOrder(false);
   expect(order).toHaveLength(36);
@@ -818,4 +874,466 @@ test("the coalescing control balances both policies at both stream rates", () =>
     }
     expect(precedes.size).toBe(12);
   }
+});
+
+function diagnostic(name) {
+  const path = join(paneArchive, "data");
+  const { package: candidate, browsers: versions } = JSON.parse(readFileSync(join(paneArchive, "build.json"), "utf8"));
+  const { info } = readStudy(path, { candidate, only: [], includeOffscreen: true });
+  const lines = readRecords(join(path, name + ".jsonl"));
+  return { lines, study: { info, versions } };
+}
+
+test("Chrome records the final fragment. The page must receive and account for every complete message", () => {
+  const { lines, study } = diagnostic("frames");
+  const page = lines.find((row) => row.arm === "vt" && row.mode === "default");
+  const check = () => verifyFrameTraces(lines, study);
+  expect(check()).toHaveLength(144);
+  const partial = globalThis.structuredClone(page);
+  partial.observation.trace.messages[0][1] = 50;
+  expect(frameMetrics(partial)).toEqual(frameMetrics(page));
+  for (const breakPage of [
+    (p) => (p.observation.trace.messages[0][1] = p.observation.delivered[0][0] + 1),
+    (p) => p.observation.delivered[0][0]--,
+    (p) => p.observation.delivered.find(([, multi]) => !multi)[0]--,
+    (p) => p.observation.trace.keys.pop(),
+    (p) => (p.observation.marks[1] += 2000),
+    (p) => (p.observation.trace.messages[1][0] = p.observation.trace.messages[2][0]),
+    (p) => p.observation.marks.pop(),
+    (p) => p.observation.frames.pop(),
+    (p) => (p.observation.frames.find(Boolean).bytes = -1),
+    (p) => (p.observation.frames.find(Boolean).swap = 1.1),
+    (p) => p.observation.trace.activations.reverse(),
+    (p) => (p.observation.trace.mainFrames[0][1] = -1),
+    (p) => (p.observation.atlas.find((v) => !v.main).draws = []),
+    (p) => (p.observation.atlas[0].allocations[0][3] = 0),
+    (p) => (p.panes[4].backend = "canvas"),
+  ]) {
+    const copy = globalThis.structuredClone(page);
+    breakPage(copy);
+    expect(() => frameMetrics(copy)).toThrow();
+  }
+  const disabled = globalThis.structuredClone(lines.find((p) => p.mode === "without-input-deferral"));
+  disabled.observation.trace.policy[0][1] = "discrete_input_response";
+  expect(() => frameMetrics(disabled)).toThrow("Input deferral still active");
+  const uncertain = globalThis.structuredClone(page);
+  const first = uncertain.observation.frames.findIndex(Boolean);
+  uncertain.observation.frames[first].swap = null;
+  const absent = frameMetrics(uncertain);
+  expect(absent.references[first]).toBeNull();
+  uncertain.observation.frames[first].swap = -100;
+  const stale = frameMetrics(uncertain);
+  expect(stale.references[first]).toBeNull();
+  expect(stale.stale).toBe(absent.stale + 1);
+  expect(() => verifyFrameTraces(lines.slice(0, -1), study)).toThrow();
+  lines[0].assets.vt.assets["terminal.js"].sha256 = "0".repeat(64);
+  expect(check).toThrow();
+});
+
+test("neighbor images keep the right pane, update, delivery schedule and foreground pixels", () => {
+  const { lines, study } = diagnostic("streams");
+  const check = () => verifyStreams(lines, study);
+  expect(check()).toHaveLength(144);
+  const page = lines.find((row) => row.arm === "vt" && row.mode === "staggered");
+  for (const breakPage of [
+    (p) => p.observation.images.reverse(),
+    (p) => (p.observation.images[0][0][2] = "0".repeat(96)),
+    (p) => p.observation.images[2].reverse(),
+    (p) => (p.observation.regions[0].left = p.observation.regions[1].left),
+    (p) => p.observation.stamps.pop(),
+    (p) => (p.observation.deadlines[0] += 0.1),
+    (p) => (p.mode = "together"),
+    (p) => (p.panes[2].first = p.panes[1].first),
+    (p) => (p.samples.at(-1).rgb = "0".repeat(96)),
+  ]) {
+    const copy = globalThis.structuredClone(page);
+    breakPage(copy);
+    expect(() => streamMetrics(copy)).toThrow();
+  }
+  const { images } = page.observation;
+  const n = images[0].length;
+  const original = streamMetrics(page);
+  images[0].splice(0, n - 1);
+  const sparse = streamMetrics(page);
+  expect(sparse.delays.length).toBe(original.delays.length - n + 1);
+  expect(sparse.ages.filter((v) => v === null).length).toBeGreaterThan(original.ages.filter((v) => v === null).length);
+  [lines[1], lines[2]] = [lines[2], lines[1]];
+  expect(check).toThrow();
+});
+
+test("earlier scheduling needs a real foreground WebGL call in each forced interval", () => {
+  const { lines, study } = diagnostic("draw");
+  expect(verifyDrawOrder(lines, study)).toHaveLength(32);
+  const page = lines.find((p) => p.mode === "after-parse");
+  const { requests, atlas } = page.observation;
+  const tick = requests[0];
+  const main = atlas.find((p) => p.main);
+  main.draws = main.draws.filter((t) => t < tick.start || t > tick.end);
+  expect(() => drawMetrics(page)).toThrow("Forced draw never reached WebGL");
+  expect(() => verifyDrawOrder(lines, study)).toThrow();
+});
+
+test("a shared-thread visit requires all visible frames, the correct message count and a fresh final screen", () => {
+  const { lines, study } = diagnostic("cpu");
+  expect(verifyCpu(lines, study)).toHaveLength(32);
+  const page = lines[1],
+    order = cpuOrder(false, true)[0];
+  for (const change of [
+    (p) => (p.boxes[2][0] = p.boxes[1][0]),
+    (p) => (p.boxes[0][5] = true),
+    (p) => (p.windows[0].cost.counters.thread = -1),
+    (p) => p.windows.pop(),
+    (p) => p.windows[0].cost.messages--,
+    (p) => p.windows[0].cost.delivery.receipts[0][1]--,
+    (p) => p.windows[0].cost.delivery.receipts.splice(50, 1),
+    (p) => p.windows[2].receipts.reverse(),
+    (p) => p.windows[3].receipts[118][0]--,
+    (p) => p.windows[3].sent.pop(),
+    (p) => (p.windows[5].panes[5].first = p.windows[0].panes[5].first),
+    (p) => (p.windows[4].panes[0].backend = "lost"),
+  ]) {
+    const copy = globalThis.structuredClone(page);
+    change(copy);
+    expect(() => checkCpuBlock(copy, order)).toThrow();
+  }
+});
+
+test("placing a second document requires measured renderer placement and the exact foreground packets", () => {
+  const { lines, study } = diagnostic("host");
+  expect(verifyHosts(lines, study)).toHaveLength(144);
+  for (const mode of ["same-site", "cross-site"]) {
+    const page = lines.find((p) => p.mode === mode);
+    for (const breakPage of [
+      (p) => (p.observation.sameThread = !p.observation.sameThread),
+      (p) => (p.observation.documents[1][2] = true),
+      (p) => (p.observation.documents[0][0] = 1.5),
+      (p) => (p.observation.sameProcess = !p.observation.sameProcess),
+      (p) => p.observation.arrivals.pop(),
+      (p) => p.observation.arrivals[1][0]++,
+      (p) => (p.observation.arrivals[1][1] = 0),
+      (p) => p.observation.images[3].splice(0),
+      (p) => (p.panes[0].cols = 100),
+    ]) {
+      const copy = globalThis.structuredClone(page);
+      breakPage(copy);
+      expect(() => hostMetrics(copy)).toThrow();
+    }
+  }
+});
+
+test("GPU traffic requires the typed payload, all six devices or tiles and the full expected text", () => {
+  const { lines, study } = diagnostic("uploads");
+  expect(verifyUploads(lines, study)).toHaveLength(24);
+  const first = lines[1];
+  const expected = uploadOrder(false, true)[0];
+  for (const change of [
+    (p) => (p.samples[0].buffers[1] += 4),
+    (p) => (p.samples.at(-1).screen = "1".repeat(64)),
+    (p) => p.samples.pop(),
+    (p) => (p.samples[2].draws[1][0] = p.samples[2].draws[0][0]),
+    (p) => (p.samples[0].targets[1] = 4),
+    (p) => (p.samples[3].textures[0][2] = 0),
+    (p) => (p.dpr = 4),
+    (p) => (p.panes[1].first = "0001"),
+  ]) {
+    const copy = globalThis.structuredClone(first);
+    change(copy);
+    expect(() => uploadMetrics(copy, expected, false)).toThrow();
+  }
+  const shared = globalThis.structuredClone(lines.find((p) => p.arm === "wgpu"));
+  shared.samples[0].copies = shared.samples[0].copies.filter((id) => id !== 2);
+  expect(() => uploadMetrics(shared, expected, false)).toThrow();
+  expect(() => verifyUploads(lines.slice(0, -1), study)).toThrow();
+});
+
+test("the published WebGL2 byte counts reconcile with every draw and the two rectangle buffers", () => {
+  const { lines, study } = diagnostic("uploads");
+  verifyUploads(lines, study);
+  for (const { arm, samples } of lines.slice(1)) {
+    let slots = 0;
+    let total = 0;
+    for (const { buffers, draws } of samples) {
+      const expected = draws.map(([, count], index) => {
+        // In this release xterm.js draws a background, glyphs, then an empty cursor per pane.
+        if (arm === "addon" && index % 3 !== 1) {
+          expect(count).toBe(index % 3 === 0 ? 1 : 0);
+          return 640;
+        }
+        slots += count;
+        return (arm === "addon" ? 44 : 24) * count;
+      });
+      expect(buffers).toEqual(expected);
+      total += buffers.reduce((sum, value) => sum + value, 0);
+    }
+    expect([slots / samples.length, total / samples.length]).toEqual(
+      {
+        vt: [970, 23280],
+        offscreen: [970, 23280],
+        addon: [1590, 77640],
+        wgpu: [6000, 144000],
+      }[arm],
+    );
+  }
+});
+
+test("a trusted key must reach the correct cursor report on one clock in each browser", () => {
+  for (const engine of ["chromium", "firefox", "webkit"]) {
+    const { lines, study } = diagnostic("replies-" + engine);
+    const results = verifyReplyPaths(lines, study, engine);
+    expect(results).toHaveLength(72);
+    expect(results.every((r) => r.stages.length === 16)).toBe(true);
+    const real = lines.find((p) => p.arm === "vt");
+    const valid = replyMetrics(real);
+    expect(valid.matched).toBe(true);
+    for (const leg of valid.stages) {
+      expect(leg.input + leg.trip + leg.report).toBeCloseTo(leg.total, 6);
+      expect(leg.call + leg.fromReturn).toBeCloseTo(leg.report, 6);
+    }
+    for (const change of [
+      (p) => p.observation.sends.pop(),
+      (p) => (p.observation.sends[0][0] = expectedReply(2)),
+      (p) => (p.observation.sends.at(-1)[1] = 0),
+      (p) => p.observation.arrivals.pop(),
+      (p) => p.observation.arrivals.at(-1)[0]--,
+      (p) => (p.observation.arrivals[1][1] = 0),
+      (p) => (p.observation.arrivals[2][2] = NaN),
+      (p) => (p.observation.arrivals[3][3] = 1),
+      (p) => (p.samples.at(-1).dispatch += 500),
+      (p) => (p.samples.at(-1).answer = expectedReply(0)),
+      (p) => p.transport.verifiedResponses--,
+    ]) {
+      const copy = globalThis.structuredClone(real);
+      change(copy);
+      expect(() => replyMetrics(copy)).toThrow();
+    }
+    const late = globalThis.structuredClone(real);
+    late.observation.sends.at(-1)[1] += 500;
+    expect(replyMetrics(late).overrun).toBeGreaterThan(valid.overrun);
+    lines[0].version = "other";
+    expect(() => verifyReplyPaths(lines, study, engine)).toThrow();
+  }
+});
+
+test("surface placement and page animation require evidence on the correct panes during the keys", () => {
+  const { lines, study } = diagnostic("surfaces");
+  const results = verifySurfaces(lines, study);
+  expect(results).toHaveLength(512);
+  const shared = lines.find((p) => p.mode === "broadcast" && p.arm === "vt" && p.neighbor === "offscreen");
+  expect(surfaceMetrics(shared).counts).toBeUndefined();
+  expect(() => surfaceMetrics({ ...shared, mode: "on-demand" })).toThrow();
+  expect(() => surfaceMetrics({ ...shared, observation: { ...shared.observation, arrivals: [] } })).toThrow();
+  const spaced = lines.find((p) => p.mode === "staggered");
+  expect(() => surfaceMetrics({ ...spaced, mode: "on-demand" })).toThrow();
+  const side = lines.find((p) => p.mode === "continuous" && p.arm === "vt" && p.neighbor === "offscreen");
+  expect(surfaceMetrics(side).ticks).toBeGreaterThan(0);
+  for (const change of [
+    (p) => p.observation.hostTicks.reverse(),
+    (p) => (p.observation.hostTicks = []),
+    (p) => (p.observation.hostTicks = p.observation.hostTicks.slice(0, 1)),
+    (p) => (p.mode = "on-demand"),
+    (p) => (p.neighbor = "vt"),
+    (p) => (p.arm = "offscreen"),
+    (p) => (p.panes[3].offscreen = undefined),
+    (p) => (p.panes[1].offscreen.contextLost = true),
+    (p) => (p.view.offscreen = p.panes[0].offscreen),
+  ]) {
+    const copy = globalThis.structuredClone(side);
+    change(copy);
+    expect(() => surfaceMetrics(copy)).toThrow();
+  }
+  const direct = lines.find(
+    (p) => p.mode === "continuous" && p.arm === "vt" && p.neighbor === "vt" && p.block === side.block,
+  );
+  const left = lines.indexOf(direct),
+    right = lines.indexOf(side);
+  [lines[left], lines[right]] = [lines[right], lines[left]];
+  expect(() => verifySurfaces(lines, study)).toThrow();
+});
+
+test("both WebGL2 modes have their own noise control, median and point count", () => {
+  const keys = ["vt", "duplicate", "offscreen", "offscreenRepeat", "addon", "wgpu", "coder", "wterm", "xterm"];
+  const samples = Object.fromEntries(
+    keys.map((id) => [
+      id,
+      Array.from({ length: 20 }, () => [id === "vt" ? 30 : id === "offscreen" || id === "offscreenRepeat" ? 15 : 31]),
+    ]),
+  );
+  const labels = Object.fromEntries(keys.map((k) => [k, k]));
+  const direct = panePlot(samples, labels),
+    other = panePlot(samples, labels, "offscreen");
+  for (const p of [direct, other]) expect(p.match(/<title>Block /g)).toHaveLength(120);
+  expect(direct.match(/>20 \/ 20<\/text>/g)).toHaveLength(6);
+  expect(other.match(/>20 \/ 20<\/text>/g)).toHaveLength(5);
+  expect(other).toContain("Block 20 · 0.00 ms");
+  expect(other).toContain("Block 20 · −16.00 ms");
+});
+
+test("recorded half hundredths use the same decimal convention as the interactive charts", () => {
+  expect([0.045, 2.985, -0.045, -0.001, null].map(hundredths)).toEqual(["0.05", "2.99", "-0.05", "0.00", "—"]);
+});
+
+test("shared WebGL2 copy timing requires all seven targets on one device and a control with no wrapper", () => {
+  for (const engine of ["chromium", "firefox", "webkit"]) {
+    const { lines, study } = diagnostic("copies-" + engine);
+    const replay = () => verifyCopies(lines, study, engine);
+    const data = replay();
+    expect(data).toHaveLength(8);
+    expect(data.filter((p) => p.durations)).toHaveLength(4);
+    expect(data.filter((p) => p.matched)).toHaveLength(engine === "firefox" ? 0 : 8);
+    const measured = lines.find((p) => p.mode === engine + "/measured");
+    const plain = lines.find((p) => p.mode === engine + "/ordinary");
+    const { tiles } = measured.observation;
+    expect(copyMetrics(plain).inside).toBeUndefined();
+    const timed = copyMetrics(measured);
+    expect(timed.sizes).toEqual(["4096 × 4096"]);
+    expect(timed.inside).toBeLessThanOrEqual(timed.elapsed);
+    // Replay a call crossing each edge of the window. Only whole calls
+    // enter the percentile, but the time inside both partial calls counts.
+    const clipped = globalThis.structuredClone(measured);
+    const traffic = clipped.transport.background.filter(([group]) => group === "neighbors");
+    const start = traffic[0][4];
+    const end = Math.max(traffic.at(-1)[5], clipped.observation.sends.at(-1)[1]);
+    const call = (a, b, where = 0) => [a, b, where, 4096, 4096];
+    const tick = Math.ceil(start) + 5;
+    clipped.observation.tiles.calls = [
+      call(start - 5, start - 4),
+      call(start - 2, start + 1),
+      ...Array.from({ length: 7 }, (_, id) => call(tick + 3 * id, tick + 3 * id + 1, id)),
+      call(end - 2, end + 8),
+      call(end + 10, end + 12),
+    ];
+    const testWindow = copyMetrics(clipped);
+    expect(testWindow.inside).toBeCloseTo(10, 7);
+    expect(testWindow.durations).toEqual(Array(7).fill(1));
+    for (const change of [
+      (p) => p.observation.tiles.devices++,
+      (p) => (p.observation.tiles.calls[1][1] = -1),
+      (p) => (p.observation.tiles.calls[0][0] = NaN),
+      (p) => p.observation.tiles.calls.reverse(),
+      (p) => (p.observation.tiles.calls[0][4] = 0),
+      (p) => (p.observation.tiles.calls[0][2] = 7),
+      (p) => (p.observation.tiles.calls = p.observation.tiles.calls.filter(([, , id]) => id !== 4)),
+      (p) =>
+        p.observation.tiles.calls.forEach((c) => {
+          c[0] += 1e6;
+          c[1] += 1e6;
+        }),
+      (p) => p.observation.sends.pop(),
+      (p) => (p.arm = "wterm"),
+    ]) {
+      const copy = globalThis.structuredClone(measured);
+      change(copy);
+      expect(() => copyMetrics(copy)).toThrow();
+    }
+    plain.observation.tiles = tiles;
+    expect(replay).toThrow();
+    delete plain.observation.tiles;
+    lines[0].version = "other";
+    expect(replay).toThrow();
+  }
+});
+
+test("a rate change requires its own six streams, exact timings, correct pixels and visible backends", () => {
+  const { lines, study } = diagnostic("rates");
+  const results = verifyRates(lines, study);
+  expect(results).toHaveLength(216);
+  for (const rate of [30, 60, 120]) {
+    const pages = results.filter((p) => p.mode === rate);
+    expect(pages).toHaveLength(72);
+    expect(pages.every((p) => p.late.length === (6 * rate * 14) / 10 && p.ages.length === 96)).toBe(true);
+    const r = lines.find((p) => p.mode === rate && p.arm === "vt" && p.neighbor === "offscreen");
+    for (const change of [
+      (p) => (p.mode = rate === 30 ? 120 : 30),
+      (p) => (p.observation.deadlines[12] += 0.2),
+      (p) => (p.observation.images[3][0] = p.observation.images[0][0]),
+      (p) => p.observation.images[4].reverse(),
+      (p) => p.observation.arrivals.splice(12, 1),
+      (p) => p.transport.background.pop(),
+      (p) => (p.observation.cost.start += 5000),
+      (p) => (p.observation.cost.elapsed = 1),
+      (p) => (p.observation.cost.counters.thread = null),
+      (p) => (p.panes[4].offscreen = undefined),
+      (p) => p.observation.hostTicks.push(31),
+      (p) => (p.neighbor = "vt"),
+    ]) {
+      const copy = globalThis.structuredClone(r);
+      change(copy);
+      expect(() => rateMetrics(copy)).toThrow();
+    }
+  }
+  [lines[1], lines[2]] = [lines[2], lines[1]];
+  expect(() => verifyRates(lines, study)).toThrow();
+});
+
+test("the coalescing control verifies the actual decision, draw counts, vertex bytes and CPU window", () => {
+  const { lines, study } = diagnostic("coalescing");
+  const results = verifyCoalescing(lines, study);
+  expect(results).toHaveLength(64);
+  for (const hz of [60, 120])
+    for (const once of [false, true]) {
+      const pages = results.filter((p) => p.hz === hz && p.once === once);
+      expect(pages).toHaveLength(16);
+      expect(pages.every((p) => p.frames > 0 && p.frames >= p.windows && p.bytes > 0 && p.thread > 0)).toBe(true);
+      expect(pages.every((p) => (once ? p.accepted : p.suppressed) === 0)).toBe(true);
+      if (hz === 120) expect(pages.some((p) => (once ? p.suppressed : p.accepted) > 0)).toBe(true);
+    }
+  const trial = lines.find(
+    (p) =>
+      p.mode === "120/normal" &&
+      p.observation.events[0].some(([type, , eligible, used]) => type === 0 && eligible && used),
+  );
+  const first = (r, kind) => r.observation.events[0].find((e) => e[0] === kind);
+  for (const change of [
+    (r) => (first(r, 0)[2] = !first(r, 0)[2]),
+    (r) => (first(r, 0)[3] = !first(r, 0)[3]),
+    (r) => (first(r, 1)[1] = NaN),
+    (r) => (first(r, 1)[2] = 1),
+    (r) => (first(r, 1)[3][0] += 4),
+    (r) => first(r, 1)[4][1]++,
+    (r) => (r.observation.events[0] = []),
+    (r) => r.observation.events.pop(),
+    (r) => (r.observation.cost.counters.thread = null),
+    (r) => (r.observation.cost.start += 5000),
+    (r) => (r.observation.cost.elapsed = 1),
+    (r) => (r.arm = "offscreen"),
+    (r) => (r.mode = "60/normal"),
+  ]) {
+    const copy = globalThis.structuredClone(trial);
+    change(copy);
+    expect(() => coalescingMetrics(copy)).toThrow();
+  }
+  const control = lines.find(
+    (p) =>
+      p.mode === "120/once" &&
+      p.observation.events.some((seq) => seq.some(([type, , eligible, used]) => type === 0 && eligible && !used)),
+  );
+  expect(() => coalescingMetrics({ ...control, mode: "120/normal" })).toThrow("Wrong coalescing control");
+  expect(() => verifyCoalescing(lines.slice(0, -1), study)).toThrow();
+});
+
+test("the slowest five percent use one set of confirmed requests across every bridge interval", () => {
+  const ordinary = { start: 1, sent: 2, reply: 3, ack: 4 };
+  const commands = Array.from({ length: 40 }, (_, block) => ({ block, key: ordinary }));
+  commands[3] = { block: 4, key: { start: 0, sent: 1, reply: 9, ack: 10 } };
+  commands[4] = { block: 4, key: { start: 3, sent: 4, reply: 8, ack: 10 } };
+  commands[5] = { block: 5, key: { start: 7, sent: 8, reply: 9, ack: 10 } };
+  const before = globalThis.structuredClone(commands);
+  expect(slowestReplies(commands)).toEqual({ blocks: 1, intervals: [1.5, 1, 6, 1.5], total: 10 });
+  expect(commands).toEqual(before);
+});
+
+test("one-millisecond reply counts respect the recorded clock precision", () => {
+  const stages = [0, 0.999, 1 - Number.EPSILON, 16.055].map((report) => ({ report }));
+  expect(reportDelays(stages)).toEqual({ long: 2, max: 16.055 });
+});
+
+test("send timestamps on either side of write return keep clock ties and count only positive delays", () => {
+  const order = replyOrder([-0.07, 0, Number.EPSILON, 0.003, 0.013].map((fromReturn) => ({ call: 0.08, fromReturn })));
+  expect(order).toEqual({
+    earlier: 1,
+    tied: 2,
+    later: 2,
+    call: { n: 5, median: 0.08, p95: 0.08 },
+    gap: { n: 2, median: 0.008, p95: 0.013 },
+  });
 });

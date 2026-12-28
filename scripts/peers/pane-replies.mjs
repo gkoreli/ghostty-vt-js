@@ -64,7 +64,16 @@ export function replyMetrics(row, smoke = false) {
     // largest discrepancy. The browser is free to reduce resolution and add jitter.
     // Start at output, before sendBinary. Its return can come after the message is on the wire.
     overrun = Math.max(overrun, answer - begin - (reply - output), answer - keyAt - ack, key - keyAt - start);
-    return { input: key - keyAt, trip: begin - key, report: answer - begin, total: answer - keyAt };
+    return {
+      input: key - keyAt,
+      trip: begin - key,
+      report: answer - begin,
+      total: answer - keyAt,
+      // These observations share a page clock. A tie may reflect rounding,
+      // so keep it distinct from a report sent before write returned.
+      call: end - begin,
+      fromReturn: answer - end,
+    };
   });
   return {
     matched: !row.unmatched?.includes("neighbors"),

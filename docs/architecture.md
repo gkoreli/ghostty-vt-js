@@ -122,13 +122,15 @@ Both renderers use [RowCellsReader](../packages/ghostty-vt-js/src/engine/vt/row-
 
 A theme can change at any time. The engine keeps what the program chose apart from it, and a renderer that can't show a transparent background on its canvas says so and gets a new one ([ADR-042](adr/042-appearance-is-a-value.md)).
 
-Canvas 2D is the compatibility renderer. The GPU path accelerates cell backgrounds and glyph caching while retaining the same terminal state and geometry contracts.
+The browser entry defaults to `auto`, which tries WebGL2 first. Canvas 2D is the fallback and the only backend in `/canvas`. Both share keyboard handling, the write queue, PTY replies, frame scheduling and geometry. A cursor change can invalidate an image even when every row is clean. WebGL2 keeps glyph placements in a texture array owned by each surface. A failed copy rebuilds the rows from the current snapshot. A failed allocation leaves the damage pending for retry. See [ADR-050](adr/050-webgl2-streaming-panes.md).
+
+On the development branch a WebGL2 terminal can opt into [OffscreenCanvas](adr/051-offscreen-webgl2.md). The same writer and renderer run on the main thread. The renderer can request a submission after an output drain in place of the normal window animation callback. The HTML element stays in the layout. Its backing surface owns the bitmap and the context. Both paths check synchronized output, update the snapshot and report the submitted rows in the same place.
 
 ## Geometry ownership
 
 A terminal has one geometry owner. It measures cell metrics and the host content box, proposes a cell grid, and computes the canvas surface. Consumers size the host; the terminal owns only its internal subtree.
 
-The canvas is absolutely positioned outside the measured layout flow. `ResizeObserver` reads browser-provided content-box measurements, and canvas writes occur on the next animation frame. This prevents the rendered surface from changing the element used to measure it.
+The canvas is absolutely positioned outside the measured layout flow. The geometry owner sizes it before context acquisition. `ResizeObserver` can immediately report that same content box. Only a changed measurement needs another layout on the next animation frame. A hidden or collapsed surface forgets its applied size so that reopening it always repaints.
 
 For attached PTY sessions, clients propose geometry and the server decides. The host is the sole writer of PTY size. Multiple-client arbitration follows the same vocabulary as tmux: `latest`, `smallest`, `largest`, or `manual`, or a function of the proposals. By default it is the viewer in use, the one that typed, attached or changed its size last, that has the size. A viewer whose box is smaller than the grid follows the cursor ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
 

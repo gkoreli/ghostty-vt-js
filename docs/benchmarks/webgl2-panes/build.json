@@ -1,0 +1,89 @@
+{
+  "commit": "fe40d6e86d35f759746d33fc126827a166984546",
+  "package": {
+    "name": "@gkoreli/ghostty-vt-js",
+    "version": "1.18.0",
+    "javascript": {
+      "count": 152,
+      "bytes": 1039879,
+      "sha256": "f2690d08df753aa8f837bda5bfe3356ee19a6e8fb675e511dee400182d5064cf"
+    },
+    "declarations": {
+      "count": 152,
+      "bytes": 693487,
+      "sha256": "13229f0e9a81735f4fce39d7e25349abc9f0a49345625712325dac1e1db32dda"
+    },
+    "wasm": {
+      "version": "1.1.0",
+      "bytes": 875305,
+      "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    }
+  },
+  "browsers": {
+    "chromium": "159.0.8154.113",
+    "firefox": "162.0",
+    "webkit": "27.2"
+  },
+  "assets": {
+    "vt": {
+      "assets": {
+        "terminal.js": {
+          "raw": 270451,
+          "gzip": 80828,
+          "brotli": 69781,
+          "sha256": "3ed7e344c364f2844619ecae68b8556a54f8c934589ba1947cfd6811fb39be1a"
+        },
+        "ghostty-vt.wasm": {
+          "raw": 875305,
+          "gzip": 306046,
+          "brotli": 244682,
+          "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+        }
+      },
+      "engine": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    },
+    "canvas": {
+      "assets": {
+        "terminal.js": {
+          "raw": 222630,
+          "gzip": 66233,
+          "brotli": 57819,
+          "sha256": "d52be69c42be68319f394880b96807dcceab332dfcad7fbb969db64479f7b003"
+        },
+        "ghostty-vt.wasm": {
+          "raw": 875305,
+          "gzip": 306046,
+          "brotli": 244682,
+          "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+        }
+      },
+      "engine": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+    }
+  },
+  "recordings": {
+    "manifest.json": "bb48af323b45847550e8a9d100c88adc2331ba0f1a99b72b97f88a85d94387f4",
+    "frames.jsonl.gz": "0cd77c038c1e4e31d8de97b7b9aed3da6909d864105355517a71c373146e1bf7",
+    "streams.jsonl.gz": "90d2b18a4dfcef392102c8d5305da65f6377e8e2d860a35fc12e9b1b181deec6",
+    "surfaces.jsonl.gz": "146d8c17c0d1f77e63c712b416fa0616a04288207ccd7afeb362d6b6fce39fe0",
+    "rates.jsonl.gz": "0d70cccbdc166d10d903bacf592557d58864d620cf8c87b58da11f9db46fd539",
+    "coalescing.jsonl.gz": "d9f296fd9f366a9500949282e64b921eec5e2f9005c59853773cff1158c52b06",
+    "draw.jsonl.gz": "c99e412b6a5a86188852ccb76e25976ec75132bf1d354efe399a19f27877fcd9",
+    "cpu.jsonl.gz": "f82edaf8dbc8e211068dce6eb3b80f89ef15471ec15b70cdb1801de887b0e96a",
+    "host.jsonl.gz": "97074c5cd479fd22f42098e8368330e15eb22535b5fb3eea6b26037821c8b2b0",
+    "uploads.jsonl.gz": "888569e24d1acce55da425451fea4fc875dceb5180b0d323b4690ecc11dc393f",
+    "replies-chromium.jsonl.gz": "d0b3e214cd7f995cf0e430f861b77053890b70032a5a4a73022951548cba1e41",
+    "replies-firefox.jsonl.gz": "205602fac11b11447084f5b924ce0ea942babf5aaa3281f80b51961eab39d831",
+    "replies-webkit.jsonl.gz": "d7f680f99f293e35a140c8903e11d70eecb713858931329cc7e5de0752933e82",
+    "copies-chromium.jsonl.gz": "d4257df26012396e20b7db1c6a6e52f0412c5b1572e15745cc5fe53c1dd724b7",
+    "copies-firefox.jsonl.gz": "74a7d46539119467c28242137eec07d94e21260b7ddd1809b647eda05f37c310",
+    "copies-webkit.jsonl.gz": "fa1d5470ce6b6b4fd139a4742a2eb43afb4e1e5231c163bac5dea062063d1b40",
+    "capture-1.jsonl.gz": "22610f65d3565a82755a15eba86cd813b90228a84eaea1f17e7d7e52cc69b6fb",
+    "capture-2.jsonl.gz": "7620724584af1873afb585f1626595d7152ec66c1f6bc146053187ba03010635",
+    "program-1.jsonl.gz": "e1583de956f2cc52845abe2ef28643dd78eabacfe4448b7e84090081e931b244",
+    "program-2.jsonl.gz": "a54379e89aa4958d3cb647015606b179a821930570b72256520c37894fa820a9",
+    "program-firefox-1.jsonl.gz": "74e174db01fef546e2797b2aaf816de80cace7378d9364035134f93e3637c326",
+    "program-firefox-2.jsonl.gz": "ec8392388e47bc7239f6b923ef56db61cb3cc7e95374d3227a3f8dc7eb50809a",
+    "program-webkit-1.jsonl.gz": "5d50fa3b6f448375adb5ca41a820b7e6043808eb05b7764d4837e7451a74c78f",
+    "program-webkit-2.jsonl.gz": "ac238551f6d7652b1e2fc76cf44f28f7aadcc83e3d71568836a10a59af71823a"
+  }
+}

@@ -24,6 +24,49 @@ can combine background fills. WebGL2 maintains row geometry and a glyph atlas.
 Visible buffer rows come from a frame snapshot. The write callback signals
 parsing. Wait for `onRender` to place an overlay on the newly drawn rows.
 
+### Six terminals streaming beside a seventh
+
+The [interactive WebGL2 study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) measures an unreleased
+build. It follows a key through a local program to the first capture showing
+the answer. Six more terminals keep updating during the test. Their individual
+sequence numbers let us measure how recent each pane's captured output was
+when the next key went out. Separate traces show when Chrome delivered the
+reply and when the terminal issued a draw. See the [full results](benchmarks/webgl2-panes/results.md)
+and [reproduction guide](benchmarks/webgl2-panes/README.md).
+
+The [renderer decision](adr/050-webgl2-streaming-panes.md) explains how the
+terminal handles the initial resize notification, avoids layout for a hidden
+cursor in an inactive pane and grows glyph storage without discarding clean rows.
+
+The browser can postpone delivery of output to JavaScript when a window
+frame is pending after a key. An [opt-in WebGL2 surface](adr/051-offscreen-webgl2.md)
+lets the renderer submit a draw after a completed drain without always
+requesting that window frame. `offscreenCanvas` defaults to `false`.
+
+With six neighboring streams, Chrome 159 on an Apple M5 captured the
+matching image in **32.85 ms** at the median for default WebGL2 and
+**19.00 ms** for OffscreenCanvas. xterm.js WebGL2 took 33.06 ms and
+wterm WebGL2 took 34.92 ms. Each setup captured 320 of 320 responses.
+In a separate run the program confirmed its cursor report in 1.99 ms
+with OffscreenCanvas, compared with 10.89 ms for the xterm.js addon
+and 11.35 ms for wterm WebGL2. The default VT.js surface used the least
+main-thread CPU in the isolated streaming test at 10.16% of a core.
+OffscreenCanvas used 13.73%.
+
+The transferred surface also helped when the active pane itself
+streamed. The default reached half the responses sooner for four
+large commands. A second submission at the same document time can
+keep log images fresh under a faster stream. It sends more data to the
+GPU. See the [controlled measurement](benchmarks/webgl2-panes/results.md#what-did-the-second-submission-cost).
+
+A host that continuously requests animation frames can change which
+setup works best. In [the placement test](benchmarks/webgl2-panes/results.md#how-did-each-layout-compare-with-the-other-libraries)
+with this loop running, Chrome captured half the answers by 24.88 ms
+with only the active pane transferred and 33.97 ms with only the six
+logs transferred. Without that loop the same two times were 27.15 and
+18.47 ms. Check the [setup and timing limits](benchmarks/webgl2-panes/README.md#when-to-use-offscreencanvas)
+using your own page.
+
 ### Historical measurements
 
 The [1.18.0 archive](benchmarks/1.18.0.md) separates
@@ -200,7 +243,13 @@ Run `bun scripts/bench-render-state.ts --save` in `packages/ghostty-vt-js` to me
 
 This measures copying the engine's render state into the renderer's frame data. It excludes parsing, drawing and GPU completion.
 
-The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts) caches rasterized glyphs. The [WebGL2 renderer](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/webgl2-renderer.ts) draws rectangles and glyphs with instanced draw calls and skips GPU drawing when the frame has no dirty rows and no forced redraw. It keeps the quads of each row and [rebuilds only the rows that changed](adr/040-pay-for-what-changed.md), then uploads and draws the whole view. Scrolling, a hovered link, a new font or theme, and an atlas without room rebuild all rows.
+The [glyph atlas](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/glyph-atlas.ts)
+caches rasterized glyphs. The [WebGL2 renderer](../packages/ghostty-vt-js/src/browser-terminal/gpu/core/webgl2-renderer.ts)
+keeps each row's quads. It [rebuilds changed rows](adr/040-pay-for-what-changed.md),
+then uploads and draws the whole view. The cursor, a selection or a search
+result can change the image even when the engine reports no cell damage.
+Scrolling, link hover and changes of font or theme can rebuild the whole view.
+A clean screen with no visible change needs no draw.
 
 When you stop scrolling, the WebGL2 adapter checks for changes **before** asking Ghostty to move its viewport into history. Visiting a historical row and returning to the live screen would itself mark the frame for redraw. For partial changes the adapter reads only the rows Ghostty reports through `ghostty_render_state_row_iterator_next_dirty`. A complete frame is acknowledged with `ghostty_render_state_clean`.
 
@@ -208,9 +257,23 @@ Run `bun scripts/check-scrollback.mjs` with Playwright Chromium. With cursor bli
 
 On the object path, the engine still captures a coherent screen. JavaScript decodes only the rows a reader asks for. The [counting tests](../packages/ghostty-vt-js/test/gpu-render-state.test.mts) verify the calls on a 200×50 screen, including a clean snapshot, two changed rows and one line inspected after a packed GPU frame.
 
-A fresh [WebGL2 texture](https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6) already has zeroed storage. Clearing a reused glyph layer shares at most 1 MiB of zeroes across renderers in one module instance. This removes a 1 MiB CPU allocation per default renderer at startup. The requested GPU texture capacity stays the same.
+A fresh [WebGL2 texture](https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6)
+already has zeroed storage. Clearing a reused layer shares at most 1 MiB
+of zeroes across renderers in a module instance. The development build
+requests the first glyph texture on demand. One 512 × 512 RGBA8 layer
+is 1 MiB. If a second layer is needed, the renderer reserves all four.
+Growth can briefly require both allocations.
 
-Canvas 2D remains available. `auto` chooses WebGL2 when context acquisition succeeds; it falls back at acquisition time when WebGL2 is unavailable. Runtime renderer failures are reported to the host, rather than silently promising that every GPU failure recovers automatically.
+On the development branch a glyph instance carries 24 bytes of position,
+source rectangle, color and page information. If the visible glyphs exceed
+the texture capacity, the renderer draws them in batches before recycling
+pages. The [seven-pane study](benchmarks/webgl2-panes/results.md#how-much-data-reached-the-webgl2-api)
+counts the data passed to the actual buffer upload calls.
+
+`auto` tries WebGL2 first. Canvas 2D keeps a session visible when WebGL2
+is unavailable or the browser takes its context. The development build
+also uses Canvas if glyph storage fails twice. An explicit `gpu` pane
+reports repeated failures through `onRendererFailure`.
 
 ## Count work across the WebAssembly boundary
 
@@ -252,7 +315,13 @@ The queue copies each byte view before returning. It reuses only private storage
 
 Within a drain, queued byte chunks over 4 KiB can share a temporary [WebAssembly input window](../packages/ghostty-vt-js/src/wasm/terminal.ts). It grows on demand and is freed in a microtask or on disposal. The [signed allocator probe](../packages/ghostty-vt-js/test/input-window.test.ts) checks why the largest queued window is 65,528 bytes. In libghostty-vt 1.1.0 that request grows fresh linear memory by one 64 KiB page. A request for one more byte grows it by two. Freeing the window lets the allocator reuse storage. The instance's linear memory stays at its high-water mark.
 
-The browser reserves an animation callback at enqueue so host overlays registered after `write()` can see the new screen when parsing finishes in time. A callback that arrives too soon leaves the queue alone. For a reliable completion signal use the write callback. For actual paint damage use `onRender`.
+The browser reserves a frame at enqueue so host overlays registered after
+`write()` can see the new screen when parsing finishes in time. The default
+uses a window animation callback. On the development branch a transferred
+surface can reserve submission after the writer drains. That reservation
+survives a search or renderer change. A callback that arrives too soon
+leaves the queue alone. Use the write callback for completion and `onRender`
+for the rows submitted to the renderer.
 
 Ghostty's [render-state wrapper](../packages/ghostty-vt-js/src/engine/vt/render-state.ts) provides a shared snapshot for the renderer. The [frame scheduler](../packages/ghostty-vt-js/src/browser-terminal/terminal.ts) respects synchronized output (`DEC 2026`) so an application can finish a logical update before it appears. A [150 ms safety limit](../packages/ghostty-vt-js/src/browser-terminal/frame-hold.ts) releases a stuck hold.
 

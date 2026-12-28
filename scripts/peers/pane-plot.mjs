@@ -1,7 +1,8 @@
 // One point per block keeps a small time difference in the context of its variation.
+import { presentations, peers, hundredths } from "./pane-setups.mjs";
 import { blockDifferences, paired } from "./summarize.mjs";
 
-const signed = (v) => (v < 0 ? "−" : v > 0 ? "+" : "") + Math.abs(v).toFixed(2);
+const signed = (v) => (v <= -0.005 ? "−" : v >= 0.005 ? "+" : "") + hundredths(Math.abs(v));
 const xOf = (value, limit) => Math.round((527 + (value / limit) * 288) * 10) / 10;
 const ink = "#131622",
   muted = "#505969",
@@ -30,12 +31,22 @@ function points(deltas, center, limit) {
     .filter(Boolean);
 }
 
-export function panePlot(samples, names) {
-  const rows = ["addon", "wgpu", "coder", "xterm", "wterm", "duplicate"].map((id) => {
-    const { perBlock } = blockDifferences(samples.vt, samples[id]);
-    return { label: id === "duplicate" ? "Same VT.js build" : names[id], perBlock, ...paired(samples.vt, samples[id]) };
-  });
-  const largest = Math.max(...rows.flatMap((row) => row.perBlock.map((v) => Math.abs(v ?? 0))));
+export function panePlot(samples, names, base = "vt") {
+  const compared = ({ id, repeat }) =>
+    [...peers, "xterm", "wterm", repeat].map((other) => {
+      const { perBlock } = blockDifferences(samples[id], samples[other]);
+      return {
+        label: other === repeat ? "Same setup again" : names[other],
+        perBlock,
+        ...paired(samples[id], samples[other]),
+      };
+    });
+  const charts = presentations.filter((p) => samples[p.id]).map((p) => ({ ...p, rows: compared(p) }));
+  const { label, rows } = charts.find((chart) => chart.id === base);
+  // Keep the same axis across the two plots, including the repeats.
+  const largest = Math.max(
+    ...charts.flatMap((c) => c.rows.flatMap((row) => row.perBlock.map((v) => Math.abs(v ?? 0)))),
+  );
   const step = Math.max(1, Math.ceil(largest / 4)),
     limit = 4 * step;
   const body = [];
@@ -58,14 +69,14 @@ export function panePlot(samples, names) {
   const head = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="1072" height="${height}" viewBox="0 0 1072 ${height}" role="img" aria-labelledby="heading desc">`,
     '<title id="heading">Key to captured image with six streaming neighbors</title>',
-    '<desc id="desc">VT.js WebGL2 minus each comparison in milliseconds. A point left of zero favors VT.js. Each row gives the median and the number of blocks that favored VT.js.</desc>',
+    `<desc id="desc">VT.js WebGL2 (${label.toLowerCase()}) minus each comparison in milliseconds. A point left of zero favors VT.js. Each row gives the median and the number of blocks that favored VT.js.</desc>`,
     `<rect width="1072" height="${height}" rx="12" fill="#f8f9f6"/>`,
     '<g font-family="Arial, sans-serif" style="font-variant-numeric: tabular-nums">',
-    text(24, 39, "Key to captured image with six streaming neighbors", "start", 27, ink, 700),
+    text(24, 39, `${label} WebGL2 · key to image with six streaming neighbors`, "start", 27, ink, 700),
     text(
       24,
       69,
-      "VT.js WebGL2 minus each comparison in milliseconds. Each point represents one block of matching keys.",
+      "VT.js minus each comparison in milliseconds. Each point represents one block of matching keys.",
       "start",
       18,
       muted,

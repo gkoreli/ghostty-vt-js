@@ -1,0 +1,1359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Six streaming neighbors · Ghostty VT.js</title>
+  <meta name="description" content="Compare terminal image latency, program replies, vertex uploads and output freshness in seven active browser terminals.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><a class="brand" href="https://gkoreli.github.io/ghostty-vt-js/">ghostty-vt-js</a>
+    <nav aria-label="Benchmarks"><a href="https://gkoreli.github.io/ghostty-vt-js/benchmarks.html">Stable packages</a><a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/README.md">Methods &amp; data ↗</a></nav>
+  </header>
+  <main>
+    <div class="intro">
+      <p class="kicker">Development build · 2026-12-28 · Apple M5</p>
+      <h1>Six streaming neighbors</h1>
+      <p>Type in one terminal while six others each get 60 updates per second. How soon does the answer appear, and do the other panes keep up?</p>
+    </div>
+    <div class="key" role="group" aria-label="Packages and renderers">
+      <span class="vt">VT.js default · WebGL2</span><span class="offscreen">VT.js offscreen · WebGL2</span><span class="addon">xterm.js 6.0.0 · WebGL 0.19.0</span>
+      <span class="wgpu">wterm 0.6.1 · WebGL2</span><span class="coder">ghostty-web 0.4.0 · Canvas</span>
+    </div>
+    <p class="modes">Both VT.js modes use the same unreleased build. <b>Default</b> draws directly to the page canvas. <b>Offscreen</b> sets <code>offscreenCanvas: true</code> on all seven terminals. Both run on the main thread. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/README.md#when-to-use-offscreencanvas">When to use it ↗</a></p>
+    <section>
+      <h2 id="typing"><span>01</span>Two ways to finish a keystroke</h2><p class="lede">In Chrome 159, a trusted key travels over a local WebSocket to a program in a pseudoterminal. The program can continue while the browser prepares the image.</p>
+      <fieldset><legend>Summary statistic</legend>
+    <input type="radio" id="stat-0" name="stat" checked><label for="stat-0">Median</label><input type="radio" id="stat-1" name="stat" ><label for="stat-1">95th percentile</label>
+    <div class="duo" data-choice="0" data-title="Median"><article>
+    <h3>Key to captured image</h3><p>From issuing a key until the controller receives the first matching Chrome image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>32.85 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:76.3977%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>19.00 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:44.1930%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>33.06 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:76.8826%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>34.92 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:81.2174%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>35.72 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:83.0756%"></i></span>
+          <small>320 / 320 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Key to confirmed reply</h3><p>From issuing a key until the program confirms the exact cursor report in a separate run.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>10.90 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:60.5278%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>1.99 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:11.0667%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>10.89 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:60.5000%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>11.35 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:63.0583%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>13.85 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:76.9667%"></i></span>
+          <small>320 replies</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="1" data-title="95th percentile"><article>
+    <h3>Key to captured image</h3><p>From issuing a key until the controller receives the first matching Chrome image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>39.82 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:92.5953%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>26.33 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:61.2326%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>39.72 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:92.3674%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>42.52 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:98.8907%"></i></span>
+          <small>320 / 320 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>42.81 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:99.5628%"></i></span>
+          <small>320 / 320 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Key to confirmed reply</h3><p>From issuing a key until the program confirms the exact cursor report in a separate run.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>17.27 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:95.9444%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>3.28 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:18.2278%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>17.75 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:98.5944%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>17.87 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:99.2889%"></i></span>
+          <small>320 replies</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>17.34 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:96.3056%"></i></span>
+          <small>320 replies</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+  </fieldset>
+      <div class="deadline"><strong>Image by 33.33 ms</strong><span class="vt">VT.js default <b>48.75%</b></span><span class="offscreen">VT.js offscreen <b>100%</b></span><span class="addon">xterm.js <b>46.56%</b></span><span class="wgpu">wterm <b>34.69%</b></span><span class="coder">ghostty-web <b>30.63%</b></span></div>
+      <p class="note">Image times cover matched responses through PNG delivery. The deadline starts at the scheduled key time and counts every missed image as late. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#what-a-key-cost-with-six-neighbors">See every setup ↗</a></p>
+      <details>
+    <summary>How often was the VT.js image earlier?</summary>
+    <p>Compare matching keys within each block of fresh pages. Each column shows the median gap for a VT.js mode and the number of blocks it led. Negative numbers favor VT.js. The last row compares each mode with a second run of the same setup.</p>
+    <table><thead><tr><th scope="col">Compared with</th><th scope="col">Default</th><th scope="col">Offscreen</th></tr></thead><tbody><tr><th scope="row">xterm.js</th><td>-0.16 ms<small>12 / 20 earlier</small></td><td>-16.94 ms<small>20 / 20 earlier</small></td></tr><tr><th scope="row">wterm</th><td>-1.67 ms<small>19 / 20 earlier</small></td><td>-18.47 ms<small>20 / 20 earlier</small></td></tr><tr><th scope="row">ghostty-web</th><td>-1.52 ms<small>16 / 20 earlier</small></td><td>-18.23 ms<small>20 / 20 earlier</small></td></tr><tr><th scope="row">Same setup</th><td>-0.11 ms<small>11 / 20 earlier</small></td><td>-0.39 ms<small>13 / 20 earlier</small></td></tr></tbody></table>
+    <a href="paired.svg"><img loading="lazy" src="paired.svg" alt="Default WebGL2 · open the chart of paired differences for all twenty blocks"></a>
+    <a href="offscreen.svg"><img loading="lazy" src="offscreen.svg" alt="Offscreen WebGL2 · open the chart of paired differences for all twenty blocks"></a>
+  </details>
+    </section>
+    <section>
+      <h2 id="reply"><span>02</span>How long did the terminal have the bytes?</h2><p class="lede">A separate run starts the clock at the browser’s keydown event. It measures the wait for the program’s output and the time the terminal takes to answer after that output arrives.</p>
+      <fieldset><legend>Browser engine</legend>
+    <input type="radio" id="engine-0" name="engine" checked><label for="engine-0">Chrome</label><input type="radio" id="engine-1" name="engine" ><label for="engine-1">Firefox</label><input type="radio" id="engine-2" name="engine" ><label for="engine-2">WebKit</label>
+    <div class="duo" data-choice="0" data-title="Chrome"><article>
+    <h3>Keydown to output</h3><p>Key handling, the local program and browser delivery of its response.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>9.32 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:70.4249%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.75 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:5.6657%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>9.17 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:69.2729%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>9.87 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:74.5231%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>13.24 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:100.0000%"></i></span>
+          <small>192 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Output to outgoing reply</h3><p>Time to queue the bytes, parse them and send the cursor report.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>0.14 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:100.0000%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.09 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:62.5000%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>0.05 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:32.1429%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>0.06 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:44.6429%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>0.03 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:17.8571%"></i></span>
+          <small>192 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><aside class="trace">
+      <h3>Why did Chrome take longer to deliver some replies?</h3>
+      <p>Chrome can postpone work after a key while the page has a frame pending. A separate trace saw that policy between keydown and output for <b>175 of 192</b> keys with default VT.js, <b>171 of 192</b> with xterm.js, <b>174 of 192</b> with wterm and <b>0 of 192</b> with VT.js offscreen.</p>
+      <p>Disabling the policy in a diagnostic run narrowed the gap. The comparisons use normal settings. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#separate-chrome-traces">Check the two runs ↗</a></p>
+    </aside></div>
+    <div class="duo" data-choice="1" data-title="Firefox"><article>
+    <h3>Keydown to output</h3><p>Key handling, the local program and browser delivery of its response.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>0.82 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:6.1945%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.84 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:6.3456%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>0.68 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:5.1369%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>Unavailable</b>
+          <span class="track" aria-hidden="true"></span>
+          <small>Load covered 0 of 12 blocks</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>0.38 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:2.8706%"></i></span>
+          <small>192 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Output to outgoing reply</h3><p>Time to queue the bytes, parse them and send the cursor report.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>0.12 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:85.7143%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.14 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:100.0000%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>0.06 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:42.8571%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>Unavailable</b>
+          <span class="track" aria-hidden="true"></span>
+          <small>Load covered 0 of 12 blocks</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>0.04 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:28.5714%"></i></span>
+          <small>192 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="2" data-title="WebKit"><article>
+    <h3>Keydown to output</h3><p>Key handling, the local program and browser delivery of its response.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>0.88 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:6.6478%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.66 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:4.9858%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>0.74 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:5.5902%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>0.92 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:6.9500%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>0.60 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:4.5326%"></i></span>
+          <small>192 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Output to outgoing reply</h3><p>Time to queue the bytes, parse them and send the cursor report.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>0.10 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:71.4286%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.08 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:57.1429%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>0.04 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:28.5714%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>0.04 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:28.5714%"></i></span>
+          <small>192 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>0.04 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:28.5714%"></i></span>
+          <small>192 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+  </fieldset>
+      <p class="note">Chrome 159, Firefox 162.0 and WebKit 27.2. The charts show medians on different scales. Values below the browser clock’s precision can round to zero. Times can come from different keys and need not add up. We withhold a result if the six streams did not overlap every key. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#how-much-time-remained-after-the-output-arrived">Check each interval and the total ↗</a> · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#did-the-reply-leave-before-write-returned">Reply order ↗</a> · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#where-did-the-slowest-replies-wait">Slowest 5% of replies ↗</a> · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#how-long-did-the-shared-webgl2-copies-take">Investigate wterm’s missed load in Firefox ↗</a></p>
+    </section>
+    <section>
+      <h2 id="work"><span>03</span>What the renderers asked the browser to do</h2><p class="lede">These Chrome tests isolate two costs. An image can still wait for a browser frame after the renderer finishes its work.</p>
+      <div class="duo"><article>
+    <h3>Vertex data per update</h3><p>Mean bytes sent to WebGL2 array buffers across all six neighbors.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>23,280 B</b>
+          <span class="track" aria-hidden="true"><i style="width:16.1667%"></i></span>
+          <small>48 settled updates</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>23,280 B</b>
+          <span class="track" aria-hidden="true"><i style="width:16.1667%"></i></span>
+          <small>48 settled updates</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>77,640 B</b>
+          <span class="track" aria-hidden="true"><i style="width:53.9167%"></i></span>
+          <small>48 settled updates</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>144,000 B</b>
+          <span class="track" aria-hidden="true"><i style="width:100.0000%"></i></span>
+          <small>48 settled updates</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>Canvas 2D</b>
+          <span class="track" aria-hidden="true"></span>
+          <small>No WebGL2 backend</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Renderer main-thread CPU</h3><p>Median share of one core during two seconds of streaming, with page layout counts.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>10.16%</b>
+          <span class="track" aria-hidden="true"><i style="width:52.4494%"></i></span>
+          <small>0 layouts · 20 windows</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>13.73%</b>
+          <span class="track" aria-hidden="true"><i style="width:70.8989%"></i></span>
+          <small>0 layouts · 20 windows</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>12.7%</b>
+          <span class="track" aria-hidden="true"><i style="width:65.6060%"></i></span>
+          <small>120 layouts · 20 windows</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>12.32%</b>
+          <span class="track" aria-hidden="true"><i style="width:63.6389%"></i></span>
+          <small>120 layouts · 20 windows</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>19.36%</b>
+          <span class="track" aria-hidden="true"><i style="width:100.0000%"></i></span>
+          <small>0 layouts · 20 windows</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+      <p class="note">Vertex data excludes texture transfers and tile copies. This run let every update settle at a pixel ratio of 1. The CPU test used continuous output and a fresh page per setup. Neither counter measures GPU time. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#how-much-data-reached-the-webgl2-api">Check all three pixel ratios ↗</a> · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#cpu-on-the-same-renderer-thread">Check CPU on one thread ↗</a></p>
+    </section>
+    <section>
+      <h2 id="neighbors"><span>04</span>What happened in the other six panes?</h2><p class="lede">We sent 360 separate messages per second. Each pane displayed a colored stripe identifying its newest update. The same captured images show the foreground answer and those stripes.</p>
+      <fieldset><legend>Spacing between messages</legend>
+    <input type="radio" id="schedule-0" name="schedule" checked><label for="schedule-0">Six together</label><input type="radio" id="schedule-1" name="schedule" ><label for="schedule-1">Staggered</label>
+    <div class="duo" data-choice="0" data-title="Six together"><article>
+    <h3>Age of the last image</h3><p>How old was each neighbor’s latest captured update when the next key went out?</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>30.27 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:91.7121%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>30.13 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:91.3182%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>30.38 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:92.0636%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>32.61 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:98.8242%"></i></span>
+          <small>1062 / 1152 known</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>30.88 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:93.5697%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Updates seen</h3><p>Share of distinct neighbor updates found in Chrome captures.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>92.33%</b>
+          <span class="track" aria-hidden="true"><i style="width:92.3278%"></i></span>
+          <small>5,656 / 6,126 seen</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>93.14%</b>
+          <span class="track" aria-hidden="true"><i style="width:93.1440%"></i></span>
+          <small>5,706 / 6,126 seen</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>92.92%</b>
+          <span class="track" aria-hidden="true"><i style="width:92.9154%"></i></span>
+          <small>5,692 / 6,126 seen</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>80.8%</b>
+          <span class="track" aria-hidden="true"><i style="width:80.8031%"></i></span>
+          <small>4,950 / 6,126 seen</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>91.72%</b>
+          <span class="track" aria-hidden="true"><i style="width:91.7238%"></i></span>
+          <small>5,619 / 6,126 seen</small>
+        </li></ul>
+    <small class="direction">Higher means more captured</small>
+  </article></div>
+    <div class="duo" data-choice="1" data-title="Staggered"><article>
+    <h3>Age of the last image</h3><p>How old was each neighbor’s latest captured update when the next key went out?</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>23.71 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:71.8606%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>24.45 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:74.0788%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>24.94 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:75.5697%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>26.95 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:81.6576%"></i></span>
+          <small>1068 / 1152 known</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>25.52 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:77.3394%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Updates seen</h3><p>Share of distinct neighbor updates found in Chrome captures.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>83.37%</b>
+          <span class="track" aria-hidden="true"><i style="width:83.3660%"></i></span>
+          <small>5,107 / 6,126 seen</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>89.78%</b>
+          <span class="track" aria-hidden="true"><i style="width:89.7813%"></i></span>
+          <small>5,500 / 6,126 seen</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>84.97%</b>
+          <span class="track" aria-hidden="true"><i style="width:84.9657%"></i></span>
+          <small>5,205 / 6,126 seen</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>73.07%</b>
+          <span class="track" aria-hidden="true"><i style="width:73.0656%"></i></span>
+          <small>4,476 / 6,126 seen</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>84.48%</b>
+          <span class="track" aria-hidden="true"><i style="width:84.4760%"></i></span>
+          <small>5,175 / 6,126 seen</small>
+        </li></ul>
+    <small class="direction">Higher means more captured</small>
+  </article></div>
+  </fieldset>
+      <p class="note">Age uses the 50% rank across all checks, including unknown ages. Coalesced updates and gaps in capture can both reduce the count. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#what-could-we-see-in-the-other-panes">Check the tails ↗</a></p>
+    </section>
+    <section>
+      <h2 id="surfaces"><span>05</span>Which panes need OffscreenCanvas?</h2><p class="lede">Enable the option on all seven panes, just the active terminal or only the six neighbors. Send one shared message or six separate ones. The last two tests use identical timing. Only the last adds a continuous animation callback to the page.</p>
+      <fieldset><legend>Traffic and host animation</legend>
+    <input type="radio" id="loop-0" name="loop" checked><label for="loop-0">Broadcast</label><input type="radio" id="loop-1" name="loop" ><label for="loop-1">Six staggered</label><input type="radio" id="loop-2" name="loop" ><label for="loop-2">Six simultaneous</label><input type="radio" id="loop-3" name="loop" ><label for="loop-3">Six plus animation</label>
+    <div class="duo" data-choice="0" data-title="Broadcast"><article>
+    <h3>Key to captured image</h3><p>Time until half of all key commands had a matching image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>33.04 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:86.9395%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>18.37 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:48.3368%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>28.00 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:73.6842%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>18.57 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:48.8684%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>33.13 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:87.1895%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>34.72 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:91.3553%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>35.36 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:93.0526%"></i></span>
+          <small>256 / 256 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Time to receive output</h3><p>Median delay from keydown to receiving the foreground response in the browser.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>9.58 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:73.6731%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.58 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:4.4231%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>9.35 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:71.8846%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>0.57 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:4.3462%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>8.37 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:64.3846%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>8.34 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:64.1346%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>12.35 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:94.9808%"></i></span>
+          <small>256 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="1" data-title="Six staggered"><article>
+    <h3>Key to captured image</h3><p>Time until half of all key commands had a matching image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>32.01 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:84.2474%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>16.56 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:43.5789%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>24.83 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:65.3421%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>17.13 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:45.0842%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>33.03 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:86.9184%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>35.42 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:93.2079%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>34.38 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:90.4658%"></i></span>
+          <small>256 / 256 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Time to receive output</h3><p>Median delay from keydown to receiving the foreground response in the browser.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>8.52 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:65.5192%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.47 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:3.5769%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>8.46 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:65.0385%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>0.46 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:3.5000%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>8.33 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:64.0962%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>8.96 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:68.9231%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>10.28 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:79.0769%"></i></span>
+          <small>256 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="2" data-title="Six simultaneous"><article>
+    <h3>Key to captured image</h3><p>Time until half of all key commands had a matching image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>32.12 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:84.5263%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>18.20 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:47.9026%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>27.15 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:71.4579%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>18.47 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:48.6079%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>32.92 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:86.6237%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>34.69 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:91.2868%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>35.35 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:93.0184%"></i></span>
+          <small>256 / 256 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Time to receive output</h3><p>Median delay from keydown to receiving the foreground response in the browser.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>8.48 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:65.2115%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>0.54 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:4.1154%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>8.94 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:68.7500%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>0.56 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:4.3077%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>9.31 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:71.5962%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>8.70 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:66.8846%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>12.35 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:94.9808%"></i></span>
+          <small>256 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="3" data-title="Six plus animation"><article>
+    <h3>Key to captured image</h3><p>Time until half of all key commands had a matching image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>34.45 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:90.6605%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>31.50 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:82.9000%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>24.88 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:65.4789%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>33.97 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:89.4000%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>34.37 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:90.4579%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>37.34 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:98.2711%"></i></span>
+          <small>256 / 256 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>35.53 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:93.4974%"></i></span>
+          <small>256 / 256 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Time to receive output</h3><p>Median delay from keydown to receiving the foreground response in the browser.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>10.96 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:84.2692%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>10.44 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:80.2885%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="front" data-product="front">
+          <span class="name">VT.js · active only</span>
+          <b>10.63 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:81.7692%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>10.55 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:81.1154%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>10.76 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:82.7308%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>11.07 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:85.1154%"></i></span>
+          <small>256 keys</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>12.58 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:96.7692%"></i></span>
+          <small>256 keys</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+  </fieldset>
+      <p class="note">The extra callback records the time and requests another frame without drawing. We verified that it ran throughout the test. The full results include the age of the other panes’ images. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#which-panes-need-the-option">Check freshness ↗</a> · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#how-did-each-layout-compare-with-the-other-libraries">Compare all four layouts in both cycles ↗</a></p>
+    </section>
+    <section>
+      <h2 id="rates"><span>06</span>How fast are the streams?</h2><p class="lede">We changed how often each pane received an update while keeping the same display settings. All six neighboring messages were due together. We captured the foreground response and the newest visible update on every pane.</p>
+      <fieldset><legend>Updates per second per neighbor</legend>
+    <input type="radio" id="frequency-0" name="frequency" checked><label for="frequency-0">30 per second</label><input type="radio" id="frequency-1" name="frequency" ><label for="frequency-1">60 per second</label><input type="radio" id="frequency-2" name="frequency" ><label for="frequency-2">120 per second</label>
+    <div class="duo" data-choice="0" data-title="30 per second"><article>
+    <h3>Key to captured image</h3><p>Time to capture half the answers. CPU/run is the median main-thread time for the whole trial, including settling.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>22.75 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:63.1917%"></i></span>
+          <small>192 / 192 captured · 101.64 ms CPU/run</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>11.74 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:32.6028%"></i></span>
+          <small>192 / 192 captured · 123.29 ms CPU/run</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>14.41 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:40.0389%"></i></span>
+          <small>192 / 192 captured · 121.66 ms CPU/run</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>19.56 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:54.3417%"></i></span>
+          <small>192 / 192 captured · 91.35 ms CPU/run</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>22.90 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:63.6028%"></i></span>
+          <small>184 / 192 captured · 139.63 ms CPU/run</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>34.43 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:95.6417%"></i></span>
+          <small>192 / 192 captured · 206.90 ms CPU/run</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Neighbor freshness</h3><p>Age of the last captured neighbor update at each key command, using the 50% rank.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>35.18 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:74.8447%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>38.33 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:81.5617%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>37.09 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:78.9213%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>35.72 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:75.9957%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>46.26 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:98.4319%"></i></span>
+          <small>1080 / 1152 known</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>39.68 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:84.4362%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="1" data-title="60 per second"><article>
+    <h3>Key to captured image</h3><p>Time to capture half the answers. CPU/run is the median main-thread time for the whole trial, including settling.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>32.01 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:88.9028%"></i></span>
+          <small>192 / 192 captured · 105.99 ms CPU/run</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>18.15 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:50.4028%"></i></span>
+          <small>192 / 192 captured · 125.24 ms CPU/run</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>18.25 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:50.6861%"></i></span>
+          <small>192 / 192 captured · 129.22 ms CPU/run</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>31.38 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:87.1750%"></i></span>
+          <small>192 / 192 captured · 101.33 ms CPU/run</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>32.71 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:90.8500%"></i></span>
+          <small>192 / 192 captured · 136.06 ms CPU/run</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>35.52 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:98.6611%"></i></span>
+          <small>192 / 192 captured · 277.98 ms CPU/run</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Neighbor freshness</h3><p>Age of the last captured neighbor update at each key command, using the 50% rank.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>29.06 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:61.8234%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>28.96 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:61.6149%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>29.07 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:61.8426%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>29.34 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:62.4149%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>30.30 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:64.4638%"></i></span>
+          <small>1074 / 1152 known</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>29.63 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:63.0383%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="2" data-title="120 per second"><article>
+    <h3>Key to captured image</h3><p>Time to capture half the answers. CPU/run is the median main-thread time for the whole trial, including settling.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>30.88 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:85.7889%"></i></span>
+          <small>192 / 192 captured · 119.49 ms CPU/run</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>17.12 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:47.5556%"></i></span>
+          <small>192 / 192 captured · 158.89 ms CPU/run</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>17.09 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:47.4611%"></i></span>
+          <small>192 / 192 captured · 164.91 ms CPU/run</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>29.91 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:83.0778%"></i></span>
+          <small>192 / 192 captured · 114.59 ms CPU/run</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>33.51 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:93.0833%"></i></span>
+          <small>192 / 192 captured · 156.80 ms CPU/run</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>34.37 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:95.4667%"></i></span>
+          <small>192 / 192 captured · 291.47 ms CPU/run</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Neighbor freshness</h3><p>Age of the last captured neighbor update at each key command, using the 50% rank.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>20.48 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:43.5766%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>20.13 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:42.8340%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="sides" data-product="sides">
+          <span class="name">VT.js · neighbors only</span>
+          <b>19.95 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:42.4468%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>19.67 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:41.8489%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>23.61 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:50.2255%"></i></span>
+          <small>1074 / 1152 known</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>21.67 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:46.1043%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+  </fieldset>
+      <p class="note">The page ran without the extra animation loop. A capture can show one update per pane. A faster stream can skip more intermediate images while still showing fresh output. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#how-does-the-update-rate-affect-the-result">Check delivery, coverage and paired differences ↗</a> · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#how-much-main-thread-time-did-each-rate-use">CPU by rate ↗</a> · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#what-did-the-second-submission-cost">Cost of the second draw ↗</a></p>
+    </section>
+    <section>
+      <h2 id="placement"><span>07</span>What if the neighbors run in another process?</h2><p class="lede">Here the neighbors share an iframe and a second socket. Changing the site serving that frame changes where Chrome runs it. Trace marks verify the actual placement.</p>
+      <fieldset><legend>Neighbor placement</legend>
+    <input type="radio" id="placement-0" name="placement" checked><label for="placement-0">Same process</label><input type="radio" id="placement-1" name="placement" ><label for="placement-1">Separate process</label>
+    <div class="duo" data-choice="0" data-title="Same process"><article>
+    <h3>Foreground response</h3><p>Time until half of all key commands had a matching Chrome image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>28.60 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:81.7171%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>16.67 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:47.6200%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>28.78 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:82.2314%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>30.65 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:87.5714%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>34.82 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:99.4971%"></i></span>
+          <small>192 / 192 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Neighbor freshness</h3><p>Age of the latest captured updates at the foreground key, using the 50% rank.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>27.63 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:92.1067%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>26.51 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:88.3800%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>27.21 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:90.7133%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>28.74 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:95.7900%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>26.15 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:87.1833%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+    <div class="duo" data-choice="1" data-title="Separate process"><article>
+    <h3>Foreground response</h3><p>Time until half of all key commands had a matching Chrome image.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>16.75 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:47.8571%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>16.94 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:48.4029%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>17.25 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:49.2943%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>19.56 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:55.8886%"></i></span>
+          <small>192 / 192 captured</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>33.86 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:96.7371%"></i></span>
+          <small>192 / 192 captured</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article><article>
+    <h3>Neighbor freshness</h3><p>Age of the latest captured updates at the foreground key, using the 50% rank.</p>
+    <ul><li class="vt" data-product="vt">
+          <span class="name">VT.js default</span>
+          <b>27.75 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:92.4933%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="offscreen" data-product="offscreen">
+          <span class="name">VT.js offscreen</span>
+          <b>27.64 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:92.1233%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="addon" data-product="addon">
+          <span class="name">xterm.js</span>
+          <b>28.07 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:93.5533%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li>
+        <li class="wgpu" data-product="wgpu">
+          <span class="name">wterm</span>
+          <b>29.36 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:97.8733%"></i></span>
+          <small>1146 / 1152 known</small>
+        </li>
+        <li class="coder" data-product="coder">
+          <span class="name">ghostty-web</span>
+          <b>26.85 ms</b>
+          <span class="track" aria-hidden="true"><i style="width:89.5167%"></i></span>
+          <small>1152 / 1152 known</small>
+        </li></ul>
+    <small class="direction">Lower is better</small>
+  </article></div>
+  </fieldset>
+      <p class="note">These are separate host experiments. A second process can add memory and communication costs. The library leaves this decision to the application. <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md#does-placing-the-neighbors-in-another-renderer-process-help">View the paired results ↗</a></p>
+    </section>
+  </main>
+  <footer><p>One unreleased build of VT.js · <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/build.json">Verify package f2690d08df</a></p>
+  <a href="https://github.com/gkoreli/ghostty-vt-js/blob/main/docs/benchmarks/webgl2-panes/results.md">Full results ↗</a></footer>
+</body>
+</html>

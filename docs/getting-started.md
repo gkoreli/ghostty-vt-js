@@ -76,6 +76,16 @@ use [the headless entry](#headless-terminal).
 an `OffscreenCanvas`. Use the package root and set the option when you
 create each terminal. It also works on a pane that takes keyboard input.
 
+For a dashboard with one interactive shell and several panes following
+logs, start with the default surface on the shell. Try the option on
+the log panes. The [seven-pane experiment](benchmarks/webgl2-panes/README.md#when-to-use-offscreencanvas)
+measures that layout separately. If the page continuously requests
+animation frames, also [try the option on the active pane alone](benchmarks/webgl2-panes/results.md#how-did-each-layout-compare-with-the-other-libraries).
+That layout gave the earliest answers in the test with a continuous
+animation callback. If a log updates several times between frames,
+[check how current its images are and what they cost](benchmarks/webgl2-panes/results.md#how-does-the-update-rate-affect-the-result).
+The renderer can revise a frame once at the same document time.
+
 ```ts
 const terminal = new Terminal({ offscreenCanvas: true });
 terminal.open(host);
@@ -1060,7 +1070,7 @@ lifecycle with `@xterm/headless` 6. Browser operations use Ghostty's selection, 
 
 | Area | Behavior |
 | --- | --- |
-| Output | `write` and `writeln` accept strings and UTF-8 bytes. `onWriteParsed` coalesces parsed writes per animation frame or per write drain while hidden. Read `buffer.active` after readiness and use `onRender` for updated viewport rows. `onBell` and `onTitleChange` report engine effects. |
+| Output | `write` and `writeln` accept strings and UTF-8 bytes. `onWriteParsed` coalesces parsed writes per renderer frame or per write drain while hidden. Read `buffer.active` after readiness and use `onRender` for updated viewport rows. `onBell` and `onTitleChange` report engine effects. |
 | Input | `focus`, `blur`, `input` and `paste` are available. Both forms of `input(data, wasUserInput)` send data to `onData`. The default `true` clears selection and returns to live output. `disableStdin` suppresses both input channels, including replies. `onBinary` carries fixed-width mouse packets. SGR mouse and keyboard events use `onData`. For separate reply routing use native `onPtyData`. |
 | Paste | `paste` follows Ghostty's paste protection and bracketed paste mode. Wait for a mode-setting write's callback before pasting. Use the native `allowUnsafePaste` option for a consent prompt. |
 | Selection | `select`, `selectLines`, `selectAll`, `getSelection`, `getSelectionPosition`, `hasSelection`, `clearSelection` and `onSelectionChange`. The end column is exclusive and can equal `cols`. Ghostty formats copied text. |
