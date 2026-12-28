@@ -9,7 +9,7 @@ import { browsers } from "./manifest.mjs";
 import { verifyCoalescing } from "./pane-coalescing.mjs";
 import { verifyCopies } from "./pane-copies.mjs";
 import { verifyReplyPaths } from "./pane-replies.mjs";
-import { checkDelivery, readRecords, readStudy } from "./verify.mjs";
+import { checkDelivery, recordingRows, readStudy } from "./verify.mjs";
 import {
   blockDifferences,
   collect,
@@ -1220,7 +1220,7 @@ function pairTables(b) {
 }
 
 export function reportPanes(study, dir) {
-  const read = (name) => readRecords(join(dir, name + ".jsonl"));
+  const read = (name) => recordingRows(join(dir, name + ".jsonl"));
   const { info, versions } = study;
   const { environment: host, controls } = info;
   assert(

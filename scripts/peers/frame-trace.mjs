@@ -330,14 +330,15 @@ export function checkProbeHeader(header, study, arms, engine = "chromium") {
 }
 
 export function verifyPagePairs(lines, study, order, measure, engine = "chromium") {
-  const [header, ...pages] = lines;
+  const pages = lines[Symbol.iterator]();
+  const header = pages.next().value;
   const smoke = study.info.smoke;
   checkProbeHeader(header, study, order[0].arms, engine);
   const metrics = [];
   let previous = 0;
   for (const { block, mode, arms, neighbors } of order) {
     for (const [slot, arm] of arms.entries()) {
-      const page = pages[metrics.length];
+      const page = pages.next().value;
       assert(page);
       assert.deepEqual([page.block, page.mode, page.arm], [block, mode, arm]);
       assert.equal(page.neighbor, neighbors?.[slot]);
@@ -346,6 +347,6 @@ export function verifyPagePairs(lines, study, order, measure, engine = "chromium
       metrics.push({ block, mode, arm, ...measure(page, smoke) });
     }
   }
-  assert.equal(metrics.length, pages.length);
+  assert(pages.next().done, "Unexpected page after the scheduled benchmark visits");
   return metrics;
 }

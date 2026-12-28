@@ -105,8 +105,16 @@ function markerWord(rgb) {
   return bits;
 }
 
+// Every update carries a ten-bit sequence number. Different runs can show
+// exactly the same 16 RGB samples. Reuse a successful decode only when the
+// entire stripe matches. Any change must pass the color tests again.
+const validatedStripe = new Map();
+
 export function verifyMarker(rgb, id) {
-  assert.equal(markerWord(rgb), code(id), "Captured a different terminal update");
+  const expected = code(id);
+  if (typeof rgb === "string" && validatedStripe.get(expected) === rgb) return;
+  assert.equal(markerWord(rgb), expected, "Captured a different terminal update");
+  validatedStripe.set(expected, rgb);
 }
 
 function checkEnvironments(proof, study) {
@@ -648,12 +656,38 @@ export function parseRecords(bytes) {
   return values;
 }
 
-// Keep full per-key evidence out of the shipped browser assets. A compressed archive and
-// the recorder's original JSONL have exactly the same validator.
+// Single-member gzip files give the output size modulo 2^32 in the last
+// four bytes (RFC 1952, section 2.3.1). Leave one byte free at the end so
+// zlib needn't allocate again to discover that the output fits. Use this
+// solely as a bounded allocation hint: zlib still verifies the whole input.
+function recordingBytes(path) {
+  if (existsSync(path)) {
+    assert(!existsSync(path + ".gz"), "Ambiguous benchmark recording");
+    return readFileSync(path);
+  }
+  const data = readFileSync(path + ".gz");
+  const size = data.length < 18 ? 0 : data.readUInt32LE(data.length - 4);
+  const limit = Math.min(64 * 1024 * 1024, 32 * data.length);
+  const options = size >= 16 * 1024 && size < limit ? { chunkSize: size + 1 } : undefined;
+  return gunzipSync(data, options);
+}
+
+// Tests and the main sessions need random access to the observations.
 export function readRecords(path) {
-  if (!existsSync(path)) return parseRecords(gunzipSync(readFileSync(path + ".gz")));
-  assert(!existsSync(path + ".gz"), "Ambiguous benchmark recording");
-  return parseRecords(readFileSync(path));
+  return parseRecords(recordingBytes(path));
+}
+
+// A diagnostic can have hundreds of pages of pixel and packet traces.
+// Parse one complete line at a time, retaining just its checked metrics.
+// A fixed byte split could bisect a UTF-8 character or a valid number.
+export function* recordingRows(path) {
+  const bytes = recordingBytes(path);
+  for (let start = 0; start < bytes.length;) {
+    const lf = bytes.indexOf(10, start);
+    const end = lf < 0 ? bytes.length : lf + 1;
+    yield* parseRecords(bytes.subarray(start, end));
+    start = end;
+  }
 }
 
 export function readStudy(dir, { smoke = false, only, candidate, includeOffscreen } = {}) {

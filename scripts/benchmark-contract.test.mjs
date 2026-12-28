@@ -23,7 +23,15 @@ import {
 import { panePlot } from "./peers/pane-plot.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan, plan } from "./peers/pty.mjs";
-import { frameMetrics, matchedFrames, traceOrder, traced, paneArms, verifyFrameTraces } from "./peers/frame-trace.mjs";
+import {
+  frameMetrics,
+  matchedFrames,
+  traceOrder,
+  traced,
+  paneArms,
+  verifyFrameTraces,
+  verifyPagePairs,
+} from "./peers/frame-trace.mjs";
 import { sendPlan, streamMetrics, verifyStreams } from "./peers/pane-streams.mjs";
 import {
   rateOrder,
@@ -52,6 +60,7 @@ import {
   checkSurface,
   parseRecords,
   readRecords,
+  recordingRows,
   readStudy,
   verifyEcho,
   verifyMarker,
@@ -101,6 +110,70 @@ test("compressed recordings enforce the same complete input and reject competing
     expect(() => readRecords(path)).toThrow("Ambiguous benchmark recording");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sequential diagnostics check the last line and the complete gzip input", () => {
+  const dir = mkdtempSync(join(tmpdir(), "page-recording-"));
+  const path = join(dir, "observations.jsonl");
+  const large = { title: "λ界".repeat(16000), n: 123456789 };
+  const lines = JSON.stringify(large) + "\r\n";
+  const read = () => [...recordingRows(path)];
+  try {
+    const combined = Buffer.concat([gzipSync(lines), gzipSync('{"final":true}')]);
+    writeFileSync(path + ".gz", combined);
+    expect(read()).toEqual([large, { final: true }]);
+    expect(read()).toEqual(readRecords(path));
+    const valid = gzipSync(lines);
+    for (const invalid of [valid.subarray(0, -4), Buffer.concat([valid, Buffer.from("bad trailer")])]) {
+      writeFileSync(path + ".gz", invalid);
+      expect(read).toThrow();
+    }
+    writeFileSync(path + ".gz", gzipSync(lines + '{"bad":'));
+    const rows = recordingRows(path);
+    expect(rows.next().value).toEqual(large);
+    expect(() => rows.next()).toThrow(SyntaxError);
+    writeFileSync(path, lines);
+    expect(read).toThrow("Ambiguous benchmark recording");
+    rmSync(path + ".gz");
+    expect(read()).toEqual([large]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("verification exhausts the recording even after the last scheduled page", () => {
+  const header = { assets: { vt: {} }, version: "test", smoke: true, controls: {} };
+  const study = { info: header, versions: { chromium: header.version } };
+  const page = { arm: "vt", block: 0, mode: "sample", start: "2026-12-28T00:00:00.000Z" };
+  const schedule = [{ block: 0, mode: "sample", arms: ["vt"] }];
+  function* records(extra) {
+    yield header;
+    yield page;
+    if (extra) yield page;
+  }
+  const check = (lines) => verifyPagePairs(lines, study, schedule, () => ({}));
+  expect(check(records(false))).toHaveLength(1);
+  expect(() => check(records(true))).toThrow(/Unexpected page/);
+  expect(() => check([header])).toThrow();
+  function* truncated() {
+    yield* records(false);
+    throw new SyntaxError("truncated row");
+  }
+  expect(() => check(truncated())).toThrow(SyntaxError);
+});
+
+test("only an identical, previously verified marker can reuse its decoded word", () => {
+  const rgb = (id) => [...code(id).toString(2)].map((bit) => (bit === "1" ? "00f040" : "f000d0")).join("");
+  for (const id of [0, 513, 1023]) {
+    const stripe = rgb(id);
+    verifyMarker(stripe, id);
+    verifyMarker(stripe, id);
+    expect(() => verifyMarker(stripe, id ^ 1)).toThrow();
+    expect(() => verifyMarker(stripe.slice(0, -6) + "888888", id)).toThrow();
+    expect(() => verifyMarker(stripe.toUpperCase(), id)).toThrow();
+    verifyMarker(stripe.replace("00f040", "01f141"), id);
+    expect(() => verifyMarker(stripe, id + 1024)).toThrow();
   }
 });
 
