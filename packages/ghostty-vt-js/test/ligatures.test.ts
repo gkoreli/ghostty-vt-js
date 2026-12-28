@@ -9,8 +9,8 @@ function ligatureRanges(input: LigatureRow, sequences: LigatureSequences, cursor
   for (let x = 0; x < input.length; x++) {
     const match = ligatureAt(input, sequences, x, cursor ?? -1);
     if (match) {
-      ranges.push([x, x + match.length]);
-      x += match.length - 1;
+      ranges.push([x, x + match.columns]);
+      x += match.columns - 1;
     }
   }
   return ranges;
@@ -61,8 +61,10 @@ test("the sequences: VS Code's and xterm.js's 60, or any given; none joins nothi
   expect(ligatureRanges(row("a"), own)).toEqual([]);
   expect(ligatureRanges(row("a -> b"), NO_LIGATURES)).toEqual([]);
   expect(ligatureRanges(row("a -> b"), ligatureSequences([]))).toEqual([]);
-  expect([...own.characters].sort()).toEqual(["a", "b", "→"]);
-  expect(list.characters.has("-") && list.characters.has("!") && !list.characters.has("a")).toBe(true);
+  expect(own.size).toBe(2);
+  expect(own.get(97)).toHaveLength(1);
+  expect(own.has(98)).toBe(false);
+  for (const text of PROGRAMMING_LIGATURES) expect(ligatureAt(row(text), list, 0, -1)?.text).toBe(text);
 });
 
 test("a blank or a wide spacer cannot match an embedded zero in a custom sequence", () => {
@@ -73,8 +75,9 @@ test("the shared matcher keeps the configured text and counts columns by code po
   const input = row("𝒜𝒝𝒞");
   const candidates = ligatureSequences(["𝒜𝒝", "𝒜𝒝𝒞"]);
   const longest = ligatureAt(input, candidates, 0, -1);
-  expect(longest).toEqual(["𝒜", "𝒝", "𝒞"]);
+  expect(longest?.text).toBe("𝒜𝒝𝒞");
+  expect(longest?.columns).toBe(3);
   expect(ligatureAt(input, candidates, 0, -1)).toBe(longest);
-  expect(ligatureAt(input, candidates, 0, 2)?.join("")).toBe("𝒜𝒝");
+  expect(ligatureAt(input, candidates, 0, 2)?.text).toBe("𝒜𝒝");
   expect(ligatureAt(input, candidates, 0, 1)).toBeUndefined();
 });

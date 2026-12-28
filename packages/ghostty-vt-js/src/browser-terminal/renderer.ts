@@ -340,7 +340,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     const showCursor = this.joinCursor !== null && this.cursorVisible;
     // A blink hides the paint but keeps the text split. Hiding the cursor in the
     // terminal rejoins that text even if the cells and the blink phase did not change.
-    const activeCursor = showCursor || this.ligatures.byFirst.size ? this.joinCursor : null;
+    const activeCursor = showCursor || this.ligatures.size ? this.joinCursor : null;
     const cursorX = activeCursor?.x ?? -1;
     const cursorY = activeCursor?.y ?? -1;
     if (this.ligaturesChanged) {
@@ -607,7 +607,7 @@ export class CanvasRenderer implements ITerminalRenderer {
     // PASS 2: Draw all cell text and decorations
     // Now text can safely extend beyond cell boundaries (for complex scripts). A joined range (ADR-036) draws its
     // text once, at its first cell, so the browser shapes the font's ligature; its other cells draw no glyph.
-    const cells = this.ligatures.byFirst.size ? this.ligatureRow(line, y) : null;
+    const cells = this.ligatures.size ? this.ligatureRow(line, y) : null;
     const cursor = this.joinCursor?.y === y ? this.joinCursor.x : -1;
     let joinedUntil = 0;
     this.paintedFill = undefined;
@@ -616,8 +616,8 @@ export class CanvasRenderer implements ITerminalRenderer {
       if (cell.width === 0) continue; // Skip spacer cells for wide characters
       const joined = cells && x >= joinedUntil ? ligatureAt(cells, this.ligatures, x, cursor) : undefined;
       if (joined || x < joinedUntil) {
-        if (joined) joinedUntil = x + joined.length;
-        this.renderCellText(cell, x, y, undefined, joined?.join('') ?? '');
+        if (joined) joinedUntil = x + joined.columns;
+        this.renderCellText(cell, x, y, undefined, joined?.text ?? '');
       } else {
         const text = cell.grapheme_len > 0 ? cell.grapheme ?? clusterAt(y, x) : undefined;
         this.renderCellText(cell, x, y, undefined, text);

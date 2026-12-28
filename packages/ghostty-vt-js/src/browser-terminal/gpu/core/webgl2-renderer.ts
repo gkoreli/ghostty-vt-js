@@ -470,7 +470,7 @@ export class WebGl2RendererCore {
     const underlineY = Math.min(y + height - lineThickness, Math.round(y + baseline + 2 * dpr));
 
     const sequences = view.ligatures;
-    const cells = sequences?.byFirst.size ? this.ligatureRow(frame, row, cursorColumn, selectedFrom, selectedTo) : null;
+    const cells = sequences?.size ? this.ligatureRow(frame, row, cursorColumn, selectedFrom, selectedTo) : null;
     // Even an empty cell can have paint of its own or sit under a search result or a link.
     const plain = selectedFrom < 0 && !frame.search?.[row] && !view.hoveredHyperlinkId && !view.hoveredLinkRange;
     let joinedUntil = 0;
@@ -495,7 +495,7 @@ export class WebGl2RendererCore {
       if ((style & GpuCellFlags.INVISIBLE) !== 0) continue;
       if (col >= joinedUntil && codepoint !== 0) {
         const joined = cells ? ligatureAt(cells, sequences!, col, joinColumn) : undefined;
-        const glyphSpan = joined?.length ?? span;
+        const glyphSpan = joined?.columns ?? span;
         if (joined) joinedUntil = col + glyphSpan;
         const procedural = joined ? null : emitProceduralShape(codepoint);
         if (procedural !== null) {
@@ -513,7 +513,7 @@ export class WebGl2RendererCore {
           const italic = (style & GpuCellFlags.ITALIC) !== 0;
           const glyph = !joined && frame.graphemeLengths[index] === 0
             ? this.atlas.getCodepoint(codepoint, bold, italic, glyphSpan)
-            : this.atlas.get({ text: joined?.join('') ?? frame.cellText(index), bold, italic, cellSpan: glyphSpan });
+            : this.atlas.get({ text: joined?.text ?? frame.cellText(index), bold, italic, cellSpan: glyphSpan });
           if (glyph) {
             if (!pages.includes(glyph.page)) pages.push(glyph.page);
             glyphs.glyph(x, y, glyph, foreground);

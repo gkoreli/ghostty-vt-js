@@ -26,30 +26,32 @@ export interface LigatureRow {
   style(x: number): string | number | null;
 }
 
-/** Sequences ready to match: each as its characters, longest first, by first character. */
-export interface LigatureSequences {
-  readonly byFirst: ReadonlyMap<string, ReadonlyArray<readonly string[]>>;
-  /** Every character of every sequence: a cell holding any other joins nothing, and a renderer can skip it. */
-  readonly characters: ReadonlySet<string>;
+/** Compile the matching units once. Both renderers draw the original text without joining strings. */
+interface Ligature {
+  readonly text: string;
+  readonly points: readonly number[];
+  readonly columns: number;
 }
 
+/** Candidates by first code point, longest first. */
+export type LigatureSequences = ReadonlyMap<number, readonly Ligature[]>;
+
 /** No sequences: nothing joins. */
-export const NO_LIGATURES: LigatureSequences = { byFirst: new Map(), characters: new Set() };
+export const NO_LIGATURES: LigatureSequences = new Map();
 
 /** The sequences to join, deduplicated, each of two characters or more, the longest tried first. */
 export function ligatureSequences(sequences: readonly string[]): LigatureSequences {
-  const byFirst = new Map<string, string[][]>();
-  const used = new Set<string>();
-  for (const sequence of new Set(sequences)) {
-    const characters = [...sequence];
-    if (characters.length < 2) continue;
-    const list = byFirst.get(characters[0]!) ?? [];
-    list.push(characters);
-    byFirst.set(characters[0]!, list);
-    for (const character of characters) used.add(character);
+  const byFirst = new Map<number, Ligature[]>();
+  for (const text of new Set(sequences)) {
+    const points = Array.from(text, character => character.codePointAt(0)!);
+    if (points.length < 2) continue;
+    const first = points[0]!;
+    const list = byFirst.get(first) ?? [];
+    list.push({ text, points, columns: points.length });
+    byFirst.set(first, list);
   }
-  for (const list of byFirst.values()) list.sort((a, b) => b.length - a.length);
-  return { byFirst, characters: used };
+  for (const list of byFirst.values()) list.sort((a, b) => b.columns - a.columns);
+  return byFirst;
 }
 
 /**
@@ -62,20 +64,20 @@ export function ligatureAt(
   sequences: LigatureSequences,
   x: number,
   cursorColumn: number,
-): readonly string[] | undefined {
+): Ligature | undefined {
   if (x === cursorColumn || x + 1 >= row.length) return;
   const first = row.codepoint(x);
   if (!first) return;
-  const candidates = sequences.byFirst.get(String.fromCodePoint(first));
+  const candidates = sequences.get(first);
   if (!candidates) return;
 
   // A colon in a timestamp or slash in a path rarely matches. Check text before resolving paint.
   candidate: for (const sequence of candidates) {
-    const end = x + sequence.length;
+    const end = x + sequence.columns;
     if (end > row.length || (cursorColumn >= x && cursorColumn < end)) continue;
-    for (let i = 1; i < sequence.length; i++) {
+    for (let i = 1; i < sequence.columns; i++) {
       const codepoint = row.codepoint(x + i);
-      if (!codepoint || codepoint !== sequence[i]!.codePointAt(0)) continue candidate;
+      if (!codepoint || codepoint !== sequence.points[i]) continue candidate;
     }
     const style = row.style(x);
     if (style === null) return;
