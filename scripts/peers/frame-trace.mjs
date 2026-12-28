@@ -335,11 +335,12 @@ export function verifyPagePairs(lines, study, order, measure, engine = "chromium
   checkProbeHeader(header, study, order[0].arms, engine);
   const metrics = [];
   let previous = 0;
-  for (const { block, mode, arms } of order) {
-    for (const arm of arms) {
+  for (const { block, mode, arms, neighbors } of order) {
+    for (const [slot, arm] of arms.entries()) {
       const page = pages[metrics.length];
       assert(page);
       assert.deepEqual([page.block, page.mode, page.arm], [block, mode, arm]);
+      assert.equal(page.neighbor, neighbors?.[slot]);
       assert(Date.parse(page.start) >= previous);
       previous = Date.parse(page.start);
       metrics.push({ block, mode, arm, ...measure(page, smoke) });

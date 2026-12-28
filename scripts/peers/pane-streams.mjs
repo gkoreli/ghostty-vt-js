@@ -92,6 +92,18 @@ async function readStripes({ images, regions, viewport }) {
   return { rows, regions };
 }
 
+// Only the short sessions fit a complete foreground response in one message.
+// Identify these by position at the bridge, independently of the page clock.
+export function foregroundArrivals(bridge, incoming, fixtures) {
+  const background = new Set(bridge.background.map((row) => row[4]));
+  const arrivals = incoming.filter((_, i) => !background.has(i)).map(([bytes, at]) => [bytes, at]);
+  assert.deepEqual(
+    arrivals.map(([n]) => n),
+    fixtures.expected.map((bytes) => bytes.length),
+  );
+  return arrivals;
+}
+
 export function streamProbe(streams) {
   let regions = Array(6).fill(null);
   const images = Array.from({ length: 6 }, () => []);
@@ -131,22 +143,15 @@ export function streamProbe(streams) {
     results(_page, bridge, incoming, fixtures, { origin }) {
       const relative = (t) => Math.round((t - origin) * 1000) / 1000;
       const deadlines = bridge.background.filter(([name]) => name === "neighbors").map((row) => relative(row[5]));
-      // The active pane receives one short status per key in this protocol. Exclude the
-      // interleaved background writes using the bridge's packet identities.
-      const background = new Set(bridge.background.map((row) => row[4]));
-      const arrivals = incoming.filter((_, i) => !background.has(i)).map(([bytes, at]) => [bytes, at]);
-      assert.deepEqual(
-        arrivals.map(([n]) => n),
-        fixtures.expected.map((bytes) => bytes.length),
-      );
+      const arrivals = foregroundArrivals(bridge, incoming, fixtures);
       return { regions, images, invalid, stamps: stamps.map(relative), deadlines, arrivals };
     },
   };
 }
 
-export function streamMetrics(row, smoke = false) {
+export function streamMetrics(row, smoke = false, neighbors) {
   const streams = sendPlan(row.block, row.mode, smoke);
-  const inputs = checkCapturedPanes(row, smoke, streams);
+  const inputs = checkCapturedPanes(row, smoke, streams, neighbors);
   const { images, regions, stamps, invalid, deadlines, arrivals } = row.observation;
   const traffic = row.transport.background.filter(([group]) => group === "neighbors");
   const keys = inputs.map(({ id }) => row.samples[id]);

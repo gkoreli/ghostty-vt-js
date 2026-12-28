@@ -460,11 +460,11 @@ export function checkProgramPanes(row, smoke) {
 }
 
 /** A short captured trial uses the same PTY and images as the main session comparison. */
-export function checkCapturedPanes(row, smoke, streams) {
+export function checkCapturedPanes(row, smoke, streams, neighbors) {
   view(row.view, profileFor(row.arm));
   const task = work(panePlan(row.block, smoke), false, {}, streams);
-  path(row, task, "capture");
-  if (streams) checkArrivals(row, task);
+  path(row, task, "capture", neighbors);
+  if (streams || neighbors) checkArrivals(row, task);
   // The short status on each key fits one WebSocket message. Use the same independent
   // byte accounting as the full study without building the large foreground corpora.
   return task.groups.at(-1).entries.map(({ id }) => ({ id, bytes: task.responseBytes[id] }));

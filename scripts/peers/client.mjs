@@ -6,8 +6,10 @@ import * as library from "../terminal.js";
 
 const id = new URL(location.href).searchParams.get("profile");
 const { pkg, backend } = profiles[id];
-const offscreen = id === "offscreen";
-const paneSurfaces = offscreen ? new WeakSet() : undefined;
+// Only the surface-placement control can select a different WebGL2 target
+// for the six neighbors. Both options use the same unmodified root bundle.
+const sideTarget = new URL(location.href).searchParams.get("sideTarget");
+const paneSurfaces = id === "offscreen" || sideTarget === "offscreen" ? new WeakSet() : undefined;
 const isWterm = pkg === "wterm";
 const xt = pkg === "xterm";
 const keys = [],
@@ -46,6 +48,7 @@ async function open(host, cols, rows, small = false, index = 0) {
   // Only the mixed-pane diagnostic forces a renderer on the root import.
   const params = new URL(location.href).searchParams;
   const choice = params.get(small ? "neighbors" : "foreground");
+  const offscreen = (small && sideTarget ? sideTarget : id) === "offscreen";
   const contexts = id === "vt" && params.has("contexts");
   const forceCanvas =
     id === "vt" && (choice === "canvas" || (contexts && small && choice !== "rgba" && index >= Number(choice)));
@@ -122,7 +125,7 @@ async function open(host, cols, rows, small = false, index = 0) {
         term.options.renderer === (id === "canvas" || forceCanvas ? "canvas" : "auto"),
         "Unexpected renderer preference",
       );
-    if (id === "vt") verify(!term.renderer.offscreenCanvas, "Expected direct WebGL2 or Canvas");
+    if (!offscreen && pkg === "vt118") verify(!term.renderer.offscreenCanvas, "Expected direct WebGL2 or Canvas");
     const el = isWterm ? host : host.querySelector(actual === "dom" ? ".xterm-rows" : "canvas");
     const box = el?.getBoundingClientRect();
     verify(
@@ -347,7 +350,7 @@ async function endMonitor() {
   const stamps = ticks;
   ticks = null;
   await settle();
-  if (offscreen) {
+  if (paneSurfaces) {
     main?.status();
     for (const pane of others) pane.status();
   }

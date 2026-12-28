@@ -24,6 +24,7 @@ import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan, plan } from "./peers/pty.mjs";
 import { matchedFrames, traceOrder, traced, paneArms } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
+import { surfaceModes, surfaceOrder, surfacePackets } from "./peers/pane-surfaces.mjs";
 import { drawOrder } from "./peers/draw-order.mjs";
 import { cpuOrder } from "./peers/stream-cpu.mjs";
 import { gpuArms, uploadOrder, allGpuArms } from "./peers/pane-uploads.mjs";
@@ -704,4 +705,34 @@ test("the six diagnostic setups and the two four-frame CPU controls stay balance
     allGpuArms.toReversed(),
     allGpuArms.toReversed(),
   ]);
+});
+
+test("surface placement rotates every traffic pattern, position and preceding configuration", () => {
+  const order = surfaceOrder(false);
+  expect(order).toHaveLength(64);
+  expect(surfaceOrder(true)).toEqual(order.slice(0, 4));
+  const names = [...paneArms.map((id) => id + "/" + id), "offscreen/vt", "vt/offscreen"].sort();
+  for (const cycle of [order.slice(0, 32), order.slice(32)]) {
+    for (const mode of surfaceModes) {
+      const square = cycle
+        .filter((step) => step.mode === mode)
+        .map((step) => step.arms.map((arm, i) => arm + "/" + step.neighbors[i]));
+      expect(square).toHaveLength(8);
+      const transitions = new Set();
+      for (const [i, row] of square.entries()) {
+        expect(row.toSorted()).toEqual(names);
+        expect(square.map((items) => items[i]).sort()).toEqual(names);
+        for (let j = 1; j < row.length; j++) transitions.add(row[j - 1] + " " + row[j]);
+      }
+      expect(transitions.size).toBe(56);
+    }
+    for (let i = 0; i < 4; i++) {
+      const modes = cycle.filter((_, j) => j % 4 === i).map((p) => p.mode);
+      expect(modes.toSorted()).toEqual([...surfaceModes, ...surfaceModes].sort());
+    }
+  }
+  expect(surfacePackets(0, "broadcast", true)).toBeUndefined();
+  const offsets = (mode) => surfacePackets(0, mode, true).events.map((e) => e.offset);
+  expect(offsets("on-demand")).toEqual(offsets("continuous"));
+  expect(offsets("on-demand")).not.toEqual(offsets("staggered"));
 });
