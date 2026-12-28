@@ -80,5 +80,8 @@ jobs:
       - name: Check themes, transparency and late fonts in Chromium
         run: bun scripts/check-appearance.mjs
 
+      - name: Check OffscreenCanvas pixels, input and recovery in Chromium
+        run: bun scripts/check-offscreen.mjs
+
       - name: Verify the published benchmark charts in Chromium
         run: bun scripts/build-pages.ts && bun scripts/check-benchmark-page.mjs
