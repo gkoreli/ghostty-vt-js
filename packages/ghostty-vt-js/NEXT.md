@@ -63,6 +63,13 @@ character on both an exact byte client and a text client. Compare the next packe
 screen. [ADR-041](../../docs/adr/041-a-session-keeps-its-viewers-pace-and-size.md#byte-exact-process-output)
 records how each path resumes and what a recorder must capture.
 
+**[Unreleased output completion](../../docs/getting-started.md#wait-for-output-to-drain).**
+Keep `endOutput()` separate from process exit. Test both orders and verify that `until(outputDrained())`
+reports any unfinished sequence without changing the screen or adding bytes. Keep the
+[shared wait tests](test/output-drained.test.ts) and [Bash PTY example](demo/no-viewers.ts)
+together. [ADR-044](../../docs/adr/044-observation-independence.md#output-completion) covers
+the stream lifetime and ordering of completion inside a callback.
+
 **[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Keep both runs and
 distinguish render events from renderer calls, GPU queries and pixel readback. Use the
 archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
