@@ -70,6 +70,31 @@ in the event's range. Output that does not change a visible row may need no
 draw. For an agent that must read the parsed state without waiting for a frame,
 use [the headless entry](#headless-terminal).
 
+### Stream several visible panes
+
+**On the development branch**, a dashboard can ask WebGL2 to draw through
+an `OffscreenCanvas`. Use the package root and set the option when you
+create each terminal. It also works on a pane that takes keyboard input.
+
+```ts
+const terminal = new Terminal({ offscreenCanvas: true });
+terminal.open(host);
+const active = terminal.renderer?.offscreenCanvas !== undefined;
+```
+
+The same thread still parses and draws. After the queued writes and their
+completion callbacks, ordinary output can submit a frame in a microtask.
+Repeated updates can share a frame. The browser updates the visible element
+separately. Keep using `onRender` for the submitted rows. The first screenshot
+can still show the previous image, particularly in WebKit.
+
+The default is `false`. Keep it if you need the ordinary window animation
+schedule or read the WebGL context from the HTML canvas. After transfer,
+`renderer.getCanvas()` returns a layout placeholder. The renderer owns the
+backing surface, its dimensions and its context. If transfer or offscreen
+WebGL2 acquisition fails, the terminal tries ordinary WebGL2 and then
+Canvas 2D. Canvas 2D ignores this option.
+
 ### Omit WebGL when Canvas 2D is the only backend
 
 An application that always uses Canvas can replace its import and keep the same initialization and terminal methods.

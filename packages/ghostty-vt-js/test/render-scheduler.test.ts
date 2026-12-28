@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Terminal, type ITerminalOptions } from '../src/browser-terminal/index.ts';
 import { headlessTerminal } from './headless-terminal.ts';
+import { OffscreenFrames } from '../src/browser-terminal/gpu/offscreen-frames.ts';
 
 // Use the shipped parser, effects, write queue and frame snapshot. Drive the display clock by hand.
 async function scene(run: (t: Terminal, tick: (ms: number) => void, requests: () => number) => Promise<void>, options: ITerminalOptions = {}) {
@@ -34,6 +35,107 @@ async function scene(run: (t: Terminal, tick: (ms: number) => void, requests: ()
 function write(t: Terminal, data: string | Uint8Array) {
   return new Promise<void>(done => t.write(data, done));
 }
+
+function transfer(t: Terminal) {
+  const timeline: { currentTime: number | null } = { currentTime: 0 };
+  const outputFrames = new OffscreenFrames({ timeline } as unknown as Document);
+  Object.assign(t.renderer!, { outputFrames, dispose: () => outputFrames.dispose() });
+  return timeline;
+}
+
+test('an offscreen drain preserves FIFO callbacks, answers and a single complete screen', () =>
+  scene(async (t, tick, requests) => {
+    const timeline = transfer(t);
+    const trace: string[] = [];
+    t.onWriteParsed(() => trace.push('parsed'));
+    t.onRender(() => trace.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    t.onData(data => {
+      trace.push(data);
+      t.write('c', () => trace.push('third'));
+    });
+    t.write('a\x1b[6n', () => trace.push('first'));
+    const done = new Promise<void>(resolve => t.write('b', () => { trace.push('second'); resolve(); }));
+    expect(trace).toEqual([]);
+    expect(requests()).toBe(0);
+    await done;
+    expect(trace).toEqual(['\x1b[1;2R', 'first', 'second', 'third', 'parsed', 'abc']);
+    // A second drain in this time slot must reserve a callback before a host overlay.
+    const later = write(t, 'd');
+    expect(requests()).toBe(1);
+    requestAnimationFrame(() => trace.push('overlay ' + t.buffer.active.getLine(0)!.translateToString(true)));
+    const reserved = requests();
+    expect(reserved).toBe(2); // One for the terminal and one for the overlay.
+    await later;
+    expect(trace.at(-1)).toBe('abc');
+    tick(timeline.currentTime = 16);
+    expect(trace.slice(-3)).toEqual(['parsed', 'abcd', 'overlay abcd']);
+    timeline.currentTime = 32;
+    await write(t, 'e');
+    expect(trace.slice(-2)).toEqual(['parsed', 'abcde']);
+    expect(requests()).toBe(reserved);
+    for (let i = 3; i <= 63; i++) tick(timeline.currentTime = i * 16);
+    expect(requests()).toBe(reserved);
+  }));
+
+test('a missing document time falls back to the window and a reservation never parses', () =>
+  scene(async (t, tick, requests) => {
+    transfer(t).currentTime = null;
+    const trace: string[] = [];
+    t.onRender(() => trace.push('frame'));
+    t.onWriteParsed(() => trace.push('parsed'));
+    const parsed = write(t, 'waiting');
+    tick(0);
+    expect(trace).toEqual([]);
+    await parsed;
+    expect(trace).toEqual([]);
+    expect(requests()).toBe(2);
+    tick(16);
+    expect(trace).toEqual(['parsed', 'frame']);
+  }));
+
+test('a later visual invalidation cannot push a completed offscreen write behind a host overlay', () =>
+  scene(async (t, tick, requests) => {
+    transfer(t);
+    const trace: string[] = [];
+    t.onRender(() => trace.push('paint'));
+    const pending = write(t, 'ready');
+    requestAnimationFrame(() => trace.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    // A blink or invalidation arrives after the host reserved its overlay but before the writer drains.
+    t['requestRender']();
+    await pending;
+    tick(16);
+    expect(trace).toEqual(['paint', 'ready']);
+    expect(requests()).toBe(2);
+  }));
+
+test('an offscreen synchronized update exposes only the completed prefix until release', () =>
+  scene(async (t, tick, requests) => {
+    const timeline = transfer(t);
+    const trace: string[] = [];
+    t.onRender(() => trace.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    await write(t, 'ready\x1b[?2026hworking');
+    expect(trace).toEqual(['ready']);
+    expect(requests()).toBe(1);
+    tick(timeline.currentTime = performance.now());
+    expect(requests()).toBe(2);
+    expect(trace).toEqual(['ready']);
+    await write(t, '\x1b[?2026l');
+    tick(timeline.currentTime = performance.now() + 16);
+    expect(trace).toEqual(['ready', 'readyworking']);
+    expect(requests()).toBe(2);
+  }));
+
+test('disposal in a completion callback retires the pending offscreen frame', () =>
+  scene(async (t, _tick, requests) => {
+    transfer(t);
+    const trace: string[] = [];
+    t.onRender(() => trace.push('paint'));
+    t.onWriteParsed(() => trace.push('parsed'));
+    await new Promise<void>(done => t.write('last', () => { t.dispose(); done(); }));
+    await Promise.resolve();
+    expect(trace).toEqual([]);
+    expect(requests()).toBe(0);
+  }));
 
 test('an idle screen sleeps, bursts coalesce, replies and parse callbacks do not wait for paint', () =>
   scene(async (t, tick, requests) => {

@@ -44,7 +44,7 @@ export interface GhosttyTerminalProps {
   /**
    * Terminal appearance/behavior. Geometry is NOT configurable here — the host decides it. What differs at a later render
    * goes to the open terminal, including the theme, font, cursor and scrollbackBytes. Set the scrollback
-   * row target, renderer and padding when creating the terminal.
+   * row target, renderer, offscreenCanvas and padding when creating the terminal.
    */
   options?: Omit<ITerminalOptions, 'cols' | 'rows' | 'deferQueries'>;
   /**

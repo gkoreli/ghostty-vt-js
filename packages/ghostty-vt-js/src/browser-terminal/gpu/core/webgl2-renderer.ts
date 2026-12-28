@@ -175,7 +175,7 @@ function withAlpha(color: number, alpha: number): number {
 export class WebGl2RendererCore {
   readonly backend = 'webgl2' as const;
 
-  private readonly canvas: HTMLCanvasElement;
+  private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   private readonly gl: WebGL2RenderingContext;
   private geometry: GpuRenderGeometry;
   private readonly maxAtlasPages: number;
@@ -267,7 +267,7 @@ export class WebGl2RendererCore {
   private readonly contextLostCallback?: () => void;
   private readonly contextRestoredCallback?: () => void;
 
-  constructor(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, options: WebGl2RendererOptions) {
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options: WebGl2RendererOptions) {
     this.canvas = canvas;
     this.contextLostCallback = options.onContextLost;
     this.contextRestoredCallback = options.onContextRestored;
@@ -309,8 +309,6 @@ export class WebGl2RendererCore {
   resize(geometry: GpuRenderGeometry): void {
     this.assertLive();
     this.geometry = geometry;
-    this.canvas.style.width = `${geometry.cssWidth}px`;
-    this.canvas.style.height = `${geometry.cssHeight}px`;
     if (this.canvas.width !== geometry.deviceWidth) this.canvas.width = geometry.deviceWidth;
     if (this.canvas.height !== geometry.deviceHeight) this.canvas.height = geometry.deviceHeight;
     this.gl.viewport(0, 0, geometry.deviceWidth, geometry.deviceHeight);

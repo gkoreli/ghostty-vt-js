@@ -93,6 +93,8 @@ export interface RendererOptions {
    * pixels in the system.
    */
   geometry: TerminalGeometry;
+  /** Request an OffscreenCanvas when acquiring WebGL2. Canvas 2D stays on the element. */
+  offscreenCanvas?: boolean;
   fontSize?: number; // Default: 15
   fontFamily?: string; // Default: 'monospace'
   cursorStyle?: 'block' | 'underline' | 'bar'; // Default: 'block'

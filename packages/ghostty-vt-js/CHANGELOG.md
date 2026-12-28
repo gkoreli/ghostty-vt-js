@@ -13,6 +13,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- [OffscreenCanvas](../../docs/getting-started.md#stream-several-visible-panes)
+  is an opt-in WebGL2 surface for streaming output. Set `offscreenCanvas: true`
+  when constructing the terminal. Rendering can start after a write drain,
+  without asking the window for a frame on every update. The default is unchanged.
 - `VtTerminal.getSelectionRange()` reads the active screen’s tracked selection,
   including both end cells and whether it is rectangular. It returns `null`
   when nothing is selected.

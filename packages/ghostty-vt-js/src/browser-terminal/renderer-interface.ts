@@ -32,9 +32,22 @@ export interface SelectionSource {
 /** Inclusive viewport rows touched by a paint. A skipped paint has no range. */
 export interface RenderedRows { start: number; end: number }
 
+/** Only a completed output drain can use a different clock from ordinary UI updates. */
+export type FrameRequest = 'queued' | 'parsed' | 'changed';
+export interface OutputFrames {
+  /** True when the renderer can serve this request without a window callback. */
+  request(reason: FrameRequest, submit: FrameRequestCallback): boolean;
+  /** Remember a submission on either clock to coalesce subsequent output. */
+  submitted(): void;
+}
+
 export interface ITerminalRenderer {
   /** Actual backend after preference resolution and fallback. */
   readonly backend: TerminalRendererBackend;
+  /** The WebGL2 backing surface when the element is a placeholder. The renderer owns its size and context. */
+  readonly offscreenCanvas?: OffscreenCanvas;
+  /** @internal Optional presentation clock. The terminal still owns parsing, holds and drawing. */
+  readonly outputFrames?: OutputFrames;
 
   /** Submit a frame and report its damage, if any. */
   render(
@@ -56,7 +69,7 @@ export interface ITerminalRenderer {
   dispose(): void;
 
   /**
-   * The canvas element this backend paints. Collaborators (selection, input)
+   * The canvas element displayed in the page. Collaborators (selection, input)
    * position against it; they never draw on it.
    */
   getCanvas(): HTMLCanvasElement;

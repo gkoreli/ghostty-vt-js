@@ -24,6 +24,7 @@ import type { SearchRows } from '../search.ts';
 import type { RenderState } from '../../engine/vt/render-state.ts';
 import { GpuFrame, packRgba } from './core/frame.ts';
 import { AtlasStorageError } from './core/atlas-texture.ts';
+import { OffscreenFrames } from './offscreen-frames.ts';
 import {
   WebGl2RendererCore,
   type GpuRenderGeometry,
@@ -56,8 +57,11 @@ const opaque = (color: number): number => (color | 0xff000000) >>> 0;
 
 export class GpuRenderer implements ITerminalRenderer {
   readonly backend = 'webgl2' as const;
+  readonly offscreenCanvas?: OffscreenCanvas;
+  readonly outputFrames?: OffscreenFrames;
 
   private readonly canvas: HTMLCanvasElement;
+  private gl?: WebGL2RenderingContext;
   private readonly geometry: TerminalGeometry;
   private readonly core: WebGl2RendererCore;
   private readonly frame = new GpuFrame();
@@ -87,8 +91,11 @@ export class GpuRenderer implements ITerminalRenderer {
   private geometryKey = '';
   private ligatures: LigatureSequences;
 
-  constructor(canvas: HTMLCanvasElement, options: GpuRendererOptions, gl: WebGL2RenderingContext) {
+  constructor(canvas: HTMLCanvasElement, options: GpuRendererOptions, gl: WebGL2RenderingContext, surface?: OffscreenCanvas) {
     this.canvas = canvas;
+    this.gl = gl;
+    this.offscreenCanvas = surface;
+    if (surface) this.outputFrames = new OffscreenFrames(canvas.ownerDocument);
     this.geometry = options.geometry;
     this.fontSize = options.fontSize ?? 15;
     this.fontFamily = options.fontFamily ?? 'monospace';
@@ -112,7 +119,7 @@ export class GpuRenderer implements ITerminalRenderer {
 
     const renderGeometry = this.readGeometry();
     this.geometryKey = this.fontGeometryKey(renderGeometry);
-    this.core = new WebGl2RendererCore(canvas, gl, {
+    this.core = new WebGl2RendererCore(surface ?? canvas, gl, {
       geometry: renderGeometry,
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
@@ -243,8 +250,17 @@ export class GpuRenderer implements ITerminalRenderer {
   }
 
   dispose(): void {
+    const gl = this.gl;
+    if (!gl) return;
+    this.gl = undefined;
+    this.outputFrames?.dispose();
     this.stopCursorBlink();
     this.core.dispose();
+    // Retire the context after removing its loss handlers. A transferred
+    // element cannot return a context or accept bitmap size assignments.
+    if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const target = this.offscreenCanvas ?? this.canvas;
+    target.width = target.height = 0;
   }
 
   getCanvas(): HTMLCanvasElement {
@@ -352,6 +368,8 @@ export class GpuRenderer implements ITerminalRenderer {
 
   private readGeometry(): GpuRenderGeometry {
     const box = this.geometry.canvasBox();
+    this.canvas.style.width = `${box.cssWidth}px`;
+    this.canvas.style.height = `${box.cssHeight}px`;
     const metrics = this.geometry.metrics;
     return {
       ...box,

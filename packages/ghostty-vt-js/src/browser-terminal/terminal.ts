@@ -72,7 +72,7 @@ import { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
 import { UrlRegexProvider } from './providers/url-regex-provider.ts';
 import { DEFAULT_FONT_FAMILY, type RendererOptions } from './renderer.ts';
 export { defaultIndexedColor } from '../domain/theme.ts';
-import type { ITerminalRenderer } from './renderer-interface.ts';
+import type { FrameRequest, ITerminalRenderer } from './renderer-interface.ts';
 import { TerminalSelection } from './selection.ts';
 import { TerminalTouch } from './touch.ts';
 import { CompositionView } from './composition.ts';
@@ -128,6 +128,7 @@ const DEFAULT_OPTIONS = {
   fontFamily: DEFAULT_FONT_FAMILY,
   allowTransparency: false,
   renderer: DEFAULT_RENDERER_PREFERENCE,
+  offscreenCanvas: false,
   convertEol: false,
   disableStdin: false,
   smoothScrollDuration: 100,
@@ -285,7 +286,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   public readonly onTitleChange: IEvent<string> = this.titleChangeEmitter.event;
   public readonly onPwdChange: IEvent<string> = this.pwdChangeEmitter.event;
   public readonly onScroll: IEvent<number> = this.scrollEmitter.event;
-  /** New output has parsed, coalesced per frame or per hidden write drain. The buffer still follows paint. */
+  /** New output has parsed, coalesced per renderer frame or per hidden drain. The buffer still follows paint. */
   public readonly onWriteParsed: IEvent<void> = this.parsedEmitter.event;
   /** Inclusive viewport rows submitted by the renderer, after the frame snapshot is ready. */
   public readonly onRender: IEvent<{ start: number; end: number }> = this.renderEmitter.event;
@@ -963,22 +964,22 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private mountRenderer(): void {
     const preference = this.forceCanvas ? 'canvas' : this.options.renderer;
     this.renderer = this.createRenderer(this.canvas!, preference);
+    const element = this.renderer.getCanvas();
+    if (element !== this.canvas) {
+      this.canvas!.replaceWith(element);
+      this.canvas = element;
+    }
     if (this.selection) this.renderer.setSelectionSource(this.selection);
     this.renderer.resize(this.cols, this.rows);
   }
 
-  /** The terminal owns this canvas and will never reuse its context. Remove loss handlers first. */
+  /** The GPU renderer retires its own context, which can live on a separate surface. */
   private retireRenderer(): void {
     const { renderer, canvas } = this;
     if (!renderer) return;
     this.renderer = undefined;
     renderer.dispose();
-    if (!canvas) return;
-    if (renderer.backend === 'webgl2') {
-      const gl = canvas.getContext('webgl2');
-      if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
-    }
-    canvas.width = canvas.height = 0;
+    if (canvas && renderer.backend === 'canvas') canvas.width = canvas.height = 0;
   }
 
   /** Retire only the display. The PTY, write queue, selection and engine stay attached. */
@@ -1011,6 +1012,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private createRenderer(canvas: HTMLCanvasElement, preference: TerminalRendererPreference): ITerminalRenderer {
     return this.makeRenderer(canvas, {
       geometry: this.geometry!,
+      offscreenCanvas: this.options.offscreenCanvas,
       fontSize: this.options.fontSize,
       fontFamily: this.options.fontFamily,
       cursorStyle: this.options.cursorStyle,
@@ -1049,6 +1051,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.canvas = next;
     this.mountRenderer();
     if (this.wasmTerm) this.paint(true);
+    // An old offscreen surface may have retired with a parsed notification pending.
+    if (this.parsedSinceFrame) this.requestRender();
   }
 
   /** Discard the old stream's buttons, partial wheel steps and selection gesture together. */
@@ -1167,18 +1171,18 @@ export abstract class BrowserTerminal implements ITerminalCore {
     else core.write(data);
     this.inputHandler?.afterWrite();
     this.parsedSinceFrame = true;
-    this.historyChanged();
+    this.historyChanged('parsed');
 
     // Per-chunk callbacks are fired by the WriteBuffer after this returns —
-    // "parsed" is the contract (xterm.js semantics), not "painted". Rendering
-    // happens on the next animation frame via the render loop's dirty tracking.
+    // "parsed" is the contract (xterm.js semantics), not "painted". Both
+    // display clocks wait until the drain and its callbacks have returned.
   }
 
   /** Both output and a budget change can evict rows without moving the cursor. */
-  private historyChanged(): void {
+  private historyChanged(reason: 'parsed' | 'changed' = 'changed'): void {
     this.linkDetector?.invalidateCache();
     this.findBar?.invalidate();
-    this.requestRender();
+    this.requestRender(reason);
   }
 
   /**
@@ -1831,13 +1835,18 @@ export abstract class BrowserTerminal implements ITerminalCore {
   }
 
   /** One outstanding frame, including when the browser assigns request ID zero. */
-  private requestRender(reason: 'changed' | 'queued' = 'changed'): void {
+  private requestRender(reason: FrameRequest = 'changed'): void {
     if (!this.isOpen) return;
     if (!this.renderer) return this.queueHiddenParseNotification();
-    if (reason === 'changed') this.renderReady = true;
-    if (this.animationFrameId === undefined) {
-      this.animationFrameId = requestAnimationFrame(this.renderFrame);
+    if (reason !== 'queued') this.renderReady = true;
+    const frames = this.renderer.outputFrames;
+    if (frames) {
+      // A later visual change may have reserved a window callback *after* a
+      // host overlay. Submit eligible output first without cancelling that slot.
+      const ordinary = this.viewportY >= 1 || this.findBar || this.composition?.composing;
+      if (frames.request(ordinary ? 'changed' : reason, this.submitFrame)) return;
     }
+    if (this.animationFrameId === undefined) this.animationFrameId = requestAnimationFrame(this.renderFrame);
   }
 
   /** Hidden documents can pause rAF entirely. Dispatch after callbacks in the current drain. */
@@ -1859,10 +1868,15 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private readonly renderFrame = (nowMs: number): void => {
     // Clear before calling listeners so an invalidation during paint schedules the next frame.
     this.animationFrameId = undefined;
+    this.submitFrame(nowMs);
+  };
+
+  private readonly submitFrame = (nowMs: number): void => {
     // A late drain will request its own frame. Never parse or poll for it here.
     if (!this.renderReady) return;
     this.renderReady = false;
     if (!this.isOpen || !this.renderer) return;
+    this.renderer.outputFrames?.submitted();
     this.notifyParsed();
     if (!this.isOpen || !this.renderer) return;
 

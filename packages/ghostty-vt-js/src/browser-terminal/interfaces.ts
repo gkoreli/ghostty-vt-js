@@ -67,6 +67,14 @@ export interface ITerminalOptions {
    * fails twice, auto switches to Canvas and gpu reports `glyph-storage` after the retry.
    */
   renderer?: TerminalRendererPreference;
+  /**
+   * Request a dedicated OffscreenCanvas for WebGL2 at mount time. Default false.
+   * The same thread parses and draws. The page shows a canvas placeholder and
+   * the renderer exposes the actual backing surface as `offscreenCanvas`.
+   * Parsed output can submit a frame before the next window animation callback.
+   * Ordinary WebGL2 and Canvas remain available if the browser cannot transfer.
+   */
+  offscreenCanvas?: boolean;
   /** Scheduler-owned per-frame renderer timing instrumentation. */
   rendererTiming?: RendererTimingHooks;
 
