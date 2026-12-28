@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { identity } from "./benchmark-packages.mjs";
-import { browserAssets, prepare } from "./peers/assets.mjs";
+import { browserAssets, prepare, verifyCandidate } from "./peers/assets.mjs";
 import { assetsOf, comparisonArms, engineFor, manifest, session, sessionSuites, suites } from "./peers/manifest.mjs";
 import { schedule, seeds } from "./peers/profiles.mjs";
 import { fixturesFor, plan } from "./peers/pty.mjs";
@@ -113,10 +113,15 @@ async function series(builds, suite, cycle) {
 }
 
 const file = join(out, "manifest.json");
-const existing = existsSync(file) ? readStudy(out, { only: [], candidate, smoke, includeOffscreen, peer }).info : null;
+const recorded = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+const timed = candidate && recorded?.controls?.candidate;
+const existing = recorded
+  ? readStudy(out, { only: [], candidate: timed ?? candidate, smoke, includeOffscreen, peer }).info
+  : null;
 if (existing) {
-  assert.deepEqual(existing.controls, controls, "Different packages or workloads. Keep separate recordings.");
-  assert.deepEqual(existing.environment, environment, "Cannot mix environments");
+  const requested = timed ? { ...controls, candidate: timed } : controls;
+  assert.deepEqual(existing.controls, requested, "Different packages or workloads. Keep separate recordings.");
+  if (timed) await verifyCandidate(candidatePath, existing);
 }
 const { pending, reused, versions } = planCycles(out, selected, existing ?? { smoke, controls });
 assert(existing || !reused.length, "Missing manifest for saved cycles");
@@ -124,9 +129,24 @@ const pages = arms.length ** (smoke ? 1 : 2);
 for (const { suite, cycle } of reused) console.log("Verified saved cycle", suite, cycle + 1);
 for (const { suite, cycle } of pending) console.log("Missing cycle", suite, cycle + 1, pages, "visits");
 console.log(reused.length * pages, "saved visits,", pending.length * pages, "new visits required");
+if (timed && timed.version !== candidate.version)
+  console.log(
+    "Verified the same browser assets in",
+    candidate.version,
+    "and the recorded candidate, whose manifest said",
+    timed.version,
+  );
 if (values.plan) process.exit(0);
 const latest = values.latest ? await verifyStable() : null;
 if (!pending.length) process.exit(0);
+if (existing) {
+  assert.deepEqual(existing.environment, environment, "Cannot mix environments");
+  assert.deepEqual(
+    existing.controls,
+    controls,
+    "Keep new observations in a separate directory when the package version changes",
+  );
+}
 
 const root = mkdtempSync(join(tmpdir(), "stable-terminals-"));
 try {

@@ -180,6 +180,36 @@ statuses observed and verify the last one. Avoid interpreting that fraction as
 physical frames per second. Treat small differences comparable to the
 identical-build control or differences that reverse across runs as unresolved.
 
+### Reuse completed measurements · 2026-12-28
+
+A peer release can change one engine between an investigation and publication.
+For 1.19.0, wterm 0.6.2 changed its WebAssembly and browser code. The VT.js
+release carried the same measured JavaScript, declarations and engine as the
+candidate. This called for new evidence about wterm and a file comparison for
+VT.js. Repeating the original graphics diagnostics would answer questions
+that already had direct measurements.
+
+- Recompute tables and charts offline. Given the same recordings, the inputs,
+  checks and displayed statistics must be reproducible. A new live trial adds
+  observations. Scheduling, browser load and garbage collection can change times.
+- Keep package identities, workloads, browser versions, surface checks, trial
+  order and sample counts with each dataset. A metadata change alone need
+  not invalidate unchanged executable files. Check the files actually used,
+  including the compiled browser assets, before linking a result to a release.
+- A repeat invocation on the same output verifies complete matching cycles
+  and skips their visits. It must stop on an incomplete or inconsistent file
+  without overwriting it. Use a new output directory for a deliberate repeat.
+  Preview new visits with `--plan`.
+- For one changed peer, compare both its renderer configurations and both
+  VT.js surfaces in a smaller balanced design. Keep the same workload and
+  verification. Keep results separate from the original comparison. Pair
+  observations only within the same block. A narrower comparison cannot
+  establish a new ranking against peers that did not run in it.
+
+The [release report](../benchmarks/1.19.0.md) identifies the original
+recordings and the follow-up. The [archive](../benchmarks/terminals.md)
+keeps the earlier package versions, even when a later measurement exists.
+
 ### Publication
 
 Archive the inputs and deterministic recipe, raw times, conditions, observed

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { hash } from "../benchmark-canvas.mjs";
 import { sizes } from "../bench-bundles.mjs";
 import { identity, packagePin, published } from "../benchmark-packages.mjs";
@@ -38,8 +39,42 @@ export async function browserAssets(dir, candidate) {
     json(join(dir, "wterm"), "package.json").dependencies["@wterm/core"],
     json(join(dir, "wcore"), "package.json").version,
   );
+  const builds = await buildProfiles(dir, visible, sizes);
+  if (candidate) builds.offscreen = builds.vt;
+  return builds;
+}
+
+// Changing just the release version does not change the executable code.
+// Check resolution through the real package exports too, because a manifest
+// can redirect an import without changing a single file in dist.
+export async function verifyCandidate(pkg, recorded) {
+  const actual = identity(pkg);
+  const original = recorded.controls.candidate;
+  assert(original, "Expected a local build in the recording");
+  assert.deepEqual(actual, { ...original, version: actual.version }, "Different VT.js files");
+  const dir = mkdtempSync(join(tmpdir(), "terminal-assets-"));
+  try {
+    const path = join(dir, "node_modules", actual.name);
+    mkdirSync(dirname(path), { recursive: true });
+    symlinkSync(resolve(pkg), path, "dir");
+    symlinkSync(resolve(pkg), join(dir, profiles.vt.pkg), "dir");
+    // Comparing the bytes avoids recompressing the same WASM twice for a replay.
+    const builds = await buildProfiles(dir, ["vt", "canvas"], (bytes) => ({ raw: bytes.length }));
+    for (const [id, build] of Object.entries(builds)) {
+      const saved = recorded.assets[id];
+      const assets = Object.fromEntries(
+        Object.entries(saved.assets).map(([file, { raw, sha256 }]) => [file, { raw, sha256 }]),
+      );
+      assert.deepEqual(build.report, { assets, engine: saved.engine }, "Different browser assets for " + id);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function buildProfiles(dir, ids, measure) {
   const builds = {};
-  for (const id of visible) {
+  for (const id of ids) {
     if (id === "wgpu") {
       builds[id] = builds.wterm;
       continue;
@@ -80,10 +115,9 @@ export async function browserAssets(dir, candidate) {
       assert(files["terminal.js"].includes(embedded.toString("base64")), "Embedded engine differs from package");
     const wasm = embedded ?? files["ghostty-vt.wasm"];
     const assets = Object.fromEntries(
-      Object.entries(files).map(([file, bytes]) => [file, { ...sizes(bytes), sha256: hash(bytes) }]),
+      Object.entries(files).map(([file, bytes]) => [file, { ...measure(bytes), sha256: hash(bytes) }]),
     );
     builds[id] = { files, report: { assets, engine: wasm ? hash(wasm) : null } };
   }
-  if (candidate) builds.offscreen = builds.vt;
   return builds;
 }

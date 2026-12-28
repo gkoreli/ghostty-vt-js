@@ -5,14 +5,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { hash } from "../benchmark-canvas.mjs";
 import { identity } from "../benchmark-packages.mjs";
+import { verifyCandidate } from "./assets.mjs";
 import { featured, hundredths as f, names, presentations, setups } from "./pane-setups.mjs";
 import { paneArchive, paneResources } from "./pane-tables.mjs";
 import { seeds } from "./profiles.mjs";
 import { collect, downloadTables, paired, pathLabels } from "./summarize.mjs";
 import { readStudy } from "./verify.mjs";
 
-export const releaseDir = "docs/benchmarks/1.19.0";
-const dir = releaseDir;
+const dir = "docs/benchmarks/1.19.0";
+export { dir as releaseDir };
 const suites = ["capture", "program"];
 const read = (path) => readFileSync(path, "utf8");
 const json = (path) => JSON.parse(read(path));
@@ -133,7 +134,9 @@ export function verifySessions() {
 }
 
 if (import.meta.main) {
-  const { commit, ...tables } = sessions(process.argv[2]);
+  const samples = chromeSessions(process.argv[2]);
+  if (process.argv[2]) await verifyCandidate(process.argv[2], samples.study.info);
+  const { commit, ...tables } = sessionTables(samples);
   console.log(commit);
   for (const [key, md] of Object.entries(tables)) console.log("\n" + key + "\n\n" + md);
 }

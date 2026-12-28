@@ -45,6 +45,17 @@ A tag is created before its missing package version is submitted to npm. If publ
 
 The `npm-publish` concurrency group uses GitHub's `queue: max` behavior. Up to 100 release runs wait without replacing an existing pending version, and only one release transaction runs at a time.
 
+## Verify a performance report
+
+Use `bun run check:benchmarks` to replay the recordings. Publishing a package
+does not by itself require new live timings. When a build was measured before
+publication, compare the npm archive with the packed candidate. Check the
+JavaScript, declarations, signed engine and built browser imports. Keep the
+original recording identity and document what matched. For the 1.19.0 release
+see [verification and reproduction](benchmarks/1.19.0.md#verify-the-results).
+[ADR-049](adr/049-end-to-end-terminal-comparisons.md#reuse-completed-measurements--2026-12-28)
+covers the case where a peer changes between studies.
+
 ## Recovery
 
 Prefer rerunning the failed workflow run, which preserves its original release commit. If that run is unavailable, dispatch **Auto tag and publish npm packages** from `main` with the full 40-character release commit SHA:
