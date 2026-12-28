@@ -423,19 +423,32 @@ function path(row, task, suite, neighbors = Array(6).fill(profileFor(row.arm))) 
   assert.deepEqual(row.unmatched ?? [], missed, "Unreported or incorrect load mismatch");
 }
 
+function checkArrivals(row, task) {
+  const { arrivals } = row.observation;
+  assert.equal(arrivals.length, task.responseBytes.length);
+  for (const [id, [bytes, at]] of arrivals.entries()) {
+    assert.equal(bytes, task.responseBytes[id]);
+    assert(Number.isFinite(at) && at >= (row.samples[id].keyAt ?? 0) && at >= (arrivals[id - 1]?.[1] ?? 0));
+  }
+}
+
+/** Verify the short program using the same input, PTY, load and acknowledgement rules as the main run. */
+export function checkProgramPanes(row, smoke) {
+  const suite = programSuites.find((name) => engineFor(name) === row.mode);
+  assert(suite);
+  view(row.view, profileFor(row.arm));
+  const task = work(panePlan(row.block, smoke), true, {});
+  path(row, task, suite);
+  checkArrivals(row, task);
+  return task.groups;
+}
+
 /** A short captured trial uses the same PTY and images as the main session comparison. */
 export function checkCapturedPanes(row, smoke, streams) {
   view(row.view, profileFor(row.arm));
   const task = work(panePlan(row.block, smoke), false, {}, streams);
   path(row, task, "capture");
-  if (streams) {
-    const { arrivals } = row.observation;
-    assert.equal(arrivals.length, task.responseBytes.length);
-    for (const [id, [bytes, at]] of arrivals.entries()) {
-      assert.equal(bytes, task.responseBytes[id]);
-      assert(Number.isFinite(at) && at >= (row.samples[id].keyAt ?? 0) && at >= (arrivals[id - 1]?.[1] ?? 0));
-    }
-  }
+  if (streams) checkArrivals(row, task);
   // The short status on each key fits one WebSocket message. Use the same independent
   // byte accounting as the full study without building the large foreground corpora.
   return task.groups.at(-1).entries.map(({ id }) => ({ id, bytes: task.responseBytes[id] }));
