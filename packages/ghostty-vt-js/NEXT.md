@@ -33,9 +33,11 @@ Report time inside native writes separately from queue delay and pixel readback.
 **[1.19.0](CHANGELOG.md#1190---2026-12-28).** Session hosts can send input, follow commands and
 wait for final output without a viewer. WebGL2 is still the first choice in `auto`.
 [OffscreenCanvas](../../docs/getting-started.md#stream-several-visible-panes) is opt-in.
-Verify the runtime, declarations and engine against the published tarball. Reuse the recordings
-when the measured files match. Keep each set of peer versions, workloads and browser settings
-with its original samples. Recompute the statistics from those samples before collecting more.
+The [release workflow](https://github.com/gkoreli/ghostty-vt-js/actions/runs/52379858125)
+published the [tested commit](https://github.com/gkoreli/ghostty-vt-js/commit/403db3b231db8e6b8ba3145c60a6d74fa63eb8b9).
+The registry tarball matched the tested archive byte for byte. Its signed provenance names
+that commit. The JavaScript, declarations, engine and both browser imports matched the build
+used for the [Chrome timings](../../docs/benchmarks/1.19.0.md).
 
 **[1.19.0 session input](../../docs/getting-started.md#send-input-from-the-session-host).**
 The host encodes local actions from the live mirror. A [single byte writer](../../docs/getting-started.md#connect-a-pty)
@@ -82,15 +84,16 @@ distinguish render events from renderer calls, GPU queries and pixel readback. U
 archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
 download totals for this path.
 
-**[Current terminal comparison](../../docs/benchmarks/terminals.md).** [ADR-049](../../docs/adr/049-end-to-end-terminal-comparisons.md)
+**[Current terminal comparison](../../docs/benchmarks/1.19.0.md).** [ADR-049](../../docs/adr/049-end-to-end-terminal-comparisons.md)
 separates program replies, captured output and reads by an agent. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
-open on stable npm defaults. Use the [protocol](../../docs/benchmarks/terminals/README.md#reproduce)
-and recheck npm tags before updating any numbers. Rebuild the chart data with
-`bun scripts/check-peers.mjs --json` and tables with `bun scripts/peers/tables.mjs`.
-Verify all published numbers with `bun run check:benchmarks`. Investigate the
-seven-pane capture delay on other devices before changing WebGL2 defaults.
-Keep release comparisons in their archives. Check other machines before generalizing
-small differences, and track missing frames separately from latency.
+open on defaults. Keep direct browser API timings and the one-byte echo with the
+[December 27 packages](../../docs/benchmarks/terminals.md). Use the
+[replay instructions](../../docs/benchmarks/1.19.0.md#verify-the-results) and run
+`bun run check:benchmarks` before measuring. Use `--plan` with the session recorder
+to count missing visits. Check the actual browser bundles before reusing a package
+measurement. Regenerate chart data with `bun scripts/peers/release-charts.mjs --json`.
+Keep the wterm follow-up in its own blocks and withhold results when traffic ends early.
+Check other machines before generalizing small differences. Track missing frames separately.
 
 **[WebGL2 with streaming neighbors](../../docs/benchmarks/webgl2-panes/README.md) · 1.19.0.**
 [ADR-050](../../docs/adr/050-webgl2-streaming-panes.md) covers geometry, input positioning,
