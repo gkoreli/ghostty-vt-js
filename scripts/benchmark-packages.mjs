@@ -27,6 +27,11 @@ const controls = {
     "1.18.0",
     "sha512-ubY9QzhKw5DFBbD5voRSrzdnD1EAps/FUMnFcDZHgv7fxBrhb7zmb6qtpKz7bOBl0t7ACbxTcCSE+g9cqTSi/w==",
   ],
+  vt119: [
+    "@gkoreli/ghostty-vt-js",
+    "1.19.0",
+    "sha512-vKscz7cVBHaIogxInJyGpN9/rfYxYAYpbP9oScS5HCnKuxFtGYvBbG+dh/A08uHDnUg5rqwMv2Fk+cRhV+bYKQ==",
+  ],
   webgl: [
     "@xterm/addon-webgl",
     "0.19.0",

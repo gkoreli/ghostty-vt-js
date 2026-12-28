@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
+import { packagePin } from "./benchmark-packages.mjs";
 import { wtermRelease } from "./peers/wterm.mjs";
 
-export function headlessPackages(wtermVersion) {
+export function headlessPackages(wtermVersion, vt = "vt118") {
+  if (vt !== "vt118" && vt !== "vt119") throw new Error("Unpinned VT.js release");
+  const { name, version } = packagePin(vt);
   const { wcore, wasmSha256 } = wtermRelease(wtermVersion);
   return {
-    vt118: {
-      name: "@gkoreli/ghostty-vt-js",
-      version: "1.18.0",
+    [vt]: {
+      name,
+      version,
       surface: "/headless",
       wasmSha256: "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
     },
@@ -45,32 +48,34 @@ export const metrics = {
   memory: { label: "Incremental process RSS per populated pane", unit: "MiB/pane", scope: "memory" },
 };
 
-export const method = {
-  order:
-    "Fresh process for each library and runtime in every block. The full profile uses three cycles of an eight-treatment Williams design.",
-  input:
-    "Pre-encoded Uint8Array. Logs use complete records grouped into 24-line chunks. Redraws use one chunk per frame.",
-  bulk: "From the first write to completion of the last chunk. Exact text, cursor and retained history verified afterward.",
-  agent: "From write through serialization to bytes. Byte, cursor and style checks run after timing.",
-  output: "Physical rows with trailing spaces trimmed, LF separators, and no final LF.",
-  readers: {
-    vt118: "formatBytes in text mode",
-    headless: "Public buffer lines with translateToString and UTF-8 encoding",
-    coder: "Public viewport, scrollback and grapheme reads with UTF-8 encoding",
-    wcore: "Public viewport and scrollback cell reads with UTF-8 encoding",
-  },
-  memory:
-    "Same count of populated panes and retained lines. RSS delta after forced GC includes the runtime, allocators and WASM, and can include reuse of resident pages. Coder's populated panes share one Ghostty instance. Heap counters are diagnostics.",
-  lifecycle:
-    "Timing uses clean terminals. Coder's Ghostty loader runs outside the timer for each timed terminal. An untimed probe releases a terminal after plain logs, creates another through the same factory, and checks Unicode logs with a shorter last line.",
-  summary:
-    "Median and nearest-rank p95 across process medians. Raw samples are retained. Memory contributes one delta per block.",
-  scope:
-    "Headless only. No PTY, network or browser. Includes CJK and a combining mark. No complex emoji clusters, soft wrap, graphics, or synchronized rendering.",
-  unsupported: {
-    wcore: "WasmBridge has no explicit disposal method. The harness drops references and the process exits.",
-  },
-};
+export function headlessMethod(vt) {
+  return {
+    order:
+      "Fresh process for each library and runtime in every block. The full profile uses three cycles of an eight-treatment Williams design.",
+    input:
+      "Pre-encoded Uint8Array. Logs use complete records grouped into 24-line chunks. Redraws use one chunk per frame.",
+    bulk: "From the first write to completion of the last chunk. Exact text, cursor and retained history verified afterward.",
+    agent: "From write through serialization to bytes. Byte, cursor and style checks run after timing.",
+    output: "Physical rows with trailing spaces trimmed, LF separators, and no final LF.",
+    readers: {
+      [vt]: "formatBytes in text mode",
+      headless: "Public buffer lines with translateToString and UTF-8 encoding",
+      coder: "Public viewport, scrollback and grapheme reads with UTF-8 encoding",
+      wcore: "Public viewport and scrollback cell reads with UTF-8 encoding",
+    },
+    memory:
+      "Same count of populated panes and retained lines. RSS delta after forced GC includes the runtime, allocators and WASM, and can include reuse of resident pages. Coder's populated panes share one Ghostty instance. Heap counters are diagnostics.",
+    lifecycle:
+      "Timing uses clean terminals. Coder's Ghostty loader runs outside the timer for each timed terminal. An untimed probe releases a terminal after plain logs, creates another through the same factory, and checks Unicode logs with a shorter last line.",
+    summary:
+      "Median and nearest-rank p95 across process medians. Raw samples are retained. Memory contributes one delta per block.",
+    scope:
+      "Headless only. No PTY, network or browser. Includes CJK and a combining mark. No complex emoji clusters, soft wrap, graphics, or synchronized rendering.",
+    unsupported: {
+      wcore: "WasmBridge has no explicit disposal method. The harness drops references and the process exits.",
+    },
+  };
+}
 
 const ansi = "\x1b[";
 const encoder = new TextEncoder();
@@ -87,8 +92,10 @@ const styledLog = (text) => `${foreground}${text.slice(0, 7)}${reset}${text.slic
 const line = (frame, y) => `${ticket(frame)} pane ${ticket(y)} ${fields[(frame + y) % fields.length].repeat(5)} ok`;
 const asciiPrompt = "terminal ready >";
 
-export function getOrder(block) {
-  const treatments = Object.keys(runtimes).flatMap((runtime) => Object.keys(packages).map((id) => ({ runtime, id })));
+export function getOrder(block, participants) {
+  const treatments = Object.keys(runtimes).flatMap((runtime) =>
+    Object.keys(participants).map((id) => ({ runtime, id })),
+  );
   // Williams design for eight treatments. Rotate the order of the eight rows across repeats.
   const first = [0, 1, 7, 2, 6, 3, 5, 4];
   const index = ((block % treatments.length) + Math.floor(block / treatments.length)) % treatments.length;

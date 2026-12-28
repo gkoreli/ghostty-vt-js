@@ -1,4 +1,5 @@
-// Run with the pinned Bun and Node on PATH: bun scripts/bench-peers-node.mjs <new-json-file>
+// Run with pinned Bun and Node on PATH: bun scripts/bench-peers-node.mjs <json-file>
+// Reusing the same path verifies the saved run. Use a new path for fresh timings.
 // Add --steady for the longer write profile. Add --smoke or --steady-smoke to verify one short block.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,9 +17,9 @@ import {
   getOrder,
   grid,
   jobs,
-  method,
+  headlessMethod,
   metrics,
-  packages,
+  headlessPackages,
   panes,
   memoryFixtures,
   profiles,
@@ -33,6 +34,9 @@ import {
   steadyProfiles,
 } from "./peers-node-fixtures.mjs";
 
+const vt = "vt119";
+const packages = headlessPackages(undefined, vt);
+const method = headlessMethod(vt);
 const { columns, rows, scrollback } = grid;
 const trimRow = (text) => text.replace(/ +$/, "");
 const dataUrl = (bytes) => "data:application/wasm;base64," + bytes.toString("base64");
@@ -73,7 +77,7 @@ async function factory(id, dir, shareCoderInstance = false) {
     return bytes;
   };
 
-  if (id === "vt118") {
+  if (id === vt) {
     const { loadEngine } = await open(pkg.exports["./headless"].import);
     const engine = await loadEngine(readWasm("./wasm"));
     return () => {
@@ -340,20 +344,28 @@ async function worker(id, dir, profile) {
   return { id, runtime, version, results, memory, reuse: await checkReuse(createForReuse) };
 }
 
+function reuse(profile, output) {
+  assert(output, "Supply a result file");
+  if (!existsSync(output)) return false;
+  const saved = JSON.parse(readFileSync(output, "utf8"));
+  assert.equal(saved.profile, profile, "Existing result uses a different profile");
+  assert.deepEqual(saved.packages, packages, "Existing result uses different releases");
+  verifyPeerNode(saved);
+  console.log("Verified existing", profile, "observations, no workers started");
+  return true;
+}
+
 async function run(profile, output) {
-  assert(
-    output && !existsSync(output),
-    "Provide a new output file: bun scripts/bench-peers-node.mjs [--smoke] <new-json-file>",
-  );
+  if (reuse(profile, output)) return;
   assert.equal(process.versions.bun, runtimes.bun);
   const scratch = mkdtempSync(join(tmpdir(), "peer-node-benchmark-"));
   try {
     const dirs = {};
-    for (const id of Object.keys(packages)) dirs[id] = await published(scratch, id);
+    for (const id of Object.keys(packages)) dirs[id] = await published(scratch, id, packages[id].version);
     const blocks = [];
     for (let i = 0; i < profiles[profile].blockCount; i++) {
       const observations = [];
-      for (const { id, runtime } of getOrder(i)) {
+      for (const { id, runtime } of getOrder(i, packages)) {
         const exe = runtime === "bun" ? process.execPath : "node";
         const flags = runtime === "node" ? ["--expose-gc"] : [];
         const child = spawnSync(exe, [...flags, fileURLToPath(import.meta.url), "--worker", id, dirs[id], profile], {
@@ -365,6 +377,7 @@ async function run(profile, output) {
         observations.push(JSON.parse(child.stdout));
       }
       blocks.push({ index: i, observations });
+      console.log(profile, "block", i + 1, "of", profiles[profile].blockCount);
     }
     const data = {
       schema: 1,
@@ -378,7 +391,7 @@ async function run(profile, output) {
       method,
       fixtures: expectedEvidence(profile),
       blocks,
-      summary: summarizePeerNode(blocks),
+      summary: summarizePeerNode(blocks, packages),
     };
     verifyPeerNode(data);
     writeFileSync(resolve(output), JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
@@ -452,21 +465,21 @@ function steadyChild({ id, runtime }, dirs, profile, index, memoryOnly) {
 }
 
 async function runSteady(profile, output) {
-  assert(
-    output && !existsSync(output),
-    "Provide a new output file: bun scripts/bench-peers-node.mjs --steady <new-json-file>",
-  );
+  if (reuse(profile, output)) return;
   assert.equal(process.versions.bun, runtimes.bun);
   const scratch = mkdtempSync(join(tmpdir(), "peer-node-steady-"));
   try {
     const dirs = {};
-    for (const id of Object.keys(packages)) dirs[id] = await published(scratch, id);
+    for (const id of Object.keys(packages)) dirs[id] = await published(scratch, id, packages[id].version);
     const sampling = steadyProfiles[profile];
     const runBlocks = (memoryOnly) =>
-      Array.from({ length: sampling.blockCount }, (_, index) => ({
-        index,
-        observations: getOrder(index).map((entry) => steadyChild(entry, dirs, profile, index, memoryOnly)),
-      }));
+      Array.from({ length: sampling.blockCount }, (_, index) => {
+        const observations = getOrder(index, packages).map((entry) =>
+          steadyChild(entry, dirs, profile, index, memoryOnly),
+        );
+        console.log(profile, memoryOnly ? "RSS" : "timing", "block", index + 1, "of", sampling.blockCount);
+        return { index, observations };
+      });
     const timingBlocks = runBlocks(false);
     const memoryBlocks = runBlocks(true);
     const data = {
@@ -482,7 +495,7 @@ async function runSteady(profile, output) {
       fixtures: steadyEvidence(profile),
       timingBlocks,
       memoryBlocks,
-      summary: summarizeSteadyPeerNode(timingBlocks, memoryBlocks),
+      summary: summarizeSteadyPeerNode(timingBlocks, memoryBlocks, packages),
     };
     verifyPeerNode(data);
     writeFileSync(resolve(output), JSON.stringify(data, null, 2) + "\n", { flag: "wx" });

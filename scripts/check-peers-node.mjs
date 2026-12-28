@@ -7,9 +7,8 @@ import {
   getOrder,
   grid,
   headlessPackages,
-  method,
+  headlessMethod,
   metrics,
-  packages,
   panes,
   profiles,
   runtimes,
@@ -28,7 +27,14 @@ function median(values) {
   return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
 }
 
-export function summarizePeerNode(blocks) {
+function validatePackages(data) {
+  const vt = Object.hasOwn(data.packages, "vt119") ? "vt119" : "vt118";
+  const expected = headlessPackages(data.packages.wcore.version, vt);
+  assert.deepEqual(data.packages, expected);
+  return { vt, expected };
+}
+
+export function summarizePeerNode(blocks, packages) {
   const summary = {};
   for (const [metric, { label, unit }] of Object.entries(metrics)) {
     const series = {};
@@ -63,11 +69,11 @@ export function verifyPeerNode(data) {
   assert(Object.hasOwn(profiles, data.profile), "Unknown measurement profile");
   const profile = profiles[data.profile];
   assert.deepEqual(data.sampling, profile);
-  assert.deepEqual(data.packages, headlessPackages(data.packages.wcore.version));
+  const { vt, expected } = validatePackages(data);
   assert.deepEqual(data.runtimes, runtimes);
   assert.deepEqual(data.grid, grid);
   assert.equal(data.panes, panes);
-  assert.deepEqual(data.method, method);
+  assert.deepEqual(data.method, headlessMethod(vt));
   everyKey(data.environment, ["os", "release", "arch", "cpu"]);
   for (const field of Object.values(data.environment)) assert(typeof field === "string" && field.length > 0);
   const evidence = expectedEvidence(data.profile);
@@ -79,7 +85,7 @@ export function verifyPeerNode(data) {
     assert(Array.isArray(block.observations));
     assert.deepEqual(
       block.observations.map(({ id, runtime }) => ({ id, runtime })),
-      getOrder(index),
+      getOrder(index, expected),
     );
     for (const run of block.observations) {
       assert.equal(run.version, runtimes[run.runtime]);
@@ -122,11 +128,11 @@ export function verifyPeerNode(data) {
       }
     }
   }
-  assert.deepEqual(data.summary, summarizePeerNode(data.blocks));
+  assert.deepEqual(data.summary, summarizePeerNode(data.blocks, expected));
   return data.summary;
 }
 
-function steadySeries(blocks, label, unit, valueOf) {
+function steadySeries(packages, blocks, label, unit, valueOf) {
   const series = {};
   for (const runtime of Object.keys(runtimes)) {
     series[runtime] = {};
@@ -147,14 +153,15 @@ function steadySeries(blocks, label, unit, valueOf) {
   return { label, unit, series };
 }
 
-export function summarizeSteadyPeerNode(timingBlocks, memoryBlocks) {
+export function summarizeSteadyPeerNode(timingBlocks, memoryBlocks, packages) {
+  const series = steadySeries.bind(null, packages);
   const summary = {};
   for (const [kind, label] of Object.entries(steadyWorkloads)) {
     summary[kind] = {};
     for (const size of ["short", "long"]) {
       summary[kind][size] = {
-        elapsedMs: steadySeries(timingBlocks, `${label} wall time`, "ms", (run) => run.results[kind][size].elapsedMs),
-        throughputMiBs: steadySeries(
+        elapsedMs: series(timingBlocks, `${label} wall time`, "ms", (run) => run.results[kind][size].elapsedMs),
+        throughputMiBs: series(
           timingBlocks,
           `${label} throughput`,
           "MiB/s",
@@ -162,14 +169,14 @@ export function summarizeSteadyPeerNode(timingBlocks, memoryBlocks) {
         ),
       };
     }
-    summary[kind].amortization = steadySeries(
+    summary[kind].amortization = series(
       timingBlocks,
       `${label} long-to-short throughput`,
       "×",
       (run) => run.results[kind].long.throughputMiBs / run.results[kind].short.throughputMiBs,
     );
   }
-  summary.memory = steadySeries(
+  summary.memory = series(
     memoryBlocks,
     "Fresh-process RSS increase per populated pane",
     "MiB/pane",
@@ -182,7 +189,7 @@ function verifySteadyPeerNode(data) {
   assert(Object.hasOwn(steadyProfiles, data.profile));
   const profile = steadyProfiles[data.profile];
   assert.deepEqual(data.sampling, profile);
-  assert.deepEqual(data.packages, headlessPackages(data.packages.wcore.version));
+  const { expected } = validatePackages(data);
   assert.deepEqual(data.runtimes, runtimes);
   assert.deepEqual(data.grid, grid);
   assert.equal(data.panes, panes);
@@ -203,7 +210,7 @@ function verifySteadyPeerNode(data) {
       assert(Array.isArray(block.observations));
       assert.deepEqual(
         block.observations.map(({ id, runtime }) => ({ id, runtime })),
-        getOrder(index),
+        getOrder(index, expected),
       );
       for (const run of block.observations) {
         assert.equal(run.version, runtimes[run.runtime]);
@@ -231,7 +238,7 @@ function verifySteadyPeerNode(data) {
       }
     }
   }
-  assert.deepEqual(data.summary, summarizeSteadyPeerNode(data.timingBlocks, data.memoryBlocks));
+  assert.deepEqual(data.summary, summarizeSteadyPeerNode(data.timingBlocks, data.memoryBlocks, expected));
   return data.summary;
 }
 
