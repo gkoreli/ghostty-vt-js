@@ -1,4 +1,4 @@
-// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu|--host|--uploads|--surfaces|--replies engine] [--smoke] [--candidate unpacked-package] [--include-offscreen]
+// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu|--host|--uploads|--surfaces|--replies engine|--copies engine] [--smoke] [--candidate unpacked-package] [--include-offscreen]
 // Trace only isolated pages served by the loopback fixture. Keep these recordings out of the main timing tables.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -17,6 +17,7 @@ import { uploadMetrics, uploadOrder, uploadTrial } from "./peers/pane-uploads.mj
 import { checkCpuBlock, cpuOrder, cpuTrial } from "./peers/stream-cpu.mjs";
 import { panePlan } from "./peers/panes.mjs";
 import { replyMetrics, replyProbe } from "./peers/pane-replies.mjs";
+import { copyMetrics, copyOrder, copyProbe } from "./peers/pane-copies.mjs";
 import { fixturesFor } from "./peers/pty.mjs";
 import { pathTrial } from "./peers/trial.mjs";
 import { manifest } from "./peers/manifest.mjs";
@@ -53,20 +54,23 @@ const trials = {
     check: replyMetrics,
     probe: replyProbe,
   },
+  copies: { schedule: copyOrder, check: copyMetrics, probe: ({ mode }) => copyProbe(mode) },
 };
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     smoke: { type: "boolean" },
     "include-offscreen": { type: "boolean" },
-    ...Object.fromEntries(Object.keys(trials).map((key) => [key, { type: key === "replies" ? "string" : "boolean" }])),
+    ...Object.fromEntries(
+      Object.keys(trials).map((key) => [key, { type: key === "replies" || key === "copies" ? "string" : "boolean" }]),
+    ),
     candidate: { type: "string" },
   },
 });
 assert.equal(positionals.length, 1, "Supply a new output file");
 const selected = Object.keys(trials).filter((key) => values[key] !== undefined);
 assert(selected.length <= 1, "Choose just one diagnostic");
-const engine = values.replies ?? "chromium";
+const engine = values.replies ?? values.copies ?? "chromium";
 assert(["chromium", "firefox", "webkit"].includes(engine), "Choose chromium, firefox or webkit");
 const runner = { chromium, firefox, webkit }[engine];
 const trial = trials[selected[0] ?? "frames"];
@@ -115,7 +119,7 @@ try {
         continue;
       }
       const groups = panePlan(block, smoke);
-      const fixtures = fixturesFor(groups, Boolean(values.replies));
+      const fixtures = fixturesFor(groups, Boolean(values.replies || values.copies));
       const streams = trial.packets?.(block, mode, smoke);
       if (streams) fixtures.neighbors = streams.events.map((e) => e.bytes);
       for (const [slot, arm] of arms.entries()) {
