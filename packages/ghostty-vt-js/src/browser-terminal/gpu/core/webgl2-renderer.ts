@@ -220,6 +220,8 @@ export class WebGl2RendererCore {
   private restorationTimedOut = false;
   private disposed = false;
   private restoreNeedsFrame = true;
+  /** A multi-batch image is complete, but the texture no longer holds all its glyphs. */
+  private splitGlyphs = false;
   private readonly contextLossWatchdog: ContextLossWatchdog<ReturnType<typeof setTimeout>>;
 
   /** False while the browser owns a lost context; callers must retain damage. */
@@ -345,11 +347,29 @@ export class WebGl2RendererCore {
       return false;
     }
 
-    this.buildRows(frame, view, redraw === 'all' || this.restoreNeedsFrame || frame.fullRedraw);
+    try {
+      this.drawFrame(frame, view, redraw === 'all' || this.restoreNeedsFrame || this.splitGlyphs || frame.fullRedraw);
+    } catch (error) {
+      // A failed upload can have consumed its updates. Never reuse those placements on retry.
+      this.atlas.clear();
+      this.restoreNeedsFrame = true;
+      throw error;
+    }
+    this.cursorX = frame.cursor.visible ? frame.cursor.x : -1;
+    this.cursorY = frame.cursor.y;
+    this.cursorColor = frame.cursorColor;
+    this.restoreNeedsFrame = false;
+    return true;
+  }
+
+  private drawFrame(frame: GpuFrame, view: GpuRenderView, all: boolean): void {
+    this.buildRows(frame, view, all);
     this.buildCursor(frame, view);
     this.surface.clear();
     this.buildScrollbar(this.surface, frame, view);
-    this.uploadGlyphs(frame, view);
+    const texture = this.atlasTexture!;
+    const repack = this.atlas.exhausted || !texture.upload(this.atlas.drainUpdates());
+    if (repack) texture.reserveAll();
 
     const g = this.geometry;
     const dpr = g.devicePixelRatio;
@@ -368,24 +388,19 @@ export class WebGl2RendererCore {
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(scissorX, scissorY, scissorWidth, scissorHeight);
     this.drawRects(this.backgroundPass);
+    if (repack) this.repack(frame, view, texture);
+    this.splitGlyphs = this.atlas.exhausted;
     this.drawGlyphs(this.glyphPass);
     this.drawRects(this.foregroundPass);
     gl.disable(gl.SCISSOR_TEST);
     this.drawRects(this.surfacePass);
-
-    this.cursorX = frame.cursor.visible ? frame.cursor.x : -1;
-    this.cursorY = frame.cursor.y;
-    this.cursorColor = frame.cursorColor;
-    // A glyph that found no room gets another try with the next frame's pages.
-    this.restoreNeedsFrame = this.atlas.exhausted;
-    return true;
   }
 
   /**
    * Bring the rows' instances up to date. A row is rebuilt when its cells changed, or what lies over them did: a key
    * press costs a row, not a screen.
    */
-  private buildRows(frame: GpuFrame, view: GpuRenderView, all: boolean): void {
+  private buildRows(frame: GpuFrame, view: GpuRenderView, all: boolean, submitBatch?: () => void): void {
     if (this.rows.length !== frame.rows || this.builtColumns !== frame.cols) {
       this.resizeRows(frame.rows, frame.cols);
       all = true;
@@ -414,11 +429,10 @@ export class WebGl2RendererCore {
       } finally {
         this.atlas.endFrame();
       }
-      // The pages are full of what other rows once showed. Starting over with only what the screen shows makes room.
-      if (!this.atlas.exhausted) return;
+      return;
     }
 
-    this.atlas.beginFrame();
+    this.atlas.beginFrame(submitBatch);
     try {
       for (let row = 0; row < frame.rows; row++) this.buildRow(frame, view, row, blockCursor, joinCursor);
     } finally {
@@ -697,22 +711,21 @@ export class WebGl2RendererCore {
     this.atlasTexture = undefined;
   }
 
-  private uploadGlyphs(frame: GpuFrame, view: GpuRenderView): void {
-    const texture = this.atlasTexture!;
-    try {
-      if (texture.upload(this.atlas.drainUpdates())) return;
-      // If the GPU cannot copy the first page, regenerate every visible glyph. The texture
-      // now holds the full atlas, so the retry can never need another copy.
-      this.atlas.clear();
-      this.buildRows(frame, view, true);
+  /**
+   * Clean rows can pin every page even when the visible text fits on one fresh page. Repack in
+   * screen order. If even the live glyphs exceed the budget, draw each batch before recycling.
+   * Backgrounds are already in place. Draw all decorations and the cursor only after the last glyph.
+   */
+  private repack(frame: GpuFrame, view: GpuRenderView, texture: AtlasTexture): void {
+    this.atlas.clear();
+    for (const list of this.glyphPass) list.clear();
+    this.buildRows(frame, view, true, () => {
+      // Storage was reserved up front. There can be no further texture growth or page copy.
       texture.upload(this.atlas.drainUpdates());
-    } catch (error) {
-      // A failed allocation has already consumed its uploads. No cached row can assume
-      // that its glyphs made it into the texture on the next paint.
-      this.atlas.clear();
-      this.restoreNeedsFrame = true;
-      throw error;
-    }
+      this.drawGlyphs(this.glyphPass);
+      for (const list of this.glyphPass) list.clear();
+    });
+    texture.upload(this.atlas.drainUpdates());
   }
 
   private drawRects(pass: readonly InstanceList[]): void {

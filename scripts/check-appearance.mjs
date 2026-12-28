@@ -12,6 +12,8 @@ const built = await Bun.build({
   target: "browser",
   files: {
     [entry]: `export { init, Terminal } from "./src/browser-terminal/index.ts";
+      export { WebGl2RendererCore } from "./src/browser-terminal/gpu/core/webgl2-renderer.ts";
+      export { GpuFrame } from "./src/browser-terminal/gpu/core/frame.ts";
       export { AtlasTexture } from "./src/browser-terminal/gpu/core/atlas-texture.ts";`,
   },
 });
@@ -389,8 +391,87 @@ async function checkAtlasGrowth() {
   }
 }
 
+// A readback before the browser composites the canvas can compare every byte of two real GPU images.
+async function checkAtlasPressure() {
+  const page = await browser.newPage();
+  try {
+    await page.goto(server.url.href);
+    await page.evaluate(async () => {
+      const { WebGl2RendererCore, GpuFrame } = await import("/terminal.js");
+      const width = 240,
+        height = 90;
+      const geometry = {
+        deviceWidth: width,
+        deviceHeight: height,
+        cssWidth: width,
+        cssHeight: height,
+        devicePixelRatio: 1,
+        gridCssWidth: width,
+        gridCssHeight: height,
+        gridOriginX: 0,
+        gridOriginY: 0,
+        cellWidth: 12,
+        cellHeight: 18,
+        baseline: 14,
+      };
+      const frame = new GpuFrame();
+      frame.ensureSize(20, 5);
+      frame.foregrounds.fill(0xff44aaff);
+      frame.backgrounds.fill(frame.defaultBackground);
+      for (let i = 0; i < 94; i++) frame.codepoints[i] = 33 + i;
+      frame.selection = { start: { x: 6, y: 1 }, end: { x: 10, y: 2 }, rectangle: false };
+      frame.cursor = { x: 10, y: 3, visible: true };
+      const view = {
+        viewportY: 0,
+        scrollbackLength: 0,
+        scrollbarOpacity: 0,
+        cursorVisible: true,
+        cursorStyle: "bar",
+        hoveredHyperlinkId: 0,
+        hoveredLinkRange: { startX: 4, startY: 0, endX: 6, endY: 0 },
+      };
+      const build = (atlasPageSize) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const gl = canvas.getContext("webgl2", { antialias: false });
+        const core = new WebGl2RendererCore(canvas, gl, {
+          geometry,
+          fontFamily: "monospace",
+          fontSize: 14,
+          atlasPages: 2,
+          atlasPageSize,
+        });
+        return () => {
+          if (!core.render(frame, view)) throw Error("Missing pressure frame");
+          if (core.splitGlyphs !== (atlasPageSize === 32)) throw Error("Unexpected atlas capacity");
+          const rgba = new Uint8Array(width * height * 4);
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+          if (gl.getError() !== gl.NO_ERROR || !rgba.some((v) => v !== 0 && v !== 255)) throw Error("Empty GPU image");
+          return rgba;
+        };
+      };
+      const small = build(32),
+        roomy = build(512);
+      for (const row of [0, 2, 4]) {
+        frame.dirtyRows[row] = 1;
+        frame.codepoints[20 * row + 16] = 70 + row;
+        const actual = small(),
+          expected = roomy();
+        const difference = expected.findIndex((byte, i) => byte !== actual[i]);
+        if (difference !== -1) throw Error("Atlas pressure changed byte " + difference);
+        frame.beginWrite(false, false);
+      }
+    });
+    console.log("ok   gpu: a frame larger than the atlas retains every pixel, including after an edit");
+  } finally {
+    await page.close();
+  }
+}
+
 try {
   await checkAtlasGrowth();
+  await checkAtlasPressure();
   await checkStorageFailure();
   const failed = [];
   await Promise.all(

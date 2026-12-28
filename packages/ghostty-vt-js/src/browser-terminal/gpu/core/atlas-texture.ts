@@ -36,6 +36,13 @@ export class AtlasTexture {
     this.gl.deleteTexture(this.texture);
   }
 
+  /** A fresh packing replaces every glyph. Reserve before clearing the canvas, with no old pixels to copy. */
+  reserveAll(): void {
+    if (this.layers === this.limit) return;
+    this.allocate(this.limit, false);
+    this.written.fill(0);
+  }
+
   /** False asks the owner to rebuild the image from its current terminal snapshot. */
   upload(updates: readonly GlyphAtlasUpdate[]): boolean {
     if (!updates.length) return true;
@@ -94,7 +101,7 @@ export class AtlasTexture {
     return true;
   }
 
-  private allocate(layers: number): boolean {
+  private allocate(layers: number, preserve = true): boolean {
     const gl = this.gl;
     const previous = this.texture;
     const next = gl.createTexture();
@@ -117,7 +124,7 @@ export class AtlasTexture {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      copied = !previous || this.copyFirstPage(previous);
+      copied = !preserve || !previous || this.copyFirstPage(previous);
     } catch (error) {
       gl.deleteTexture(next);
       throw error;

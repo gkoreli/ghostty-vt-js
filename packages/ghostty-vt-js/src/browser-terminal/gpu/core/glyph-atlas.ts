@@ -154,6 +154,8 @@ export class GlyphAtlas {
    */
   private readonly byCodepoint = new Map<number, AtlasGlyph | null>();
   private exhaustedInFrame = false;
+  /** An ordered pass may submit its current quads before it asks for more room. */
+  private submitBatch?: () => void;
   private clock = 0;
   private inFrame = false;
   private disposed = false;
@@ -184,12 +186,13 @@ export class GlyphAtlas {
    * If every page is pinned, a cache miss returns null instead of invalidating
    * an earlier instance in the same frame.
    */
-  beginFrame(): void {
+  beginFrame(submitBatch?: () => void): void {
     this.assertLive();
     if (this.inFrame) {
       throw new Error('GlyphAtlas.beginFrame() called before endFrame()');
     }
     this.inFrame = true;
+    this.submitBatch = submitBatch;
     this.exhaustedInFrame = false;
   }
 
@@ -205,6 +208,7 @@ export class GlyphAtlas {
 
   endFrame(): void {
     for (const page of this.pages) page.pinned = false;
+    this.submitBatch = undefined;
     this.inFrame = false;
   }
 
@@ -244,10 +248,16 @@ export class GlyphAtlas {
       return null;
     }
 
-    const allocated = this.allocate(packedWidth, packedHeight);
+    let allocated = this.allocate(packedWidth, packedHeight);
     if (!allocated) {
       this.exhaustedInFrame = true;
-      return null;
+      if (!this.submitBatch) return null;
+      // The ordered consumer has now used every live placement. Recycling a page cannot
+      // change an earlier draw. Keep the bitmap in hand so it is never rasterized twice here.
+      this.submitBatch();
+      for (const page of this.pages) page.pinned = false;
+      allocated = this.allocate(packedWidth, packedHeight);
+      if (!allocated) throw new Error('Glyph does not fit an unpinned atlas');
     }
 
     const { page, placement } = allocated;
@@ -319,6 +329,7 @@ export class GlyphAtlas {
     this.misses.clear();
     this.pendingUpdates.length = 0;
     this.inFrame = false;
+    this.submitBatch = undefined;
     for (const page of this.pages) {
       this.resetPage(page);
     }
@@ -333,6 +344,7 @@ export class GlyphAtlas {
     this.pages.length = 0;
     this.pendingUpdates.length = 0;
     this.inFrame = false;
+    this.submitBatch = undefined;
     this.rasterizer.dispose?.();
   }
 

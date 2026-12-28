@@ -151,6 +151,54 @@ function session() {
   return { frame, view };
 }
 
+test.each(['damage', 'all'] as const)('repack old full pages even when every page still has one live glyph (%s)', (redraw) => {
+  // The four one-pixel glyphs on each page fill it, including their padding.
+  const small = surface(6, 2);
+  const roomy = surface(512, 2);
+  const { frame, view } = session();
+  const write = (text: string) => {
+    frame.beginWrite(false);
+    frame.codepoints.fill(0);
+    frame.codepoints.set([...text].map(c => c.codePointAt(0)!));
+    frame.dirtyRows[0] = 1;
+  };
+  write('abcdefgh');
+  small.core.render(frame, view);
+  write('aeZ');
+  small.core.render(frame, view, redraw);
+  roomy.core.render(frame, view, 'all');
+  expect(small.picture()).toEqual(roomy.picture());
+  frame.beginWrite(false, false);
+  expect(small.core.render(frame, view)).toBe(false);
+  small.core.dispose();
+  roomy.core.dispose();
+});
+
+test('more distinct glyphs than the atlas can hold draw in order even across a row', () => {
+  const small = surface(3, 2);
+  const roomy = surface(512, 2);
+  const { frame, view } = session();
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  frame.codepoints.set([...letters].map(c => c.codePointAt(0)!));
+  frame.backgrounds.fill(COLORS[2]);
+  frame.styles[3] = 1;
+  frame.cursor = { x: 2, y: 0, visible: true };
+  frame.setGrapheme(7, Uint32Array.of(0x65, 0x301));
+  view.cursorStyle = 'bar';
+  view.hoveredLinkRange = { startX: 0, startY: 0, endX: 7, endY: 0 };
+  for (let i = 0; i < 3; i++) {
+    expect(small.core.render(frame, view)).toBe(true);
+    roomy.core.render(frame, view, 'all');
+    expect(small.picture()).toEqual(roomy.picture());
+    frame.beginWrite(false, false);
+    expect(small.core.render(frame, view)).toBe(false);
+    frame.codepoints[COLS] = 0x61 + i;
+    frame.dirtyRows[1] = 1;
+  }
+  small.core.dispose();
+  roomy.core.dispose();
+});
+
 test.each([
   ['a roomy atlas', 512, 4, '=>-<!:abcdefghijklmnopqrstuvwxyz ABC│─█⠿'],
   // The screen nearly fills the pages, so new glyphs keep taking pages that hold others.
@@ -164,19 +212,11 @@ test.each([
       const redraw = change(frame, view, roll, alphabet);
       expect(kept.core.render(frame, view, redraw)).toBe(true);
       const picture = kept.picture();
-      if (pageSize === 512) {
-        const fresh = surface(pageSize, pages);
-        fresh.core.render(frame, view, 'all');
-        if (picture.join('\n') !== fresh.picture().join('\n')) throw new Error(`seed ${seed}, step ${step}: not a full rebuild's picture`);
-        fresh.core.dispose();
-      } else {
-        // Which glyphs find room depends on the order they came in. As many must, and each quad must show its own.
-        const glyphs = (quads: readonly string[]) => new Map(quads.map((quad) => quad.split(' ')).filter((quad) => quad.length === 3).map(([box, , text]) => [box, text]));
-        kept.core.render(frame, view, 'all');
-        const [before, rebuilt] = [glyphs(picture), glyphs(kept.picture())];
-        expect(before.size).toBe(rebuilt.size);
-        for (const [box, text] of before) if (rebuilt.has(box) && rebuilt.get(box) !== text) throw new Error(`seed ${seed}, step ${step}: ${text} drawn for ${rebuilt.get(box)}`);
-      }
+      // Compare every quad with a fresh, roomy atlas even when the kept renderer had to recycle pages.
+      const fresh = surface(512, pages);
+      fresh.core.render(frame, view, 'all');
+      if (picture.join('\n') !== fresh.picture().join('\n')) throw new Error(`seed ${seed}, step ${step}: not a full rebuild's picture`);
+      fresh.core.dispose();
       frame.beginWrite(false, false);
     }
     kept.core.dispose();
