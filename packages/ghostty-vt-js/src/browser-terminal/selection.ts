@@ -211,6 +211,12 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     return this.gesture.gesture;
   }
 
+  /** A native gesture belongs to exactly one engine terminal, even if a handle is reused. */
+  private activeGesture() {
+    const active = this.gesture;
+    return active && active.terminal === this.host.terminal() ? active : undefined;
+  }
+
   /** Where the pointer is on the surface, in its own CSS pixels, whatever transform the page draws it under. */
   private position(event: MouseEvent): { x: number; y: number } {
     return this.host.surfacePoint(event.clientX, event.clientY);
@@ -262,9 +268,9 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     if (!press) return;
     this.press = undefined;
     this.stopAutoscroll();
-    const terminal = this.host.terminal();
-    if (terminal === null || !this.gesture) return;
-    this.gesture.gesture.release(terminal.handle, surface(this.host.layout(), x, y).cell);
+    const active = this.activeGesture();
+    if (!active) return;
+    active.gesture.release(active.terminal.handle, surface(this.host.layout(), x, y).cell);
     if (press.made) this.copy();
     if (press.made && this.current() !== null) this.events.end();
   }
@@ -272,13 +278,16 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
   /** Continue the drag from where the pointer is now; start or stop scrolling as the gesture asks. */
   private drag(): void {
     const press = this.press;
-    const terminal = this.host.terminal();
-    if (!press || terminal === null || !this.gesture) return;
-    const gesture = this.gesture.gesture;
+    const active = this.activeGesture();
+    if (!press || !active) return;
+    const { gesture, terminal } = active;
     const { cell, at, geometry } = surface(this.host.layout(), press.x, press.y);
     const range = gesture.drag(terminal.handle, cell, at, geometry, press.altKey);
     if (range) press.made = true;
     this.select(range);
+    // A synchronous selection listener can cancel the press, resize, replace
+    // or close this terminal. Continue only for the original live gesture.
+    if (this.press !== press || this.activeGesture() !== active) return;
     if (gesture.autoscroll(terminal.handle) === 'none') this.stopAutoscroll();
     else this.autoscrollTimer ??= setInterval(() => this.autoscrollTick(), AUTOSCROLL_MS);
   }
@@ -288,8 +297,9 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
    * This is what the engine's autoscroll tick does, against the viewport that is on screen (ADR-031 decision 7).
    */
   private autoscrollTick(): void {
-    const terminal = this.host.terminal();
-    const direction = terminal !== null && this.gesture ? this.gesture.gesture.autoscroll(terminal.handle) : 'none';
+    const active = this.activeGesture();
+    if (!active) return this.stopAutoscroll();
+    const direction = active.gesture.autoscroll(active.terminal.handle);
     if (direction === 'none') return this.stopAutoscroll();
     this.host.scrollRows(direction === 'up' ? -1 : 1);
     this.drag();

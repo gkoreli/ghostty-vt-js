@@ -61,6 +61,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Fixed
 
+- A selection listener can resize, reset or close the terminal during a drag.
+  The interrupted drag no longer asks the previous gesture to scroll.
 - A viewer that regains control cannot retry keys from before a read-only interval. If a
   replacement screen goes missing, the next one still identifies a fresh typing sequence.
 - A cursor can move, hide or change color on WebGL2 when the cells stay the same.

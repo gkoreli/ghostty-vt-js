@@ -148,6 +148,45 @@ test("selection checks in streaming panes reuse scratch storage and still read t
   }
 });
 
+test.each(["continue", "resize", "reset", "dispose", "cancel"] as const)(
+  "selection observers can %s during a drag without reusing a retired gesture",
+  async (action) => {
+    const terminal = await headlessTerminal({ cols: 20, rows: 4 });
+    try {
+      installSelection(terminal);
+      terminal.wasmTerm!.write("select this text");
+      const selection = terminal["selection"]!;
+      Object.assign(selection["host"], {
+        surfacePoint: (x: number, y: number) => ({ x, y }),
+        layout: () => ({ originX: 0, originY: 0, cellWidth: 8, cellHeight: 16, columns: 20, rows: 4, topRow: 0 }),
+      });
+      const pointer = (x: number) => ({ clientX: x, clientY: 6, altKey: false, timeStamp: 1 }) as MouseEvent;
+      selection.mouseDown(pointer(1), false);
+      const gesture = selection["gesture"]!.gesture;
+      let queried = 0,
+        notifications = 0;
+      // Record the attempt before any call can reach a retired engine handle.
+      gesture.autoscroll = () => {
+        queried++;
+        return "none";
+      };
+      terminal.onSelectionChange(() => {
+        notifications++;
+        if (action === "resize") terminal.resize(18, 4);
+        if (action === "reset") terminal.reset();
+        if (action === "dispose") terminal.dispose();
+        if (action === "cancel") selection.cancelMouse();
+      });
+      selection.mouseMove(pointer(52));
+      expect(notifications).toBe(1);
+      if (action !== "continue" && action !== "cancel") expect(selection["gesture"]).toBeUndefined();
+      expect(queried).toBe(action === "continue" ? 1 : 0);
+    } finally {
+      terminal.dispose();
+    }
+  },
+);
+
 test("a failed gesture owns neither the gesture nor any earlier event", async () => {
   const { exports: ex } = await instantiateModule((await loadEngine()).module);
   for (const at of [1, 2, 3]) {
