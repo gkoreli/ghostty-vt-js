@@ -43,6 +43,29 @@ function transfer(t: Terminal) {
   return timeline;
 }
 
+test('a transferred surface can revise once at one document time and then joins the window', () => {
+  const timeline = { currentTime: 0 };
+  const frames = new OffscreenFrames({ timeline } as unknown as Document);
+  for (const t of [0, 0.5, 16.67, 500]) {
+    timeline.currentTime = t;
+    // Availability checks at enqueue never spend the reservation.
+    expect(frames.available()).toBe(true);
+    expect(frames.available()).toBe(true);
+    frames.submitted();
+    expect(frames.available()).toBe(true);
+    frames.submitted();
+    expect(frames.available()).toBe(false);
+    // An independent repaint cannot silently start a new interval.
+    frames.submitted();
+    expect(frames.available()).toBe(false);
+  }
+  for (const invalid of [NaN, Infinity, -Infinity]) {
+    timeline.currentTime = invalid;
+    expect(frames.available()).toBe(false);
+  }
+  expect(new OffscreenFrames({} as Document).available()).toBe(false);
+});
+
 test('an offscreen drain preserves FIFO callbacks, answers and a single complete screen', () =>
   scene(async (t, tick, requests) => {
     const timeline = transfer(t);
@@ -59,19 +82,25 @@ test('an offscreen drain preserves FIFO callbacks, answers and a single complete
     expect(requests()).toBe(0);
     await done;
     expect(trace).toEqual(['\x1b[1;2R', 'first', 'second', 'third', 'parsed', 'abc']);
-    // A second drain in this time slot must reserve a callback before a host overlay.
-    const later = write(t, 'd');
+    // One more drain can replace the image before the compositor samples it.
+    await write(t, 'd');
+    expect(trace.slice(-2)).toEqual(['parsed', 'abcd']);
+    expect(requests()).toBe(0);
+    // A third drain must reserve the usual callback before a host overlay.
+    const later = write(t, 'e');
     expect(requests()).toBe(1);
     requestAnimationFrame(() => trace.push('overlay ' + t.buffer.active.getLine(0)!.translateToString(true)));
     const reserved = requests();
     expect(reserved).toBe(2); // One for the terminal and one for the overlay.
     await later;
-    expect(trace.at(-1)).toBe('abc');
+    await write(t, 'f');
+    expect(requests()).toBe(reserved);
+    expect(trace.at(-1)).toBe('abcd');
     tick(timeline.currentTime = 16);
-    expect(trace.slice(-3)).toEqual(['parsed', 'abcd', 'overlay abcd']);
+    expect(trace.slice(-3)).toEqual(['parsed', 'abcdef', 'overlay abcdef']);
     timeline.currentTime = 32;
-    await write(t, 'e');
-    expect(trace.slice(-2)).toEqual(['parsed', 'abcde']);
+    await write(t, 'g');
+    expect(trace.slice(-2)).toEqual(['parsed', 'abcdefg']);
     expect(requests()).toBe(reserved);
     for (let i = 3; i <= 63; i++) tick(timeline.currentTime = i * 16);
     expect(requests()).toBe(reserved);
@@ -176,7 +205,7 @@ test('changing the renderer between enqueue and parse keeps the overlay reservat
 
 test('a queued control operation cannot leave an earlier drain reserved for the next burst', () =>
   scene(async (t, tick) => {
-    transfer(t);
+    const timeline = transfer(t);
     let clock = 0;
     Object.assign(t['writeBuffer'], { now: () => clock });
     const trace: string[] = [];
@@ -184,6 +213,8 @@ test('a queued control operation cannot leave an earlier drain reserved for the 
     t.write('a', () => { clock = 40; });
     await new Promise<void>(done => t.endProgram(done));
     expect(trace).toEqual(['a']);
+    // A leftover reservation would bypass the missing clock.
+    timeline.currentTime = null;
     await write(t, 'b');
     expect(trace).toEqual(['a']);
     tick(16);
