@@ -19,10 +19,12 @@ import {
   collect,
   distribution,
   paired,
+  summary,
 } from "./peers/summarize.mjs";
 import { panePlot } from "./peers/pane-plot.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
-import { paneStudyWterm, stableStudyWterm, wtermRelease } from "./peers/wterm.mjs";
+import { headlessPackages } from "./peers-node-fixtures.mjs";
+import { currentWterm, wtermRelease } from "./peers/wterm.mjs";
 import { echoPlan, plan } from "./peers/pty.mjs";
 import {
   frameMetrics,
@@ -94,14 +96,15 @@ test("a pane recording must pin the renderer, its matching engine and the exact 
   const path = join(paneArchive, "data");
   const original = JSON.parse(readFileSync(join(path, "manifest.json"), "utf8"));
   const { candidate, packages } = original.controls;
-  const previous = wtermRelease(stableStudyWterm),
-    current = wtermRelease(paneStudyWterm);
+  const previous = wtermRelease("0.6.1"),
+    current = wtermRelease();
   expect(previous.wterm.version).toBe("0.6.1");
   expect(current.wterm.version).toBe("0.6.2");
   expect(previous.wasmSha256).not.toBe(current.wasmSha256);
   expect(() => wtermRelease("latest")).toThrow("Unpinned");
-  expect(() => manifest(undefined, { wtermVersion: paneStudyWterm })).toThrow();
-  const other = packages.wterm.version === stableStudyWterm ? current : previous;
+  expect(manifest().packages.wterm.version).toBe(currentWterm);
+  expect(() => manifest(undefined, { wtermVersion: "latest" })).toThrow("Unpinned");
+  const other = packages.wterm.version === currentWterm ? previous : current;
   const tmp = mkdtempSync(join(tmpdir(), "release-pair-"));
   try {
     const check = () => readStudy(tmp, { only: [], candidate, includeOffscreen: true });
@@ -113,6 +116,17 @@ test("a pane recording must pin the renderer, its matching engine and the exact 
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("a valid headless package set cannot supply a different browser comparison", () => {
+  const study = readStudy(archive, { only: [] });
+  const browser = study.info.controls.packages;
+  const other = browser.wcore.version === currentWterm ? "0.6.1" : currentWterm;
+  const packages = headlessPackages(other);
+  expect(packages.wcore.name).toBe(browser.wcore.name);
+  const host = { short: { packages, environment: study.info.environment } };
+  expect(() => summary(study, host)).toThrow("Different versions");
+  expect(() => headlessPackages("latest")).toThrow("Unpinned");
 });
 
 test("a valid JSONL prefix cannot conceal a malformed or unfinished final observation", () => {
@@ -765,10 +779,10 @@ test("the candidate opt-in leaves the baseline manifest and report structure int
   const candidate = { name: "@gkoreli/ghostty-vt-js" };
   const legacy = manifest(candidate);
   const extended = manifest(candidate, { includeOffscreen: true });
-  const original = manifest(candidate, { includeOffscreen: true, wtermVersion: stableStudyWterm });
-  expect(original).toEqual({ ...legacy, includeOffscreen: true });
-  const { wterm, wcore } = wtermRelease(paneStudyWterm);
-  expect(extended).toEqual({ ...original, packages: { ...original.packages, wterm, wcore } });
+  expect(extended).toEqual({ ...legacy, includeOffscreen: true });
+  const original = manifest(candidate, { includeOffscreen: true, wtermVersion: "0.6.1" });
+  const { wterm, wcore } = wtermRelease("0.6.1");
+  expect(original).toEqual({ ...extended, packages: { ...extended.packages, wterm, wcore } });
   expect(() => manifest(undefined, { includeOffscreen: true })).toThrow("requires --candidate");
 
   const block = 0;

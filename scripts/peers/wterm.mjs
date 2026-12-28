@@ -2,8 +2,7 @@
 // identity together. The earlier study must still replay when npm moves.
 import assert from "node:assert/strict";
 
-export const stableStudyWterm = "0.6.1";
-export const paneStudyWterm = "0.6.2";
+export const currentWterm = "0.6.2";
 const releases = {
   "0.6.1": {
     dom: "sha512-NjBEilwXt+UxdFmSRpbxTvtDZu7nhMiUWS03pOlB0c/TutPVzsos/eDEYpizmsgJ7pqR9DLDkduvLjPZL1lijA==",
@@ -17,7 +16,7 @@ const releases = {
   },
 };
 
-export function wtermRelease(version = stableStudyWterm) {
+export function wtermRelease(version = currentWterm) {
   assert(typeof version === "string" && Object.hasOwn(releases, version), "Unpinned wterm release");
   const { dom, core, wasm } = releases[version];
   return {

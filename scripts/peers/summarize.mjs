@@ -108,6 +108,7 @@ export function headless(dir) {
   assert.equal(short.profile, "full");
   assert.equal(steady.profile, "steady");
   assert.deepEqual(steady.environment, short.environment);
+  assert.deepEqual(steady.packages, short.packages, "Headless runs use different packages");
   const agent = verifyPeerNode(short);
   const long = verifyPeerNode(steady);
   const reuse = mapping(defaults, (id) => {
@@ -330,6 +331,13 @@ export function summary(study, host) {
   const { smoke, environment, controls, assets } = info;
   assert(!smoke);
   for (const [key, value] of Object.entries(host.short.environment)) assert.equal(environment[key], value);
+  // The same library must appear across the browser, short headless and
+  // sustained workloads, even when each archive is independently valid.
+  for (const [id, pkg] of Object.entries(host.short.packages)) {
+    const pin = controls.packages[id];
+    assert.equal(pkg.name, pin.name, "Different package in headless and browser measurements");
+    assert.equal(pkg.version, pin.version, "Different versions in headless and browser measurements");
+  }
   const { tables, byBlock } = collect(study);
   const publicData = {
     date: info.latest.slice(0, 10),

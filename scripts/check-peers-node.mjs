@@ -6,6 +6,7 @@ import {
   expectedEvidence,
   getOrder,
   grid,
+  headlessPackages,
   method,
   metrics,
   packages,
@@ -62,7 +63,7 @@ export function verifyPeerNode(data) {
   assert(Object.hasOwn(profiles, data.profile), "Unknown measurement profile");
   const profile = profiles[data.profile];
   assert.deepEqual(data.sampling, profile);
-  assert.deepEqual(data.packages, packages);
+  assert.deepEqual(data.packages, headlessPackages(data.packages.wcore.version));
   assert.deepEqual(data.runtimes, runtimes);
   assert.deepEqual(data.grid, grid);
   assert.equal(data.panes, panes);
@@ -181,7 +182,7 @@ function verifySteadyPeerNode(data) {
   assert(Object.hasOwn(steadyProfiles, data.profile));
   const profile = steadyProfiles[data.profile];
   assert.deepEqual(data.sampling, profile);
-  assert.deepEqual(data.packages, packages);
+  assert.deepEqual(data.packages, headlessPackages(data.packages.wcore.version));
   assert.deepEqual(data.runtimes, runtimes);
   assert.deepEqual(data.grid, grid);
   assert.equal(data.panes, panes);

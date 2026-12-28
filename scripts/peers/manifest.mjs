@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { hash } from "../benchmark-canvas.mjs";
 import { packagePin } from "../benchmark-packages.mjs";
 import { corpora, marker, packetSize, banner, report, update } from "./fixtures.mjs";
-import { paneStudyWterm, stableStudyWterm, wtermRelease } from "./wterm.mjs";
+import { wtermRelease } from "./wterm.mjs";
 import { grid, visible } from "./profiles.mjs";
 
 const programs = { program: "chromium", "program-firefox": "firefox", "program-webkit": "webkit" };
@@ -19,13 +19,8 @@ export function engineFor(suite) {
 export const viewport = { width: 1000, height: 760 };
 export const pins = ["vt118", "xterm", "webgl", "coder", "wterm", "wcore", "headless"];
 
-export function manifest(
-  candidate,
-  { includeOffscreen = false, wtermVersion = includeOffscreen ? paneStudyWterm : stableStudyWterm } = {},
-) {
+export function manifest(candidate, { includeOffscreen = false, wtermVersion } = {}) {
   assert(!includeOffscreen || candidate, "--include-offscreen requires --candidate");
-  if (!includeOffscreen)
-    assert.equal(wtermVersion, stableStudyWterm, "Unexpected wterm version in the stable comparison");
   const inputs = {};
   for (const [name, chunks] of Object.entries(corpora())) {
     const data = Buffer.concat(chunks);

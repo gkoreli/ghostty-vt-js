@@ -1,28 +1,31 @@
 import { createHash } from "node:crypto";
 import { wtermRelease } from "./peers/wterm.mjs";
 
-const stable = wtermRelease();
-export const packages = {
-  vt118: {
-    name: "@gkoreli/ghostty-vt-js",
-    version: "1.18.0",
-    surface: "/headless",
-    wasmSha256: "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
-  },
-  headless: { name: "@xterm/headless", version: "6.0.0", surface: "Terminal", wasmSha256: null },
-  coder: {
-    name: "ghostty-web",
-    version: "0.4.0",
-    surface: "Ghostty.createTerminal",
-    wasmSha256: "d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a",
-  },
-  wcore: {
-    name: stable.wcore.name,
-    version: stable.wcore.version,
-    surface: "WasmBridge",
-    wasmSha256: stable.wasmSha256,
-  },
-};
+export function headlessPackages(wtermVersion) {
+  const { wcore, wasmSha256 } = wtermRelease(wtermVersion);
+  return {
+    vt118: {
+      name: "@gkoreli/ghostty-vt-js",
+      version: "1.18.0",
+      surface: "/headless",
+      wasmSha256: "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+    },
+    headless: { name: "@xterm/headless", version: "6.0.0", surface: "Terminal", wasmSha256: null },
+    coder: {
+      name: "ghostty-web",
+      version: "0.4.0",
+      surface: "Ghostty.createTerminal",
+      wasmSha256: "d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a",
+    },
+    wcore: {
+      name: wcore.name,
+      version: wcore.version,
+      surface: "WasmBridge",
+      wasmSha256,
+    },
+  };
+}
+export const packages = headlessPackages();
 export const runtimes = { node: "24.22.2", bun: "1.5.0" };
 export const grid = { columns: 100, rows: 24, scrollback: 640 };
 export const panes = 12;
