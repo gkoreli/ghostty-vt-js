@@ -13,6 +13,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- `VtTerminal.getSelectionRange()` reads the active screen’s tracked selection,
+  including both end cells and whether it is rectangular. It returns `null`
+  when nothing is selected.
 - [Output completion](../../docs/getting-started.md#wait-for-output-to-drain) on headless terminals
   and session hosts. Call `endOutput()` after the last read. `until(outputDrained())` survives
   process exit and reports unfinished UTF-8 or control sequences. `TerminalChange` adds
@@ -48,6 +51,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   as needed. Unfocused panes with a hidden cursor avoid moving the text input on each update.
 - WebGL2 uploads 24 bytes per glyph instance. Both renderers reuse the configured
   text when shaping a programming ligature.
+- Canvas, WebGL2 and keyboard input read the current selection through the
+  terminal’s existing scratch buffer. Ordinary checks need no new WebAssembly
+  allocation after warmup.
 - If a glyph exceeds one texture page or a storage allocation fails, the renderer
   retries once. After two failures, `auto` switches to Canvas.
   Hosts using `renderer: "gpu"` can handle the new `glyph-storage` reason on
@@ -63,6 +69,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   distinct glyphs than the texture can hold still draws them all, in order.
   Blank glyphs use a bounded cache. A lost rasterization context cannot turn
   missing pixels into a permanent blank on browsers that report the loss.
+- A failed batch keeps the last complete image. Concurrent errors from
+  WebGL2 and glyph rasterization belong to that attempt. A successful retry
+  can draw again without waiting for more output or forcing a renderer switch.
 - A pane that regains focus, finishes a local clipboard action or resumes text composition
   places the input at the current cursor. Failed layout attempts can retry at the same size.
 - The session host acknowledges numbered typing only after the PTY adapter accepts it.
