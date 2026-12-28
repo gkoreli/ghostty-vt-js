@@ -1,0 +1,11 @@
+{
+  "version": "1.19.0",
+  "commit": "6d9500210c0b16af847434d4deaf927bde5d2bb5",
+  "recordings": {
+    "manifest.json": "ec51da2698be27b592059b0e7fe5693caa12170681b4ab27f8cf7a710f837b9e",
+    "capture-1.jsonl.gz": "bccb1b139efdf64260d4ebb02c9632b5466c048ee5698a1c06c0a833f678605a",
+    "capture-2.jsonl.gz": "09487ae8346065fc2f6eeb9c95763461045be5609c65b2c78dca47760beb42a6",
+    "program-1.jsonl.gz": "467b054013b50c3cc8cb19c0994ee19e27f21b849833347ce68b7323142a1235",
+    "program-2.jsonl.gz": "bb65ae369252907949837843fc11103d4095a2540f634ffe5033fab89f43ba55"
+  }
+}

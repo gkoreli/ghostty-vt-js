@@ -51,47 +51,41 @@ integration when exit status matters. Treat program reports as untrusted input.
 
 ## The numbers
 
-On December 27, 2026, we tested the latest stable npm packages on an Apple M5.
-Ghostty VT.js 1.18.0 used its default `auto` renderer, which selected WebGL2.
-xterm.js 6.0.0 and wterm 0.6.1 used DOM. ghostty-web 0.4.0 used Canvas 2D.
+### A shell beside six streaming terminals
 
-[Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Results and trade-offs](docs/benchmarks/terminals.md) · [Methods and raw samples](docs/benchmarks/terminals/README.md)
+In Chrome 159 on an Apple M5, **VT.js with OffscreenCanvas captured the
+answer in 18.41 ms** at the median, **45% sooner than xterm.js WebGL2**
+and **47% sooner than wterm WebGL2**. Default VT.js and xterm.js WebGL2
+were too close to call. The option costs more CPU than the default.
 
-### From a key to a browser image
+| Six streaming neighbors | VT.js default | VT.js offscreen | xterm.js WebGL2 | wterm WebGL2 | ghostty-web |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Key to image, ms | 33.83 / 41.34 | 18.41 / 25.69 | 33.35 / 40.38 | 34.92 / 42.65 | 35.49 / 43.09 |
+| Images captured | 320/320 | 320/320 | 320/320 | 320/320 | 320/320 |
+| Images by 33.33 ms | 137/320 | 320/320 | 146/320 | 106/320 | 98/320 |
+| Key to confirmed reply, ms | 10.03 / 16.49 | 1.57 / 3.13 | 9.52 / 16.75 | 10.40 / 17.80 | 13.16 / 17.28 |
+| Main-thread CPU | 8.61% | 12.88% | 12.87% | 10.71% | 19.09% |
 
-A browser key went to a program over a local WebSocket and a real PTY. We
-measured until a Chrome 159 capture showed the response. Times are **medians
-in milliseconds** for captured responses. Parentheses show **captured / issued**.
-Each large command printed 16,384 lines or sent 512 synchronized updates.
-[Coverage and 95th percentiles](docs/benchmarks/terminals.md#browser-sessions)
+Times are **median / 95th percentile**. A key went through a WebSocket and
+a real PTY. We measured the first matching Chrome image and, separately,
+the program’s confirmation of a cursor reply. The deadline starts at the
+scheduled key time. CPU is the median share of one core on the renderer
+main thread. Each neighbor received 60 updates per second.
 
-| Key to captured output, ms | VT.js | xterm.js | ghostty-web | wterm |
-| --- | ---: | ---: | ---: | ---: |
-| One-byte echo | 9.25 (256/256) | 20.52 (256/256) | 33.98 (256/256) | 8.85 (256/256) |
-| Quiet status response | 9.18 (256/256) | 9.81 (256/256) | 34.27 (256/256) | 10.08 (256/256) |
-| Same pane streaming | 30.95 (256/256) | 33.08 (248/256) | 34.76 (256/256) | 32.39 (256/256) |
-| Six streaming neighbors | 42.47 (256/256) | 33.72 (256/256) | 35.28 (256/256) | 33.80 (256/256) |
-| Plain log | 32.17 (102/128) | 43.60 (128/128) | 49.79 (128/128) | 55.45 (128/128) |
-| Styled log | 45.39 (125/128) | 56.46 (128/128) | 62.76 (115/128) | 62.70 (128/128) |
-| CJK text | 33.12 (126/128) | 43.62 (128/128) | 48.12 (120/128) | 62.76 (128/128) |
-| Synchronized updates | 25.73 (110/128) | 30.84 (128/128) | 34.96 (128/128) | 29.78 (128/128) |
+We tested the VT.js 1.19.0 release candidate, xterm.js 6.0.0 with addon
+0.19.0, wterm 0.6.2 and ghostty-web 0.4.0 on December 28, 2026.
+Both VT.js columns use the same WebGL2 renderer. The second uses
+`new Terminal({ offscreenCanvas: true })` on all seven panes.
+For a shell and several logs, [try the option on the logs first](docs/getting-started.md#stream-several-visible-panes).
+The default surface reached half the answers sooner on every large
+single-pane command. Some final images were missed.
 
-VT.js took the least time to capture half the responses for each large
-command. Chrome captured only 102 of 128 final VT.js markers for plain logs
-and 110 of 128 for synchronized updates. With six other panes streaming,
-VT.js took 42.47 ms versus 33.72 ms for xterm.js. We investigated that case in a
-[separate study of the development branch](#seven-panes-on-the-development-branch).
-
-**The program can continue before an image arrives.** VT.js had the lowest
-median time to a confirmed cursor reply in all **12 large-command cases**
-across Chrome, Firefox and WebKit. In Chrome, that took 17.54 ms after a
-plain log, versus 29.43 ms for xterm.js, 36.72 ms for ghostty-web and
-47.31 ms for wterm.
-
-[Program replies by browser](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/bursts/program) · [WebGL2 and Canvas 2D](docs/benchmarks/terminals/results.md#renderer-options)
+[Full results, CPU and downloads](docs/benchmarks/1.19.0.md) · [Defaults and renderer options](docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
 
 ### Writing and reading from an agent
 
+The [December 27 npm study](docs/benchmarks/terminals.md) used VT.js 1.18.0, xterm.js 6.0.0,
+ghostty-web 0.4.0 and wterm 0.6.1. These are the original headless results.
 The first four rows measure writing 7.80–7.92 MiB through completion. The last
 four measure a screen change through obtaining the updated UTF-8 text.
 Each number is a median across 24 Node.js 24.22.2 processes. The xterm.js timer includes asynchronous
@@ -113,48 +107,6 @@ across Node.js and Bun. On Bun, xterm.js and ghostty-web used less additional
 resident memory per populated pane. VT.js had the largest browser download.
 
 [Compare Bun](docs/benchmarks/terminals/results.md#bun-150) · [Memory and CPU](docs/benchmarks/terminals.md#memory-and-cpu) · [Complete downloads](docs/benchmarks/terminals.md#downloads) · [Output checks](docs/benchmarks/terminals.md#output-checks)
-
-### Seven panes on the development branch
-
-[Explore the measurements](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) · [Methods and recordings](docs/benchmarks/webgl2-panes/README.md)
-
-Six visible terminals each received 60 updates per second while we typed
-in a seventh. On December 28, 2026, we tested [one unreleased build](https://github.com/gkoreli/ghostty-vt-js/commit/fe40d6e86d35f759746d33fc126827a166984546)
-in Chrome 159 on an Apple M5. Both VT.js columns use the same WebGL2
-renderer on the main thread. The second enables `offscreenCanvas: true`
-on all seven panes. This option is on `main` and was added after 1.18.0.
-
-We used xterm.js 6.0.0 with WebGL addon 0.19.0, wterm 0.6.1 with WebGL2
-and ghostty-web 0.4.0 with Canvas. All received `write(bytes)` without a
-callback. Times, CPU and layouts are medians. Image counts show captured /
-issued. The 33.33 ms deadline starts at the scheduled key time. CPU is a
-share of one core. Vertex bytes are the mean for an update to all six
-neighbors at a pixel ratio of 1.
-
-| Six streaming neighbors | VT.js default | VT.js offscreen | xterm.js WebGL2 | wterm WebGL2 | ghostty-web |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Key to image, ms | 32.85 (320/320) | 19.00 (320/320) | 33.06 (320/320) | 34.92 (320/320) | 35.72 (320/320) |
-| Images by 33.33 ms | 156/320 | 320/320 | 149/320 | 111/320 | 98/320 |
-| Key to confirmed reply, ms | 10.90 | 1.99 | 10.89 | 11.35 | 13.85 |
-| Renderer main-thread CPU | 10.16% | 13.73% | 12.70% | 12.32% | 19.36% |
-| Layouts in two seconds | 0 | 0 | 120 | 120 | 0 |
-| Vertex bytes per update | 23,280 | 23,280 | 77,640 | 144,000 | — |
-
-OffscreenCanvas led both WebGL2 peers in all 20 paired blocks for
-images and replies in Chrome. The default surface used less main-thread
-CPU and reached half the responses sooner than OffscreenCanvas on all
-four large single-pane commands.
-Firefox favored xterm.js WebGL2 for replies. WebKit’s medians were
-close and both WebGL2 peers had lower 95th percentiles.
-
-**For a shell beside six logs**, try the option on the logs first.
-At 120 updates per second per log, this layout reached half the answers
-by **17.09 ms**, versus 29.91 ms for xterm.js WebGL2 and 33.51 ms for
-wterm WebGL2. It used more CPU. If the page continuously requests
-animation frames, also try transferring just the active pane. With an
-otherwise empty animation loop and 60 updates per second per log,
-that layout reached half the answers by **24.88 ms**, versus 34.37 ms
-and 37.34 ms for the two WebGL2 peers.
 
 ## Choose an entry point
 

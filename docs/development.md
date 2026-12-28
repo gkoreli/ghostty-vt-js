@@ -116,7 +116,13 @@ The test also reloads a link after 120 consecutive selections.
 The [current protocol](benchmarks/terminals/README.md#reproduce)
 measures the latest pinned releases. Check npm tags explicitly before publishing new numbers.
 Use the [release harness](benchmarks/1.18.0.md#reproduce) separately for version history.
-Normal validation checks the recorded evidence without timing the machine.
+Run `bun run check:benchmarks` to verify all saved evidence without starting a
+browser. For the [1.19.0 session tables](benchmarks/1.19.0.md), run
+`bun scripts/peers/release-sessions.mjs` with an optional unpacked 1.19.0
+package path to verify its contents too. Reuse the samples when only docs,
+metadata or calculations change. A new peer or browser needs a separate
+matched comparison for the affected workloads. Preserve the original
+protocol and package versions for every other result.
 
 The [seven-pane WebGL2 study](benchmarks/webgl2-panes/README.md) measures
 a specific development build. The chart test also opens that page with

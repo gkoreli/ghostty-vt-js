@@ -12,6 +12,7 @@ import { verifyScreens } from "./bench-screens.mjs";
 import { verifyWebglArchive } from "./check-webgl.mjs";
 import { webglTables } from "./webgl-tables.mjs";
 import { paneArchive, verifyPanePublication } from "./peers/pane-tables.mjs";
+import { verifySessions } from "./peers/release-sessions.mjs";
 import { verifyPublication } from "./peers/tables.mjs";
 
 const previous = new Map([
@@ -26,21 +27,17 @@ else {
   for (const release of previous.keys()) await verifyRelease("docs/benchmarks/" + release, undefined, release);
   const current = verifyPublication();
   console.log(
-    "Verified the four stable packages, both README tables, measured outputs and trial order for",
+    "Verified the four stable packages, the archived summaries, measured outputs and trial order for",
     current.date,
   );
   const highlights = verifyPanePublication();
   const source = JSON.parse(readFileSync(join(paneArchive, "build.json"), "utf8"));
   const guide = readFileSync(join(paneArchive, "README.md"), "utf8");
   assert(guide.includes(source.commit), "Identify the measured revision in the pane reproduction guide");
-  for (const path of ["README.md", "packages/ghostty-vt-js/README.md"]) {
-    const text = readFileSync(path, "utf8");
-    assert(text.includes(highlights), path + " needs the output of bun scripts/report-panes.mjs --readme");
-    assert(text.includes("/commit/" + source.commit), path + " must link to the measured VT.js commit");
-  }
-  console.log(
-    "Verified the seven-pane archive, WebGL2 calls, three browsers, interactive charts and README highlights",
-  );
+  assert(guide.includes(highlights), "Refresh the seven-pane summary with bun scripts/report-panes.mjs --readme");
+  console.log("Verified the seven-pane archive, WebGL2 calls, three browsers and interactive charts");
+  verifySessions();
+  console.log("Verified the 1.19.0 Chrome captures, cursor reports and both READMEs");
 }
 
 async function verifyRelease(dir, unpacked, archived) {

@@ -38,6 +38,40 @@ animation intervals were about 16.7 ms in Chrome and WebKit and 8.3 ms
 in Firefox. Chrome exposed an ANGLE Metal renderer on the M5 for VT.js
 and the xterm.js addon. Other browsers can limit graphics identification.
 
+## Summary of the December 27 recordings
+
+These figures use the defaults above. The [December 28 session study](../1.19.0.md)
+has its own peer versions, sample counts and results.
+
+Chrome 159 timings are medians among captures, with captured and issued counts
+in parentheses. A missing final marker can make this median optimistic.
+
+| Key to captured output, ms | VT.js | xterm.js | ghostty-web | wterm |
+| --- | ---: | ---: | ---: | ---: |
+| One-byte echo | 9.25 (256/256) | 20.52 (256/256) | 33.98 (256/256) | 8.85 (256/256) |
+| Quiet status response | 9.18 (256/256) | 9.81 (256/256) | 34.27 (256/256) | 10.08 (256/256) |
+| Same pane streaming | 30.95 (256/256) | 33.08 (248/256) | 34.76 (256/256) | 32.39 (256/256) |
+| Six streaming neighbors | 42.47 (256/256) | 33.72 (256/256) | 35.28 (256/256) | 33.80 (256/256) |
+| Plain log | 32.17 (102/128) | 43.60 (128/128) | 49.79 (128/128) | 55.45 (128/128) |
+| Styled log | 45.39 (125/128) | 56.46 (128/128) | 62.76 (115/128) | 62.70 (128/128) |
+| CJK text | 33.12 (126/128) | 43.62 (128/128) | 48.12 (120/128) | 62.76 (128/128) |
+| Synchronized updates | 25.73 (110/128) | 30.84 (128/128) | 34.96 (128/128) | 29.78 (128/128) |
+
+Each Node.js 24.22.2 entry is the median across 24 processes. The first
+four rows cover 7.80–7.92 MiB of output through completion. The rest include
+a write and a read of the updated text. All results passed output checks.
+
+| Node.js task | VT.js | xterm.js | ghostty-web | wterm |
+| --- | ---: | ---: | ---: | ---: |
+| Plain log | 8.24 ms | 54.99 ms | 85.31 ms | 105.77 ms |
+| Styled log | 18.04 ms | 51.91 ms | 90.80 ms | 85.23 ms |
+| CJK text | 22.43 ms | 63.23 ms | 90.56 ms | 107.45 ms |
+| Full-screen redraws | 7.39 ms | 47.77 ms | 80.79 ms | 94.42 ms |
+| One changed cell | 9.03 µs | 1,333.00 µs | 33.33 µs | 59.94 µs |
+| Full redraw | 10.89 µs | 1,345.57 µs | 51.44 µs | 80.43 µs |
+| Styled redraw | 13.16 µs | 1,355.11 µs | 69.48 µs | 122.33 µs |
+| Append and read history | 36.34 µs | 1,461.92 µs | 568.04 µs | 742.76 µs |
+
 ## A real terminal session
 
 [Bridge](../../../scripts/peers/pty.mjs) · [Foreground process](../../../scripts/peers/child.mjs) · [Browser client](../../../scripts/peers/client.mjs) · [Recorder](../../../scripts/peers/trial.mjs)

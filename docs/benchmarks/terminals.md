@@ -2,6 +2,10 @@
 
 [Interactive charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html) · [Detailed results](terminals/results.md) · [How to reproduce](terminals/README.md#reproduce) · [Raw samples](terminals/2026-12-27/) · [Study design](../adr/049-end-to-end-terminal-comparisons.md)
 
+**[VT.js 1.19.0 in Chrome with wterm 0.6.2](1.19.0.md)** covers key-to-image
+latency, confirmed program replies, CPU and download sizes. The tables below
+and the interactive charts retain their December 27 package versions.
+
 We tested the stable npm releases on **December 27, 2026**. We checked which
 renderer each package actually used and tested optional renderers separately.
 

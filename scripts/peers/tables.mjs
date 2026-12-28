@@ -396,14 +396,11 @@ export function verifyPublication() {
   const documents = ["docs/benchmarks/terminals.md", "docs/benchmarks/terminals/results.md"].map((file) =>
     readFileSync(file, "utf8"),
   );
-  const readmes = ["README.md", "packages/ghostty-vt-js/README.md"].map((file) => readFileSync(file, "utf8"));
-  const pkg = JSON.parse(readFileSync("packages/ghostty-vt-js/package.json", "utf8"));
+  const summary = readFileSync("docs/benchmarks/terminals/README.md", "utf8");
   for (const [name, expected] of Object.entries(tables(report))) {
     const message = "Stale comparison table " + name + ". Run bun scripts/peers/tables.mjs";
-    if (name === "overview" || name === "host") {
-      if (pkg.version === report.publicData.profiles.vt.version)
-        for (const readme of readmes) assert(readme.includes(expected), message);
-    } else
+    if (name === "overview" || name === "host") assert(summary.includes(expected), message);
+    else
       assert(
         documents.some((doc) => doc.includes(expected)),
         message,

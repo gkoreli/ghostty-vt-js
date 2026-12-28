@@ -26,6 +26,10 @@ parsing. Wait for `onRender` to place an overlay on the newly drawn rows.
 
 ### Six terminals streaming beside a seventh
 
+Start with the [1.19.0 Chrome measurements](benchmarks/1.19.0.md) for the
+latest session data with wterm 0.6.2. The numbers below describe the
+earlier investigation with wterm 0.6.1.
+
 The [interactive WebGL2 study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) measured the 1.19.0
 release candidate against wterm 0.6.1, xterm.js 6.0.0 and ghostty-web 0.4.0. It follows a key through a local program to the first capture showing
 the answer. Six more terminals keep updating during the test. Their individual

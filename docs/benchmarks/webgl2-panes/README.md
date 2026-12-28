@@ -2,7 +2,8 @@
 
 [Explore the measurements](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) · [Full results](results.md) · [Recordings](data/) · [Build identity](build.json) · [WebGL2 design](../../adr/050-webgl2-streaming-panes.md) · [OffscreenCanvas](../../adr/051-offscreen-webgl2.md)
 
-This study measures the **unreleased VT.js build at
+The [1.19.0 Chrome results with wterm 0.6.2](../1.19.0.md) use a separate
+set of sessions. This study measured the **VT.js release candidate at
 [fe40d6e](https://github.com/gkoreli/ghostty-vt-js/commit/fe40d6e86d35f759746d33fc126827a166984546)**.
 We compare the default WebGL2 setup and an opt-in OffscreenCanvas setup from
 the same package root. Both use the same JavaScript and engine. We check each
@@ -21,6 +22,21 @@ the six visible neighbors. The stable ghostty-web package uses a different
 engine from the [same-engine experiment](../1.18.0.md#canvas).
 
 [Program replies](#when-could-the-program-continue) · [CPU](#what-did-the-lower-latency-cost) · [Which panes to transfer](#when-to-use-offscreencanvas) · [Graphics and memory](#what-did-the-renderers-send-to-webgl2) · [Protocol](#what-the-main-run-measures) · [Reproduce](#reproduce)
+
+## Summary with wterm 0.6.1
+
+The table shows medians for latency, CPU and layout counts. Image counts
+give captured and issued responses. Vertex bytes are the mean for one
+update of all six neighbors at device pixel ratio 1.
+
+| Six streaming neighbors | VT.js default | VT.js offscreen | xterm.js WebGL2 | wterm WebGL2 | ghostty-web |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Key to image, ms | 32.85 (320/320) | 19.00 (320/320) | 33.06 (320/320) | 34.92 (320/320) | 35.72 (320/320) |
+| Images by 33.33 ms | 156/320 | 320/320 | 149/320 | 111/320 | 98/320 |
+| Key to confirmed reply, ms | 10.90 | 1.99 | 10.89 | 11.35 | 13.85 |
+| Renderer main-thread CPU | 10.16% | 13.73% | 12.70% | 12.32% | 19.36% |
+| Layouts in two seconds | 0 | 0 | 120 | 120 | 0 |
+| Vertex bytes per update | 23,280 | 23,280 | 77,640 | 144,000 | — |
 
 ## When did the answer appear?
 
@@ -206,7 +222,7 @@ Use the isolated figures for a page running just one application.
 ## When to use OffscreenCanvas
 
 **For a shell beside six live logs, try the default on the shell
-and OffscreenCanvas on the log panes.** The [development build](../../getting-started.md#stream-several-visible-panes)
+and OffscreenCanvas on the log panes.** [VT.js 1.19.0](../../getting-started.md#stream-several-visible-panes)
 takes this option per terminal at creation. A pane can still receive
 keyboard input after transfer. With the [engine asset served](../../getting-started.md)
 at `/ghostty-vt.wasm`, use one `#shell` container and six `[data-log]` containers.
