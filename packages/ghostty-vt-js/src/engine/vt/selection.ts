@@ -1,7 +1,7 @@
 import type { ScreenCell, ScreenRange } from "../../domain/screen-range.ts";
 import { GhosttyResult } from "../../wasm/abi.ts";
 import { GhosttyError } from "../../wasm/result.ts";
-import { setTerminalSelection, terminalSelection } from "../../wasm/selection.ts";
+import { setTerminalSelection } from "../../wasm/selection.ts";
 import { trackCell, type TrackedCell } from "../../wasm/tracked-row.ts";
 import type { NativeTerminal } from "../instance.ts";
 
@@ -30,7 +30,7 @@ export class SelectionOwner {
 
   private hold(vt: NativeTerminal): void {
     const ex = vt._ghostty.exports;
-    const range = terminalSelection(ex, vt.handle);
+    const range = vt.getSelectionRange();
     if (range) setTerminalSelection(ex, vt.handle, null);
     this.primary = false;
     if (!range) return;
@@ -58,7 +58,7 @@ export class SelectionOwner {
   beforeResize(vt: NativeTerminal, supported: (at: ScreenCell) => boolean): void {
     this.dropHidden();
     if (!this.primary && !vt.isAlternateScreen()) return;
-    const range = terminalSelection(vt._ghostty.exports, vt.handle);
+    const range = vt.getSelectionRange();
     if (range && (!supported(range.start) || !supported(range.end))) this.set(vt, null);
   }
 

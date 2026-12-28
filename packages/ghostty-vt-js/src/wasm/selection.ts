@@ -54,20 +54,6 @@ export function readCell(exports: GhosttyExports, terminal: number, refPointer: 
   return readCoordinate(exports.memory, out);
 }
 
-/** Read the `GhosttySelection` at `pointer`, its ends put in reading order by the engine. */
-export function readRange(exports: GhosttyExports, terminal: number, pointer: number, scratch?: ScratchBuffer): ScreenRange | null {
-  // Copy each coordinate into JS before reusing the same output slot for the other end.
-  const size = SELECTION_SIZE + GhosttyPointCoordinateLayout.size;
-  const read = (ordered: number) => {
-    if (exports.ghostty_terminal_selection_ordered(terminal, pointer, GhosttySelectionOrder.FORWARD, ordered) !== GhosttyResult.SUCCESS) return null;
-    const start = readCell(exports, terminal, ordered + GhosttySelectionLayout.offset.start, ordered + SELECTION_SIZE);
-    const end = readCell(exports, terminal, ordered + GhosttySelectionLayout.offset.end, ordered + SELECTION_SIZE);
-    if (!start || !end) return null;
-    return { start, end, rectangle: readU8(exports.memory, ordered + GhosttySelectionLayout.offset.rectangle) !== 0 };
-  };
-  return scratch ? scratch.with(size, read) : withMemory(exports, size, read);
-}
-
 /** Write `range` as a `GhosttySelection` at `pointer`; false when an end is not on the screen. */
 export function writeRange(exports: GhosttyExports, terminal: number, range: ScreenRange, pointer: number): boolean {
   if (!writeRef(exports, terminal, range.start, pointer + GhosttySelectionLayout.offset.start)) return false;
@@ -76,21 +62,40 @@ export function writeRange(exports: GhosttyExports, terminal: number, range: Scr
   return true;
 }
 
-/** Call `produce` with room for a `GhosttySelection` and read what it wrote, or null when it answered NO_VALUE. */
-function produceRange(exports: GhosttyExports, terminal: number, functionName: string, produce: (out: number) => number): ScreenRange | null {
-  return withMemory(exports, SELECTION_SIZE, (out) => {
+/**
+ * Keep the native selection, its ordered copy and one coordinate in separate slots of
+ * the same borrow. Each endpoint becomes a value before the next call uses that slot.
+ * No grid reference or typed view survives a read. The caller can reuse storage even
+ * when a callback grows memory or reads the selection again.
+ */
+function produceRange(
+  exports: GhosttyExports,
+  terminal: number,
+  functionName: string,
+  produce: (out: number) => number,
+  scratch?: ScratchBuffer,
+): ScreenRange | null {
+  const size = 2 * SELECTION_SIZE + GhosttyPointCoordinateLayout.size;
+  const read = (out: number) => {
     const result = produce(out);
     if (result === GhosttyResult.NO_VALUE) return null;
     check(functionName, result);
-    return readRange(exports, terminal, out);
-  });
+    const ordered = out + SELECTION_SIZE;
+    if (exports.ghostty_terminal_selection_ordered(terminal, out, GhosttySelectionOrder.FORWARD, ordered) !== GhosttyResult.SUCCESS) return null;
+    const start = readCell(exports, terminal, ordered + GhosttySelectionLayout.offset.start, ordered + SELECTION_SIZE);
+    const end = readCell(exports, terminal, ordered + GhosttySelectionLayout.offset.end, ordered + SELECTION_SIZE);
+    if (!start || !end) return null;
+    return { start, end, rectangle: readU8(exports.memory, ordered + GhosttySelectionLayout.offset.rectangle) !== 0 };
+  };
+  return scratch ? scratch.with(size, read) : withMemory(exports, size, read);
 }
 
 // ─── The terminal's selection ───────────────────────────────────────────────
 
 /** The active screen's selection (`GHOSTTY_TERMINAL_DATA_SELECTION`), or null when there is none. */
-export function terminalSelection(exports: GhosttyExports, terminal: number): ScreenRange | null {
-  return produceRange(exports, terminal, "ghostty_terminal_get", (out) => exports.ghostty_terminal_get(terminal, GhosttyTerminalData.SELECTION, out));
+export function terminalSelection(exports: GhosttyExports, terminal: number, scratch?: ScratchBuffer): ScreenRange | null {
+  return produceRange(exports, terminal, "ghostty_terminal_get", (out) =>
+    exports.ghostty_terminal_get(terminal, GhosttyTerminalData.SELECTION, out), scratch);
 }
 
 /**

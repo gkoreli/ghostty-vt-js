@@ -3,11 +3,11 @@ import { InputHandler } from "../src/browser-terminal/input-handler.ts";
 import { GridRef, KeyEncoder, PointTag, VtTerminal } from "../src/browser-terminal/index.ts";
 import { Ghostty } from "../src/engine/ghostty.ts";
 import { loadEngine, text, until } from "../src/headless/index.ts";
-import { GhosttyResult, GhosttySearchOption } from "../src/wasm/abi.ts";
+import { GhosttyResult, GhosttySearchOption, GhosttyTerminalData } from "../src/wasm/abi.ts";
 import { instantiateModule } from "../src/wasm/compile.ts";
 import { TerminalSearch } from "../src/wasm/search.ts";
 import { SelectionGesture } from "../src/wasm/selection.ts";
-import { headlessTerminal } from "./headless-terminal.ts";
+import { headlessTerminal, installSelection } from "./headless-terminal.ts";
 
 test("a broken command clock cannot truncate output, lose replies or pair across a gap", async () => {
   const engine = await loadEngine();
@@ -85,6 +85,66 @@ test("advanced consumers retain display types and native class identity", async 
   } finally {
     keys.dispose();
     terminal.dispose();
+  }
+});
+
+test("selection checks in streaming panes reuse scratch storage and still read the live engine", async () => {
+  const { exports: ex } = await instantiateModule((await loadEngine()).module);
+  let allocations = 0,
+    reads = 0;
+  let whileReading: (() => void) | undefined;
+  const ghostty = Ghostty.fromInstance({
+    exports: {
+      ...ex,
+      ghostty_wasm_alloc(size) {
+        allocations++;
+        return ex.ghostty_wasm_alloc(size);
+      },
+      ghostty_terminal_get(handle, key, out) {
+        const result = ex.ghostty_terminal_get(handle, key, out);
+        if (key === GhosttyTerminalData.SELECTION) {
+          reads++;
+          const nested = whileReading;
+          whileReading = undefined;
+          nested?.();
+        }
+        return result;
+      },
+    },
+  });
+  const panes = await Promise.all(Array.from({ length: 6 }, () => headlessTerminal({ ghostty, cols: 50, rows: 10 })));
+  try {
+    for (const pane of panes) {
+      installSelection(pane);
+      pane.wasmTerm!.write("abcdef");
+      expect(pane.hasSelection()).toBe(false);
+    }
+    const first = panes[0]!;
+    const sample = () => {
+      allocations = reads = 0;
+      let selected = 0;
+      for (let i = 0; i < 120; i++) for (const pane of panes) if (pane.hasSelection()) selected++;
+      expect([reads, allocations]).toEqual([720, 0]);
+      return selected;
+    };
+    expect(sample()).toBe(0);
+    for (const pane of panes) pane.select(1, 0, 3);
+    expect(sample()).toBe(720);
+    const expected = { start: { x: 1, y: 0 }, end: { x: 3, y: 0 } };
+    whileReading = () => {
+      ex.memory.grow(1);
+      // A title would overwrite the selection's first grid reference if both
+      // reads shared the same active slot. The nested calls borrow separately.
+      expect(first.wasmTerm!.getTitle()).toBe("");
+      expect(first.getSelectionPosition()).toEqual(expected);
+    };
+    expect(first.getSelectionPosition()).toEqual(expected);
+    expect(whileReading).toBeUndefined();
+    expect(allocations).toBe(2);
+    first.clearSelection();
+    expect(sample()).toBe(600);
+  } finally {
+    for (const pane of panes) pane.dispose();
   }
 });
 

@@ -6,7 +6,7 @@ import { instantiateEmulator } from "../src/terminal-screen-emulator/wasm-loader
 
 /** A browser terminal with real writes, effects and frame reads, without a DOM or a running paint loop. */
 export async function headlessTerminal(options: ITerminalOptions = {}): Promise<Terminal> {
-  const ghostty = Ghostty.fromInstance(await instantiateEmulator());
+  const ghostty = options.ghostty ?? Ghostty.fromInstance(await instantiateEmulator());
   const { cols = 80, rows = 24, scrollback = 0 } = options;
   const terminal = new Terminal({ ...options, ghostty, cols, rows, scrollback });
   const renderer = {
@@ -29,9 +29,8 @@ export async function headlessTerminal(options: ITerminalOptions = {}): Promise<
 
 /** Keep the real selection and formatter. Skip only the DOM pointer listeners. */
 export function installSelection(terminal: Terminal): void {
-  const host: Pick<SelectionHost, "exports" | "terminal" | "setSelection"> = {
-    exports: terminal["ghostty"]!.exports,
-    terminal: () => terminal.wasmTerm!.handle,
+  const host: Pick<SelectionHost, "terminal" | "setSelection"> = {
+    terminal: () => terminal.wasmTerm ?? null,
     setSelection: range => terminal["core"]!.setSelection(range),
   };
   terminal["selection"] = Object.assign(Object.create(TerminalSelection.prototype), {

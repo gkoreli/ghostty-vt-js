@@ -15,10 +15,10 @@
  */
 
 import type { ClipboardContent } from '../domain/clipboard.ts';
-import type { GhosttyExports } from '../wasm/abi.ts';
+import type { NativeTerminal } from '../engine/instance.ts';
 import { sameRange, type ScreenCell, type ScreenRange } from '../domain/screen-range.ts';
 import { selectionContents, rangeText } from '../wasm/formatter.ts';
-import { SelectionGesture, selectAll, terminalSelection, type SurfaceGeometry, type SurfacePoint } from '../wasm/selection.ts';
+import { SelectionGesture, selectAll, type SurfaceGeometry, type SurfacePoint } from '../wasm/selection.ts';
 import { systemClipboard, writeToClipboard } from './clipboard.ts';
 import type { PointerSelection } from './pointer.ts';
 import type { SelectionSource } from './renderer-interface.ts';
@@ -36,9 +36,8 @@ export interface GridLayout {
 
 /** What the selection needs of the terminal it belongs to. */
 export interface SelectionHost {
-  readonly exports: GhosttyExports;
   /** The engine terminal, or null before it exists. */
-  terminal(): number | null;
+  terminal(): NativeTerminal | null;
   setSelection(range: ScreenRange | null): void;
   layout(): GridLayout;
   /**
@@ -94,7 +93,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
   private readonly textarea: HTMLTextAreaElement;
   private readonly container: HTMLElement;
   private readonly events: SelectionEvents;
-  private gesture?: { readonly terminal: number; readonly gesture: SelectionGesture };
+  private gesture?: { readonly terminal: NativeTerminal; readonly gesture: SelectionGesture };
   /** The press being dragged: its pointer (or a touch's long press), where it last was, and whether it made a selection. */
   private press?: { readonly pointer: 'mouse' | 'long-press'; x: number; y: number; altKey: boolean; made: boolean };
   private autoscrollTimer?: ReturnType<typeof setInterval>;
@@ -117,15 +116,13 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
 
   /** The engine's selection, or null. */
   current(): ScreenRange | null {
-    const terminal = this.host.terminal();
-    return terminal === null ? null : terminalSelection(this.host.exports, terminal);
+    return this.host.terminal()?.getSelectionRange() ?? null;
   }
 
   /** Make `range` the selection, or clear it with null. */
   select(range: ScreenRange | null): void {
     const terminal = this.host.terminal();
-    if (terminal === null) return;
-    if (sameRange(terminalSelection(this.host.exports, terminal), range)) return;
+    if (terminal === null || sameRange(terminal.getSelectionRange(), range)) return;
     this.host.setSelection(range);
     this.events.change();
   }
@@ -133,14 +130,14 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
   /** Select everything, scrollback included (`ghostty_terminal_select_all`). */
   selectAll(): void {
     const terminal = this.host.terminal();
-    if (terminal !== null) this.select(selectAll(this.host.exports, terminal));
+    if (terminal !== null) this.select(selectAll(terminal._ghostty.exports, terminal.handle));
   }
 
   /** The selection's text as Ghostty copies it, or "" without one. */
   text(): string {
     const terminal = this.host.terminal();
-    const range = this.current();
-    return terminal === null || !range ? '' : rangeText(this.host.exports, terminal, range);
+    const range = terminal?.getSelectionRange();
+    return terminal === null || !range ? '' : rangeText(terminal._ghostty.exports, terminal.handle, range);
   }
 
   /** Copy the selection to the system clipboard as text and HTML. False when there is nothing to copy. */
@@ -164,7 +161,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     const { x, y } = this.host.surfacePoint(clientX, clientY);
     const { cell, at, geometry } = surface(this.host.layout(), x, y);
     const timeNs = BigInt(Math.round(timeMs * 1e6));
-    const range = this.gestureFor(terminal).press(terminal, cell, at, timeNs, { intervalNs: REPEAT_INTERVAL_NS, distance: geometry.cellWidth }, 'word');
+    const range = this.gestureFor(terminal).press(terminal.handle, cell, at, timeNs, { intervalNs: REPEAT_INTERVAL_NS, distance: geometry.cellWidth }, 'word');
     this.press = { pointer: 'long-press', x, y, altKey: false, made: range !== null };
     this.select(range);
   }
@@ -189,7 +186,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
   detachTerminal(): void {
     this.stopAutoscroll();
     this.press = undefined;
-    this.gesture?.gesture.free(this.gesture.terminal);
+    this.gesture?.gesture.free(this.gesture.terminal.handle);
     this.gesture = undefined;
   }
 
@@ -201,15 +198,15 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
 
   private contents(): ClipboardContent[] | null {
     const terminal = this.host.terminal();
-    const range = this.current();
+    const range = terminal?.getSelectionRange();
     if (terminal === null || !range) return null;
-    return selectionContents(this.host.exports, terminal, range);
+    return selectionContents(terminal._ghostty.exports, terminal.handle, range);
   }
 
-  private gestureFor(terminal: number): SelectionGesture {
+  private gestureFor(terminal: NativeTerminal): SelectionGesture {
     if (this.gesture?.terminal !== terminal) {
       this.detachTerminal();
-      this.gesture = { terminal, gesture: new SelectionGesture(this.host.exports) };
+      this.gesture = { terminal, gesture: new SelectionGesture(terminal._ghostty.exports) };
     }
     return this.gesture.gesture;
   }
@@ -226,13 +223,13 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     const gesture = this.gestureFor(terminal);
     if (toProgram) {
       // The program handles the press; Ghostty clears the selection and forgets the click sequence.
-      gesture.reset(terminal);
+      gesture.reset(terminal.handle);
       this.select(null);
       return;
     }
     const { cell, at, geometry } = surface(this.host.layout(), x, y);
     const timeNs = BigInt(Math.round(event.timeStamp * 1e6));
-    const range = gesture.press(terminal, cell, at, timeNs, { intervalNs: REPEAT_INTERVAL_NS, distance: geometry.cellWidth });
+    const range = gesture.press(terminal.handle, cell, at, timeNs, { intervalNs: REPEAT_INTERVAL_NS, distance: geometry.cellWidth });
     this.press = { pointer: 'mouse', x, y, altKey: event.altKey, made: range !== null };
     this.select(range);
   }
@@ -253,7 +250,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     if (this.press?.pointer !== 'mouse') return;
     this.stopAutoscroll();
     this.press = undefined;
-    if (this.gesture) this.gesture.gesture.reset(this.gesture.terminal);
+    if (this.gesture) this.gesture.gesture.reset(this.gesture.terminal.handle);
   }
 
   /**
@@ -267,7 +264,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     this.stopAutoscroll();
     const terminal = this.host.terminal();
     if (terminal === null || !this.gesture) return;
-    this.gesture.gesture.release(terminal, surface(this.host.layout(), x, y).cell);
+    this.gesture.gesture.release(terminal.handle, surface(this.host.layout(), x, y).cell);
     if (press.made) this.copy();
     if (press.made && this.current() !== null) this.events.end();
   }
@@ -279,10 +276,10 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
     if (!press || terminal === null || !this.gesture) return;
     const gesture = this.gesture.gesture;
     const { cell, at, geometry } = surface(this.host.layout(), press.x, press.y);
-    const range = gesture.drag(terminal, cell, at, geometry, press.altKey);
+    const range = gesture.drag(terminal.handle, cell, at, geometry, press.altKey);
     if (range) press.made = true;
     this.select(range);
-    if (gesture.autoscroll(terminal) === 'none') this.stopAutoscroll();
+    if (gesture.autoscroll(terminal.handle) === 'none') this.stopAutoscroll();
     else this.autoscrollTimer ??= setInterval(() => this.autoscrollTick(), AUTOSCROLL_MS);
   }
 
@@ -292,7 +289,7 @@ export class TerminalSelection implements SelectionSource, PointerSelection {
    */
   private autoscrollTick(): void {
     const terminal = this.host.terminal();
-    const direction = terminal !== null && this.gesture ? this.gesture.gesture.autoscroll(terminal) : 'none';
+    const direction = terminal !== null && this.gesture ? this.gesture.gesture.autoscroll(terminal.handle) : 'none';
     if (direction === 'none') return this.stopAutoscroll();
     this.host.scrollRows(direction === 'up' ? -1 : 1);
     this.drag();

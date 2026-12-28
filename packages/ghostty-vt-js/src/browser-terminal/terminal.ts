@@ -791,8 +791,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // The selection: pointers make it, the engine holds it, the renderer reads it each frame.
       this.selection = new TerminalSelection(
         {
-          exports: this.ghostty!.exports,
-          terminal: () => this.wasmTerm?.handle ?? null,
+          terminal: () => this.wasmTerm ?? null,
           setSelection: range => this.core!.setSelection(range),
           layout: () => {
             const box = this.geometry!.canvasBox();

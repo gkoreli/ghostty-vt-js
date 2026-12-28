@@ -13,6 +13,8 @@
  */
 
 import type { ColorScheme } from "../domain/color.ts";
+import type { ScreenRange } from "../domain/screen-range.ts";
+import { terminalSelection } from "../wasm/selection.ts";
 import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import { writePoint } from "../wasm/point.ts";
@@ -229,6 +231,12 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
   /** Viewport height in cells. Reflects the most recent constructor/resize call. */
   get rows(): number {
     return this._rows;
+  }
+
+  /** The active screen's tracked selection, both ends included, or null. Reuse storage, never coordinates. */
+  getSelectionRange(): ScreenRange | null {
+    this.assertAlive();
+    return terminalSelection(this.ghostty.exports, this.handle, this.work);
   }
 
   /** @internal Access the underlying Ghostty wrapper (used by sibling classes). */
