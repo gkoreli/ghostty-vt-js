@@ -44,6 +44,12 @@ and the [differential checks](test/observation-contract.test.ts) together. An id
 PTY pacing, replies and geometry unchanged. Program exit still allows trailing output. See
 [ADR-044](../../docs/adr/044-observation-independence.md#passive-observation).
 
+**[Unreleased command ID waits](../../docs/getting-started.md#follow-a-known-command).**
+Use `commandEnded(id)` for one tracked outcome and `commandEnded()` for the next shell end.
+Keep the [one-record history cases](test/command-wait.test.ts) and [Bash and zsh recordings](test/command-output.test.ts)
+together. An active wait keeps its record through eviction. A later lookup must report the
+loss instead of following the next occupant of the slot. See [ADR-043](../../docs/adr/043-observing-programs-and-commands.md#following-a-known-command).
+
 **[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Keep both runs and
 distinguish render events from renderer calls, GPU queries and pixel readback. Use the
 archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
