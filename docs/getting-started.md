@@ -270,9 +270,9 @@ Serve WASM as described above. The component handles initialization, socket life
 Changes to the theme, font, cursor and `scrollbackBytes` in the `options` prop reach the open terminal without another attach. Set `renderer`, `padding` and the `scrollback` row target when creating the terminal.
 
 If the connection drops, the component reconnects and resumes typing after the last sequence the PTY adapter accepted.
-It discards pending typing when it waited more than 30 seconds, the session is gone or a write has an uncertain outcome.
-Then `onError` reports the loss after `onAttach`. If the server lost some output, the component connects again for the
-right screen, and `onClose` reports code 1006.
+It discards pending typing if control changed hands, it waited more than 30 seconds, the session is gone or a write
+has an uncertain outcome. `onError` reports the loss after `onAttach` on reconnect, or immediately on live revocation.
+If the server lost some output, the component connects again for the right screen, and `onClose` reports code 1006.
 
 On the server, `TerminalSessionHost.create({ sessionId, pty, initialGeometry })` takes a PTY supplied by your application. Feed process output into `host.ingest(data)` and client frames into `host.handle(client, frame)`. The host owns PTY resizing and maintains a headless screen mirror. New clients receive reconstructed screen content and styling.
 
@@ -360,6 +360,51 @@ Keep this method with the session owner. Local actions share one pointer and log
 Your application decides who controls them. They leave viewer sizing and typing acknowledgements
 alone. Continue to pass remote viewer frames through `host.handle(client, frame)` so watcher
 restrictions and reconnects apply.
+
+#### Hand off control
+
+Use `host.grantControl()` for one uninterrupted turn at the terminal. A grant can span several
+connections. Keep it on the server and bind it to a fresh `TerminalClient` for each authenticated
+connection. Reuse the grant only while the same writer retains control.
+
+```ts
+import type { SessionControl, TerminalClient, TerminalServerFrame } from "@gkoreli/ghostty-vt-js/server";
+
+function connect(send: (frame: TerminalServerFrame) => void, control: SessionControl | null): TerminalClient {
+  return { send, control };
+}
+
+const turn = host.grantControl();
+const client = connect(sendToBrowser, turn);
+// On each message call host.handle(client, frame). On close call host.detach(client).
+// A reconnect during this turn uses connect(sendToNewSocket, turn).
+
+turn.revoke();
+const task = host.grantControl();
+const send = task.sendInput;
+const result = send({ type: "paste", text: "hello" });
+task.revoke();
+// A delayed call to send now returns { kind: "revoked" }.
+```
+
+| Server choice | Effect |
+| --- | --- |
+| Same grant, new connection | The same viewer resumes at the last accepted key. |
+| `turn.revoke()` | All its connected viewers keep watching. Input, resize proposals and kill requests stop counting. |
+| Fresh grant, new connection | Start a fresh input sequence, even for a returning writer. Keys typed before the viewer learns of the grant are discarded. |
+| `control: null` or `control: undefined` | Force a read-only view. An empty lookup cannot enable writing. |
+| Omit `control` | Keep the original shared-input behavior. A client can still request `watch: true`. |
+
+When pending typing is discarded, `attachTerminal` calls `onTypingLost` once. The viewer also
+drops the rest of that typing run so a command's tail cannot arrive alone. Previously accepted
+bytes can still reach the program. Revocation cannot recall them or stop a running command.
+
+Each grant is independent. For exclusive control, revoke the old grant before issuing the next,
+and assign every connection a grant or `null`. Keep `host.sendInput` with the owner. The application
+authenticates users, authorizes viewing and control, handles takeovers and updates the UI.
+Never take `client.control` from a message. Upgrade both endpoints for handoff.
+`SessionViewer`, `attachTerminal` and the React component negotiate it automatically.
+For custom clients, see [the protocol rules](adr/039-nothing-goes-missing-unnoticed.md#control-handoff).
 
 #### Viewers that are too slow
 

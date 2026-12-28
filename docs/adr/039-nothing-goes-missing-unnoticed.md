@@ -132,3 +132,37 @@ or try a second writer after the first throws.
 The [host tests](../../packages/ghostty-vt-js/test/hosted-input.test.ts) compare the bytes,
 including an isolated high coordinate and a pair that forms valid UTF-8. The [session check](../../scripts/check-sessions.mjs)
 reads them back from a raw PTY before and after a browser attaches.
+
+## Control handoff
+
+A viewer can lose its connection while answering one prompt and come back to a different one.
+If someone else took control in between, retrying the answer may change what runs. A read-only
+interval alone cannot solve this. The viewer may have missed the entire interval. Discarding the
+queue on every disconnect would also throw away valid typing during ordinary network failures.
+
+Separate the three lifetimes. A `TerminalClient` belongs to one connection. A `SessionViewer`
+can outlive many connections. A `SessionControl` covers one uninterrupted grant on one host.
+Only the application issues and revokes grants. It owns identity, access to output, exclusivity,
+timeouts and the choice of the next writer. The host accepts its own grant objects by identity
+and binds each connection once. Neither the viewer name nor a frame can confer control.
+
+1. `SessionViewer` sends `canScopeInput: true` with `attach`. The host returns `inputScope` in each
+   `attached` screen. `watch` stops input and proposals. `shared` preserves the original behavior
+   for typing before the first connection. `granted` accepts typing only after the viewer learns
+   of the grant. A client without this support can share or watch. A grant requires support.
+2. Each writable scope has an `id` for one remembered sequence. Resume only if the scope matches
+   and `inputApplied` is a number. A new grant, a forgotten viewer or an uncertain write starts
+   a new sequence. Losing the first screen that announced a reset cannot turn a later zero into
+   permission to repeat an accepted key. The host keeps each new sequence separate from writes
+   still returning on the old one.
+3. `revoke()` disables all connections and local `sendInput` calls for that grant before callbacks
+   run. The host recomputes geometry and query ownership. A targeted `control-revoked` frame
+   carries the accepted prefix of the old sequence. The viewer retires the rest, reports any
+   loss once and keeps receiving output without a replay. Reading the next screen also detects
+   revocation if this frame was lost.
+4. A late action from a local task returns `revoked`. The host checks authority again after
+   synchronous resize callbacks and writer lookup. A write that already entered the PTY adapter
+   may have taken effect. Ending control neither undoes it nor terminates the process.
+
+See [the host example](../getting-started.md#hand-off-control), [handoff regressions](../../packages/ghostty-vt-js/test/session-control.test.ts)
+and [the Chrome checks](../../scripts/check-sessions.mjs) for both the React and plain clients.

@@ -15,10 +15,11 @@
  */
 
 import { TypedInput, type Typed } from './typed-input.ts';
-import type { CellPixels, TerminalClientFrame, TerminalGrid, TerminalServerFrame } from './index.ts';
+import { randomId } from './identity.ts';
+import type { CellPixels, InputScope, TerminalClientFrame, TerminalGrid, TerminalServerFrame } from './index.ts';
 
 /** What a connection tells the host of its terminal when it attaches: the `attach` frame without what the viewer adds. */
-export type AttachRequest = Omit<Extract<TerminalClientFrame, { kind: 'attach' }>, 'kind' | 'sessionId' | 'watch' | 'viewer'>;
+export type AttachRequest = Omit<Extract<TerminalClientFrame, { kind: 'attach' }>, 'kind' | 'sessionId' | 'watch' | 'viewer' | 'canScopeInput'>;
 
 /** Where input comes from, as `Terminal.onPtyData` says it. What a program types for a person is `keyboard` or `paste`. */
 export type ViewerInputSource = 'keyboard' | 'paste' | 'mouse' | 'focus' | 'reply';
@@ -30,7 +31,7 @@ export interface SessionViewerOptions {
   readonly watch?: boolean;
   /**
    * Something typed was lost or its delivery is uncertain. Called once per
-   * loss, inside the {@link ViewerConnection.receive} of an `attached` frame, so before its screen is shown.
+   * loss, inside {@link ViewerConnection.receive} on attachment or revocation.
    */
   readonly onTypingLost: () => void;
   /** The time in ms, for tests. Default `Date.now`. */
@@ -81,13 +82,15 @@ interface Link {
  */
 export class SessionViewer {
   /** The same on every connection, so the host knows a reconnect from another viewer. */
-  private readonly id = newViewerId();
+  private readonly id = randomId();
   private readonly sessionId: string;
   private readonly watch: boolean;
   private readonly onTypingLost: () => void;
   private readonly typed: TypedInput;
   private link: Link | null = null;
   private attachedBefore = false;
+  /** Kept while disconnected, including a watch imposed by the host. */
+  private inputScope: InputScope | undefined;
 
   constructor({ sessionId, watch = false, onTypingLost, now = Date.now }: SessionViewerOptions) {
     this.sessionId = sessionId;
@@ -118,7 +121,7 @@ export class SessionViewer {
    * typing is kept until it can go, and the rest is dropped.
    */
   input(data: string, source: ViewerInputSource, binary?: true): void {
-    if (this.watch) return;
+    if (this.watching) return;
     const { link } = this;
     if (source === 'keyboard' || source === 'paste') {
       const typed = this.typed.add(data);
@@ -131,25 +134,34 @@ export class SessionViewer {
   /** The terminal's box can hold another grid (`Terminal.onProposal`). Before an attach the request carries the size. */
   propose(viewport: TerminalGrid, cellPixels?: CellPixels): void {
     const { link } = this;
-    if (!link || this.watch) return;
+    if (!link || this.watching) return;
     link.proposal = { kind: 'viewport', viewport, ...(cellPixels ? { cellPixels } : {}) };
     if (link.attached) this.sendProposal(link);
+  }
+
+  private get watching(): boolean {
+    return this.watch || this.inputScope?.kind === 'watch';
   }
 
   private attach(link: Link, request: AttachRequest): void {
     link.attached = false;
     link.proposal = null;
-    link.send({ kind: 'attach', sessionId: this.sessionId, ...request, ...(this.watch ? { watch: true } : {}), viewer: this.id });
+    link.send({ kind: 'attach', sessionId: this.sessionId, ...request, ...(this.watch ? { watch: true } : {}), viewer: this.id, canScopeInput: true });
   }
 
   private receive(link: Link, frame: TerminalServerFrame): boolean {
     if (frame.kind === 'error') return true;
+    if (frame.kind === 'control-revoked') {
+      this.inputScope = { kind: 'watch' };
+      link.proposal = null;
+      if (link.attached) this.typed.confirm(frame.inputApplied);
+      if (this.typed.restart(0)) this.onTypingLost();
+      return true;
+    }
     if (frame.kind === 'attached') {
       link.position = frame.position;
       link.confirmEvery = frame.confirmEvery;
-      // On a connection that is attached already it is a newer screen, and what is typed goes on as before.
-      if (link.attached && typeof frame.inputApplied === 'number') this.typed.confirm(frame.inputApplied);
-      else this.welcome(link, frame.inputApplied);
+      this.welcome(link, frame.inputApplied, frame.inputScope);
       return true;
     }
     if (frame.position !== undefined) {
@@ -167,31 +179,37 @@ export class SessionViewer {
 
   /** The host counts the same units in the same frames, so it knows which ones this confirms (the protocol's rule 7). */
   private applied(link: Link, frame: TerminalServerFrame): void {
-    if (link.confirmEvery === undefined || frame.kind === 'error' || frame.position === undefined) return;
+    if (link.confirmEvery === undefined || !('position' in frame) || frame.position === undefined) return;
     if (frame.kind === 'output') link.unconfirmed += frame.data.length;
     if (frame.kind !== 'attached' && link.unconfirmed < link.confirmEvery) return;
     link.unconfirmed = 0;
     link.send({ kind: 'applied', position: frame.position });
   }
 
-  /** A null position cannot resume typing. An older host omits the position. */
-  private welcome(link: Link, applied: number | null | undefined): void {
+  /** A new grant's prefix says nothing about the old one's pending keys. */
+  private welcome(link: Link, applied: number | null | undefined, scope: InputScope | undefined): void {
+    const previous = this.inputScope;
+    const same = scope === undefined ? previous === undefined
+      : scope.kind !== 'watch' && previous?.kind === scope.kind && previous.id === scope.id;
+    this.inputScope = scope;
+    // Skipping ahead within the same grant only replaces the screen.
+    if (link.attached && same && typeof applied === 'number') {
+      this.typed.confirm(applied);
+      return;
+    }
     link.attached = true;
     link.confirms = applied !== undefined;
-    this.sendProposal(link);
-
-    // The first attach takes what was typed while connecting. Later, a missing
-    // position can mean a different session or a write whose outcome is unknown.
-    let lost: boolean;
-    if (typeof applied === 'number' || !this.attachedBefore) {
-      const waiting = this.typed.resume(applied ?? 0);
-      waiting?.forEach((typed) => this.sendTyped(link, typed));
-      lost = waiting === null;
-    } else {
-      lost = this.typed.restart(0);
-    }
+    // Shared input takes typing from before the first attach. A grant starts when we learn of it.
+    const resume = this.attachedBefore ? same && typeof applied === 'number' : !scope || scope.kind === 'shared';
     this.attachedBefore = true;
-    if (lost) this.onTypingLost();
+    const waiting = this.typed.resume(applied ?? 0, resume);
+    if (this.watching) link.proposal = null;
+    else this.sendProposal(link);
+    if (waiting === null) return this.onTypingLost();
+    for (const typed of waiting) {
+      if (this.link !== link || this.watching || !link.attached) break;
+      this.sendTyped(link, typed);
+    }
   }
 
   private sendProposal(link: Link): void {
@@ -209,9 +227,4 @@ export class SessionViewer {
       this.typed.confirm(seq);
     }
   }
-}
-
-/** Random, and not `crypto.randomUUID`, which a page served over plain HTTP does not have. */
-function newViewerId(): string {
-  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('-');
 }

@@ -50,6 +50,7 @@ import type { HeadlessTerminal } from "../headless/terminal.ts";
 import type { FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, WaitOptions } from "../domain/reader.ts";
 import type { CommandIndexOptions } from "../domain/command-index.ts";
 import type { WaitCondition } from "../domain/conditions.ts";
+import { Controls, type Control, type ControlledInputResult, type SessionControl } from "./control.ts";
 import { CONFIRM_EVERY, Delivery } from "./delivery.ts";
 import { inputText, type HostedInputResult, type SessionInput } from "./input.ts";
 import { SessionLifecycle } from "./lifecycle.ts";
@@ -64,6 +65,7 @@ export type {
   TerminalObservation, TerminalReader, WaitOptions,
 } from "../domain/reader.ts";
 export type { HostedInputResult, SessionInput } from "./input.ts";
+export type { ControlledInputResult, SessionControl } from "./control.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
 const utf8 = new TextEncoder();
@@ -101,6 +103,12 @@ type SessionPty = PtyHandle | BytePtyHandle;
 
 /** An attached client. `send` must deliver frames in call order. */
 export interface TerminalClient {
+  /**
+   * Set by the application on a new connection. Reuse a grant across reconnects
+   * of the same writer. Null or an explicit undefined forces a watcher.
+   * Omit the property for ordinary shared input.
+   */
+  readonly control?: SessionControl | null | undefined;
   send(frame: TerminalServerFrame): void;
 }
 
@@ -153,7 +161,8 @@ interface Attachment {
   readonly viewer: Viewer;
   /** Its viewer has a name, so its frames are numbered (rule 6). */
   readonly named: boolean;
-  /** What its first attach said. Attaching again cannot make a watcher type (rule 5). */
+  readonly canScopeInput: boolean;
+  /** Fixed on first attach. Revocation can only narrow what the client may do. */
   readonly watch: boolean;
   readonly canDeferQueries: boolean;
   readonly engine: string | undefined;
@@ -164,7 +173,7 @@ interface Attachment {
   missedExit?: TerminalServerFrame;
 }
 
-type Broadcast = Exclude<TerminalServerFrame, { kind: "attached" | "error" }>;
+type Broadcast = Exclude<TerminalServerFrame, { kind: "attached" | "error" | "control-revoked" }>;
 
 export class TerminalSessionHost implements ObservableTerminal {
   readonly sessionId: string;
@@ -176,7 +185,9 @@ export class TerminalSessionHost implements ObservableTerminal {
   /** Attached clients, in attach order. */
   private readonly clients = new Map<TerminalClient, Attachment>();
   private readonly viewers = new Viewers();
+  private readonly controls = new Controls();
   private policy: SizePolicy;
+  private sizeDecision = 0;
   /** The number of the last frame sent to every client. */
   private position = 0;
   /** The program waits for its viewers, until this says that they take too long. */
@@ -233,6 +244,35 @@ export class TerminalSessionHost implements ObservableTerminal {
     return this.mirror.until(condition, options);
   }
 
+  /**
+   * Give one writer revocable control of this session. Bind the result to its
+   * TerminalClient connections or pass its sendInput function to a local task.
+   * Other grants and the host's own input are independent.
+   */
+  grantControl(): SessionControl {
+    return this.controls.create(
+      (grant, action, allowUnsafe) => this.sendLocal(action, allowUnsafe, grant),
+      (grant) => this.revoke(grant),
+    );
+  }
+
+  /** The grant has already stopped every writer before the first callback here. */
+  private revoke(grant: Control): void {
+    const retired = [...this.clients.values()].filter(({ viewer }) => viewer.control === grant);
+    if (!retired.length || !this.lifecycle.running) return;
+    // Restore query ownership before a send can synchronously produce more output.
+    // A failing resize policy cannot keep viewers from learning of revocation.
+    try {
+      this.rearbitrate();
+    } finally {
+      for (const attachment of retired) {
+        const { client, viewer } = attachment;
+        if (this.clients.get(client) !== attachment || attachment.joinedAt === Infinity) continue;
+        this.send(client, { kind: "control-revoked", inputApplied: viewer.applied });
+      }
+    }
+  }
+
   /** After confirming a refused paste, the owner may explicitly allow it. */
   sendInput(input: PasteInput, options: { readonly allowUnsafe: boolean }): HostedInputResult;
   /**
@@ -243,17 +283,22 @@ export class TerminalSessionHost implements ObservableTerminal {
    * @throws {RangeError} For invalid wheel coordinates or travel, as in HeadlessTerminal.encode.
    */
   sendInput(input: SessionInput): HostedInputResult;
-  sendInput(input: SessionInput, options?: { readonly allowUnsafe: boolean }): HostedInputResult {
+  sendInput(input: SessionInput, options?: { readonly allowUnsafe: boolean }): ControlledInputResult {
+    return this.sendLocal(input, options?.allowUnsafe === true);
+  }
+
+  private sendLocal(input: SessionInput, allowUnsafe: boolean, grant?: Control): ControlledInputResult {
+    if (grant?.revoked) return { kind: "revoked" };
     if (!this.lifecycle.running) return { kind: "closed" };
     if (this.callbackDepth) return { kind: "busy" };
     return this.callback(() => {
       const bytes = input.type === "paste"
-        ? this.mirror.paste(input.text, { allowUnsafe: options?.allowUnsafe === true })
+        ? this.mirror.paste(input.text, { allowUnsafe })
         : this.mirror.encode(input);
       if (bytes === null) return { kind: "refused" };
       if (!bytes.length) return { kind: "ignored" };
       try {
-        return { kind: this.writeBytes(bytes) };
+        return { kind: this.writeBytes(bytes, grant) };
       } catch (cause) {
         return { kind: "uncertain", cause };
       }
@@ -261,25 +306,30 @@ export class TerminalSessionHost implements ObservableTerminal {
   }
 
   /** Local actions and raw mouse packets already have their exact encoding. */
-  private writeBytes(bytes: Uint8Array): "accepted" | "closed" | "unsupported" {
+  private writeBytes(bytes: Uint8Array, from?: Attachment | Control): "accepted" | "closed" | "unsupported" | "revoked" {
     const write = this.pty.writeBytes;
-    if (write) return this.writeToPty(write, bytes);
+    if (write) return this.writeToPty(write, bytes, from);
     const text = inputText(bytes);
-    return text === undefined ? "unsupported" : this.writeToPty(this.pty.write!, text);
+    return text === undefined ? "unsupported" : this.writeToPty(this.pty.write!, text, from);
   }
 
   /** Viewer text and mirror replies keep using the text writer on dual adapters.
    * A byte writer gets the original reply or one UTF-8 encoding of viewer text. */
-  private readonly writeText = (data: string | Uint8Array): "accepted" | "closed" => {
+  private readonly writeText = (data: string | Uint8Array, from?: Attachment): "accepted" | "closed" | "revoked" => {
     const write = this.pty.write;
-    if (write) return this.writeToPty(write, typeof data === "string" ? data : ptyString(data));
-    return this.writeToPty(this.pty.writeBytes!, typeof data === "string" ? utf8.encode(data) : data);
+    if (write) return this.writeToPty(write, typeof data === "string" ? data : ptyString(data), from);
+    return this.writeToPty(this.pty.writeBytes!, typeof data === "string" ? utf8.encode(data) : data, from);
   };
 
-  /** Resolve the writer before the last exit check. A throw can follow a real
+  private writable(attachment: Attachment): boolean {
+    return !attachment.watch && this.clients.get(attachment.client) === attachment;
+  }
+
+  /** Resolve the writer before the last exit and control checks. A throw can follow a real
    * write, so never fall back to another writer after making the call. */
-  private writeToPty<T>(write: (data: T) => void, data: T): "accepted" | "closed" {
+  private writeToPty<T>(write: (data: T) => void, data: T, from?: Attachment | Control): "accepted" | "closed" | "revoked" {
     if (!this.lifecycle.running) return "closed";
+    if (from && ("client" in from ? !this.writable(from) : from.revoked)) return "revoked";
     write.call(this.pty, data);
     return "accepted";
   }
@@ -348,12 +398,26 @@ export class TerminalSessionHost implements ObservableTerminal {
    * Pass the client's `canDeferQueries` and `cellPixels` in the last argument, or use `handle` with the whole frame.
    * A client that omits the capability keeps answering queries itself. With `viewer`, a reconnect replaces the client's
    * lost connection and learns which input the PTY adapter accepted, or that the run cannot be resumed.
+   * Pass `canScopeInput` for a client that understands control revocation. Grants require this capability.
    */
-  attach(client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string, proposal: QueryProposal & { readonly viewer?: string } = {}): void {
+  attach(
+    client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string,
+    proposal: QueryProposal & { readonly viewer?: string; readonly canScopeInput?: boolean } = {},
+  ): void {
     if (this.lifecycle.disposed) return;
     const before = this.clients.get(client);
-    // Whether a client watches is its first attach's: attaching again cannot make a watcher type (rule 5).
-    const watching = before?.watch ?? watch;
+    // Only the server's client object can carry a grant. A frame can opt out of writing.
+    const control = this.controls.bind(client, watch);
+    if (!control) {
+      this.send(client, { kind: "error", message: "This control grant is no longer valid for this session." });
+      return;
+    }
+    const watching = control.kind === "watch";
+    const canScopeInput = proposal.canScopeInput === true;
+    if (control.kind === "granted" && !canScopeInput) {
+      this.send(client, { kind: "error", message: "This client must support input scopes to take control." });
+      return;
+    }
     const canDeferQueries = proposal.canDeferQueries === true;
     if (this.lifecycle.running && this.limitLegacyInteractiveClients && !watching && !canDeferQueries) {
       // Check before registration so a refused attach cannot change the grid or an existing attachment.
@@ -366,13 +430,15 @@ export class TerminalSessionHost implements ObservableTerminal {
         return;
       }
     }
-    const connected = typeof proposal.viewer === "string" ? this.viewers.connect(proposal.viewer, client) : undefined;
+    const connected = typeof proposal.viewer === "string" ? this.viewers.connect(proposal.viewer, client, control) : undefined;
     // The lost connection may take minutes to close. Until then it would hold the grid and get output nobody reads.
     if (connected?.replaced) this.clients.delete(connected.replaced);
     const attachment: Attachment = {
       joinedAt: Infinity,
-      client, viewer: connected?.viewer ?? before?.viewer ?? this.viewers.meet(client), named: connected !== undefined,
-      watch: watching, canDeferQueries, engine, delivery: new Delivery(),
+      client, viewer: connected?.viewer ?? before?.viewer ?? this.viewers.meet(client, control), named: connected !== undefined,
+      canScopeInput,
+      get watch() { return watching || control.revoked; },
+      canDeferQueries, engine, delivery: new Delivery(),
       viewport: { ...viewport }, cellPixels: proposal.cellPixels,
     };
     this.clients.set(client, attachment);
@@ -392,12 +458,13 @@ export class TerminalSessionHost implements ObservableTerminal {
   }
 
   /** Send a client the terminal as it is now: the answer to its attach, and a viewer's way ahead when it fell behind. */
-  private show({ client, viewer, named, canDeferQueries, engine, delivery }: Attachment, inputApplied: number | null): void {
+  private show({ client, viewer, named, watch, canScopeInput, canDeferQueries, engine, delivery }: Attachment, inputApplied: number | null): void {
     const { position } = this;
     const snapshot = engine === this.mirror.engineVersion ? this.snapshot() : null;
     const frame = {
       kind: "attached" as const, sessionId: this.sessionId, geometry: this.geometry,
       ...(canDeferQueries ? { deferQueries: true } : {}),
+      ...(canScopeInput ? { inputScope: watch ? { kind: "watch" as const } : viewer.inputScope } : {}),
       ...(named ? { position, inputApplied } : {}),
       ...(named && this.watchesPace ? { confirmEvery: CONFIRM_EVERY } : {}),
     };
@@ -455,7 +522,7 @@ export class TerminalSessionHost implements ObservableTerminal {
           // eslint-disable-next-line no-control-regex -- Binary mouse data represents one byte per code unit, including NUL.
           if (frame.seq !== undefined || typeof frame.data !== "string" || /[^\x00-\xff]/.test(frame.data)) return;
           const bytes = Uint8Array.from(frame.data, c => c.charCodeAt(0));
-          if (this.callback(() => this.writeBytes(bytes)) === "unsupported") {
+          if (this.callback(() => this.writeBytes(bytes, attached)) === "unsupported") {
             this.send(client, { kind: "error", message: "Legacy mouse coordinates require a PTY with writeBytes." });
           }
           return;
@@ -466,7 +533,7 @@ export class TerminalSessionHost implements ObservableTerminal {
         }
         // Older clients don't number their typing. Their mouse, focus and replies start with an escape.
         if ((frame.seq !== undefined || !frame.data.startsWith("\x1b")) && this.viewers.use(attached.viewer)) this.rearbitrate();
-        if (this.lifecycle.running) this.callback(() => this.writeText(frame.data));
+        if (this.lifecycle.running && this.writable(attached)) this.callback(() => this.writeText(frame.data, attached));
         return;
       }
       case "applied": {
@@ -479,9 +546,15 @@ export class TerminalSessionHost implements ObservableTerminal {
         this.pace();
         return;
       }
-      case "kill":
-        if (this.clients.get(client)?.watch === false) this.callback(() => this.pty.kill());
+      case "kill": {
+        const attached = this.clients.get(client);
+        if (!attached || attached.watch) return;
+        this.callback(() => {
+          const kill = this.pty.kill;
+          if (this.lifecycle.running && this.writable(attached)) kill.call(this.pty);
+        });
         return;
+      }
     }
   }
 
@@ -543,8 +616,10 @@ export class TerminalSessionHost implements ObservableTerminal {
     // A proposal comes from another machine. One that is no terminal's size does not count, so it cannot stop the others.
     const proposing = active.filter(({ viewport }) => isTerminalSize(viewport.cols, viewport.rows))
       .sort((a, b) => a.viewer.used - b.viewer.used);
+    // A custom policy can hand off control and cause a newer decision before it returns.
+    const turn = ++this.sizeDecision;
     const decision = this.callback(() => decideSize(proposing, this.policy));
-    if (!decision || !this.lifecycle.running) return;
+    if (!decision || turn !== this.sizeDecision || !this.lifecycle.running) return;
 
     const decided = decision.grid;
     const before = this.mirror.cellPixels;
@@ -585,7 +660,7 @@ export class TerminalSessionHost implements ObservableTerminal {
 
   private writeNext(attachment: Attachment, seq: number, data: string): void {
     const { viewer, client } = attachment;
-    if (!this.lifecycle.running || this.clients.get(client) !== attachment) return;
+    if (!this.lifecycle.running || !this.writable(attachment)) return;
     if (seq !== viewer.applied + 1) {
       if (seq > viewer.applied) this.send(client, { kind: "error", message: "Some input did not arrive. Reconnect to continue typing." });
       return;
@@ -593,9 +668,9 @@ export class TerminalSessionHost implements ObservableTerminal {
     // Resize before sending the key. A size decision may itself end the
     // process or replace this connection while delivering the new grid.
     if (this.viewers.use(viewer)) this.rearbitrate();
-    if (!this.lifecycle.running || this.clients.get(client) !== attachment) return;
+    if (!this.lifecycle.running || !this.writable(attachment)) return;
     try {
-      if (this.callback(() => this.writeText(data)) === "closed") return;
+      if (this.callback(() => this.writeText(data, attachment)) !== "accepted") return;
     } catch (error) {
       // A throw before accepting input is indistinguishable from a throw after
       // accepting it. Neither replaying it nor sending the suffix is safe.

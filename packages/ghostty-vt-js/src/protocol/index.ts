@@ -59,6 +59,9 @@
  *    arrived it sends a new `attached` on the same connection: the screen as it
  *    is now. The other viewers never wait for it. tmux does the same for a
  *    terminal that can't keep up (`tty.c`, `tty_block_maybe`).
+ * 8. **Typing belongs to one grant of control.** A named viewer resumes
+ *    only within the same input scope. Leaving it retires any pending run.
+ *    The host binds control to a connection outside the protocol.
  */
 
 export {
@@ -101,6 +104,11 @@ export interface QueryProposal {
   readonly cellPixels?: CellPixels;
 }
 
+/** A remembered typing sequence. Its label can only be compared across screens. It conveys no permission. */
+export type InputScope =
+  | { readonly kind: 'watch' }
+  | { readonly kind: 'shared' | 'granted'; readonly id: string };
+
 /** Client → host. */
 export type TerminalClientFrame =
   /**
@@ -120,6 +128,8 @@ export type TerminalClientFrame =
       readonly engine?: string;
       /** The client's own name, random and the same on each of its connections (rule 6). */
       readonly viewer?: string;
+      /** Understands input scopes and live revocation (rule 8). Required for a grant of control. */
+      readonly canScopeInput?: boolean;
     })
   /** A new proposal (host box resized, font changed). Still only a proposal. */
   | { readonly kind: 'viewport'; readonly viewport: TerminalGrid; readonly cellPixels?: CellPixels }
@@ -150,6 +160,8 @@ interface Numbered {
  * This includes a new session, a forgotten viewer and an uncertain PTY write. */
 interface Attached extends Omit<Numbered, 'inputApplied'> {
   readonly inputApplied?: number | null;
+  /** Compare with the previous screen before resuming typing. Absent on older hosts. */
+  readonly inputScope?: InputScope;
   /**
    * Send `applied` for this frame, and then each time this many UTF-16 code units of output have been applied since the
    * last one (rule 7).
@@ -195,6 +207,8 @@ export type TerminalServerFrame =
   | (Numbered & { readonly kind: 'output'; readonly data: string })
   /** The process exited. */
   | (Numbered & { readonly kind: 'exit'; readonly code: number | null })
+  /** This connection now watches. Only this viewer receives the last accepted prefix. Its screen stays put. */
+  | { readonly kind: 'control-revoked'; readonly inputApplied: number }
   /** Protocol or session error; the client may surface it in-band. */
   | { readonly kind: 'error'; readonly message: string };
 

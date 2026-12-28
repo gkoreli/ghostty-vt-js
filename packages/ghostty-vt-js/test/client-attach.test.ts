@@ -164,6 +164,23 @@ test("a terminal that skipped ahead is not attached anew", async () => {
   expect(events).toEqual(["attach"]);
 });
 
+test("a later screen can reveal a missed revocation without a second attach event", async () => {
+  const { host, wire, page, events, got } = await attached();
+  const control = host.grantControl();
+  Object.assign(wire.last.client, { control });
+  wire.last.events.open();
+  wire.last.lossy = true;
+  control.revoke();
+  page.type("pending");
+  host.ingest("watched");
+  wire.last.lossy = false;
+  host["skipAhead"](host["clients"].get(wire.last.client)!);
+  host["skipAhead"](host["clients"].get(wire.last.client)!);
+  page.type("ignored");
+  expect(events).toEqual(["attach", "typing lost"]);
+  expect([got, page.text()]).toEqual([[], "watched"]);
+});
+
 test("the application says after which close there is no point in trying again", async () => {
   const closes: TerminalSocketClose[] = [];
   const { wire } = await attached({ shouldReconnect: (close) => { closes.push(close); return close.code < 4000; } });

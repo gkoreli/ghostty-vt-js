@@ -13,6 +13,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- [Revocable session control](../../docs/getting-started.md#hand-off-control) for remote viewers
+  and local tasks. `host.grantControl()` returns a `SessionControl` with `sendInput` and `revoke`.
+  Reuse it across reconnects. Ending a grant leaves its viewers watching. Custom clients that
+  switch exhaustively on `TerminalServerFrame` should handle `control-revoked`.
 - [`until(commandEnded(id))`](../../docs/getting-started.md#follow-a-known-command) follows one
   tracked command, including interruption and results retained after exit. Exhaustive switches
   over `WaitResult` can now encounter `indexed-command` and `command-unavailable`.
@@ -40,6 +44,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Fixed
 
+- A viewer that regains control cannot retry keys from before a read-only interval. If a
+  replacement screen goes missing, the next one still identifies a fresh typing sequence.
 - A cursor can move, hide or change color on WebGL2 when the cells stay the same.
   Both renderers rejoin ligatures when a program hides a blinking cursor.
 - A pane that regains focus, finishes a local clipboard action or resumes text composition

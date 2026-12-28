@@ -109,6 +109,7 @@ const server = Bun.serve({
         ws.send(JSON.stringify(frame));
       };
       ws.client = {
+        ...("control" in ws.data ? { control: ws.data.control } : {}),
         send: (frame) => {
           if (network.held) network.held.push(() => send(frame));
           else if (!network.mute) send(frame);
@@ -348,6 +349,37 @@ async function checkPointerAndWheel() {
 
 const line = "echo one && rm draft-old.txt\r";
 const checks = {
+  async "one grant survives a reconnect and a handoff retires the next pending key"(client) {
+    const at = await session();
+    at.control = at.host.grantControl();
+    const s = await open(client, "handoff", { beside: { at } });
+    s.network.deaf = true;
+    await s.page.keyboard.type("a");
+    await s.settled();
+    s.drop();
+    s.network.deaf = false;
+    await s.attached(2);
+    assert.equal(await s.arrived("a"), "a");
+
+    s.network.deaf = true;
+    await s.page.keyboard.type("y");
+    await s.settled();
+    at.control.revoke();
+    s.network.deaf = false;
+    await s.page.waitForFunction(() => window.log.errors.length === 1, null, { timeout: 8_000 });
+    await s.page.keyboard.type("ignored");
+    at.control = at.host.grantControl();
+    assert.equal(at.control.sendInput({ type: "paste", text: "n" }).kind, "accepted");
+    await s.settled();
+    assert.equal(await s.screen(), "an");
+    assert.equal(at.screens, 2);
+    s.drop();
+    await s.attached(3);
+    return [
+      JSON.stringify([at.typed(), await s.screen(), await s.errors()]),
+      JSON.stringify(["an", "an", "Some of what you typed may not have reached the program."]),
+    ];
+  },
   async "keys typed while disconnected"(client) {
     const s = await open(client, "down");
     await s.page.keyboard.type("echo one ");

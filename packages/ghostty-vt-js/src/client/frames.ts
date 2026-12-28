@@ -26,6 +26,9 @@ export interface FrameEvents {
 /** Apply `frame`, and call `applied` when the terminal shows what it says. */
 export function applyServerFrame(frame: TerminalServerFrame, terminal: FrameTarget, events: FrameEvents, applied: () => void): void {
   switch (frame.kind) {
+    case 'control-revoked':
+      // SessionViewer has already retired pending input. Nothing on screen changed.
+      return applied();
     case 'attached':
       // Before even a resize, which can generate a mode 2048 report. Older hosts still need our replies.
       if (terminal.options) terminal.options.deferQueries = frame.deferQueries === true;

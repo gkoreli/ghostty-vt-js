@@ -81,8 +81,8 @@ export interface GhosttyTerminalProps {
   /** The progress to show changed (OSC 9;4; see `Terminal.onProgress`). */
   onProgress?: (progress: TerminalProgress) => void;
   /**
-   * Errors of the session, which the terminal shows as well, and typing that a lost connection kept from the program,
-   * which it does not. The second comes after `onAttach`.
+   * The terminal also shows session errors. It reports lost or uncertain typing only here,
+   * after `onAttach` on reconnect or when the host revokes control.
    */
   onError?: (message: string) => void;
   /** Active renderer failed to recover; remount the component to fall back. */
@@ -153,7 +153,7 @@ export function GhosttyTerminal({
         onClose: (close) => callbacks.current.onClose?.(close),
         onExit: (code) => callbacks.current.onExit?.(code),
         onError: (message) => callbacks.current.onError?.(message),
-        onTypingLost: () => callbacks.current.onError?.('The connection was lost. Some of what was typed may not have reached the program.'),
+        onTypingLost: () => callbacks.current.onError?.('Some of what you typed may not have reached the program.'),
       });
       callbacks.current.onTerminal?.(terminal);
     })();

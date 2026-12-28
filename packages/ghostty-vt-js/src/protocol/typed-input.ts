@@ -59,14 +59,16 @@ export class TypedInput {
   }
 
   /**
-   * Go on after a new connection confirmed `seq`: what to send again, or null when that would leave a hole or come too
-   * late. Then none of it goes.
+   * Only a prefix of the same stream can confirm earlier keys. Return null
+   * when unconfirmed typing would cross a handoff, leave a hole or arrive late.
    */
-  resume(seq: number): readonly Typed[] | null {
-    this.confirm(seq);
-    const whole = this.kept.length === this.last - seq;
-    const oldest = this.kept[0];
-    if (whole && (!oldest || this.now() - oldest.at <= TYPING_EXPIRES_MS)) return [...this.kept];
+  resume(seq: number, sameStream: boolean): readonly Typed[] | null {
+    if (sameStream) {
+      this.confirm(seq);
+      const whole = this.kept.length === this.last - seq;
+      const oldest = this.kept[0];
+      if (whole && (!oldest || this.now() - oldest.at <= TYPING_EXPIRES_MS)) return [...this.kept];
+    }
     return this.restart(seq) ? null : [];
   }
 

@@ -141,11 +141,16 @@ An application may provide a single byte writer for the whole session. A UTF-8 w
 only packets it can reproduce exactly. [ADR-039](adr/039-nothing-goes-missing-unnoticed.md#input-at-the-pty-boundary)
 explains the write and retry rules.
 
-The protocol carries attach, viewport proposal, input, output, geometry decision, exit, and error frames. Geometry decisions share the ordered output channel so terminal bytes are parsed under the dimensions that produced them.
+The protocol carries attach, viewport proposal, input, output, geometry decision, acknowledgement, control revocation, exit and error frames. Geometry decisions share the ordered output channel so terminal bytes are parsed under the dimensions that produced them.
 
 The mirror answers size queries from the decided grid and one measured cell in device pixels. The first interactive client whose proposal matches the decision supplies the cell. If two proposals determine the rows and columns independently, the column winner supplies it. The host retains the last measurement when no client is attached. Before the first measurement, pixel dimensions are zero. A pixel-only change updates the mirror for mode 2048 without resizing the PTY.
 
 Typing survives a lost connection. A viewer names itself in its attach frame and numbers what is typed. The host writes each number to the PTY once and in order, and says how far it got. After a reconnect the viewer sends the rest, or none of it when that would leave a hole. The host numbers the session's frames too, so a viewer that misses one connects again instead of showing a wrong screen. `SessionViewer`, exported from `/protocol`, holds the viewer's side of this, without a socket or React ([ADR-039](adr/039-nothing-goes-missing-unnoticed.md)). `attachTerminal` from `/client` gives it connections and a terminal, and the React component is an element around that.
+
+A [grant of control](getting-started.md#hand-off-control) can outlive a socket and end while its
+viewer keeps watching. The host binds control to each connection and checks it at the PTY boundary.
+The viewer compares the input sequence on each new screen before retrying any keys. A local task
+can use the same grant's `sendInput`. The application chooses when grants begin and end.
 
 A viewer says how far its terminal is, once per 64 Ki units of output. One that is 2 seconds or 1 Mi units behind gets no more output until that has arrived, and then the current screen on the same connection. If the application's pty can pause, the program waits before that happens, as long as every viewer has enough to do ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
 

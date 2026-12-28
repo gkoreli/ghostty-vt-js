@@ -72,7 +72,7 @@ interface AttachOptionsBase {
   readonly onExit?: (code: number | null) => void;
   /** An error of the session, which the terminal shows as well. */
   readonly onError?: (message: string) => void;
-  /** Something typed while the connection was lost never reached the program, or may not have. After `onAttach`. */
+  /** Typing was lost or uncertain. After `onAttach` on reconnect, or when the host revokes control. */
   readonly onTypingLost?: () => void;
 }
 
@@ -154,7 +154,9 @@ export function attachTerminal(terminal: SessionTerminal, options: AttachOptions
         applyServerFrame(frame, terminal, options, () => {
           connection.applied(frame);
           // The write queue can outlive this connection. Never announce one that has already ended.
-          if (first && current === wire) announce();
+          if (current !== wire) return;
+          if (first) options.onAttach?.();
+          if (frame.kind === 'attached' || frame.kind === 'control-revoked') announceLoss();
         });
       }),
       close: (close) => {
@@ -166,8 +168,7 @@ export function attachTerminal(terminal: SessionTerminal, options: AttachOptions
     current = wire;
   };
 
-  const announce = (): void => {
-    options.onAttach?.();
+  const announceLoss = (): void => {
     if (!typingLost) return;
     typingLost = false;
     options.onTypingLost?.();

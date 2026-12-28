@@ -1,9 +1,15 @@
+import { randomId } from "../protocol/identity.ts";
+import type { InputScope } from "../protocol/index.ts";
+import type { Control } from "./control.ts";
 import type { TerminalClient } from "./index.ts";
 
 /** What the host knows of one viewer. A viewer with a name keeps it across its connections. */
 export interface Viewer {
   /** The connection it uses now. */
   client: TerminalClient;
+  readonly control: Control;
+  /** A fresh label survives a lost reset frame. Never reuse one after forgetting an accepted prefix. */
+  readonly inputScope: InputScope;
   /** Last contiguous sequence accepted by the PTY adapter. */
   applied: number;
   /** Last sequence acknowledged to the viewer. */
@@ -27,32 +33,36 @@ export class Viewers {
   private readonly byName = new Map<string, Viewer>();
   private uses = 0;
 
-  /** A new viewer. It counts as used, since somebody has just opened it. */
-  meet(client: TerminalClient): Viewer {
-    const viewer: Viewer = { client, applied: 0, told: 0, typing: "ready", writing: false, used: 0, confirms: false };
-    this.use(viewer);
-    return viewer;
+  /** Opening a viewer counts as use. Starting a fresh typing sequence keeps its place. */
+  meet(client: TerminalClient, control: Control, previous?: Viewer): Viewer {
+    const inputScope: InputScope = control.kind === "watch"
+      ? { kind: "watch" }
+      : { kind: control.kind, id: randomId() };
+    return {
+      client, control, applied: 0, told: 0, typing: "ready", writing: false,
+      inputScope: Object.freeze(inputScope),
+      used: previous?.used ?? ++this.uses, confirms: previous?.confirms ?? false,
+    };
   }
 
   /** Remember the latest connection. Even a known viewer can have an unsafe typing run. */
-  connect(name: string, client: TerminalClient): { viewer: Viewer; resumeTyping: boolean; replaced: TerminalClient | undefined } {
+  connect(name: string, client: TerminalClient, control: Control): { viewer: Viewer; resumeTyping: boolean; replaced: TerminalClient | undefined } {
     const known = this.byName.get(name);
-    // A page that reconnects by itself is not in use for that: the viewer keeps its place.
-    const viewer = known ?? this.meet(client);
-    const replaced = viewer.client === client ? undefined : viewer.client;
+    // Preserve geometry priority and delivery history across a handoff. Give the new
+    // writer its own sequence so an old write returning later cannot advance it.
+    const blocked = known?.control === control && known.typing === "blocked";
+    const viewer = known?.control === control && !blocked ? known : this.meet(client, control, known);
+    const replaced = known?.client === client ? undefined : known?.client;
     viewer.client = client;
     // A throw cannot tell us whether the PTY took the bytes. Use the existing
     // "no resumable input" handshake. If that frame is lost, repeat it on the
     // next connection until a viewer confirms the screen or starts fresh typing.
-    if (viewer.typing === "blocked") {
-      viewer.applied = viewer.told = 0;
-      viewer.typing = "reset";
-    }
+    if (blocked) viewer.typing = "reset";
     // To the end of the map: its order is by the last connection.
     this.byName.delete(name);
     this.byName.set(name, viewer);
     if (this.byName.size > REMEMBERED_MOST) this.byName.delete(this.byName.keys().next().value!);
-    return { viewer, resumeTyping: known !== undefined && viewer.typing !== "reset", replaced };
+    return { viewer, resumeTyping: known === viewer && viewer.typing !== "reset", replaced };
   }
 
   /** Someone uses this viewer now. False when it was the last one used already. */
