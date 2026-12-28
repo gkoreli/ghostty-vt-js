@@ -24,7 +24,7 @@ import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan, plan } from "./peers/pty.mjs";
 import { matchedFrames, traceOrder, traced, paneArms } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
-import { surfaceModes, surfaceOrder, surfacePackets } from "./peers/pane-surfaces.mjs";
+import { rateOrder, surfaceModes, surfaceOrder, surfacePackets } from "./peers/pane-surfaces.mjs";
 import { drawOrder } from "./peers/draw-order.mjs";
 import { cpuOrder } from "./peers/stream-cpu.mjs";
 import { gpuArms, uploadOrder, allGpuArms } from "./peers/pane-uploads.mjs";
@@ -735,4 +735,53 @@ test("surface placement rotates every traffic pattern, position and preceding co
   const offsets = (mode) => surfacePackets(0, mode, true).events.map((e) => e.offset);
   expect(offsets("on-demand")).toEqual(offsets("continuous"));
   expect(offsets("on-demand")).not.toEqual(offsets("staggered"));
+});
+
+test("the rate sweep rotates each frequency and surface assignment and uses every marker once", () => {
+  const order = rateOrder(false);
+  expect(order).toHaveLength(36);
+  expect(rateOrder(true)).toEqual(order.slice(0, 3));
+  const pair = (r, i) => r.arms[i] + "/" + r.neighbors[i];
+  const setups = ["vt/vt", "vt/offscreen", "offscreen/offscreen", "addon/addon", "wgpu/wgpu", "coder/coder"].sort();
+  const rates = [30, 60, 120];
+  for (const start of [0, 18]) {
+    const cycle = order.slice(start, start + 18);
+    const permutations = new Set();
+    for (let block = 0; block < 6; block++) {
+      const row = cycle.slice(3 * block, 3 * (block + 1));
+      expect(row.map((p) => p.mode).sort((a, b) => a - b)).toEqual(rates);
+      permutations.add(row.map((p) => p.mode).join(","));
+      expect(row.every((p) => p.block === block + start / 3)).toBe(true);
+      for (const p of row) expect(p.arms.map((_, slot) => pair(p, slot)).sort()).toEqual(setups);
+    }
+    expect(permutations.size).toBe(6);
+    for (const hz of rates)
+      for (let slot = 0; slot < 6; slot++)
+        expect(
+          cycle
+            .filter((p) => p.mode === hz)
+            .map((p) => pair(p, slot))
+            .sort(),
+        ).toEqual(setups);
+  }
+  for (const smoke of [true, false]) {
+    const plans = rates.map((hz) => surfacePackets(4, hz, smoke));
+    const fast = plans.at(-1);
+    for (const [index, { events, last }] of plans.entries()) {
+      const n = (rates[index] * (smoke ? 6 : 14)) / 10;
+      expect(events).toHaveLength(n * 6);
+      expect(new Set(events.map((e) => e.id)).size).toBe(n * 6);
+      expect(events.every(({ offset }, i) => offset === -200 + (Math.floor(i / 6) * 1000) / rates[index])).toBe(true);
+      expect(
+        events.every(
+          ({ pane, bytes, id }, i) =>
+            pane === (4 + i) % 6 &&
+            bytes[1] === pane &&
+            bytes.equals(fast.events[i].bytes) &&
+            id === 1 + 170 * pane + Math.floor(i / 6),
+        ),
+      ).toBe(true);
+      expect(last).toEqual(Array.from({ length: 6 }, (_, i) => String(170 * i + n).padStart(4, "0")));
+    }
+  }
 });

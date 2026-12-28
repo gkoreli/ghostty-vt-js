@@ -3,12 +3,24 @@
 import assert from "node:assert/strict";
 import { paneArms, verifyPagePairs } from "./frame-trace.mjs";
 import { panePlan } from "./panes.mjs";
-import { foregroundArrivals, sendPlan, streamMetrics, streamProbe } from "./pane-streams.mjs";
+import { foregroundArrivals, sendPlan, streamMetrics, streamProbe, streamRates } from "./pane-streams.mjs";
 import { checkCapturedPanes } from "./verify.mjs";
 import { schedule, seeds } from "./profiles.mjs";
 
 export const surfaceModes = ["broadcast", "staggered", "on-demand", "continuous"];
 export const surfacePairs = [...paneArms.map((arm) => [arm, arm]), ["vt", "offscreen"], ["offscreen", "vt"]];
+
+// Measure the two uniform VT.js surfaces and the recommended split alongside
+// the three peers. Rotate all six permutations of the rates once per cycle.
+export const ratePairs = [...paneArms.filter((arm) => arm !== "canvas").map((arm) => [arm, arm]), ["vt", "offscreen"]];
+export function rateOrder(smoke) {
+  const orders = seeds.flatMap((seed) => {
+    const rows = schedule(~seed, streamRates);
+    const modes = [...rows, ...rows.map((row) => row.toReversed())];
+    return schedule(seed, ratePairs).map((pairs, i) => ({ pairs, modes: modes[i] }));
+  });
+  return visits(orders, smoke);
+}
 
 export function surfaceOrder(smoke) {
   const orders = seeds.flatMap((seed) => {
@@ -16,6 +28,10 @@ export function surfaceOrder(smoke) {
     const modes = schedule(~seed, surfaceModes);
     return schedule(seed, surfacePairs).map((pairs, i) => ({ pairs, modes: modes[i % modes.length] }));
   });
+  return visits(orders, smoke);
+}
+
+function visits(orders, smoke) {
   return orders.slice(0, smoke ? 1 : orders.length).flatMap(({ pairs, modes }, block) =>
     modes.map((mode) => ({
       block,
@@ -26,7 +42,7 @@ export function surfaceOrder(smoke) {
   );
 }
 
-const cadence = (mode) => (mode === "staggered" ? "staggered" : "together");
+const cadence = (mode) => (streamRates.includes(mode) || mode === "staggered" ? mode : "together");
 export const surfacePackets = (block, mode, smoke) =>
   mode === "broadcast" ? undefined : sendPlan(block, cadence(mode), smoke);
 
@@ -76,8 +92,9 @@ function broadcastMetrics(row, smoke, neighbors) {
 
 export function surfaceMetrics(row, smoke = false) {
   const { mode, arm, neighbor, observation } = row;
-  assert(surfaceModes.includes(mode));
-  assert(surfacePairs.some(([front, side]) => arm === front && neighbor === side));
+  const fixedRate = streamRates.includes(mode);
+  assert(fixedRate || surfaceModes.includes(mode));
+  assert((fixedRate ? ratePairs : surfacePairs).some(([front, side]) => arm === front && neighbor === side));
   const neighbors = Array(6).fill(neighbor);
   const stats =
     mode === "broadcast"
@@ -98,4 +115,9 @@ export function surfaceMetrics(row, smoke = false) {
 export function verifySurfaces(lines, study) {
   assert(study.info.controls.includeOffscreen);
   return verifyPagePairs(lines, study, surfaceOrder(study.info.smoke), surfaceMetrics);
+}
+
+export function verifyRates(lines, study) {
+  assert(study.info.controls.includeOffscreen);
+  return verifyPagePairs(lines, study, rateOrder(study.info.smoke), surfaceMetrics);
 }

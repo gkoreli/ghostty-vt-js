@@ -1,4 +1,4 @@
-// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu|--host|--uploads|--surfaces|--replies engine|--copies engine] [--smoke] [--candidate unpacked-package] [--include-offscreen]
+// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu|--host|--uploads|--surfaces|--rates|--replies engine|--copies engine] [--smoke] [--candidate unpacked-package] [--include-offscreen]
 // Trace only isolated pages served by the loopback fixture. Keep these recordings out of the main timing tables.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { frameMetrics, switches, traceOrder, traceProbe } from "./peers/frame-tr
 import { drawMetrics, drawOrder, drawProbe } from "./peers/draw-order.mjs";
 import { cadences, sendPlan, streamMetrics, streamProbe } from "./peers/pane-streams.mjs";
 import { sites, hostMetrics, hostProbe } from "./peers/pane-host.mjs";
-import { surfaceMetrics, surfaceOrder, surfacePackets, surfaceProbe } from "./peers/pane-surfaces.mjs";
+import { rateOrder, surfaceMetrics, surfaceOrder, surfacePackets, surfaceProbe } from "./peers/pane-surfaces.mjs";
 import { uploadMetrics, uploadOrder, uploadTrial } from "./peers/pane-uploads.mjs";
 import { checkCpuBlock, cpuOrder, cpuTrial } from "./peers/stream-cpu.mjs";
 import { panePlan } from "./peers/panes.mjs";
@@ -21,6 +21,13 @@ import { copyMetrics, copyOrder, copyProbe } from "./peers/pane-copies.mjs";
 import { fixturesFor } from "./peers/pty.mjs";
 import { pathTrial } from "./peers/trial.mjs";
 import { manifest } from "./peers/manifest.mjs";
+
+const surfaces = (schedule) => ({
+  schedule,
+  check: surfaceMetrics,
+  packets: surfacePackets,
+  probe: ({ streams, mode, neighbor }) => surfaceProbe(streams, mode, neighbor),
+});
 
 const trials = {
   frames: {
@@ -40,12 +47,8 @@ const trials = {
     packets: (block, _, small) => sendPlan(block, "together", small),
     probe: ({ streams, mode }) => hostProbe(streams, mode),
   },
-  surfaces: {
-    schedule: surfaceOrder,
-    check: surfaceMetrics,
-    packets: surfacePackets,
-    probe: ({ streams, mode, neighbor }) => surfaceProbe(streams, mode, neighbor),
-  },
+  surfaces: surfaces(surfaceOrder),
+  rates: surfaces(rateOrder),
   draw: { schedule: drawOrder, check: drawMetrics, probe: ({ mode }) => drawProbe(mode) },
   cpu: { schedule: cpuOrder },
   uploads: { schedule: uploadOrder },
@@ -80,7 +83,7 @@ const smoke = values.smoke ?? false;
 const pkg = values.candidate && resolve(values.candidate);
 const candidate = pkg ? identity(pkg) : undefined;
 const includeOffscreen = values["include-offscreen"] ?? false;
-assert(!values.surfaces || includeOffscreen, "--surfaces requires --include-offscreen");
+if (values.surfaces || values.rates) assert(includeOffscreen, "Surface placement requires --include-offscreen");
 const controls = manifest(candidate, { includeOffscreen });
 const dir = mkdtempSync(join(tmpdir(), "frame-trace-"));
 try {

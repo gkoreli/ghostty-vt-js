@@ -7,19 +7,25 @@ import { checkCapturedPanes, verifyMarker } from "./verify.mjs";
 import { viewport } from "./manifest.mjs";
 
 export const cadences = ["together", "staggered"];
+// Fixed rates use a common 1.4 s window, independent of the final key's phase.
+export const streamRates = [30, 60, 120];
 export function sendPlan(block, mode, smoke = false) {
-  assert(cadences.includes(mode));
+  const fixed = streamRates.includes(mode);
+  assert(fixed || cadences.includes(mode));
   const entries = panePlan(block, smoke).at(-1).entries;
   const events = [],
     last = [];
-  // Rotate the starting pane. Each receives 60 messages/s in both conditions.
-  // Three bits identify the pane and seven identify the update within its stream.
-  for (let tick = 0; (tick * 1000) / 60 < entries.at(-1).offset + 310; tick++) {
-    assert(tick < 128);
+  // Keep the original 60/s marker encoding for the recorded cadence tests.
+  // The rate test needs up to 168 unique markers on each of six panes.
+  // Allocate 170 numbers per pane within the same 10-bit signature.
+  const rate = fixed ? mode : 60;
+  const duration = fixed ? (smoke ? 600 : 1400) : entries.at(-1).offset + 310;
+  for (let tick = 0; (tick * 1000) / rate < duration; tick++) {
+    assert(tick < (fixed ? 170 : 128));
     for (let slot = 0; slot < 6; slot++) {
       const pane = (block + slot) % 6;
-      const id = (pane + 1) * 128 + tick;
-      const offset = -200 + ((tick + (mode === "together" ? 0 : slot / 6)) * 1000) / 60;
+      const id = (fixed ? pane * 170 + 1 : (pane + 1) * 128) + tick;
+      const offset = -200 + ((tick + (mode === "staggered" ? slot / 6 : 0)) * 1000) / rate;
       const stripe = "\x1b[10;1H" + signature(id, 3) + "\x1b[0m\x1b[K";
       const bytes = Buffer.concat([Buffer.from([0, pane]), Buffer.from(update(id, 9, stripe))]);
       events.push({ id, pane, offset, bytes });
@@ -169,7 +175,9 @@ export function streamMetrics(row, smoke = false, neighbors) {
   assert.equal(images.length, 6);
   assert.equal(regions.length, 6);
   assert.equal(invalid.length, 6);
-  const issued = new Map(streams.events.map((e, i) => [e.id, traffic[i]]));
+  // A valid stripe copied from another pane must fail even if its tick is correct.
+  const sentTo = Array.from({ length: 6 }, () => new Map());
+  for (const [i, { pane, id }] of streams.events.entries()) sentTo[pane].set(id, traffic[i]);
   const delays = [],
     ages = [],
     counts = [];
@@ -181,7 +189,9 @@ export function streamMetrics(row, smoke = false, neighbors) {
     assert(left >= Math.floor(x0) && left < right && right < x0 + (315 * w) / viewport.width);
     assert(y >= Math.floor(y0) && y < y0 + (170 * h) / viewport.height);
     assert(Number.isSafeInteger(invalid[pane]) && invalid[pane] >= 0 && invalid[pane] + seen.length <= stamps.length);
-    const messages = streams.events.filter((e) => e.pane === pane).map((e) => issued.get(e.id));
+    const issued = sentTo[pane];
+    assert.equal(issued.size, streams.events.length / 6);
+    const messages = [...issued.values()];
     const end = keys.at(-1);
     for (const [col, start, stop] of [
       [2, keys[0].at, end.at],
@@ -196,7 +206,7 @@ export function streamMetrics(row, smoke = false, neighbors) {
     assert(seen.length > 0);
     for (const [i, [frame, id, hex]] of seen.entries()) {
       assert(Number.isSafeInteger(frame) && frame > (seen[i - 1]?.[0] ?? -1) && frame < stamps.length);
-      assert(Math.floor(id / 128) === pane + 1 && id > (seen[i - 1]?.[1] ?? -1));
+      assert(issued.has(id) && id > (seen[i - 1]?.[1] ?? -1));
       verifyMarker(hex, id);
       const sent = issued.get(id)[2];
       assert(stamps[frame] >= sent);
