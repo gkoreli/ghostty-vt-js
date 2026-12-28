@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { paneArms, verifyPagePairs } from "./frame-trace.mjs";
 import { panePlan } from "./panes.mjs";
 import { foregroundArrivals, sendPlan, streamMetrics, streamProbe, streamRates } from "./pane-streams.mjs";
-import { checkCapturedPanes } from "./verify.mjs";
+import { chromeMetrics, performanceWindow } from "./trial.mjs";
+import { checkCapturedPanes, checkClock } from "./verify.mjs";
 import { schedule, seeds } from "./profiles.mjs";
 
 export const surfaceModes = ["broadcast", "staggered", "on-demand", "continuous"];
@@ -117,7 +118,45 @@ export function verifySurfaces(lines, study) {
   return verifyPagePairs(lines, study, surfaceOrder(study.info.smoke), surfaceMetrics);
 }
 
+// Bracket the rate sweep with two performance samples. All seven panes
+// have opened. Stop after settling, before decoding the first PNG.
+export function rateProbe({ mode, streams, neighbor }, install) {
+  const base = surfaceProbe(streams, mode, neighbor);
+  let session, read, before, cost;
+  return {
+    ...base,
+    async attach(page) {
+      await page.evaluate(() => window.study.neighbors());
+      await install?.(page);
+      session = await page.context().newCDPSession(page);
+      read = await chromeMetrics(session);
+      before = await read();
+    },
+    async inspect(page, images) {
+      const after = await read();
+      await session.detach();
+      assert.equal(before.NavigationStart, after.NavigationStart);
+      cost = { start: (before.Timestamp - before.NavigationStart) * 1000, ...performanceWindow(before, after) };
+      return base.inspect(page, images);
+    },
+    async results(page, ...args) {
+      return { ...(await base.results(page, ...args)), cost };
+    },
+  };
+}
+
+export function rateMetrics(row, smoke = false) {
+  assert(streamRates.includes(row.mode));
+  const { cost } = row.observation;
+  checkClock(cost);
+  assert(cost.counters.thread > 0);
+  const traffic = row.transport.background.filter(([name]) => name === "neighbors");
+  assert(cost.start > 0 && cost.start <= traffic[0][4]);
+  assert(cost.start + cost.elapsed >= traffic.at(-1)[5]);
+  return { ...surfaceMetrics(row, smoke), thread: cost.counters.thread, elapsed: cost.elapsed };
+}
+
 export function verifyRates(lines, study) {
   assert(study.info.controls.includeOffscreen);
-  return verifyPagePairs(lines, study, rateOrder(study.info.smoke), surfaceMetrics);
+  return verifyPagePairs(lines, study, rateOrder(study.info.smoke), rateMetrics);
 }

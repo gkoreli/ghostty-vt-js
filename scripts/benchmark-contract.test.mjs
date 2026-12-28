@@ -1,3 +1,4 @@
+import { coalescingOrder } from "./peers/pane-coalescing.mjs";
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -783,5 +784,38 @@ test("the rate sweep rotates each frequency and surface assignment and uses ever
       ).toBe(true);
       expect(last).toEqual(Array.from({ length: 6 }, (_, i) => String(170 * i + n).padStart(4, "0")));
     }
+  }
+});
+
+test("the coalescing control balances both policies at both stream rates", () => {
+  const order = coalescingOrder(false);
+  expect(order).toHaveLength(64);
+  expect(coalescingOrder(true)).toEqual(order.slice(0, 4));
+  const modes = ["60/normal", "60/once", "120/normal", "120/once"].sort();
+  for (let cycle = 0; cycle < 4; cycle++) {
+    const rows = order.slice(cycle * 16, (cycle + 1) * 16);
+    const precedes = new Set();
+    for (let pos = 0; pos < 4; pos++) {
+      const block = rows.slice(pos * 4, pos * 4 + 4);
+      expect(block.map((x) => x.mode).sort()).toEqual(modes);
+      expect(
+        block.every(
+          (x) =>
+            x.block === cycle * 4 + pos &&
+            x.arms.length === 1 &&
+            x.arms[0] === "vt" &&
+            x.neighbors.length === 1 &&
+            x.neighbors[0] === "offscreen",
+        ),
+      ).toBe(true);
+      expect(
+        rows
+          .filter((_, i) => i % 4 === pos)
+          .map((x) => x.mode)
+          .sort(),
+      ).toEqual(modes);
+      for (let j = 1; j < 4; j++) precedes.add(block[j - 1].mode + "/" + block[j].mode);
+    }
+    expect(precedes.size).toBe(12);
   }
 });
