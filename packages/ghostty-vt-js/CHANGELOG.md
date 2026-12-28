@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Documentation
+
+- The [README](../../README.md#put-a-terminal-on-a-page) now follows a test failure from a searchable
+  browser log to a command result an agent can read after the screen clears. The
+  [session examples](../../README.md#share-a-running-session) cover control handoff, passive
+  observation and a real Bash process that runs without a browser.
+
 ## [1.19.0] - 2026-12-28
 
 Use `new Terminal({ offscreenCanvas: true })` to try lower latency on a page with

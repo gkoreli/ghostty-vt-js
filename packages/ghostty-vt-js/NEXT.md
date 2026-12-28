@@ -39,6 +39,12 @@ The registry tarball matched the tested archive byte for byte. Its signed proven
 that commit. The JavaScript, declarations, engine and both browser imports matched the build
 used for the [Chrome timings](../../docs/benchmarks/1.19.0.md).
 
+**[README examples](../../README.md#share-a-running-session).** The [package README](README.md)
+ships in the next npm tarball. Keep the examples in sync and check them against the packed
+exports. Search for the failing test in a browser, then recover its output by command ID
+after the screen clears. In the Bun example, check the selected suite, process status
+and parser state independently. A successful write alone cannot establish the result.
+
 **[1.19.0 session input](../../docs/getting-started.md#send-input-from-the-session-host).**
 The host encodes local actions from the live mirror. A [single byte writer](../../docs/getting-started.md#connect-a-pty)
 can carry every action, viewer packet and reply. [ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md#input-at-the-pty-boundary)
