@@ -56,6 +56,13 @@ Keep the [handoff tests](test/session-control.test.ts) and [browser checks](../.
 together. Lose the first replacement screen and verify the bytes at the PTY. Fresh typing can
 start after a loss without replaying the old answer. See [ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md#control-handoff).
 
+**[Unreleased process output](../../docs/getting-started.md#feed-process-output).**
+Pass PTY bytes to `host.ingest`. Keep the [split output tests](test/session-output.test.ts) and
+[real PTY checks](../../scripts/check-sessions.mjs) together. Test a join and a skip inside a
+character on both an exact byte client and a text client. Compare the next packet and the
+screen. [ADR-041](../../docs/adr/041-a-session-keeps-its-viewers-pace-and-size.md#byte-exact-process-output)
+records how each path resumes and what a recorder must capture.
+
 **[WebGL2 follow-up](../../docs/benchmarks/1.18.0/webgl/README.md).** Keep both runs and
 distinguish render events from renderer calls, GPU queries and pixel readback. Use the
 archived experiment to investigate drawing costs. Retain the WebGL addon in xterm.js
