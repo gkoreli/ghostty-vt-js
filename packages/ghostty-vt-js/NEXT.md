@@ -1,6 +1,6 @@
 # Ghostty VT.js work queue
 
-## Resume here · 2026-12-27
+## Resume here · 2026-12-28
 
 **Release boundary.** [1.15.0](CHANGELOG.md#1150---2026-12-26) includes incremental search, wheel
 encoding and the combined scrollback limits. [#93](https://github.com/gkoreli/ghostty-vt-js/pull/93)
@@ -30,40 +30,47 @@ include both signed engine profiles. For future comparisons keep the original cu
 the paired frame phases and the callback control. Check the next write after a transfer or resize.
 Report time inside native writes separately from queue delay and pixel readback.
 
-**[Unreleased session input](../../docs/getting-started.md#send-input-from-the-session-host).**
+**[1.19.0](CHANGELOG.md#1190---2026-12-28).** Session hosts can send input, follow commands and
+wait for final output without a viewer. WebGL2 is still the first choice in `auto`.
+[OffscreenCanvas](../../docs/getting-started.md#stream-several-visible-panes) is opt-in.
+Verify the runtime, declarations and engine against the published tarball. Reuse the recordings
+when the measured files match. Keep each set of peer versions, workloads and browser settings
+with its original samples. Recompute the statistics from those samples before collecting more.
+
+**[1.19.0 session input](../../docs/getting-started.md#send-input-from-the-session-host).**
 The host encodes local actions from the live mirror. A [single byte writer](../../docs/getting-started.md#connect-a-pty)
 can carry every action, viewer packet and reply. [ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md#input-at-the-pty-boundary)
 records when the host can acknowledge a write. Keep the [host tests](test/hosted-input.test.ts)
 and the raw PTY check in [check-sessions](../../scripts/check-sessions.mjs) together. Compare what the
 program received before and after a viewer attaches, including a legacy coordinate outside UTF-8.
 
-**[Unreleased passive observation](../../docs/getting-started.md#follow-a-terminal-without-joining-it).**
+**[1.19.0 passive observation](../../docs/getting-started.md#follow-a-terminal-without-joining-it).**
 Use `TerminalReader` for a single read. `ObservableTerminal` adds a coalescing `observe()` iterator
 and an ordered `until()` wait on both surfaces. Keep the [shared tests](test/passive-observation.test.ts)
 and the [differential checks](test/observation-contract.test.ts) together. An idle monitor must leave
 PTY pacing, replies and geometry unchanged. Program exit still allows trailing output. See
 [ADR-044](../../docs/adr/044-observation-independence.md#passive-observation).
 
-**[Unreleased command ID waits](../../docs/getting-started.md#follow-a-known-command).**
+**[1.19.0 command ID waits](../../docs/getting-started.md#follow-a-known-command).**
 Use `commandEnded(id)` for one tracked outcome and `commandEnded()` for the next shell end.
 Keep the [one-record history cases](test/command-wait.test.ts) and [Bash and zsh recordings](test/command-output.test.ts)
 together. An active wait keeps its record through eviction. A later lookup must report the
 loss instead of following the next occupant of the slot. See [ADR-043](../../docs/adr/043-observing-programs-and-commands.md#following-a-known-command).
 
-**[Unreleased control handoff](../../docs/getting-started.md#hand-off-control).**
+**[1.19.0 control handoff](../../docs/getting-started.md#hand-off-control).**
 Reuse a `SessionControl` across a writer's reconnects. Revoke it when control changes hands.
 Keep the [handoff tests](test/session-control.test.ts) and [browser checks](../../scripts/check-sessions.mjs)
 together. Lose the first replacement screen and verify the bytes at the PTY. Fresh typing can
 start after a loss without replaying the old answer. See [ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md#control-handoff).
 
-**[Unreleased process output](../../docs/getting-started.md#feed-process-output).**
+**[1.19.0 process output](../../docs/getting-started.md#feed-process-output).**
 Pass PTY bytes to `host.ingest`. Keep the [split output tests](test/session-output.test.ts) and
 [real PTY checks](../../scripts/check-sessions.mjs) together. Test a join and a skip inside a
 character on both an exact byte client and a text client. Compare the next packet and the
 screen. [ADR-041](../../docs/adr/041-a-session-keeps-its-viewers-pace-and-size.md#byte-exact-process-output)
 records how each path resumes and what a recorder must capture.
 
-**[Unreleased output completion](../../docs/getting-started.md#wait-for-output-to-drain).**
+**[1.19.0 output completion](../../docs/getting-started.md#wait-for-output-to-drain).**
 Keep `endOutput()` separate from process exit. Test both orders and verify that `until(outputDrained())`
 reports any unfinished sequence without changing the screen or adding bytes. Keep the
 [shared wait tests](test/output-drained.test.ts) and [Bash PTY example](demo/no-viewers.ts)
@@ -85,7 +92,7 @@ seven-pane capture delay on other devices before changing WebGL2 defaults.
 Keep release comparisons in their archives. Check other machines before generalizing
 small differences, and track missing frames separately from latency.
 
-**[WebGL2 with streaming neighbors](../../docs/benchmarks/webgl2-panes/README.md) · unreleased.**
+**[WebGL2 with streaming neighbors](../../docs/benchmarks/webgl2-panes/README.md) · 1.19.0.**
 [ADR-050](../../docs/adr/050-webgl2-streaming-panes.md) covers geometry, input positioning,
 row reuse and glyph storage. Recheck the program reply, the first matching image and each
 neighbor’s progress together. Buffer traffic can fall while a response waits for the same
