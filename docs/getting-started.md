@@ -15,7 +15,7 @@ WebGL2 first and falls back to Canvas 2D if the context is unavailable or lost.
 Use `renderer: "canvas"` to select Canvas explicitly. Server and headless entry points
 target Node.js 22+ or Bun 1.4.2+. The React adapter requires React 18+.
 
-On the development branch, large alphabets can span several WebGL2 draws.
+Since 1.19.0, large alphabets can span several WebGL2 draws.
 If a single glyph exceeds a texture page or glyph storage becomes unavailable,
 the pane tries again once. After a second failure `auto` keeps the session open on Canvas.
 With `renderer: "gpu"`, listen to `onRendererFailure` for `glyph-storage` or
@@ -72,7 +72,7 @@ use [the headless entry](#headless-terminal).
 
 ### Stream several visible panes
 
-**On the development branch**, a dashboard can ask WebGL2 to draw through
+**Since 1.19.0**, a dashboard can ask WebGL2 to draw through
 an `OffscreenCanvas`. Use the package root and set the option when you
 create each terminal. It also works on a pane that takes keyboard input.
 

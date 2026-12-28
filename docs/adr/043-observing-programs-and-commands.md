@@ -38,7 +38,7 @@ report that it needs permission while no viewer is present. Every observer needs
 
 ## Following a known command
 
-**Unreleased amendment.** Two callers waiting for the next shell end can both receive
+**1.19.0 amendment.** Two callers waiting for the next shell end can both receive
 the same command. A replacement start can also interrupt command 1 and finish command 2
 in one write. With room for a single past record, the next shell end belongs to 2 and
 the record for 1 has already been evicted by the time an asynchronous reader runs.

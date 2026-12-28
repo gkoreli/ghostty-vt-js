@@ -70,8 +70,8 @@ switching just the foreground to Canvas reduced the captured median from
 44.60 to 33.12 ms. The render event barely moved. Enabling an alpha channel
 [did not consistently close the gap](terminals/results.md#webgl2-contexts-and-opaque-output).
 
-The [seven-pane WebGL2 investigation](webgl2-panes/README.md) uses an
-**unreleased build**. It tests the default surface and an opt-in
+The [seven-pane WebGL2 investigation](webgl2-panes/README.md) used the
+**1.19.0 release candidate** with wterm 0.6.1. It tests the default surface and an opt-in
 OffscreenCanvas on the same engine, traces input delivery and measures
 visible progress in each neighbor.
 

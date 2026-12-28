@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-28
+
+Use `new Terminal({ offscreenCanvas: true })` to try lower latency on a page with
+several streaming terminals. The default still tries WebGL2 first on the page canvas.
+For headless applications, a session host can now send input, observe commands and
+wait for the final bytes of output without attaching a viewer.
+
 ### Added
 
 - [OffscreenCanvas](../../docs/getting-started.md#stream-several-visible-panes)
@@ -93,7 +100,7 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
   soon a key gets an answer while six visible terminals stream output. Use the
   [interactive charts](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) to
   check the active pane, the age of the other panes’ images and CPU costs.
-  The study identifies the unreleased build separately from the npm packages.
+  The study identifies the measured build and peer versions separately.
 - [Terminal benchmarks](../../docs/benchmarks/terminals.md) compare the published VT.js,
   xterm.js, ghostty-web and wterm packages. The [charts](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html)
   separate captured output, program replies, browser writes, headless throughput, agent reads,

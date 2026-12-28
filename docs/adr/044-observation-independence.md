@@ -82,7 +82,7 @@ writing input or disposing a terminal, remain application decisions.
 
 ## Passive observation
 
-**Unreleased amendment.** A read-only session viewer can still slow a process. On a pause-capable
+**1.19.0 amendment.** A read-only session viewer can still slow a process. On a pause-capable
 PTY, a sole viewer that stops confirming delivery eventually causes a pause. A local monitor has
 no viewport, socket or delivery acknowledgements. Requiring it to join would make the pace of a
 dashboard part of the program's behavior.

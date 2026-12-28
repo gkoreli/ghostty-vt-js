@@ -1,6 +1,6 @@
 # ADR-051 · Offer OffscreenCanvas for WebGL2 output
 
-**Implemented on the development branch · 2026-12-28**
+**Accepted for 1.19.0 · 2026-12-28**
 
 Extends [queued output](047-queued-output-and-canvas.md) and
 [WebGL2 with several streaming terminals](050-webgl2-streaming-panes.md).

@@ -124,7 +124,7 @@ A theme can change at any time. The engine keeps what the program chose apart fr
 
 The browser entry defaults to `auto`, which tries WebGL2 first. Canvas 2D is the fallback and the only backend in `/canvas`. Both share keyboard handling, the write queue, PTY replies, frame scheduling and geometry. A cursor change can invalidate an image even when every row is clean. WebGL2 keeps glyph placements in a texture array owned by each surface. A failed copy rebuilds the rows from the current snapshot. A failed allocation leaves the damage pending for retry. See [ADR-050](adr/050-webgl2-streaming-panes.md).
 
-On the development branch a WebGL2 terminal can opt into [OffscreenCanvas](adr/051-offscreen-webgl2.md). The same writer and renderer run on the main thread. The renderer can request a submission after an output drain in place of the normal window animation callback. The HTML element stays in the layout. Its backing surface owns the bitmap and the context. Both paths check synchronized output, update the snapshot and report the submitted rows in the same place.
+Since 1.19.0, a WebGL2 terminal can opt into [OffscreenCanvas](adr/051-offscreen-webgl2.md). The same writer and renderer run on the main thread. The renderer can request a submission after an output drain in place of the normal window animation callback. The HTML element stays in the layout. Its backing surface owns the bitmap and the context. Both paths check synchronized output, update the snapshot and report the submitted rows in the same place.
 
 ## Geometry ownership
 

@@ -26,8 +26,8 @@ parsing. Wait for `onRender` to place an overlay on the newly drawn rows.
 
 ### Six terminals streaming beside a seventh
 
-The [interactive WebGL2 study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) measures an unreleased
-build. It follows a key through a local program to the first capture showing
+The [interactive WebGL2 study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) measured the 1.19.0
+release candidate against wterm 0.6.1, xterm.js 6.0.0 and ghostty-web 0.4.0. It follows a key through a local program to the first capture showing
 the answer. Six more terminals keep updating during the test. Their individual
 sequence numbers let us measure how recent each pane's captured output was
 when the next key went out. Separate traces show when Chrome delivered the
@@ -259,19 +259,19 @@ On the object path, the engine still captures a coherent screen. JavaScript deco
 
 A fresh [WebGL2 texture](https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6)
 already has zeroed storage. Clearing a reused layer shares at most 1 MiB
-of zeroes across renderers in a module instance. The development build
+of zeroes across renderers in a module instance. Since 1.19.0, WebGL2
 requests the first glyph texture on demand. One 512 × 512 RGBA8 layer
 is 1 MiB. If a second layer is needed, the renderer reserves all four.
 Growth can briefly require both allocations.
 
-On the development branch a glyph instance carries 24 bytes of position,
+A glyph instance carries 24 bytes of position,
 source rectangle, color and page information. If the visible glyphs exceed
 the texture capacity, the renderer draws them in batches before recycling
 pages. The [seven-pane study](benchmarks/webgl2-panes/results.md#how-much-data-reached-the-webgl2-api)
 counts the data passed to the actual buffer upload calls.
 
 `auto` tries WebGL2 first. Canvas 2D keeps a session visible when WebGL2
-is unavailable or the browser takes its context. The development build
+is unavailable or the browser takes its context. Since 1.19.0, it
 also uses Canvas if glyph storage fails twice. An explicit `gpu` pane
 reports repeated failures through `onRendererFailure`.
 
@@ -317,7 +317,7 @@ Within a drain, queued byte chunks over 4 KiB can share a temporary [WebAssembly
 
 The browser reserves a frame at enqueue so host overlays registered after
 `write()` can see the new screen when parsing finishes in time. The default
-uses a window animation callback. On the development branch a transferred
+uses a window animation callback. A transferred
 surface can reserve submission after the writer drains. That reservation
 survives a search or renderer change. A callback that arrives too soon
 leaves the queue alone. Use the write callback for completion and `onRender`
