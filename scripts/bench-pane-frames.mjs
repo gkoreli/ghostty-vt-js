@@ -1,4 +1,4 @@
-// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu|--host|--uploads|--replies engine] [--smoke] [--candidate unpacked-package]
+// bun scripts/bench-pane-frames.mjs <new.jsonl> [--streams|--draw|--cpu|--host|--uploads|--replies engine] [--smoke] [--candidate unpacked-package] [--include-offscreen]
 // Trace only isolated pages served by the loopback fixture. Keep these recordings out of the main timing tables.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { identity } from "./benchmark-packages.mjs";
 import { browserAssets, prepare } from "./peers/assets.mjs";
-import { frameMetrics, traceOrder, traceProbe } from "./peers/frame-trace.mjs";
+import { frameMetrics, switches, traceOrder, traceProbe } from "./peers/frame-trace.mjs";
 import { drawMetrics, drawOrder, drawProbe } from "./peers/draw-order.mjs";
 import { cadences, sendPlan, streamMetrics, streamProbe } from "./peers/pane-streams.mjs";
 import { sites, hostMetrics, hostProbe } from "./peers/pane-host.mjs";
@@ -21,15 +21,19 @@ import { pathTrial } from "./peers/trial.mjs";
 import { manifest } from "./peers/manifest.mjs";
 
 const trials = {
-  frames: { schedule: traceOrder, check: frameMetrics, probe: ({ arm }) => traceProbe(arm) },
+  frames: {
+    schedule: (small, extra) => traceOrder(small, switches, extra),
+    check: frameMetrics,
+    probe: ({ arm }) => traceProbe(arm),
+  },
   streams: {
-    schedule: (small) => traceOrder(small, cadences),
+    schedule: (small, extra) => traceOrder(small, cadences, extra),
     check: streamMetrics,
     packets: sendPlan,
     probe: ({ streams }) => streamProbe(streams),
   },
   host: {
-    schedule: (small) => traceOrder(small, sites),
+    schedule: (small, extra) => traceOrder(small, sites, extra),
     check: hostMetrics,
     packets: (block, _, small) => sendPlan(block, "together", small),
     probe: ({ streams, mode }) => hostProbe(streams, mode),
@@ -37,12 +41,17 @@ const trials = {
   draw: { schedule: drawOrder, check: drawMetrics, probe: ({ mode }) => drawProbe(mode) },
   cpu: { schedule: cpuOrder },
   uploads: { schedule: uploadOrder },
-  replies: { schedule: (small, engine) => traceOrder(small, [engine]), check: replyMetrics, probe: replyProbe },
+  replies: {
+    schedule: (small, extra, engine) => traceOrder(small, [engine], extra),
+    check: replyMetrics,
+    probe: replyProbe,
+  },
 };
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     smoke: { type: "boolean" },
+    "include-offscreen": { type: "boolean" },
     ...Object.fromEntries(Object.keys(trials).map((key) => [key, { type: key === "replies" ? "string" : "boolean" }])),
     candidate: { type: "string" },
   },
@@ -59,12 +68,15 @@ const out = positionals[0];
 const smoke = values.smoke ?? false;
 const pkg = values.candidate && resolve(values.candidate);
 const candidate = pkg ? identity(pkg) : undefined;
+const includeOffscreen = values["include-offscreen"] ?? false;
+const controls = manifest(candidate, { includeOffscreen });
 const dir = mkdtempSync(join(tmpdir(), "frame-trace-"));
 try {
   await prepare(dir, pkg);
   const builds = await browserAssets(dir, candidate);
-  const order = trial.schedule(smoke, values.replies);
-  const assets = Object.fromEntries(order[0].arms.map((id) => [id, builds[id].report]));
+  const order = trial.schedule(smoke, includeOffscreen, engine);
+  const armsInStudy = [...new Set(order.flatMap((step) => step.arms))];
+  const assets = Object.fromEntries(armsInStudy.map((id) => [id, builds[id].report]));
   let version;
   for (const step of order) {
     const { arms, block, mode } = step;
@@ -75,7 +87,6 @@ try {
     try {
       if (!version) {
         version = browser.version();
-        const controls = manifest(candidate);
         writeFileSync(out, JSON.stringify({ assets, controls, version, smoke }) + "\n", { flag: "wx" });
       }
       assert.equal(browser.version(), version);

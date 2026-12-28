@@ -1,5 +1,6 @@
 // bun scripts/check-peers.mjs [archive] [--json]
 // Check a partial recording with --only chromium,firefox or --smoke.
+import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 import { identity } from "./benchmark-packages.mjs";
 import { archive, collect, verifiedReport } from "./peers/summarize.mjs";
@@ -11,12 +12,19 @@ const { values, positionals } = parseArgs({
     smoke: { type: "boolean" },
     only: { type: "string" },
     candidate: { type: "string" },
+    "include-offscreen": { type: "boolean" },
   },
 });
+assert(!values["include-offscreen"] || values.candidate, "--include-offscreen requires --candidate");
 const dir = positionals[0] ?? archive;
-if (values.smoke || values.only || values.candidate) {
+if (values.smoke || values.only || values.candidate || values["include-offscreen"]) {
   const candidate = values.candidate ? identity(values.candidate) : undefined;
-  const study = readStudy(dir, { smoke: Boolean(values.smoke), only: values.only?.split(","), candidate });
+  const study = readStudy(dir, {
+    smoke: Boolean(values.smoke),
+    only: values.only?.split(","),
+    candidate,
+    includeOffscreen: values["include-offscreen"],
+  });
   if (values.json) console.log(JSON.stringify(collect(study).tables, null, 2));
   else console.log("Verified browser records", Object.keys(study.records).join(", "));
 } else {

@@ -207,4 +207,9 @@ export function streamMetrics(row, smoke = false) {
 }
 
 export const verifyStreams = (lines, study) =>
-  verifyPagePairs(lines, study, traceOrder(study.info.smoke, cadences), streamMetrics);
+  verifyPagePairs(
+    lines,
+    study,
+    traceOrder(study.info.smoke, cadences, study.info.controls.includeOffscreen),
+    streamMetrics,
+  );

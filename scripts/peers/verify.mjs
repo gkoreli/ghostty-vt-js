@@ -21,21 +21,25 @@ import {
   report,
   update,
 } from "./fixtures.mjs";
-import { engineFor, manifest, programSuites, session, suites, viewport } from "./manifest.mjs";
+import { engineFor, manifest, programSuites, session, sessionSuites, suites, viewport } from "./manifest.mjs";
 import { contextModes, paneModes, panePlan } from "./panes.mjs";
 import { echoPlan, plan } from "./pty.mjs";
-import { controls, grid, profiles, profileFor, schedule, seeds, visible, workloadNames } from "./profiles.mjs";
+import { grid, profiles, profileFor, schedule, seeds, studyArms, visible, workloadNames } from "./profiles.mjs";
 
 const hashes = expectedVisibleHashes(false);
 const positive = (n) => assert(Number.isFinite(n) && n > 0);
 const finite = (n) => assert(Number.isFinite(n) && n >= 0);
 const count = (n) => assert(Number.isSafeInteger(n) && n >= 0);
 const digest = (s) => assert.match(s, /^[a-f0-9]{64}$/);
-const checkBuilds = (assets) => {
+const checkBuilds = (assets, candidate) => {
   assert.deepEqual(Object.keys(assets), visible);
   for (const [id, { assets: files, engine }] of Object.entries(assets)) {
     const pkg = profiles[id].pkg;
-    assert.equal(engine, headless[pkg === "wterm" ? "wcore" : pkg === "xterm" ? "headless" : pkg].wasmSha256);
+    const expected =
+      pkg === "vt118" && candidate
+        ? candidate.wasm.sha256
+        : headless[pkg === "wterm" ? "wcore" : pkg === "xterm" ? "headless" : pkg].wasmSha256;
+    assert.equal(engine, expected);
     const required = ["terminal.js"];
     if (pkg === "vt118") {
       required.push("ghostty-vt.wasm");
@@ -55,12 +59,24 @@ const checkBuilds = (assets) => {
   assert.deepEqual(assets.xterm.assets["terminal.css"], assets.addon.assets["terminal.css"]);
   assert.deepEqual(assets.canvas.assets["ghostty-vt.wasm"], assets.vt.assets["ghostty-vt.wasm"]);
 };
-export function view(v, id, small = false) {
+export function view(v, id, small = false, scale = 1) {
   assert.equal(v.backend, profiles[id].backend);
   assert.equal(v.cols, small ? 50 : grid.cols);
   assert.equal(v.rows, small ? 10 : grid.rows);
   assert(v.pixels[0] > 100 && v.pixels[0] <= viewport.width && v.pixels[1] > 40 && v.pixels[1] <= viewport.height);
-  if (!small && ["vt", "addon"].includes(id)) assert(typeof v.gpu === "string" && v.gpu.length > 0);
+  if (!small && ["vt", "addon", "offscreen"].includes(id)) assert(typeof v.gpu === "string" && v.gpu.length > 0);
+  if (id === "offscreen") {
+    const [width, height] = v.pixels.map((n) => Math.round(n * scale));
+    count(width);
+    count(height);
+    assert.deepEqual(v.offscreen, {
+      width,
+      height,
+      drawingBufferWidth: width,
+      drawingBufferHeight: height,
+      contextLost: false,
+    });
+  } else assert.equal(v.offscreen, undefined);
 }
 
 function direct(row, smoke) {
@@ -585,10 +601,14 @@ export function verifyEcho(row, smoke) {
 
 export function checkSeries(header, rows, controlsManifest) {
   const { suite, cycle, smoke } = header;
+  const includeOffscreen = controlsManifest.includeOffscreen === true;
   assert(suites.includes(suite));
+  assert.equal(header.includeOffscreen, includeOffscreen ? true : undefined);
+  assert(!includeOffscreen || (controlsManifest.candidate && session(suite)));
   assert.equal(header.seed, seeds[cycle]);
   assert(typeof header.browser === "string" && header.browser.length > 0);
-  const design = schedule(header.seed);
+  const controls = studyArms(includeOffscreen);
+  const design = schedule(header.seed, controls);
   assert.equal(rows.length, controls.length * (smoke ? 1 : controls.length));
   let t = Date.parse(header.started);
   let task;
@@ -636,16 +656,21 @@ export function readRecords(path) {
   return parseRecords(readFileSync(path));
 }
 
-export function readStudy(dir, { smoke = false, only = suites, candidate } = {}) {
+export function readStudy(dir, { smoke = false, only, candidate, includeOffscreen } = {}) {
   const info = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  const recordedOffscreen = info.controls.includeOffscreen === true;
+  if (includeOffscreen !== undefined)
+    assert.equal(recordedOffscreen, includeOffscreen, "Unexpected offscreen study mode");
+  const selected = only ?? (recordedOffscreen ? sessionSuites : suites);
+  assert(!recordedOffscreen || selected.every(session), "Offscreen studies only record PTY sessions");
   assert.equal(info.smoke, smoke);
-  assert.deepEqual(info.controls, manifest(candidate));
-  checkBuilds(info.assets);
+  assert.deepEqual(info.controls, manifest(candidate, { includeOffscreen: recordedOffscreen }));
+  checkBuilds(info.assets, candidate);
   assert.equal(info.environment.bun, "1.5.0");
   if (info.latest) assert(Number.isFinite(Date.parse(info.latest)));
   const records = {};
   const versions = {};
-  for (const suite of only) {
+  for (const suite of selected) {
     records[suite] = [];
     const name = engineFor(suite);
     for (let cycle = 0; cycle < (smoke ? 1 : seeds.length); cycle++) {

@@ -6,6 +6,8 @@ import * as library from "../terminal.js";
 
 const id = new URL(location.href).searchParams.get("profile");
 const { pkg, backend } = profiles[id];
+const offscreen = id === "offscreen";
+const paneSurfaces = offscreen ? new WeakSet() : undefined;
 const isWterm = pkg === "wterm";
 const xt = pkg === "xterm";
 const keys = [],
@@ -48,6 +50,7 @@ async function open(host, cols, rows, small = false, index = 0) {
   const forceCanvas =
     id === "vt" && (choice === "canvas" || (contexts && small && choice !== "rgba" && index >= Number(choice)));
   if (forceCanvas) opts.renderer = "canvas";
+  if (offscreen) opts.offscreenCanvas = true;
   // Use only public options. Opening on a translucent theme allocates an
   // alpha channel. All panes return to the same opaque theme before input.
   if (contexts) opts.theme = { background: choice === "rgba" ? "#00000080" : "#000000" };
@@ -82,6 +85,17 @@ async function open(host, cols, rows, small = false, index = 0) {
     }
     term.onData(output);
   }
+  let surface;
+  if (offscreen) {
+    surface = term.renderer.offscreenCanvas;
+    verify(
+      typeof window.OffscreenCanvas === "function" && surface instanceof window.OffscreenCanvas,
+      "OffscreenCanvas transfer or WebGL2 setup failed",
+    );
+    verify(!paneSurfaces.has(surface), "Panes share an OffscreenCanvas");
+    paneSurfaces.add(surface);
+    surface.addEventListener("webglcontextlost", () => errors.push("Lost OffscreenCanvas WebGL2 context"));
+  }
   const status = () => {
     verify(term.cols === cols && term.rows === rows, "Wrong terminal geometry");
     const actual = isWterm
@@ -105,9 +119,10 @@ async function open(host, cols, rows, small = false, index = 0) {
     verify(actual === expected && !lost, "Expected " + expected + ", got " + actual);
     if (pkg === "vt118")
       verify(
-        term.options.renderer === (id === "vt" && !forceCanvas ? "auto" : "canvas"),
+        term.options.renderer === (id === "canvas" || forceCanvas ? "canvas" : "auto"),
         "Unexpected renderer preference",
       );
+    if (id === "vt") verify(!term.renderer.offscreenCanvas, "Expected direct WebGL2 or Canvas");
     const el = isWterm ? host : host.querySelector(actual === "dom" ? ".xterm-rows" : "canvas");
     const box = el?.getBoundingClientRect();
     verify(
@@ -119,16 +134,48 @@ async function open(host, cols, rows, small = false, index = 0) {
         box.bottom <= window.innerHeight + 1,
       "Clipped or missing terminal " + JSON.stringify(box),
     );
-    let gpu;
+    let gl, gpu, offscreenView;
+    if (offscreen) {
+      verify(
+        el instanceof window.HTMLCanvasElement && term.renderer.offscreenCanvas === surface,
+        "Missing HTML canvas placeholder or original OffscreenCanvas",
+      );
+      gl = surface.getContext("webgl2");
+      verify(
+        gl instanceof window.WebGL2RenderingContext && gl.canvas === surface,
+        "Missing OffscreenCanvas WebGL2 context",
+      );
+      const { width, height } = surface;
+      const { drawingBufferWidth, drawingBufferHeight } = gl;
+      const contextLost = gl.isContextLost();
+      const dpr = window.devicePixelRatio;
+      verify(!contextLost, "Lost OffscreenCanvas WebGL2 context");
+      verify(
+        width === Math.round(box.width * dpr) &&
+          height === Math.round(box.height * dpr) &&
+          drawingBufferWidth === width &&
+          drawingBufferHeight === height,
+        "OffscreenCanvas backing pixels disagree with its HTML placeholder",
+      );
+      offscreenView = { width, height, drawingBufferWidth, drawingBufferHeight, contextLost };
+    }
     if (actual === "webgl2" && !small && !isWterm) {
-      const gl = addon ? addon._renderer._gl : el.getContext("webgl2");
+      gl ??= addon ? addon._renderer._gl : el.getContext("webgl2");
       verify(gl && !gl.isContextLost(), "Lost WebGL2 context");
       const info = gl.getExtension("WEBGL_debug_renderer_info");
       gpu = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     }
     const alpha = contexts && actual === "webgl2" ? el.getContext("webgl2").getContextAttributes().alpha : undefined;
     if (contexts) verify(term.options.theme.background === "#000000", "Incorrect final pane theme");
-    return { backend: actual, cols, rows, pixels: [Math.round(box.width), Math.round(box.height)], gpu, alpha };
+    return {
+      backend: actual,
+      cols,
+      rows,
+      pixels: [Math.round(box.width), Math.round(box.height)],
+      gpu,
+      alpha,
+      ...(offscreenView ? { offscreen: offscreenView } : {}),
+    };
   };
   return { term, status };
 }
@@ -300,6 +347,10 @@ async function endMonitor() {
   const stamps = ticks;
   ticks = null;
   await settle();
+  if (offscreen) {
+    main?.status();
+    for (const pane of others) pane.status();
+  }
   return {
     stamps,
     panes: others.map((o) => row(0, o.term).join("").slice(0, 4)),

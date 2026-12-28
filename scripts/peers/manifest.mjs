@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { hash } from "../benchmark-canvas.mjs";
 import { packagePin } from "../benchmark-packages.mjs";
 import { corpora, marker, packetSize, banner, report, update } from "./fixtures.mjs";
@@ -8,7 +9,8 @@ export const browsers = Object.values(programs);
 export const directSuites = [...browsers, "alternate"];
 export const programSuites = Object.keys(programs);
 export const suites = [...directSuites, ...programSuites, "capture", "echo"];
-export const session = (suite) => programSuites.includes(suite) || suite === "capture";
+export const sessionSuites = [...programSuites, "capture"];
+export const session = (suite) => sessionSuites.includes(suite);
 export function engineFor(suite) {
   if (browsers.includes(suite)) return suite;
   return programs[suite] ?? "chromium";
@@ -16,7 +18,8 @@ export function engineFor(suite) {
 export const viewport = { width: 1000, height: 760 };
 export const pins = ["vt118", "xterm", "webgl", "coder", "wterm", "wcore", "headless"];
 
-export function manifest(candidate) {
+export function manifest(candidate, { includeOffscreen = false } = {}) {
+  assert(!includeOffscreen || candidate, "--include-offscreen requires --candidate");
   const inputs = {};
   for (const [name, chunks] of Object.entries(corpora())) {
     const data = Buffer.concat(chunks);
@@ -30,6 +33,7 @@ export function manifest(candidate) {
     schema: 1,
     packages,
     ...(candidate ? { candidate } : {}),
+    ...(includeOffscreen ? { includeOffscreen: true } : {}),
     viewport,
     grid,
     scrollback: 1000,

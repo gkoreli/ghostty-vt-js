@@ -58,6 +58,7 @@ function response(body, type) {
 }
 
 function listen(pages, pty, container, localhost = false) {
+  const native = container && Array.from(pages.keys()).find((id) => profiles[id]?.pkg === "vt118");
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -66,7 +67,7 @@ function listen(pages, pty, container, localhost = false) {
       if (url.host !== endpoint.host) return new Response(null, { status: 400 });
       if (container && url.pathname === "/") return response(container, "text/html");
       // The VT.js package root loads its signed engine at the origin root even in a nested page.
-      if (container && url.pathname === "/ghostty-vt.wasm") return pages.get("vt").fetch(url.pathname);
+      if (native && url.pathname === "/ghostty-vt.wasm") return pages.get(native).fetch(url.pathname);
       const key = container ? url.pathname.split("/")[1] : "";
       const page = pages.get(key);
       if (!page) return new Response(null, { status: 404 });

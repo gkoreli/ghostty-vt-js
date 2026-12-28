@@ -75,5 +75,11 @@ export function replyMetrics(row, smoke = false) {
 
 export function verifyReplyPaths(lines, study, engine) {
   assert(browsers.includes(engine));
-  return verifyPagePairs(lines, study, traceOrder(study.info.smoke, [engine]), replyMetrics, engine);
+  return verifyPagePairs(
+    lines,
+    study,
+    traceOrder(study.info.smoke, [engine], study.info.controls.includeOffscreen),
+    replyMetrics,
+    engine,
+  );
 }

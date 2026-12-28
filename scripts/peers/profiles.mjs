@@ -8,10 +8,14 @@ export const profiles = {
   canvas: { name: "VT.js Canvas", pkg: "vt118", backend: "canvas", option: true },
   addon: { name: "xterm.js WebGL", pkg: "xterm", backend: "webgl2", option: true },
   wgpu: { name: "wterm WebGL", pkg: "wterm", backend: "webgl2", option: true },
+  offscreen: { name: "VT.js OffscreenCanvas", pkg: "vt118", backend: "webgl2", option: true },
 };
-export const visible = Object.keys(profiles);
+export const visible = Object.keys(profiles).filter((id) => id !== "offscreen");
 export const controls = [...visible, "duplicate"];
-export const profileFor = (id) => (id === "duplicate" ? "vt" : id);
+export const studyProfiles = (includeOffscreen) => (includeOffscreen ? [...visible, "offscreen"] : visible);
+export const studyArms = (includeOffscreen) =>
+  includeOffscreen ? [...controls, "offscreen", "offscreenRepeat"] : controls;
+export const profileFor = (id) => (id === "duplicate" ? "vt" : id === "offscreenRepeat" ? "offscreen" : id);
 export const grid = { cols: 80, rows: 20 };
 export const workloadNames = ["plain", "styled", "unicode", "redraw"];
 export const workloadLabels = ["Plain log", "Styled log", "CJK text", "Synchronized updates"];

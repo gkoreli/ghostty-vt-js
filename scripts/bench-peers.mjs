@@ -1,4 +1,4 @@
-// bun scripts/bench-peers.mjs <directory> [--only suite1,suite2] [--smoke] [--latest] [--candidate unpacked-package]
+// bun scripts/bench-peers.mjs <directory> [--only suite1,suite2] [--smoke] [--latest] [--candidate unpacked-package] [--include-offscreen]
 // Pin all published packages by integrity. A local VT.js build has its own identity. Browser requests stay on loopback.
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -8,8 +8,8 @@ import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { identity } from "./benchmark-packages.mjs";
 import { browserAssets, prepare } from "./peers/assets.mjs";
-import { assetsOf, engineFor, manifest, session, suites } from "./peers/manifest.mjs";
-import { schedule, seeds } from "./peers/profiles.mjs";
+import { assetsOf, engineFor, manifest, session, sessionSuites, suites } from "./peers/manifest.mjs";
+import { schedule, seeds, studyArms } from "./peers/profiles.mjs";
 import { fixturesFor, plan } from "./peers/pty.mjs";
 import { directTrial, pathTrial } from "./peers/trial.mjs";
 import { echoTrial } from "./peers/echo.mjs";
@@ -21,17 +21,20 @@ const { values, positionals } = parseArgs({
     smoke: { type: "boolean" },
     latest: { type: "boolean" },
     candidate: { type: "string" },
+    "include-offscreen": { type: "boolean" },
   },
 });
 assert.equal(positionals.length, 1, "Provide an output directory");
 assert.equal(Bun.version, "1.5.0", "Use the pinned Bun toolchain");
 const out = resolve(positionals[0]);
-const selected = values.only?.split(",") ?? suites;
+const includeOffscreen = values["include-offscreen"] ?? false;
+const selected = values.only?.split(",") ?? (includeOffscreen ? sessionSuites : suites);
 const smoke = values.smoke ?? false;
 assert(selected.every((s) => suites.includes(s)) && new Set(selected).size === selected.length);
+assert(!includeOffscreen || selected.every(session), "--include-offscreen is only supported for PTY sessions");
 const candidatePath = values.candidate && resolve(values.candidate);
 const candidate = candidatePath ? identity(candidatePath) : undefined;
-const controls = manifest(candidate);
+const controls = manifest(candidate, { includeOffscreen });
 const environment = {
   cpu: cpus()[0].model,
   os: platform(),
@@ -58,7 +61,7 @@ async function series(builds, suite, cycle) {
   const engine = { chromium, firefox, webkit }[browserName];
   const executablePath = process.env["PLAYWRIGHT_" + browserName.toUpperCase() + "_EXECUTABLE"];
   const file = join(out, suite + "-" + (cycle + 1) + ".jsonl");
-  const design = schedule(seeds[cycle]);
+  const design = schedule(seeds[cycle], studyArms(includeOffscreen));
   let browserVersion;
   for (const [index, order] of design.entries()) {
     const block = index + design.length * cycle;
@@ -76,6 +79,7 @@ async function series(builds, suite, cycle) {
             cycle,
             seed: seeds[cycle],
             smoke,
+            ...(includeOffscreen ? { includeOffscreen: true } : {}),
             browser: browserVersion,
             started: new Date().toISOString(),
           }) + "\n",

@@ -156,4 +156,4 @@ export function hostMetrics(row, smoke = false) {
 }
 
 export const verifyHosts = (lines, study) =>
-  verifyPagePairs(lines, study, traceOrder(study.info.smoke, sites), hostMetrics);
+  verifyPagePairs(lines, study, traceOrder(study.info.smoke, sites, study.info.controls.includeOffscreen), hostMetrics);

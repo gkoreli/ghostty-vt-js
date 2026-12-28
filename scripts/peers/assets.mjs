@@ -75,5 +75,6 @@ export async function browserAssets(dir, candidate) {
     );
     builds[id] = { files, report: { assets, engine: wasm ? hash(wasm) : null } };
   }
+  if (candidate) builds.offscreen = builds.vt;
   return builds;
 }

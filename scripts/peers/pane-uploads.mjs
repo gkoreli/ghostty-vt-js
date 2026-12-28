@@ -2,17 +2,19 @@
 import assert from "node:assert/strict";
 import { hash } from "../benchmark-canvas.mjs";
 import { number, update } from "./fixtures.mjs";
-import { checkProbeHeader } from "./frame-trace.mjs";
+import { checkProbeHeader, watchTransfers } from "./frame-trace.mjs";
 import { viewport } from "./manifest.mjs";
 import { serve } from "./server.mjs";
 import { view } from "./verify.mjs";
 
 export const gpuArms = ["vt", "addon", "wgpu"];
-export function uploadOrder(smoke) {
+export const allGpuArms = ["vt", "offscreen", "addon", "wgpu"];
+export function uploadOrder(smoke, includeOffscreen = false) {
+  const arms = includeOffscreen ? allGpuArms : gpuArms;
   return (smoke ? [1] : [1, 1.5, 2, 2, 1.5, 1]).map((scale, block) => ({
     block,
     scale,
-    arms: block < 3 ? gpuArms : gpuArms.toReversed(),
+    arms: block < 3 ? arms : arms.toReversed(),
   }));
 }
 
@@ -48,7 +50,10 @@ function watch() {
   const draw = (gl, _, args) => sample.draws.push([Array.from(devices.keys()).indexOf(gl), args.at(-1)]);
   intercept("drawElementsInstanced", draw);
   intercept("drawArraysInstanced", draw);
-  const paneOf = (canvas) => Array.from(document.querySelectorAll("#panes .small")).indexOf(canvas.closest?.(".small"));
+  const paneOf = (canvas) =>
+    Array.from(document.querySelectorAll("#panes .small")).indexOf(
+      (window.paneHosts?.get(canvas) ?? canvas).closest?.(".small"),
+    );
   // A shared WebGL canvas has no pane of its own. Attribute its tile copies to the actual
   // destination canvases. Copy area and cost are separate from the typed vertex payload.
   const copy = window.CanvasRenderingContext2D.prototype.drawImage;
@@ -110,6 +115,7 @@ export async function uploadTrial(browser, build, arm, { block, scale }, smoke) 
   page.on("pageerror", (e) => errors.push(e.message));
   const start = new Date().toISOString();
   try {
+    if (arm === "offscreen") await page.addInitScript(watchTransfers);
     await page.addInitScript(watch);
     await page.goto(server.url + "&proof");
     await page.waitForFunction(() => Boolean(window.study));
@@ -157,11 +163,11 @@ export function uploadMetrics(row, step, smoke) {
   const { arm, panes, samples } = row;
   assert.equal(row.block, step.block);
   assert.equal(row.dpr, step.scale);
-  view(row.view, arm);
+  view(row.view, arm, false, row.dpr);
   assert.equal(samples.length, smoke ? 3 : 24);
   assert.equal(panes.length, 6);
   for (const pane of panes) {
-    view(pane, arm, true);
+    view(pane, arm, true, row.dpr);
     assert.equal(pane.first, number(samples.length - 1));
   }
   const positive = (v) => assert(Number.isSafeInteger(v) && v > 0);
@@ -188,7 +194,7 @@ export function uploadMetrics(row, step, smoke) {
     buffers.forEach(positive);
     const bytes = buffers.reduce((sum, n) => sum + n, 0);
     const instances = draws.reduce((sum, [, n]) => sum + n, 0);
-    if (arm === "vt") {
+    if (arm === "vt" || arm === "offscreen") {
       // The fixture hides the cursor and changes only foreground glyphs.
       assert.equal(draws.length, 6);
       glyphStride ??= buffers[0] / draws[0][1];
@@ -217,10 +223,11 @@ export function uploadMetrics(row, step, smoke) {
 
 export function verifyUploads(lines, study) {
   const [header, ...pages] = lines;
-  checkProbeHeader(header, study, gpuArms);
+  const order = uploadOrder(study.info.smoke, study.info.controls.includeOffscreen);
+  checkProbeHeader(header, study, order[0].arms);
   const results = [];
   let previous = 0;
-  for (const step of uploadOrder(study.info.smoke))
+  for (const step of order)
     for (const arm of step.arms) {
       const page = pages[results.length];
       assert.equal(page.arm, arm);
@@ -229,6 +236,9 @@ export function verifyUploads(lines, study) {
       results.push(uploadMetrics(page, step, study.info.smoke));
     }
   assert.equal(results.length, pages.length);
-  assert.equal(new Set(results.filter((p) => p.arm === "vt").map((p) => p.glyphStride)).size, 1);
+  assert.equal(
+    new Set(results.filter((p) => p.arm === "vt" || p.arm === "offscreen").map((p) => p.glyphStride)).size,
+    1,
+  );
   return results;
 }

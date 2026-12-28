@@ -8,7 +8,7 @@ import { verifyScreens } from "./bench-screens.mjs";
 import { replyStages } from "./check-canvas-paired.mjs";
 import { verifyWebglPass } from "./check-webgl.mjs";
 import { compareBurstRounds } from "./summarize-cadence.mjs";
-import { controls, profileFor, schedule, seeds } from "./peers/profiles.mjs";
+import { controls, profileFor, schedule, seeds, studyArms, visible } from "./peers/profiles.mjs";
 import { code, expectedReply, marker, question, update } from "./peers/fixtures.mjs";
 import {
   archive,
@@ -21,12 +21,12 @@ import {
 } from "./peers/summarize.mjs";
 import { panePlot } from "./peers/pane-plot.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
-import { echoPlan } from "./peers/pty.mjs";
-import { matchedFrames, traceOrder, traced } from "./peers/frame-trace.mjs";
+import { echoPlan, plan } from "./peers/pty.mjs";
+import { matchedFrames, traceOrder, traced, paneArms } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
 import { drawOrder } from "./peers/draw-order.mjs";
 import { cpuOrder } from "./peers/stream-cpu.mjs";
-import { gpuArms, uploadOrder } from "./peers/pane-uploads.mjs";
+import { gpuArms, uploadOrder, allGpuArms } from "./peers/pane-uploads.mjs";
 import { performanceWindow } from "./peers/trial.mjs";
 import {
   checkDelivery,
@@ -39,6 +39,7 @@ import {
   readStudy,
   verifyEcho,
   verifyMarker,
+  view,
 } from "./peers/verify.mjs";
 
 const read = (file) => readFileSync(new URL("../docs/benchmarks/1.18.0/" + file, import.meta.url), "utf8");
@@ -621,4 +622,86 @@ test("the context diagnostic checks actual alpha attributes and counts mismatche
   expect(check().identical).toBe(before.identical - 1);
   row.panes[5].alpha = true;
   expect(check).toThrow();
+});
+
+test("the opt-in arms balance positions and predecessors in two ten-block squares", () => {
+  const arms = studyArms(true);
+  expect(studyArms(false)).toEqual(controls);
+  expect(arms).toEqual([...controls, "offscreen", "offscreenRepeat"]);
+  expect(profileFor("offscreenRepeat")).toBe("offscreen");
+  expect(profileFor("duplicate")).toBe("vt");
+  const cycles = seeds.map((seed) => schedule(seed, arms));
+  expect(cycles[0]).not.toEqual(cycles[1]);
+  expect(cycles.flat()).toHaveLength(20);
+  for (const cycle of cycles) {
+    const preceding = new Set();
+    for (const [position, row] of cycle.entries()) {
+      expect(row.toSorted()).toEqual(arms.toSorted());
+      expect(cycle.map((r) => r[position]).sort()).toEqual(arms.toSorted());
+      for (let i = 1; i < row.length; i++) preceding.add(row[i - 1] + "/" + row[i]);
+    }
+    expect(preceding.size).toBe(90);
+  }
+});
+
+test("the candidate opt-in leaves the baseline manifest and report structure intact", () => {
+  const candidate = { name: "@gkoreli/ghostty-vt-js" };
+  const legacy = manifest(candidate);
+  const extended = manifest(candidate, { includeOffscreen: true });
+  expect(extended).toEqual({ ...legacy, includeOffscreen: true });
+  expect(() => manifest(undefined, { includeOffscreen: true })).toThrow("requires --candidate");
+
+  const block = 0;
+  const samples = plan(block, true).flatMap(({ entries }) => entries.map(() => ({ captured: 20, late: 0 })));
+  const report = (controls, arms) =>
+    collect({ info: { controls, smoke: true }, records: { capture: arms.map((arm) => ({ arm, block, samples })) } });
+  const legacyReport = report(legacy, studyArms(false));
+  expect(Object.keys(legacyReport.tables.capture.neighbors)).toEqual(visible);
+  expect(Object.keys(legacyReport.byBlock.capture.neighbors)).toEqual(studyArms(false));
+
+  const { tables, byBlock } = report(extended, studyArms(true));
+  expect(Object.keys(tables.capture.neighbors)).toEqual([...visible, "offscreen"]);
+  expect(Object.keys(byBlock.capture.neighbors)).toEqual(studyArms(true));
+  expect(tables.capture.neighbors.offscreen.scheduledWithin).toBe(5);
+  expect(byBlock.capture.neighbors.offscreenRepeat).toEqual(byBlock.capture.neighbors.offscreen);
+});
+
+test("each OffscreenCanvas view requires WebGL2 backing dimensions and a live context", () => {
+  const direct = { backend: "webgl2", cols: 50, rows: 10, pixels: [315, 170] };
+  const offscreen = { width: 315, height: 170, drawingBufferWidth: 315, drawingBufferHeight: 170, contextLost: false };
+  expect(() => view(direct, "offscreen", true)).toThrow();
+  expect(() => view({ ...direct, offscreen }, "offscreen", true)).not.toThrow();
+  expect(() => view({ ...direct, offscreen }, "vt", true)).toThrow();
+  expect(() => view({ ...direct, offscreen: { ...offscreen, drawingBufferWidth: 300 } }, "offscreen", true)).toThrow();
+  expect(() => view({ ...direct, offscreen: { ...offscreen, contextLost: true } }, "offscreen", true)).toThrow();
+});
+
+test("the six diagnostic setups and the two four-frame CPU controls stay balanced", () => {
+  const order = traceOrder(false, ["together", "staggered"], true);
+  expect(order).toHaveLength(24);
+  for (let i = 0; i < order.length; i += 2) {
+    const [first, second] = order.slice(i, i + 2);
+    expect(first.arms.toSorted()).toEqual(paneArms.toSorted());
+    expect(second.arms).toEqual(first.arms);
+    expect(first.mode).not.toBe(second.mode);
+  }
+  const cpu = cpuOrder(false, true);
+  expect(cpu).toHaveLength(32);
+  for (let i = 0; i < cpu.length; i += 2) {
+    const [direct, other] = cpu.slice(i, i + 2);
+    expect(direct.arms.includes("vt")).toBe(i % 4 === 0);
+    expect(other.arms.includes("vt")).toBe(i % 4 !== 0);
+    expect(direct.visits.map((id) => (id === "offscreen" ? "vt" : id))).toEqual(
+      other.visits.map((id) => (id === "offscreen" ? "vt" : id)),
+    );
+    expect(direct.arms.length).toBe(4);
+  }
+  expect(uploadOrder(false, true).map((s) => s.arms)).toEqual([
+    allGpuArms,
+    allGpuArms,
+    allGpuArms,
+    allGpuArms.toReversed(),
+    allGpuArms.toReversed(),
+    allGpuArms.toReversed(),
+  ]);
 });

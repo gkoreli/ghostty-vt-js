@@ -18,13 +18,22 @@ const passes = [0, 168].map((base) =>
 );
 const last = ["0155", "0323"];
 
-export function cpuOrder(smoke = false) {
+export function cpuOrder(smoke = false, includeOffscreen = false) {
   const choices = [...seeds, ...seeds.map((s) => ~s)].flatMap((s) => schedule(s, traced));
-  return choices.slice(0, smoke ? 1 : choices.length).map((order, block) => ({
-    block,
-    arms: choices[(block + 3) % choices.length],
-    visits: [...order, ...order.toReversed()],
-  }));
+  // Preserve the same 2 × 2 display and WebGL context budget. Run the two
+  // VT.js configurations in separate browsers, reversing their order by block.
+  return choices.slice(0, smoke ? 1 : choices.length).flatMap((order, block) => {
+    const modes = includeOffscreen ? ["vt", "offscreen"] : ["vt"];
+    if (block % 2) modes.reverse();
+    return modes.map((mode) => {
+      const arm = (id) => (id === "vt" ? mode : id);
+      return {
+        block,
+        arms: choices[(block + 3) % choices.length].map(arm),
+        visits: [...order, ...order.toReversed()].map(arm),
+      };
+    });
+  });
 }
 
 // The container's main thread must be able to synchronously inspect all four documents.
@@ -194,8 +203,8 @@ export function checkCpuBlock(page, order) {
 
 export function verifyCpu(lines, study) {
   const [header, ...pages] = lines;
-  checkProbeHeader(header, study, traced);
-  const order = cpuOrder(study.info.smoke);
+  const order = cpuOrder(study.info.smoke, study.info.controls.includeOffscreen);
+  checkProbeHeader(header, study, [...new Set(order.flatMap((s) => s.arms))]);
   assert.equal(pages.length, order.length);
   let at = 0;
   for (const [i, page] of pages.entries()) {

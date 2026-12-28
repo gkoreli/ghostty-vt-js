@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyPeerNode } from "../check-peers-node.mjs";
 import { checkDispatch, checkPaneRuns, checkRendering, checkSurface, parseRecords, readStudy } from "./verify.mjs";
-import { controls, grid, visible, profiles, workloadNames, workloadLabels } from "./profiles.mjs";
+import { grid, visible, profiles, studyArms, studyProfiles, workloadNames, workloadLabels } from "./profiles.mjs";
 import { echoPlan, plan } from "./pty.mjs";
 import { directSuites, programSuites } from "./manifest.mjs";
 
@@ -185,14 +185,17 @@ function repetitions({ agent, long }) {
 
 export function collect(study) {
   const { info, records } = study;
+  const includeOffscreen = info.controls?.includeOffscreen === true;
+  const arms = studyArms(includeOffscreen);
+  const reported = studyProfiles(includeOffscreen);
   const byBlock = {},
     tables = {};
   const add = (panel, key, samples, deadline = false) => {
-    const missed = mapping(controls, (id) => samples.filter((s) => s.arm === id && s.unmatched).length);
-    const perArm = mapping(controls, (id) =>
+    const missed = mapping(arms, (id) => samples.filter((s) => s.arm === id && s.unmatched).length);
+    const perArm = mapping(arms, (id) =>
       samples.filter((s) => s.arm === id).map((s) => (missed[id] ? s.values.map(() => null) : s.values)),
     );
-    const table = mapping(visible, (id) => {
+    const table = mapping(reported, (id) => {
       const values = perArm[id].flat();
       const d = distribution(values);
       if (missed[id]) Object.assign(d, { missedBlocks: missed[id], blocks: perArm[id].length });
@@ -249,7 +252,7 @@ export function collect(study) {
           measurements((s) => s.ack - s.sent),
         );
       } else {
-        for (const id of visible) {
+        for (const id of reported) {
           const observations = pages.filter((p) => p.arm === id).flatMap((p) => p.groupsByName[key]);
           tables.capture[key][id].scheduledWithin = observations.filter(
             (s) => s.captured !== null && s.captured + s.late <= 1000 / 30,
@@ -284,7 +287,7 @@ export function collect(study) {
       pages.map((p) => ({ arm: p.arm, values: p.values.map((s) => s.captured) })),
       true,
     );
-    for (const id of visible) {
+    for (const id of reported) {
       const samples = pages.filter((p) => p.arm === id).flatMap((p) => p.values);
       tables.capture.echo[id].scheduledWithin = samples.filter(
         (s) => s.captured !== null && s.captured + s.late <= 1000 / 30,

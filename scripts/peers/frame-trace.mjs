@@ -6,14 +6,30 @@ import { schedule, seeds } from "./profiles.mjs";
 import { median } from "./summarize.mjs";
 
 export const traced = ["vt", "addon", "wgpu", "coder"];
+// One binary, two distinct WebGL presentation paths. Canvas also uses the
+// same input and parsing pipeline. Balance all six configurations together.
+export const paneArms = ["vt", "offscreen", "addon", "wgpu", "coder", "canvas"];
 export const switches = ["default", "without-input-deferral"];
-export function traceOrder(smoke, conditions = switches) {
-  const orders = seeds.flatMap((seed) => schedule(seed, traced));
+export function traceOrder(smoke, conditions = switches, includeOffscreen = false) {
+  const orders = seeds.flatMap((seed) => schedule(seed, includeOffscreen ? paneArms : traced));
   return orders
     .slice(0, smoke ? 1 : orders.length)
     .flatMap((arms, block) =>
       (block % 2 ? [...conditions].reverse() : conditions).map((mode) => ({ block, mode, arms })),
     );
+}
+
+// OffscreenCanvas itself is not in the DOM. Record the actual element that
+// transferred control so draws can be attributed to the right visible pane.
+export function watchTransfers() {
+  const hosts = (window.paneHosts = new WeakMap());
+  const proto = window.HTMLCanvasElement.prototype;
+  const transfer = proto.transferControlToOffscreen;
+  proto.transferControlToOffscreen = function () {
+    const backing = transfer.call(this);
+    hosts.set(backing, this);
+    return backing;
+  };
 }
 
 // Record actual allocations before the terminal opens. Only the VT.js glyph atlas uses this contract.
@@ -40,7 +56,7 @@ function watchAtlas() {
   };
   window.paneAtlas = () =>
     [...contexts].map(([gl, { allocations, draws }]) => ({
-      main: Boolean(gl.canvas.closest("#terminal")),
+      main: Boolean((window.paneHosts?.get(gl.canvas) ?? gl.canvas).closest("#terminal")),
       allocations,
       draws: draws.map(([, at]) => Math.round(at * 1000) / 1000),
     }));
@@ -108,7 +124,8 @@ export function traceProbe(arm) {
     search: "",
     capture: true,
     async prepare(page) {
-      if (arm === "vt") await page.addInitScript(watchAtlas);
+      if (arm === "offscreen") await page.addInitScript(watchTransfers);
+      if (arm === "vt" || arm === "offscreen") await page.addInitScript(watchAtlas);
     },
     install: () => {
       document.addEventListener(
@@ -142,7 +159,7 @@ export function traceProbe(arm) {
       const { origin, ...trace } = await finishTrace(session);
       const start = bridge.background.find((packet) => packet[0] === "neighbors")[4];
       const delivered = incoming.slice(start).map(([length, at, , multi]) => [length, multi, at]);
-      const atlas = arm === "vt" ? await page.evaluate(() => window.paneAtlas()) : undefined;
+      const atlas = arm === "vt" || arm === "offscreen" ? await page.evaluate(() => window.paneAtlas()) : undefined;
       // Link the page clock to the trace with the same named marks on both clocks.
       const marks = await page.evaluate(
         (count) =>
@@ -253,7 +270,7 @@ export function frameMetrics(row, smoke = false) {
   });
   const png = frames.map((frame) => (frame ? frame.bytes / 1024 : null));
   const stats = { receives, held, afterMain, drawWait: median(waits), references, stale, captured, png, deliveryGaps };
-  if (row.arm === "vt") {
+  if (row.arm === "vt" || row.arm === "offscreen") {
     assert.equal(atlas.length, 7);
     assert.equal(atlas.filter((p) => p.main).length, 1);
     let reserved = 0;
@@ -293,14 +310,19 @@ export function frameMetrics(row, smoke = false) {
 }
 
 export function verifyFrameTraces(lines, study) {
-  return verifyPagePairs(lines, study, traceOrder(study.info.smoke), frameMetrics);
+  return verifyPagePairs(
+    lines,
+    study,
+    traceOrder(study.info.smoke, switches, study.info.controls.includeOffscreen),
+    frameMetrics,
+  );
 }
 
 export function checkProbeHeader(header, study, arms, engine = "chromium") {
   const { info, versions } = study;
   const smoke = info.smoke;
   assert.deepEqual(header, {
-    assets: Object.fromEntries(arms.map((arm) => [arm, info.assets[arm]])),
+    assets: Object.fromEntries(arms.map((arm) => [arm, info.assets[arm === "offscreen" ? "vt" : arm]])),
     controls: info.controls,
     version: versions[engine],
     smoke,
