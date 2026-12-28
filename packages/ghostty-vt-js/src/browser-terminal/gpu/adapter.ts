@@ -253,7 +253,6 @@ export class GpuRenderer implements ITerminalRenderer {
     const gl = this.gl;
     if (!gl) return;
     this.gl = undefined;
-    this.outputFrames?.dispose();
     this.stopCursorBlink();
     this.core.dispose();
     // Retire the context after removing its loss handlers. A transferred

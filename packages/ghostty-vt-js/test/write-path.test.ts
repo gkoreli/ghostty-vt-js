@@ -60,6 +60,35 @@ test("a fractional slice uses elapsed time and yields at its exact deadline", ()
   }
 });
 
+test("pending terminal output excludes ordered actions, including on reentry and failure", () => {
+  jest.useFakeTimers();
+  const pending: boolean[] = [];
+  const queue = new TerminalWriteBuffer(() => pending.push(queue.hasPendingOutput));
+  try {
+    queue.write(() => {
+      pending.push(queue.hasPendingOutput);
+      queue.writeOutput("tail");
+      pending.push(queue.hasPendingOutput);
+      throw Error("interrupted action");
+    });
+    expect(queue.hasPendingOutput).toBe(false);
+    expect(() => jest.runOnlyPendingTimers()).toThrow("interrupted action");
+    expect(queue.hasPendingOutput).toBe(true);
+    queue.write(() => pending.push(queue.hasPendingOutput));
+    queue.writeOutput(new Uint8Array(1));
+    queue.write(() => pending.push(queue.hasPendingOutput));
+    jest.runAllTimers();
+    expect(pending).toEqual([false, true, true, true, false, false]);
+    expect(queue.hasPendingOutput).toBe(false);
+    queue.writeOutput("discard");
+    queue.dispose();
+    expect(queue.hasPendingOutput).toBe(false);
+  } finally {
+    queue.dispose();
+    jest.useRealTimers();
+  }
+});
+
 test("only retired chunks can back the next queued snapshot, even under reentry or failure", () => {
   jest.useFakeTimers();
   const seen: (number | string)[] = [];

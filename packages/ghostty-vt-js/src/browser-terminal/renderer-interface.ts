@@ -32,11 +32,10 @@ export interface SelectionSource {
 /** Inclusive viewport rows touched by a paint. A skipped paint has no range. */
 export interface RenderedRows { start: number; end: number }
 
-/** Only a completed output drain can use a different clock from ordinary UI updates. */
-export type FrameRequest = 'queued' | 'parsed' | 'changed';
+/** A surface can let the terminal submit after a drain without a window animation callback. */
 export interface OutputFrames {
-  /** True when the renderer can serve this request without a window callback. */
-  request(reason: FrameRequest, submit: FrameRequestCallback): boolean;
+  /** Ask when queuing the output, before a host can request an overlay. */
+  available(): boolean;
   /** Remember a submission on either clock to coalesce subsequent output. */
   submitted(): void;
 }

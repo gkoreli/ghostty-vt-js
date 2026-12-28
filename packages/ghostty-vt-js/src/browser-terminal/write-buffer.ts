@@ -209,15 +209,30 @@ const SPARE_LIMIT = 2 * 1024 * 1024;
  * reclaim the entire spare list between tasks, even in a live but idle pane. */
 export class TerminalWriteBuffer extends WriteBuffer<Output> {
   private spare?: WeakRef<{ views: QueuedBytes[]; bytes: number }>;
+  private controls = 0;
 
   constructor(parse: (chunk: string | Uint8Array) => void) {
     super(chunk => {
-      if (typeof chunk === 'function') return chunk();
+      if (typeof chunk === 'function') {
+        this.controls--;
+        return chunk();
+      }
       try { parse(chunk); }
       finally {
         if (typeof chunk !== 'string') this.release(chunk);
       }
     });
+  }
+
+  /** A resize, reset or program boundary can still be queued after the last byte.
+   * Count these infrequent actions to answer in constant time after a partial drain. */
+  get hasPendingOutput(): boolean {
+    return this.pending > this.controls;
+  }
+
+  override write(data: Output, callback?: () => void): void {
+    if (typeof data === 'function') this.controls++;
+    super.write(data, callback);
   }
 
   writeOutput(data: string | Uint8Array, callback?: () => void): void {

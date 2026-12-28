@@ -72,7 +72,7 @@ import { OSC8LinkProvider } from './providers/osc8-link-provider.ts';
 import { UrlRegexProvider } from './providers/url-regex-provider.ts';
 import { DEFAULT_FONT_FAMILY, type RendererOptions } from './renderer.ts';
 export { defaultIndexedColor } from '../domain/theme.ts';
-import type { FrameRequest, ITerminalRenderer } from './renderer-interface.ts';
+import type { ITerminalRenderer } from './renderer-interface.ts';
 import { TerminalSelection } from './selection.ts';
 import { TerminalTouch } from './touch.ts';
 import { CompositionView } from './composition.ts';
@@ -338,6 +338,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private isOpen = false;
   private isDisposed = false;
   private animationFrameId?: number;
+  /** A write reserved submission after parsing. This follows the queue across a renderer replacement. */
+  private drawAfterDrain = false;
   /** A reserved frame may run before the asynchronous write has changed anything. */
   private renderReady = false;
   private synchronizedOutputHoldStartMs?: number;
@@ -1001,7 +1003,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const next = createPaintCanvas();
     this.canvas!.replaceWith(next);
     this.canvas = next;
-    this.queueHiddenParseNotification();
+    this.queueAfterDrain();
   }
 
   /**
@@ -1051,7 +1053,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.canvas = next;
     this.mountRenderer();
     if (this.wasmTerm) this.paint(true);
-    // An old offscreen surface may have retired with a parsed notification pending.
+    // The previous surface may have retired with a parsed notification pending.
     if (this.parsedSinceFrame) this.requestRender();
   }
 
@@ -1171,7 +1173,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     else core.write(data);
     this.inputHandler?.afterWrite();
     this.parsedSinceFrame = true;
-    this.historyChanged('parsed');
+    this.historyChanged();
 
     // Per-chunk callbacks are fired by the WriteBuffer after this returns —
     // "parsed" is the contract (xterm.js semantics), not "painted". Both
@@ -1179,10 +1181,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
   }
 
   /** Both output and a budget change can evict rows without moving the cursor. */
-  private historyChanged(reason: 'parsed' | 'changed' = 'changed'): void {
+  private historyChanged(): void {
     this.linkDetector?.invalidateCache();
     this.findBar?.invalidate();
-    this.requestRender(reason);
+    this.requestRender();
   }
 
   /**
@@ -1828,36 +1830,45 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
   private cancelRender(): void {
     this.renderReady = false;
+    this.drawAfterDrain = false;
     if (this.animationFrameId !== undefined) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = undefined;
     }
   }
 
-  /** One outstanding frame, including when the browser assigns request ID zero. */
-  private requestRender(reason: FrameRequest = 'changed'): void {
+  /** One outstanding window callback, including when the browser assigns request ID zero. */
+  private requestRender(reason: 'queued' | 'changed' = 'changed'): void {
     if (!this.isOpen) return;
-    if (!this.renderer) return this.queueHiddenParseNotification();
-    if (reason !== 'queued') this.renderReady = true;
-    const frames = this.renderer.outputFrames;
-    if (frames) {
-      // A later visual change may have reserved a window callback *after* a
-      // host overlay. Submit eligible output first without cancelling that slot.
-      const ordinary = this.viewportY >= 1 || this.findBar || this.composition?.composing;
-      if (frames.request(ordinary ? 'changed' : reason, this.submitFrame)) return;
+    if (!this.renderer) return this.queueAfterDrain();
+    if (reason === 'queued') {
+      // Choose once. Starting search or composition before the writer runs
+      // cannot push completed output behind an already registered overlay.
+      if (this.drawAfterDrain) return;
+      if (this.renderer.outputFrames?.available() && this.viewportY < 1 && !this.findBar && !this.composition?.composing) {
+        this.drawAfterDrain = true;
+        return;
+      }
+    } else {
+      this.renderReady = true;
+      if (this.drawAfterDrain && this.parsedSinceFrame) return this.queueAfterDrain();
     }
     if (this.animationFrameId === undefined) this.animationFrameId = requestAnimationFrame(this.renderFrame);
   }
 
-  /** Hidden documents can pause rAF entirely. Dispatch after callbacks in the current drain. */
-  private queueHiddenParseNotification(): void {
+  /** Both hidden notifications and reserved output wait for this drain and its callbacks. */
+  private queueAfterDrain(): void {
     if (!this.parsedSinceFrame || this.parseNotificationQueued) return;
     this.parseNotificationQueued = true;
-    queueMicrotask(() => {
-      this.parseNotificationQueued = false;
-      if (this.isOpen && !this.renderer) this.notifyParsed();
-    });
+    queueMicrotask(this.afterDrain);
   }
+
+  private readonly afterDrain = (): void => {
+    this.parseNotificationQueued = false;
+    if (!this.isOpen) return;
+    if (!this.renderer) this.notifyParsed();
+    else if (this.drawAfterDrain) this.submitFrame(performance.now());
+  };
 
   private notifyParsed(): void {
     if (!this.parsedSinceFrame) return;
@@ -1871,11 +1882,14 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.submitFrame(nowMs);
   };
 
-  private readonly submitFrame = (nowMs: number): void => {
+  private submitFrame(nowMs: number): void {
     // A late drain will request its own frame. Never parse or poll for it here.
     if (!this.renderReady) return;
     this.renderReady = false;
     if (!this.isOpen || !this.renderer) return;
+    // Retain the reservation across a cooperative yield. Only more parsed
+    // output can schedule another microtask. Holds and retries still use rAF.
+    if (this.drawAfterDrain && !this.writeBuffer.hasPendingOutput) this.drawAfterDrain = false;
     this.renderer.outputFrames?.submitted();
     this.notifyParsed();
     if (!this.isOpen || !this.renderer) return;
@@ -1896,7 +1910,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       state.releaseCachedRows();
     }
     this.paint(false);
-  };
+  }
 
   /** Keep cursor-dependent UI in sync even on synchronous opens, resizes and attachments. */
   private paint(force: boolean): void {

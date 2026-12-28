@@ -39,7 +39,7 @@ function write(t: Terminal, data: string | Uint8Array) {
 function transfer(t: Terminal) {
   const timeline: { currentTime: number | null } = { currentTime: 0 };
   const outputFrames = new OffscreenFrames({ timeline } as unknown as Document);
-  Object.assign(t.renderer!, { outputFrames, dispose: () => outputFrames.dispose() });
+  Object.assign(t.renderer!, { outputFrames });
   return timeline;
 }
 
@@ -106,6 +106,88 @@ test('a later visual invalidation cannot push a completed offscreen write behind
     tick(16);
     expect(trace).toEqual(['paint', 'ready']);
     expect(requests()).toBe(2);
+  }));
+
+test('opening search after a write preserves the completed offscreen output ahead of a host overlay', () =>
+  scene(async (t, tick) => {
+    transfer(t);
+    const trace: string[] = [];
+    const pending = write(t, 'needle');
+    requestAnimationFrame(() => trace.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    t.search('needle');
+    await pending;
+    tick(16);
+    expect(trace).toEqual(['needle']);
+  }));
+
+test('a search started by the completion callback shares the reserved output, then uses window frames', () =>
+  scene(async (t, tick) => {
+    const time = transfer(t);
+    const trace: string[] = [];
+    const completed = new Promise<void>(done => t.write('match', () => {
+      trace.push('parsed');
+      t.search('match');
+      done();
+    }));
+    requestAnimationFrame(() => trace.push('overlay ' + t.buffer.active.getLine(0)!.translateToString(true)));
+    t.onRender(() => trace.push('paint'));
+    await completed;
+    tick(time.currentTime = 16);
+    expect(trace.slice(0, 3)).toEqual(['parsed', 'paint', 'overlay match']);
+    time.currentTime = 32;
+    const n = trace.length;
+    await write(t, ' next');
+    expect(trace).toHaveLength(n);
+    tick(time.currentTime = 48);
+    expect(trace).toHaveLength(n + 1);
+  }));
+
+test('a single output reservation covers every drain that finishes before an overlay', () =>
+  scene(async (t, tick) => {
+    const time = transfer(t);
+    const trace: string[] = [];
+    let clock = 0;
+    Object.assign(t['writeBuffer'], { now: () => clock });
+    t.write('one', () => { clock = 40; }); // Exhaust this drain's budget.
+    const done = write(t, ' two');
+    requestAnimationFrame(() => trace.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    time.currentTime = null;
+    await done;
+    tick(16);
+    expect(trace).toEqual(['one two']);
+  }));
+
+test('changing the renderer between enqueue and parse keeps the overlay reservation with the terminal', () =>
+  scene(async (t, tick) => {
+    transfer(t);
+    const trace: string[] = [];
+    const pending = write(t, 'reattached');
+    requestAnimationFrame(() => trace.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    // As in replaceRenderer after an auto fallback. Keep the queue, retire the
+    // transferred surface, mount a renderer with no separate output clock.
+    const { render } = t.renderer!;
+    t['retireRenderer']();
+    Object.assign(t, { renderer: { render, dispose() {} } });
+    t['paint'](true);
+    await pending;
+    tick(16);
+    expect(trace).toEqual(['reattached']);
+  }));
+
+test('a queued control operation cannot leave an earlier drain reserved for the next burst', () =>
+  scene(async (t, tick) => {
+    transfer(t);
+    let clock = 0;
+    Object.assign(t['writeBuffer'], { now: () => clock });
+    const trace: string[] = [];
+    t.onRender(() => trace.push(t.buffer.active.getLine(0)!.translateToString(true)));
+    t.write('a', () => { clock = 40; });
+    await new Promise<void>(done => t.endProgram(done));
+    expect(trace).toEqual(['a']);
+    await write(t, 'b');
+    expect(trace).toEqual(['a']);
+    tick(16);
+    expect(trace).toEqual(['a', 'ab']);
   }));
 
 test('an offscreen synchronized update exposes only the completed prefix until release', () =>
