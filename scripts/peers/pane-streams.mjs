@@ -9,7 +9,7 @@ import { viewport } from "./manifest.mjs";
 export const cadences = ["together", "staggered"];
 // Fixed rates use a common 1.4 s window, independent of the final key's phase.
 export const streamRates = [30, 60, 120];
-export function sendPlan(block, mode, smoke = false) {
+function planEvents(block, mode, smoke) {
   const fixed = streamRates.includes(mode);
   assert(fixed || cadences.includes(mode));
   const entries = panePlan(block, smoke).at(-1).entries;
@@ -26,14 +26,29 @@ export function sendPlan(block, mode, smoke = false) {
       const pane = (block + slot) % 6;
       const id = (fixed ? pane * 170 + 1 : (pane + 1) * 128) + tick;
       const offset = -200 + ((tick + (mode === "staggered" ? slot / 6 : 0)) * 1000) / rate;
-      const stripe = "\x1b[10;1H" + signature(id, 3) + "\x1b[0m\x1b[K";
-      const bytes = Buffer.concat([Buffer.from([0, pane]), Buffer.from(update(id, 9, stripe))]);
-      events.push({ id, pane, offset, bytes });
+      events.push({ id, pane, offset });
       last[pane] = number(id);
     }
   }
   return { events, last };
 }
+
+function encodeUpdate({ id, pane }) {
+  const stripe = "\x1b[10;1H" + signature(id, 3) + "\x1b[0m\x1b[K";
+  return Buffer.concat([Buffer.from([0, pane]), Buffer.from(update(id, 9, stripe))]);
+}
+
+export function sendPlan(block, mode, smoke = false) {
+  const plan = planEvents(block, mode, smoke);
+  for (const e of plan.events) e.bytes = encodeUpdate(e);
+  return plan;
+}
+
+// The two-byte routing prefix has fixed width. Only the ten-bit marker
+// affects payload length. Measure each distinct marker with the real encoder
+// once. Retain counts for verification, never the recorder's mutable bytes.
+const lengths = [];
+const byteCount = (event) => (lengths[event.id] ??= encodeUpdate(event).length);
 
 // Runs in the test page after the screencast stops. Calibrate within each of the six host boxes
 // in server.mjs. The 48 colored cells can differ in position and pitch across libraries.
@@ -156,8 +171,9 @@ export function streamProbe(streams) {
 }
 
 export function streamMetrics(row, smoke = false, neighbors) {
-  const streams = sendPlan(row.block, row.mode, smoke);
-  const inputs = checkCapturedPanes(row, smoke, streams, neighbors);
+  const streams = planEvents(row.block, row.mode, smoke);
+  const expected = { lengths: streams.events.map(byteCount), last: streams.last };
+  const inputs = checkCapturedPanes(row, smoke, expected, neighbors);
   const { images, regions, stamps, invalid, deadlines, arrivals } = row.observation;
   const traffic = row.transport.background.filter(([group]) => group === "neighbors");
   const keys = inputs.map(({ id }) => row.samples[id]);

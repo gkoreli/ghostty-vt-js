@@ -276,8 +276,8 @@ function work(groups, ask, inputs, streams) {
       if (key !== "m" && key !== "!") keys++;
     }
     if (name === "neighbors" && streams) {
-      for (const [i, event] of streams.events.entries()) background.push([name, i, event.bytes.length]);
-      packets += streams.events.length;
+      for (const [i, bytes] of streams.lengths.entries()) background.push([name, i, bytes]);
+      packets += streams.lengths.length;
       endings.neighbors = streams.last;
     } else if (name === "busy" || name === "neighbors") {
       for (let i = 0; (i * 1000) / 60 < entries.at(-1).offset + 310; i++) {
