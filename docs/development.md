@@ -149,6 +149,42 @@ the entire study. When parsing the evidence, use [`Bun.JSONL.parseChunk`](https:
 on the original bytes and check both `error` and `done`. The simpler `parse`
 can silently accept a complete prefix if a later record is corrupt.
 
+#### Seven-pane evidence
+
+On December 28, 2026, the checker processed 23 additional recordings
+with 2,352 visits and blocks. The JSON Lines total 138,931,299 bytes
+before compression. The verifier now reads one diagnostic page at a
+time from each decompressed file. It checks the schedule through the
+end of the file. A previously decoded stripe can be reused only if all
+16 RGB samples match. A different stripe must pass the color tests.
+
+The [gzip trailer](https://www.rfc-editor.org/rfc/rfc1952#section-2.3.1)
+can help size the first output buffer. The reader caps that hint and
+keeps the complete gzip checks. Leaving one byte of space lets a
+[full buffer](https://github.com/nodejs/node/blob/v24.22.2/lib/zlib.js#L447-L474)
+finish without requesting another chunk. A different decompressor we
+tried accepted extra bytes after the gzip stream. A regression test
+covers that case.
+
+| Same archive and output | Earlier checker | Sequential diagnostic reader |
+| --- | ---: | ---: |
+| Fresh cache, median ms / peak MiB | 1,439.70 / 610.23 | 1,365.89 / 508.19 |
+| Reused cache, median ms / peak MiB | 1,437.50 / 611.47 | 1,375.43 / 507.00 |
+
+[All 16 samples](benchmarks/webgl2-panes/tooling.json) used the same
+archive, dependencies, Apple M5 and Bun 1.5.0. The two commits in
+`original` and `checked` ran in alternating order. Each used three
+fresh [transpiler caches](https://bun.com/docs/runtime/environment-variables)
+and five runs reusing the last cache. We left the operating system
+file cache alone. Node.js 24.22.2 timed
+`/usr/bin/time -l bun scripts/check-benchmarks.mjs`. The table shows
+median elapsed time and the largest peak resident set size. The
+checker’s output matched byte for byte, with lower time and memory
+in all eight pairs. These costs belong to repository validation.
+The browser loads only the published charts.
+
+#### Stable comparison
+
 The following measurements cover the stable charts before the seven-pane
 archive was added. They used an Apple M5, Bun 1.5.0 and macOS arm64.
 Each cell shows median wall time in milliseconds and maximum resident set

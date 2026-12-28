@@ -1,0 +1,127 @@
+{
+  "cpu": "Apple M5",
+  "os": "darwin arm64",
+  "node": "24.22.2",
+  "bun": "1.5.0",
+  "recorded": "2026-12-28",
+  "script": "scripts/check-benchmarks.mjs",
+  "commits": {
+    "original": "ab043294bbc1848380ba4086edc0538478091fa4",
+    "checked": "66ff8cdde8d08f981563a1fffb4f3615008ab21a"
+  },
+  "buildSha256": "d0056e3f38baed0dbdcdbf64efc1d243ce1d3b2db3727bd538797700f7023406",
+  "samples": [
+    {
+      "side": "original",
+      "cold": true,
+      "wallMs": 1423.468542,
+      "peakRssMiB": 592.921875,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": true,
+      "wallMs": 1351.545959,
+      "peakRssMiB": 507.34375,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": true,
+      "wallMs": 1365.889084,
+      "peakRssMiB": 495.96875,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "original",
+      "cold": true,
+      "wallMs": 1439.695792,
+      "peakRssMiB": 609.28125,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "original",
+      "cold": true,
+      "wallMs": 1444.935291,
+      "peakRssMiB": 610.234375,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": true,
+      "wallMs": 1421.379625,
+      "peakRssMiB": 508.1875,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": false,
+      "wallMs": 1385.447709,
+      "peakRssMiB": 505.328125,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "original",
+      "cold": false,
+      "wallMs": 1426.7245,
+      "peakRssMiB": 611.40625,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "original",
+      "cold": false,
+      "wallMs": 1425.352583,
+      "peakRssMiB": 594.5,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": false,
+      "wallMs": 1375.428166,
+      "peakRssMiB": 497.78125,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": false,
+      "wallMs": 1375.358875,
+      "peakRssMiB": 507,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "original",
+      "cold": false,
+      "wallMs": 1444.6835,
+      "peakRssMiB": 592.421875,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "original",
+      "cold": false,
+      "wallMs": 1437.504875,
+      "peakRssMiB": 611.46875,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": false,
+      "wallMs": 1377.293917,
+      "peakRssMiB": 505.921875,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "checked",
+      "cold": false,
+      "wallMs": 1366.485625,
+      "peakRssMiB": 497.078125,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    },
+    {
+      "side": "original",
+      "cold": false,
+      "wallMs": 1447.072292,
+      "peakRssMiB": 590.75,
+      "outputSha256": "e0a09cd420fc4148bc8e154ddf642329b57b1a56f1157cb97b0e164a85822bfa"
+    }
+  ]
+}
