@@ -13,6 +13,7 @@ import { ContextLossWatchdog } from './context-loss-watchdog.ts';
 import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
 import { createPrograms } from './programs.ts';
 import { AtlasStorageError, AtlasTexture } from './atlas-texture.ts';
+import { drawStagedFrame } from './staged-frame.ts';
 import { GlyphAtlas } from './glyph-atlas.ts';
 import { GLYPH_WORDS, InstanceList, RECT_WORDS, RowInstances } from './instances.ts';
 import { emitProceduralShape } from './procedural-shapes.ts';
@@ -374,9 +375,24 @@ export class WebGl2RendererCore {
     this.surface.clear();
     this.buildScrollbar(this.surface, frame, view);
     const texture = this.atlasTexture!;
-    const repack = this.atlas.exhausted || !texture.upload(this.atlas.drainUpdates());
-    if (repack) texture.reserveAll();
+    if (this.atlas.exhausted || !texture.upload(this.atlas.drainUpdates())) {
+      texture.reserveAll();
+      // Replacing stale placements can be enough. Retry once before modifying the visible
+      // surface. This path also works when a framebuffer for the growth copy was unavailable.
+      if (!this.splitGlyphs) {
+        this.atlas.releasePages();
+        this.buildRows(frame, view, true);
+        if (!this.atlas.exhausted) texture.upload(this.atlas.drainUpdates());
+      }
+      if (this.splitGlyphs || this.atlas.exhausted) {
+        drawStagedFrame(this.gl, () => this.drawPasses(frame, view, texture));
+        return;
+      }
+    }
+    this.drawPasses(frame, view);
+  }
 
+  private drawPasses(frame: GpuFrame, view: GpuRenderView, repack?: AtlasTexture): void {
     const g = this.geometry;
     const dpr = g.devicePixelRatio;
     const originX = Math.round(g.gridOriginX * dpr);
@@ -394,7 +410,7 @@ export class WebGl2RendererCore {
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(scissorX, scissorY, scissorWidth, scissorHeight);
     this.drawRects(this.backgroundPass);
-    if (repack) this.repack(frame, view, texture);
+    if (repack) this.repack(frame, view, repack);
     this.splitGlyphs = this.atlas.exhausted;
     this.drawGlyphs(this.glyphPass);
     this.drawRects(this.foregroundPass);

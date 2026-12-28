@@ -14,7 +14,7 @@ const built = await Bun.build({
     [entry]: `export { init, Terminal } from "./src/browser-terminal/index.ts";
       export { WebGl2RendererCore } from "./src/browser-terminal/gpu/core/webgl2-renderer.ts";
       export { GpuFrame } from "./src/browser-terminal/gpu/core/frame.ts";
-      export { AtlasTexture } from "./src/browser-terminal/gpu/core/atlas-texture.ts";`,
+      export { AtlasTexture, AtlasStorageError } from "./src/browser-terminal/gpu/core/atlas-texture.ts";`,
   },
 });
 if (!built.success) throw new AggregateError(built.logs, "Browser build failed");
@@ -392,12 +392,12 @@ async function checkAtlasGrowth() {
 }
 
 // A readback before the browser composites the canvas can compare every byte of two real GPU images.
-async function checkAtlasPressure() {
+async function checkAtlasPressure(translucent) {
   const page = await browser.newPage();
   try {
     await page.goto(server.url.href);
-    await page.evaluate(async () => {
-      const { WebGl2RendererCore, GpuFrame } = await import("/terminal.js");
+    await page.evaluate(async (translucent) => {
+      const { WebGl2RendererCore, GpuFrame, AtlasStorageError } = await import("/terminal.js");
       const width = 240,
         height = 90;
       const geometry = {
@@ -416,6 +416,8 @@ async function checkAtlasPressure() {
       };
       const frame = new GpuFrame();
       frame.ensureSize(20, 5);
+      frame.backgroundOpacity = translucent ? 0.37 : 1;
+      frame.defaultBackground = 0xff003366;
       frame.foregrounds.fill(0xff44aaff);
       frame.backgrounds.fill(frame.defaultBackground);
       for (let i = 0; i < 94; i++) frame.codepoints[i] = 33 + i;
@@ -434,7 +436,7 @@ async function checkAtlasPressure() {
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
-        const gl = canvas.getContext("webgl2", { antialias: false });
+        const gl = canvas.getContext("webgl2", { antialias: false, alpha: translucent });
         const core = new WebGl2RendererCore(canvas, gl, {
           geometry,
           fontFamily: "monospace",
@@ -442,28 +444,69 @@ async function checkAtlasPressure() {
           atlasPages: 2,
           atlasPageSize,
         });
-        return () => {
-          if (!core.render(frame, view)) throw Error("Missing pressure frame");
-          if (core.splitGlyphs !== (atlasPageSize === 32)) throw Error("Unexpected atlas capacity");
+        const read = () => {
           const rgba = new Uint8Array(width * height * 4);
           gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
           if (gl.getError() !== gl.NO_ERROR || !rgba.some((v) => v !== 0 && v !== 255)) throw Error("Empty GPU image");
           return rgba;
         };
+        const draw = () => {
+          if (!core.render(frame, view)) throw Error("Missing pressure frame");
+          if (core.splitGlyphs !== (atlasPageSize === 32)) throw Error("Unexpected atlas capacity");
+          return read();
+        };
+        return { gl, core, read, draw };
       };
       const small = build(32),
         roomy = build(512);
       for (const row of [0, 2, 4]) {
         frame.dirtyRows[row] = 1;
         frame.codepoints[20 * row + 16] = 70 + row;
-        const actual = small(),
-          expected = roomy();
+        const actual = small.draw(),
+          expected = roomy.draw();
         const difference = expected.findIndex((byte, i) => byte !== actual[i]);
         if (difference !== -1) throw Error("Atlas pressure changed byte " + difference);
         frame.beginWrite(false, false);
       }
+      // Interrupt a genuine split after one batch has reached WebGL. Stay in the same
+      // JavaScript task so the default drawing buffer has not been discarded by composition.
+      const { core, gl } = small;
+      const before = small.read();
+      const submit = gl.drawArraysInstanced.bind(gl);
+      let glyphBatches = 0;
+      gl.drawArraysInstanced = (...args) => {
+        submit(...args);
+        if (gl.getParameter(gl.CURRENT_PROGRAM) === core.glyphProgram) glyphBatches++;
+      };
+      const scratch = core.atlas.rasterizer.context;
+      scratch.isContextLost = () => glyphBatches > 0;
+      frame.foregrounds.fill(0xffaa33cc);
+      frame.dirtyRows.fill(1);
+      let failed = false;
+      try {
+        core.render(frame, view);
+      } catch (e) {
+        if (!(e instanceof AtlasStorageError)) throw e;
+        failed = true;
+      } finally {
+        delete scratch.isContextLost;
+        gl.drawArraysInstanced = submit;
+      }
+      if (!failed || glyphBatches !== 1) throw Error("The test did not interrupt the second glyph batch");
+      if (gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) || gl.getParameter(gl.READ_FRAMEBUFFER_BINDING))
+        throw Error("Interrupted render retained a framebuffer");
+      const interrupted = small.read();
+      if (before.some((v, i) => v !== interrupted[i])) throw Error("A failed batch replaced the last complete image");
+      const expected = roomy.draw();
+      frame.beginWrite(false, false);
+      const recovered = small.draw();
+      if (expected.some((v, i) => v !== recovered[i])) throw Error("Recovery lost the pending image");
+      core.dispose();
+      roomy.core.dispose();
+    }, translucent);
+    console.log("ok   gpu: a frame larger than the atlas retains every pixel through edits, failure and retry", {
+      translucent,
     });
-    console.log("ok   gpu: a frame larger than the atlas retains every pixel, including after an edit");
   } finally {
     await page.close();
   }
@@ -471,7 +514,8 @@ async function checkAtlasPressure() {
 
 try {
   await checkAtlasGrowth();
-  await checkAtlasPressure();
+  await checkAtlasPressure(false);
+  await checkAtlasPressure(true);
   await checkStorageFailure();
   const failed = [];
   await Promise.all(
