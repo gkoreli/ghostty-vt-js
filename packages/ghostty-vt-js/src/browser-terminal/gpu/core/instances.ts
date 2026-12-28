@@ -3,10 +3,12 @@
  * side by side. A list keeps its storage when it is cleared, so a row that is rebuilt every frame allocates nothing.
  */
 
+import type { AtlasGlyph } from './glyph-atlas.ts';
+
 /** x, y, width, height, color. */
 export const RECT_WORDS = 5;
-/** x, y, width, height, u0, v0, u1, v1, color, meta. */
-export const GLYPH_WORDS = 10;
+/** Signed surface position, two pairs of atlas texels, color and page metadata. */
+export const GLYPH_WORDS = 6;
 
 export class InstanceList {
   /** Words in use. */
@@ -33,23 +35,16 @@ export class InstanceList {
     this.words[at + 4] = color;
   }
 
-  glyph(
-    x: number, y: number, width: number, height: number,
-    u0: number, v0: number, u1: number, v1: number,
-    color: number, meta: number,
-  ): void {
+  glyph(x: number, y: number, glyph: AtlasGlyph, color: number): void {
     const at = this.extend(GLYPH_WORDS);
     const { floats, words } = this;
-    floats[at] = x;
-    floats[at + 1] = y;
-    floats[at + 2] = width;
-    floats[at + 3] = height;
-    floats[at + 4] = u0;
-    floats[at + 5] = v0;
-    floats[at + 6] = u1;
-    floats[at + 7] = v1;
-    words[at + 8] = color;
-    words[at + 9] = meta;
+    // Bearings can be negative. Only the source rectangle is bounded by the 4096-texel page.
+    floats[at] = x + glyph.offsetX;
+    floats[at + 1] = y + glyph.offsetY;
+    words[at + 2] = glyph.x | (glyph.y << 16);
+    words[at + 3] = glyph.width | (glyph.height << 16);
+    words[at + 4] = color;
+    words[at + 5] = glyph.page | (glyph.colored ? 0x10000 : 0);
   }
 
   /** Room for `count` more words, and where they start. */

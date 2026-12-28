@@ -14,6 +14,7 @@ import {
   type RasterizedGlyph,
 } from '../src/browser-terminal/gpu/core/glyph-atlas.ts';
 import { CanvasGlyphRasterizer } from '../src/browser-terminal/gpu/core/canvas-glyph-rasterizer.ts';
+import { AtlasStorageError } from '../src/browser-terminal/gpu/core/atlas-texture.ts';
 
 
 function bitmap(width: number, height: number, value = 255): RasterizedGlyph {
@@ -65,7 +66,7 @@ const request = (
   ...overrides,
 });
 
-test('identity + ordered reset/write updates + normalized UVs', () => {
+test('identity + ordered reset/write updates + exact source rectangle', () => {
   const rasterizer = new FakeRasterizer(() => bitmap(2, 3, 77));
   const atlas = new GlyphAtlas({ rasterizer, pageSize: 16, maxPages: 2, padding: 1 });
 
@@ -94,10 +95,10 @@ test('identity + ordered reset/write updates + normalized UVs', () => {
     first && {
       offsetX: first.offsetX,
       offsetY: first.offsetY,
-      uv: [first.u0, first.v0, first.u1, first.v1],
+      source: [first.x, first.y, first.width, first.height],
     },
-    { offsetX: -1, offsetY: 2, uv: [1 / 16, 1 / 16, 3 / 16, 4 / 16] },
-    'placement preserves bearings and normalizes UVs by page size',
+    { offsetX: -1, offsetY: 2, source: [1, 1, 2, 3] },
+    'placement preserves bearings and integer texels',
   );
   assert.deepEqual(atlas.drainUpdates(), [], 'updates drain exactly once');
 });
@@ -136,6 +137,86 @@ test('bounded shelf packing + deterministic multipage allocation', () => {
   assert.deepEqual([e.page, e.x, e.y], [1, 1, 1], 'overflow allocates the next page');
   assert.equal(atlas.pageCount, 2);
   assert.equal(atlas.entryCount, 5);
+});
+
+test('text that resembles a style or span prefix cannot alias a joined glyph', () => {
+  const rasterizer = new FakeRasterizer(() => bitmap(1, 1));
+  const atlas = new GlyphAtlas({ rasterizer, pageSize: 32, maxPages: 1 });
+  const joined = request('->', { cellSpan: 2 });
+  const marker = '\x002:1:->';
+  const shapes = [
+    joined, { ...joined, bold: true }, { ...joined, italic: true }, { ...joined, cellSpan: 1 },
+    request(marker, { cellSpan: marker.length }), request('2:1:->', { cellSpan: 6 }),
+    request('A'), request('A', { bold: true }), request('A', { cellSpan: 2 }), request('𝒜'),
+  ];
+  const distinct = shapes.map(shape => atlas.get(shape));
+  assert.equal(new Set(distinct).size, shapes.length);
+  for (const [i, shape] of shapes.entries()) assert.strictEqual(atlas.get(shape), distinct[i]);
+  assert.strictEqual(atlas.getCodepoint(65, false, false, 1), distinct[6]);
+  assert.strictEqual(atlas.getCodepoint(65, true, false, 1), distinct[7]);
+  assert.strictEqual(atlas.getCodepoint(65, false, false, 2), distinct[8]);
+  assert.strictEqual(atlas.getCodepoint(0x1d49c, false, false, 1), distinct[9]);
+  assert.equal(rasterizer.calls.length, shapes.length);
+  atlas.dispose();
+});
+
+test('one key identifies a scalar in either API and expires with its page', () => {
+  const rasterizer = new FakeRasterizer(() => bitmap(2, 2));
+  const atlas = new GlyphAtlas({ rasterizer, pageSize: 4, maxPages: 2 });
+  const symbol = request('𝒜', { bold: true, cellSpan: 2 });
+  const lookup = () => atlas.getCodepoint(0x1d49c, true, false, 2);
+  const first = lookup();
+  assert.strictEqual(atlas.get(symbol), first);
+  assert.notStrictEqual(atlas.get(request('𝒜\u0301', { bold: true, cellSpan: 2 })), first);
+  assert.equal(rasterizer.calls.length, 2);
+  atlas.get(request('A'));
+  const replacement = atlas.get(symbol);
+  assert.notStrictEqual(first, replacement);
+  assert.strictEqual(lookup(), replacement);
+  assert.equal(rasterizer.calls.length, 4);
+  assert.throws(() => atlas.getCodepoint(0x1d49c + 0x200000, false, false, 2), RangeError);
+  assert.throws(() => atlas.getCodepoint(0x1d49c, false, false, 2.25), /cellSpan/);
+  atlas.dispose();
+  assert.throws(lookup, /after dispose/);
+});
+
+test('misses retain neither an unlimited stream of code points nor an enormous blank cluster', () => {
+  let calls = 0;
+  const rasterizer = { rasterize() { calls++; return null; } };
+  const atlas = new GlyphAtlas({ rasterizer, pageSize: 16, maxPages: 1 });
+  const cell = (cp: number) => atlas.getCodepoint(cp, false, false, 1);
+  assert.equal(cell(65), null);
+  assert.equal(atlas.get(request('A')), null);
+  assert.equal(calls, 1);
+  for (let i = 0; i < 8192; i++) cell(0x3000 + i);
+  assert.equal(atlas.entryCount, 0);
+  const before = calls;
+  atlas.releasePages();
+  cell(0x3000 + 8191);
+  assert.equal(calls, before, 'the most recent blank still hits');
+  cell(65);
+  assert.equal(calls, before + 1, 'an old blank has left the cache');
+  const long = request(' '.repeat(8192));
+  atlas.get(long);
+  atlas.get(long);
+  assert.equal(calls, before + 3);
+  assert.equal(atlas.pageCount, 0);
+  atlas.dispose();
+});
+
+test('the normal frame reuses an immutable empty update list and transfers each nonempty list once', () => {
+  const atlas = new GlyphAtlas({ rasterizer: new FakeRasterizer(() => bitmap(2, 2)), pageSize: 16, maxPages: 1 });
+  const empty = atlas.drainUpdates();
+  assert(Object.isFrozen(empty));
+  const a = atlas.getCodepoint(65, false, false, 1);
+  const batch = atlas.drainUpdates();
+  assert.strictEqual(atlas.get(request('A')), a);
+  assert.strictEqual(atlas.drainUpdates(), empty);
+  atlas.get(request('B'));
+  atlas.clear();
+  assert.deepEqual(batch.map(u => u.kind), ['reset-page', 'write']);
+  assert.deepEqual(atlas.drainUpdates().map(u => u.kind), ['reset-page']);
+  atlas.dispose();
 });
 
 test('page-granular LRU recycling + generation invalidation', () => {
@@ -369,4 +450,32 @@ test('texture cap + clear generation + idempotent disposal', () => {
   assert.equal(rasterizer.disposed, 1, 'rasterizer disposed exactly once');
   assert.deepEqual(atlas.drainUpdates(), []);
   assert.throws(() => atlas.get(request('b')), /after dispose/);
+});
+
+test('scratch context loss never turns a glyph into a blank or a color glyph', () => {
+  let reads = 0, failAt = 1;
+  const context = {
+    fillStyle: '',
+    clearRect() {}, fillText() {},
+    isContextLost() { return reads === failAt; },
+    getImageData(_x: number, _y: number, w: number, h: number) {
+      reads++;
+      const data = new Uint8ClampedArray(w * h * 4);
+      if (reads !== failAt) data.set(this.fillStyle === '#ffffff' ? [255,255,255,255] : [0,255,0,255]);
+      return { data };
+    },
+  };
+  const canvas = { width: 0, height: 0, getContext() { return context; } } as unknown as OffscreenCanvas;
+  const rasterizer = new CanvasGlyphRasterizer({
+    fontFamily: 'monospace', fontSize: 12, cellWidth: 8, cellHeight: 16, baseline: 12,
+    devicePixelRatio: 1, createCanvas: () => canvas,
+  });
+  const atlas = new GlyphAtlas({ rasterizer, pageSize: 16, maxPages: 1 });
+  assert.throws(() => atlas.get(request('a')), AtlasStorageError);
+  failAt = 3;
+  assert.throws(() => atlas.get(request('a')), AtlasStorageError);
+  failAt = 0;
+  assert.equal(atlas.get(request('a'))?.colored, false);
+  assert.equal(reads, 5);
+  atlas.dispose();
 });

@@ -12,7 +12,7 @@ import { CanvasGlyphRasterizer } from './canvas-glyph-rasterizer.ts';
 import { ContextLossWatchdog } from './context-loss-watchdog.ts';
 import { GpuCellFlags, GpuFrame, packRgba, unpackRgba } from './frame.ts';
 import { createPrograms } from './programs.ts';
-import { AtlasTexture } from './atlas-texture.ts';
+import { AtlasStorageError, AtlasTexture } from './atlas-texture.ts';
 import { GlyphAtlas } from './glyph-atlas.ts';
 import { GLYPH_WORDS, InstanceList, RECT_WORDS, RowInstances } from './instances.ts';
 import { emitProceduralShape } from './procedural-shapes.ts';
@@ -349,6 +349,11 @@ export class WebGl2RendererCore {
 
     try {
       this.drawFrame(frame, view, redraw === 'all' || this.restoreNeedsFrame || this.splitGlyphs || frame.fullRedraw);
+      // The loss event is queued. A loss during upload or drawing can already make GL calls no-ops.
+      if (this.gl.isContextLost()) {
+        this.contextLost = true;
+        return false;
+      }
     } catch (error) {
       // A failed upload can have consumed its updates. Never reuse those placements on retry.
       this.atlas.clear();
@@ -364,6 +369,7 @@ export class WebGl2RendererCore {
 
   private drawFrame(frame: GpuFrame, view: GpuRenderView, all: boolean): void {
     this.buildRows(frame, view, all);
+    if (this.atlas.oversized) throw new AtlasStorageError('A glyph exceeds the WebGL2 texture page size');
     this.buildCursor(frame, view);
     this.surface.clear();
     this.buildScrollbar(this.surface, frame, view);
@@ -510,11 +516,7 @@ export class WebGl2RendererCore {
             : this.atlas.get({ text: joined?.join('') ?? frame.cellText(index), bold, italic, cellSpan: glyphSpan });
           if (glyph) {
             if (!pages.includes(glyph.page)) pages.push(glyph.page);
-            glyphs.glyph(
-              x + glyph.offsetX, y + glyph.offsetY, glyph.width, glyph.height,
-              glyph.u0, glyph.v0, glyph.u1, glyph.v1,
-              foreground, glyph.page | (glyph.colored ? 0x10000 : 0),
-            );
+            glyphs.glyph(x, y, glyph, foreground);
           }
         }
       }
@@ -670,17 +672,11 @@ export class WebGl2RendererCore {
     gl.bindVertexArray(this.glyphVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.glyphBuffer);
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, GLYPH_STRIDE, 0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, GLYPH_STRIDE, 0);
     gl.vertexAttribDivisor(0, 1);
     gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, GLYPH_STRIDE, 16);
+    gl.vertexAttribIPointer(1, 4, gl.UNSIGNED_INT, GLYPH_STRIDE, 8);
     gl.vertexAttribDivisor(1, 1);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribIPointer(2, 1, gl.UNSIGNED_INT, GLYPH_STRIDE, 32);
-    gl.vertexAttribDivisor(2, 1);
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_INT, GLYPH_STRIDE, 36);
-    gl.vertexAttribDivisor(3, 1);
     gl.bindVertexArray(null);
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -717,7 +713,7 @@ export class WebGl2RendererCore {
    * Backgrounds are already in place. Draw all decorations and the cursor only after the last glyph.
    */
   private repack(frame: GpuFrame, view: GpuRenderView, texture: AtlasTexture): void {
-    this.atlas.clear();
+    this.atlas.releasePages();
     for (const list of this.glyphPass) list.clear();
     this.buildRows(frame, view, true, () => {
       // Storage was reserved up front. There can be no further texture growth or page copy.

@@ -43,11 +43,12 @@ function surface(atlasPageSize?: number) {
   const uploads: { page: number; x: number; y: number; width: number; height: number; pixels: Uint8Array }[] = [];
   const state = { fail: false, wakes: 0, timeouts: 0, incomplete: false, copyError: false,
     allocationError: false, error: 0, checked: 0, textures: 0, deleted: [] as number[],
-    failReader: false,
+    failReader: false, lost: false, loseOnCopy: false,
     copies: 0, freed: 0, reader: null as object | null, layers: [] as number[] };
   const gl = new Proxy({
     getParameter: () => 8192,
     FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0, READ_FRAMEBUFFER: 2, OUT_OF_MEMORY: 0x0505,
+    isContextLost: () => state.lost,
     createBuffer: () => state.fail ? null : {},
     createTexture() {
       if (!state.fail) return { id: ++state.textures };
@@ -71,6 +72,7 @@ function surface(atlasPageSize?: number) {
     checkFramebufferStatus: () => state.incomplete ? 0 : 1,
     copyTexSubImage3D() {
       state.copies++;
+      if (state.loseOnCopy) state.lost = true;
       if (state.copyError) state.error = 0x0502;
     },
     getError() {
@@ -125,6 +127,17 @@ test('fresh texture layers only receive glyphs, recycled layers are cleared befo
   expect(uploads.map(u => [u.page, u.x, u.y, u.width, u.height])).toEqual([[0, 0, 0, 3, 3], [0, 1, 1, 1, 1]]);
   expect(uploads[0].pixels.some(Boolean)).toBe(false);
   expect(state.checked).toBe(3); // Two allocations and the one-time copy. Never in a normal paint.
+  core.dispose();
+});
+
+test('a glyph too large to fit even an empty page never counts as a successful paint', () => {
+  const { core, draw, frame, state } = surface(2);
+  expect(() => draw('Z')).toThrow(AtlasStorageError);
+  frame.beginWrite(false, false);
+  expect(() => draw('Z')).toThrow(AtlasStorageError);
+  expect(state.layers).toEqual([]);
+  frame.codepoints[0] = 0;
+  expect(core.render(frame, view)).toBe(true);
   core.dispose();
 });
 
@@ -232,6 +245,27 @@ test('an invalid font leaves the active atlas available for the next draw', () =
   expect(() => core.setFont('other', 0, geometry)).toThrow();
   expect(draw('B')).toBe(true);
   expect(uploads).toHaveLength(1);
+  core.dispose();
+});
+
+test('loss during page growth retains damage before the browser dispatches the event', () => {
+  const { core, draw, frame, state, lose, restore, uploads } = surface(3);
+  frame.ensureSize(1, 2);
+  frame.codepoints[1] = 65;
+  expect(draw('A')).toBe(true);
+  frame.beginWrite(false);
+  frame.dirtyRows[0] = 1;
+  state.loseOnCopy = true;
+  expect(draw('B')).toBe(false);
+  expect(state.copies).toBe(1);
+  expect(core.contextAvailable).toBe(false);
+  expect(lose()).toBe(false);
+  state.lost = state.loseOnCopy = false;
+  restore();
+  frame.beginWrite(false, false);
+  expect(draw('B')).toBe(true);
+  expect(uploads.filter(u => u.width === 1).map(u => u.pixels[0]).sort()).toEqual([65, 66]);
+  expect(core.contextAvailable).toBe(true);
   core.dispose();
 });
 

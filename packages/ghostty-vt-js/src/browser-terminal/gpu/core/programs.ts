@@ -96,22 +96,23 @@ const RECT_FRAGMENT = `#version 300 es
 const GLYPH_VERTEX = `#version 300 es
   precision highp float;
   precision highp int;
-  layout(location = 0) in vec4 a_rect;
-  layout(location = 1) in vec4 a_uv;
-  layout(location = 2) in uint a_color;
-  layout(location = 3) in uint a_meta;
+  layout(location = 0) in vec2 a_position;
+  layout(location = 1) in uvec4 a_glyph;
+  uniform highp sampler2DArray u_atlas;
   uniform vec2 u_surface;
   out vec2 v_uv;
   flat out uint v_color;
   flat out uint v_meta;
   ${QUAD_VERTEX}
   void main() {
-    vec2 c = corner(gl_VertexID);
-    vec2 p = a_rect.xy + c * a_rect.zw;
+    vec2 origin = vec2(a_glyph.x & 65535u, a_glyph.x >> 16u);
+    vec2 size = vec2(a_glyph.y & 65535u, a_glyph.y >> 16u);
+    vec2 delta = corner(gl_VertexID) * size;
+    vec2 p = a_position + delta;
     gl_Position = vec4(p.x / u_surface.x * 2.0 - 1.0, 1.0 - p.y / u_surface.y * 2.0, 0.0, 1.0);
-    v_uv = mix(a_uv.xy, a_uv.zw, c);
-    v_color = a_color;
-    v_meta = a_meta;
+    v_uv = (origin + delta) / vec2(textureSize(u_atlas, 0).xy);
+    v_color = a_glyph.z;
+    v_meta = a_glyph.w;
   }
 `;
 

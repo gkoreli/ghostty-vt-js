@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { GpuFrame, packRgba } from '../src/browser-terminal/gpu/core/frame.ts';
+import { GLYPH_WORDS, InstanceList } from '../src/browser-terminal/gpu/core/instances.ts';
 import { WebGl2RendererCore, type GpuRedraw, type GpuRenderView } from '../src/browser-terminal/gpu/core/webgl2-renderer.ts';
 import { ligatureSequences, PROGRAMMING_LIGATURES } from '../src/domain/ligatures.ts';
 
@@ -52,7 +53,7 @@ function surface(atlasPageSize: number, atlasPages: number) {
   const gl = new Proxy({
     FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0,
     checkFramebufferStatus: () => 1, getError: () => 0,
-    getParameter: () => 8192,
+    getParameter: () => 8192, isContextLost: () => false,
     texSubImage3D(_t: number, _l: number, x: number, y: number, page: number, width: number, _h: number, _d: number, _f: number, _k: number, pixels: Uint8Array) {
       if (width === atlasPageSize) {
         for (const key of texture.keys()) if (key.startsWith(`${page}:`)) texture.delete(key);
@@ -64,12 +65,14 @@ function surface(atlasPageSize: number, atlasPages: number) {
       const floats = new Float32Array(uploaded.buffer);
       const words = uploaded.length / instances;
       for (let at = 0; at < uploaded.length; at += words) {
-        const box = Array.from(floats.subarray(at, at + 4)).join(',');
-        if (words === 5) picture.push(`${box} ${uploaded[at + 4]}`);
+        if (words === 5) picture.push(`${Array.from(floats.subarray(at, at + 4)).join(',')} ${uploaded[at + 4]}`);
         else {
-          const page = uploaded[at + 9] & 0xffff;
-          const key = `${page}:${Math.round(floats[at + 4] * atlasPageSize)}:${Math.round(floats[at + 5] * atlasPageSize)}`;
-          picture.push(`${box} ${uploaded[at + 8]} ${texture.get(key) ?? 'NOTHING THERE'}`);
+          if (words !== 6) throw new Error('Expected 24 bytes per glyph');
+          const page = uploaded[at + 5] & 0xffff;
+          const origin = uploaded[at + 2], extent = uploaded[at + 3];
+          const key = `${page}:${origin & 0xffff}:${origin >>> 16}`;
+          const box = [floats[at], floats[at + 1], extent & 0xffff, extent >>> 16].join(',');
+          picture.push(`${box} ${uploaded[at + 4]} ${texture.get(key) ?? 'NOTHING THERE'}`);
         }
       }
     },
@@ -80,6 +83,24 @@ function surface(atlasPageSize: number, atlasPages: number) {
   });
   return { core, picture: () => picture };
 }
+
+test('24-byte glyphs keep signed positions, texels, alpha and page identity independent', () => {
+  expect(GLYPH_WORDS * 4).toBe(24);
+  const list = new InstanceList(1);
+  const color = packRgba(51, 67, 87, 255);
+  list.glyph(-3.5, 80000, {
+    x: 4095, y: 7, width: 1, height: 4089,
+    page: 0x1234, colored: true, generation: 1, offsetX: -3, offsetY: -1,
+  }, color);
+  list.glyph(0, 0, {
+    x: 0, y: 0, width: 4096, height: 4096,
+    page: 2, colored: false, generation: 1, offsetX: 0, offsetY: 0,
+  }, 0x12123456);
+  expect(list.length).toBe(12);
+  expect([...new Float32Array(list.words.buffer, 0, 2)]).toEqual([-6.5, 79999]);
+  expect([...list.words.slice(2, 6)]).toEqual([0x00070fff, 0x0ff90001, color, 0x11234]);
+  expect([...list.words.slice(8, 12)]).toEqual([0, 0x10001000, 0x12123456, 2]);
+});
 
 /** Numbers that are the same on every run. */
 function dice(seed: number) {

@@ -1,3 +1,4 @@
+import { AtlasStorageError } from './atlas-texture.ts';
 import type {
   GlyphRasterizer,
   GlyphRequest,
@@ -88,7 +89,7 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
       alpha: true,
       willReadFrequently: true,
     }) as RasterContext | null;
-    if (!context) throw new Error('Failed to get 2D context for glyph rasterization');
+    if (!context) throw new AtlasStorageError('Failed to get 2D context for glyph rasterization');
     this.context = context;
 
     context.clearRect(0, 0, width, height);
@@ -100,7 +101,7 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
       `${this.options.fontSize * dpr}px ${this.options.fontFamily}`;
     context.fillText(request.text, padding, padding + this.options.baseline * dpr);
 
-    const rgba = context.getImageData(0, 0, width, height).data;
+    const rgba = this.read(context, width, height);
     let minX = width;
     let minY = height;
     let maxX = -1;
@@ -145,7 +146,7 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
       context.clearRect(0, 0, width, height);
       context.fillStyle = '#00ff00';
       context.fillText(request.text, padding, padding + this.options.baseline * dpr);
-      const probe = context.getImageData(0, 0, width, height).data;
+      const probe = this.read(context, width, height);
       colored = true;
       for (let y = minY; y <= maxY && colored; y++) {
         for (let x = minX; x <= maxX; x++) {
@@ -180,6 +181,13 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
       offsetY: minY - padding,
       colored,
     };
+  }
+
+  /** A lost canvas can yield transparent pixels. Keep them out of both glyph caches. */
+  private read(context: RasterContext, width: number, height: number): Uint8ClampedArray {
+    const pixels = context.getImageData(0, 0, width, height).data;
+    if (context.isContextLost?.()) throw new AtlasStorageError('Lost glyph rasterization context');
+    return pixels;
   }
 
   dispose(): void {

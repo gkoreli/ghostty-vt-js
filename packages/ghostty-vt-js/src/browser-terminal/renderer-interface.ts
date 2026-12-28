@@ -1,11 +1,9 @@
 /**
- * The renderer seam — what a paint backend must provide, and nothing more.
+ * Shared rendering contract.
  *
- * `Terminal` orchestrates frames; a renderer turns render state into pixels on
- * the canvas it was given. This interface is carved from the exact call
- * surface `Terminal` uses today, so `CanvasRenderer` (2D, the default) and any
- * GPU backend (WebGPU/WebGL glyph-atlas renderer — see the GPU-renderer design) are
- * plug-compatible: constructing a different implementation is the ONLY change.
+ * `Terminal` schedules frames and owns the surface. The default entry tries
+ * WebGL2 first and falls back to Canvas 2D. The `/canvas` entry supplies
+ * only the 2D renderer. Both consume the same terminal state and geometry.
  *
  * Contract notes for implementers:
  * - The canvas SURFACE covers the whole host pane; the cell grid sits inset

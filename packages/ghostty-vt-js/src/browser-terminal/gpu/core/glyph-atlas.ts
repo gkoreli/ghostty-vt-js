@@ -56,10 +56,6 @@ export interface AtlasGlyph {
   readonly offsetX: number;
   readonly offsetY: number;
   readonly colored: boolean;
-  readonly u0: number;
-  readonly v0: number;
-  readonly u1: number;
-  readonly v1: number;
 }
 
 /**
@@ -107,7 +103,7 @@ interface AtlasPage {
   generation: number;
   shelves: Shelf[];
   nextY: number;
-  keys: Set<string>;
+  keys: Set<GlyphKey>;
   lastUsed: number;
   pinned: boolean;
 }
@@ -131,10 +127,30 @@ function nonNegativeInteger(value: number, name: string): number {
   return Math.floor(value);
 }
 
-function glyphKey(request: Readonly<GlyphRequest>): string {
-  const style = (request.bold ? 1 : 0) | (request.italic ? 2 : 0);
-  // Length-prefixing makes the text segment unambiguous even for delimiters.
-  return `${request.cellSpan}:${style}:${request.text.length}:${request.text}`;
+type GlyphKey = number | string;
+// An empty glyph can be skipped. Ink larger than a whole page needs a different surface.
+const OVERSIZED = false;
+type Miss = null | typeof OVERSIZED;
+
+// Ink is bounded by the texture pages. Blanks have no page to evict them.
+const MAX_MISSES = 512;
+const MAX_MISS_KEY_LENGTH = 128;
+const NO_UPDATES: readonly GlyphAtlasUpdate[] = Object.freeze([]);
+
+/** A scalar uses 21 bits, the font style two more. Keep all 16 bits of a terminal column count. */
+function scalarKey(codepoint: number, bold: boolean, italic: boolean, span: number): number {
+  return ((span - 1) * 4 + (bold ? 1 : 0) + (italic ? 2 : 0)) * 0x200000 + codepoint;
+}
+
+function glyphKey({ text, bold, italic, cellSpan }: Readonly<GlyphRequest>): GlyphKey {
+  const first = text.codePointAt(0)!;
+  if (cellSpan <= 0xffff && text.length === (first > 0xffff ? 2 : 1)) {
+    return scalarKey(first, bold, italic, cellSpan);
+  }
+  // Most programming ligatures can use the configured string itself. Reserve a prefix
+  // for any other style or span, including text that already starts with that prefix.
+  if (!bold && !italic && cellSpan === text.length && first !== 0) return text;
+  return `\0${cellSpan}:${(bold ? 1 : 0) + (italic ? 2 : 0)}:${text}`;
 }
 
 export class GlyphAtlas {
@@ -143,16 +159,14 @@ export class GlyphAtlas {
   private readonly rasterizer: GlyphRasterizer;
   private readonly maxPages: number;
   private readonly padding: number;
-  private readonly entries = new Map<string, AtlasGlyph>();
-  /** Permanent misses for this rasterizer configuration (blank or oversized). */
-  private readonly misses = new Set<string>();
+  /** Plain, single-column ASCII maps to 0–127. Every key lives in just one of the two stores. */
+  private readonly ascii: (AtlasGlyph | Miss | undefined)[] = [];
+  private readonly entries = new Map<GlyphKey, AtlasGlyph | Miss>();
+  private readonly misses: GlyphKey[] = [];
   private readonly pages: AtlasPage[] = [];
-  private readonly pendingUpdates: GlyphAtlasUpdate[] = [];
-  /**
-   * Placements of single codepoints by number, null for a permanent miss. Nearly every cell is one, and looking it up
-   * by {@link entries}' key would build a string for it.
-   */
-  private readonly byCodepoint = new Map<number, AtlasGlyph | null>();
+  private pendingUpdates: GlyphAtlasUpdate[] = [];
+  /** A single glyph cannot be split across batches. */
+  private oversizedInFrame = false;
   private exhaustedInFrame = false;
   /** An ordered pass may submit its current quads before it asks for more room. */
   private submitBatch?: () => void;
@@ -174,7 +188,7 @@ export class GlyphAtlas {
   }
 
   get entryCount(): number {
-    return this.entries.size;
+    return this.pages.reduce((n, page) => n + page.keys.size, 0);
   }
 
   get pageCount(): number {
@@ -194,6 +208,7 @@ export class GlyphAtlas {
     this.inFrame = true;
     this.submitBatch = submitBatch;
     this.exhaustedInFrame = false;
+    this.oversizedInFrame = false;
   }
 
   /** Keep a page for this frame: instances made for an earlier one still point into it. */
@@ -201,9 +216,13 @@ export class GlyphAtlas {
     this.touch(this.pages[page]);
   }
 
-  /** Whether a glyph was left out since {@link beginFrame} because every page is in use by this frame. */
+  /** Whether the frame needed another batch because it had pinned every page. */
   get exhausted(): boolean {
     return this.exhaustedInFrame;
+  }
+
+  get oversized(): boolean {
+    return this.oversizedInFrame;
   }
 
   endFrame(): void {
@@ -227,25 +246,57 @@ export class GlyphAtlas {
     }
 
     const key = glyphKey(request);
-    const cached = this.entries.get(key);
-    if (cached) {
-      this.touch(this.pages[cached.page]);
-      return cached;
-    }
-    if (this.misses.has(key)) return null;
+    const cached = this.lookup(key);
+    return cached !== undefined ? cached : this.insert(key, request);
+  }
 
-    const bitmap = this.rasterizer.rasterize(request);
-    if (!bitmap) {
-      this.misses.add(key);
+  /** Look up a single scalar without converting each cell to text. */
+  getCodepoint(codepoint: number, bold: boolean, italic: boolean, cellSpan: number): AtlasGlyph | null {
+    if (!Number.isInteger(codepoint) || codepoint < 0 || codepoint > 0x10ffff) throw new RangeError('Invalid codepoint');
+    if (cellSpan !== 1 && cellSpan !== 2) return this.get({ text: String.fromCodePoint(codepoint), bold, italic, cellSpan });
+    const key = scalarKey(codepoint, bold, italic, cellSpan);
+    const cached = this.lookup(key);
+    if (cached !== undefined) return cached;
+    return this.get({ text: String.fromCodePoint(codepoint), bold, italic, cellSpan });
+  }
+
+  private lookup(key: GlyphKey): AtlasGlyph | null | undefined {
+    const cached = typeof key === 'number' && key < 128 ? this.ascii[key] : this.entries.get(key);
+    if (cached) this.touch(this.pages[cached.page]);
+    else if (cached === OVERSIZED) {
+      this.oversizedInFrame = true;
       return null;
     }
+    return cached;
+  }
+
+  private store(key: GlyphKey, value: AtlasGlyph | Miss | undefined): void {
+    if (typeof key === 'number' && key < 128) this.ascii[key] = value;
+    else if (value === undefined) this.entries.delete(key);
+    else this.entries.set(key, value);
+  }
+
+  private miss(key: GlyphKey, kind: Miss): null {
+    if (kind === OVERSIZED) this.oversizedInFrame = true;
+    if (typeof key === 'string' && key.length > MAX_MISS_KEY_LENGTH) return null;
+    if (this.misses.length === MAX_MISSES) {
+      for (const previous of this.misses) this.store(previous, undefined);
+      this.misses.length = 0;
+    }
+    this.misses.push(key);
+    this.store(key, kind);
+    return null;
+  }
+
+  private insert(key: GlyphKey, request: Readonly<GlyphRequest>): AtlasGlyph | null {
+    const bitmap = this.rasterizer.rasterize(request);
+    if (!bitmap) return this.miss(key, null);
     this.validateBitmap(bitmap);
 
     const packedWidth = bitmap.width + this.padding * 2;
     const packedHeight = bitmap.height + this.padding * 2;
     if (packedWidth > this.pageSize || packedHeight > this.pageSize) {
-      this.misses.add(key);
-      return null;
+      return this.miss(key, OVERSIZED);
     }
 
     let allocated = this.allocate(packedWidth, packedHeight);
@@ -273,13 +324,9 @@ export class GlyphAtlas {
       offsetX: bitmap.offsetX,
       offsetY: bitmap.offsetY,
       colored: bitmap.colored,
-      u0: x / this.pageSize,
-      v0: y / this.pageSize,
-      u1: (x + bitmap.width) / this.pageSize,
-      v1: (y + bitmap.height) / this.pageSize,
     });
 
-    this.entries.set(key, glyph);
+    this.store(key, glyph);
     page.keys.add(key);
     this.pendingUpdates.push({
       kind: 'write',
@@ -295,26 +342,11 @@ export class GlyphAtlas {
     return glyph;
   }
 
-  /** {@link get} for a cell that holds one codepoint. */
-  getCodepoint(codepoint: number, bold: boolean, italic: boolean, cellSpan: number): AtlasGlyph | null {
-    // Codepoints take 21 bits, so the key stays an exact integer for any span.
-    const key = (cellSpan * 4 + (bold ? 1 : 0) + (italic ? 2 : 0)) * 0x200000 + codepoint;
-    const cached = this.byCodepoint.get(key);
-    if (cached === null) return null;
-    if (cached !== undefined) {
-      this.touch(this.pages[cached.page]);
-      return cached;
-    }
-    const request = { text: String.fromCodePoint(codepoint), bold, italic, cellSpan };
-    const glyph = this.get(request);
-    // A glyph that only found no room is not a miss.
-    if (glyph || this.misses.has(glyphKey(request))) this.byCodepoint.set(key, glyph);
-    return glyph;
-  }
-
   /** Return texture updates in insertion order and clear the queue. */
-  drainUpdates(): GlyphAtlasUpdate[] {
-    const updates = this.pendingUpdates.splice(0);
+  drainUpdates(): readonly GlyphAtlasUpdate[] {
+    if (this.pendingUpdates.length === 0) return NO_UPDATES;
+    const updates = this.pendingUpdates;
+    this.pendingUpdates = [];
     return updates;
   }
 
@@ -325,8 +357,13 @@ export class GlyphAtlas {
   clear(): void {
     if (this.disposed) return;
     this.entries.clear();
-    this.byCodepoint.clear();
-    this.misses.clear();
+    this.ascii.length = 0;
+    this.misses.length = 0;
+    this.releasePages();
+  }
+
+  /** Repacking changes placements. It cannot give ink to a blank glyph in the same font. */
+  releasePages(): void {
     this.pendingUpdates.length = 0;
     this.inFrame = false;
     this.submitBatch = undefined;
@@ -339,8 +376,8 @@ export class GlyphAtlas {
     if (this.disposed) return;
     this.disposed = true;
     this.entries.clear();
-    this.byCodepoint.clear();
-    this.misses.clear();
+    this.ascii.length = 0;
+    this.misses.length = 0;
     this.pages.length = 0;
     this.pendingUpdates.length = 0;
     this.inFrame = false;
@@ -417,8 +454,7 @@ export class GlyphAtlas {
   }
 
   private resetPage(page: AtlasPage): void {
-    for (const key of page.keys) this.entries.delete(key);
-    for (const [key, glyph] of this.byCodepoint) if (glyph?.page === page.index) this.byCodepoint.delete(key);
+    for (const key of page.keys) this.store(key, undefined);
     page.keys.clear();
     page.shelves.length = 0;
     page.nextY = 0;
