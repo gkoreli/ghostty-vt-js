@@ -33,14 +33,14 @@
  */
 
 import {
+  bytesToWire,
   gridEquals,
-  snapshotToWire,
   type CellPixels,
-  type QueryProposal,
   type TerminalClientFrame,
   type TerminalGrid,
   type TerminalServerFrame,
 } from "../protocol/index.ts";
+import { QueuedBytes } from "../domain/bytes.ts";
 import type { PasteInput } from "../domain/input.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import type { ITheme } from "../domain/theme.ts";
@@ -54,6 +54,7 @@ import { Controls, type Control, type ControlledInputResult, type SessionControl
 import { CONFIRM_EVERY, Delivery } from "./delivery.ts";
 import { inputText, type HostedInputResult, type SessionInput } from "./input.ts";
 import { SessionLifecycle } from "./lifecycle.ts";
+import { OutputStream, ProcessOutput } from "./output.ts";
 import { QueryReplies } from "./queries.ts";
 import { decideSize, type SizePolicy } from "./size.ts";
 import { Viewers, type Viewer } from "./viewers.ts";
@@ -100,6 +101,7 @@ export interface BytePtyHandle extends Omit<PtyHandle, "write"> {
 }
 
 type SessionPty = PtyHandle | BytePtyHandle;
+type AttachProposal = Omit<Extract<TerminalClientFrame, { kind: "attach" }>, "kind" | "sessionId" | "viewport" | "watch" | "engine">;
 
 /** An attached client. `send` must deliver frames in call order. */
 export interface TerminalClient {
@@ -162,6 +164,7 @@ interface Attachment {
   /** Its viewer has a name, so its frames are numbered (rule 6). */
   readonly named: boolean;
   readonly canScopeInput: boolean;
+  readonly canReceiveBytes: boolean;
   /** Fixed on first attach. Revocation can only narrow what the client may do. */
   readonly watch: boolean;
   readonly canDeferQueries: boolean;
@@ -174,6 +177,7 @@ interface Attachment {
 }
 
 type Broadcast = Exclude<TerminalServerFrame, { kind: "attached" | "error" | "control-revoked" }>;
+type Update = Broadcast | ProcessOutput;
 
 export class TerminalSessionHost implements ObservableTerminal {
   readonly sessionId: string;
@@ -186,6 +190,7 @@ export class TerminalSessionHost implements ObservableTerminal {
   private readonly clients = new Map<TerminalClient, Attachment>();
   private readonly viewers = new Viewers();
   private readonly controls = new Controls();
+  private readonly output = new OutputStream();
   private policy: SizePolicy;
   private sizeDecision = 0;
   /** The number of the last frame sent to every client. */
@@ -197,7 +202,7 @@ export class TerminalSessionHost implements ObservableTerminal {
   private readonly onClientError: TerminalSessionHostOptions["onClientError"];
   private broadcasting = false;
   private callbackDepth = 0;
-  private readonly queued: { position: number; frame: Broadcast; exclude?: TerminalClient | undefined }[] = [];
+  private readonly queued: { position: number; frame: Update; exclude?: TerminalClient | undefined }[] = [];
   private lostClient = false;
 
   private constructor(opts: TerminalSessionHostOptions<SessionPty>, mirror: HeadlessTerminal) {
@@ -373,15 +378,20 @@ export class TerminalSessionHost implements ObservableTerminal {
   }
 
   /**
-   * Feed pty output through the mirror engine and fan it out to clients.
+   * Feed PTY output through the mirror and fan it out to clients. Strings are
+   * UTF-8. Bytes may split a character or control sequence at any boundary.
+   * The caller can reuse its buffer as soon as this method returns.
    *
    * The mirror advances before broadcast. A viewer joining inside send() already sees
    * this output in its replay, even if another viewer has yet to receive the frame.
    */
-  ingest(data: string): void {
+  ingest(data: string | Uint8Array): void {
     if (this.lifecycle.disposed) return;
-    this.mirror.write(data);
-    this.broadcast({ kind: "output", data });
+    // A callback can reuse, transfer or grow the caller's buffer. The parser
+    // and every projection of this packet must see the same bytes.
+    const owned = typeof data === "string" ? data : new QueuedBytes(data);
+    this.mirror.write(owned);
+    this.broadcast(this.output.append(owned));
     this.flushReplies();
     this.pace();
   }
@@ -399,10 +409,11 @@ export class TerminalSessionHost implements ObservableTerminal {
    * A client that omits the capability keeps answering queries itself. With `viewer`, a reconnect replaces the client's
    * lost connection and learns which input the PTY adapter accepted, or that the run cannot be resumed.
    * Pass `canScopeInput` for a client that understands control revocation. Grants require this capability.
+   * Pass `canReceiveBytes` only for clients that understand base64 output and VT replay.
    */
   attach(
     client: TerminalClient, viewport: TerminalGrid, watch = false, engine?: string,
-    proposal: QueryProposal & { readonly viewer?: string; readonly canScopeInput?: boolean } = {},
+    proposal: AttachProposal = {},
   ): void {
     if (this.lifecycle.disposed) return;
     const before = this.clients.get(client);
@@ -436,7 +447,7 @@ export class TerminalSessionHost implements ObservableTerminal {
     const attachment: Attachment = {
       joinedAt: Infinity,
       client, viewer: connected?.viewer ?? before?.viewer ?? this.viewers.meet(client, control), named: connected !== undefined,
-      canScopeInput,
+      canScopeInput, canReceiveBytes: proposal.canReceiveBytes === true,
       get watch() { return watching || control.revoked; },
       canDeferQueries, engine, delivery: new Delivery(),
       viewport: { ...viewport }, cellPixels: proposal.cellPixels,
@@ -458,9 +469,10 @@ export class TerminalSessionHost implements ObservableTerminal {
   }
 
   /** Send a client the terminal as it is now: the answer to its attach, and a viewer's way ahead when it fell behind. */
-  private show({ client, viewer, named, watch, canScopeInput, canDeferQueries, engine, delivery }: Attachment, inputApplied: number | null): void {
+  private show(attachment: Attachment, inputApplied: number | null): void {
+    const { client, viewer, named, watch, canScopeInput, canReceiveBytes, canDeferQueries, engine, delivery } = attachment;
     const { position } = this;
-    const snapshot = engine === this.mirror.engineVersion ? this.snapshot() : null;
+    const snapshot = engine === this.mirror.engineVersion && (canReceiveBytes || !this.output.partial) ? this.snapshot() : null;
     const frame = {
       kind: "attached" as const, sessionId: this.sessionId, geometry: this.geometry,
       ...(canDeferQueries ? { deferQueries: true } : {}),
@@ -470,7 +482,9 @@ export class TerminalSessionHost implements ObservableTerminal {
     };
     viewer.told = viewer.applied;
     delivery.screen(position, performance.now());
-    this.send(client, snapshot === null ? { ...frame, replay: this.serialize() } : { ...frame, snapshot: snapshotToWire(snapshot) });
+    if (snapshot !== null) this.send(client, { ...frame, snapshot: bytesToWire(snapshot) });
+    else if (canReceiveBytes) this.send(client, { ...frame, replay: bytesToWire(this.serializeBytes()), encoding: "base64" });
+    else this.send(client, { ...frame, replay: this.serialize() });
   }
 
   /**
@@ -565,9 +579,16 @@ export class TerminalSessionHost implements ObservableTerminal {
    * property a raw scrollback slice can never offer), and it carries the modes
    * and the cursor as well as the cells, so a client attaching to an idle
    * full-screen program sees the cursor where and as the program left it.
+   * Text omits a partial UTF-8 character. Use {@link serializeBytes} to
+   * continue with the next raw chunk from the PTY.
    */
   serialize(): string {
     return this.mirror.replay();
+  }
+
+  /** A VT replay including an unfinished UTF-8 character. Continue it with the next process bytes. */
+  serializeBytes(): Uint8Array {
+    return this.mirror.replayBytes();
   }
 
   /** Notify clients that the process exited. */
@@ -717,7 +738,7 @@ export class TerminalSessionHost implements ObservableTerminal {
 
   /** Only reentrant deliveries need queue entries. A viewer can end the process while
    * receiving output. Its peers must still receive that output before the exit. */
-  private broadcast(frame: Broadcast, exclude?: TerminalClient): void {
+  private broadcast(frame: Update, exclude?: TerminalClient): void {
     const position = ++this.position;
     if (this.broadcasting) {
       this.queued.push({ position, frame, exclude });
@@ -738,26 +759,32 @@ export class TerminalSessionHost implements ObservableTerminal {
     }
   }
 
-  private deliver(position: number, frame: Broadcast, exclude?: TerminalClient): void {
-    // Frame bodies are shared across viewers. Snapshot strings and output are immutable.
-    if (frame.kind === "geometry") Object.freeze(frame.geometry);
-    Object.freeze(frame);
+  private deliver(position: number, update: Update, exclude?: TerminalClient): void {
+    // Each immutable representation is shared across viewers of that kind.
+    const projected = update instanceof ProcessOutput;
+    if (!projected) {
+      if (update.kind === "geometry") Object.freeze(update.geometry);
+      Object.freeze(update);
+    }
     let numbered: Broadcast | undefined;
+    let numberedBytes: Broadcast | undefined;
     const now = performance.now();
     for (const [client, attachment] of this.clients) {
       if (client === exclude || attachment.joinedAt >= position) continue;
-      const { named, viewer, delivery } = attachment;
+      const { named, viewer, delivery, canReceiveBytes } = attachment;
+      if (named && this.isBehind(attachment, now)) {
+        if (!projected && update.kind === "exit") attachment.missedExit = update;
+        continue;
+      }
+      const frame = projected ? update.frame(canReceiveBytes) : update;
       if (!named) {
         this.send(client, frame);
         continue;
       }
-      if (this.isBehind(attachment, now)) {
-        if (frame.kind === "exit") attachment.missedExit = frame;
-        continue;
-      }
       if (frame.kind === "output") delivery.output(position, frame.data.length, now);
       if (viewer.told === viewer.applied) {
-        this.send(client, numbered ??= Object.freeze({ ...frame, position }));
+        if (canReceiveBytes && projected) this.send(client, numberedBytes ??= Object.freeze({ ...frame, position }));
+        else this.send(client, numbered ??= Object.freeze({ ...frame, position }));
       } else {
         viewer.told = viewer.applied;
         this.send(client, Object.freeze({ ...frame, position, inputApplied: viewer.applied }));

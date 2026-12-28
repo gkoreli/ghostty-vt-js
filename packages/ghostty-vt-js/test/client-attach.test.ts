@@ -109,6 +109,41 @@ test("a lost connection is made again, with what was typed meanwhile, once", asy
   expect(events).toEqual(["attach", "close 1006", "attach"]);
 });
 
+test("byte output requires replay support and a text-only adapter keeps its original write contract", async () => {
+  for (const bytes of [false, true]) {
+    const { host } = await program();
+    const wire = wires(host);
+    const page = screenTerminal();
+    const received: (string | Uint8Array)[] = [];
+    const terminal: SessionTerminal = {
+      ...page.terminal,
+      engineVersion: "different",
+      write(data: string | Uint8Array, applied) {
+        received.push(data);
+        page.screen.write(data);
+        applied?.();
+      },
+      ...(bytes ? { showReplay(data: Uint8Array, applied?: () => void) { page.screen.write(data); applied?.(); } } : {}),
+    };
+    const attachment = attachTerminal(terminal, { sessionId: "s", transport: wire.transport });
+    try {
+      host.ingest(Uint8Array.of(65, 0xe7));
+      wire.last.events.open();
+      const request = wire.last.sent[0]!;
+      if (bytes) expect(request).toMatchObject({ canReceiveBytes: true });
+      else expect(request).not.toHaveProperty("canReceiveBytes");
+      host.ingest(Uint8Array.of(0x95, 0x8c));
+      host.ingest("!");
+      expect(received).toEqual([bytes ? Uint8Array.of(0x95, 0x8c) : "界", "!"]);
+      expect(page.text()).toBe("A界!");
+    } finally {
+      attachment.detach();
+      page.screen.dispose();
+      host.dispose();
+    }
+  }
+});
+
 test("a lost write error still reports uncertain typing after the new screen, without resending it", async () => {
   const attempts: string[] = [];
   const { host } = await program(false, { pty: {

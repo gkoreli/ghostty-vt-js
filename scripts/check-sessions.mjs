@@ -104,6 +104,7 @@ const server = Bun.serve({
     open(ws) {
       const { network, sockets } = ws.data;
       const send = (frame) => {
+        network.trace?.push(frame);
         if (frame.kind === "attached") ws.data.screens += 1;
         if (frame.kind === "output") ws.data.sent += frame.data.length;
         ws.send(JSON.stringify(frame));
@@ -121,6 +122,7 @@ const server = Bun.serve({
     message(ws, raw) {
       if (ws.data.network.deaf) return;
       const frame = JSON.parse(String(raw));
+      if (frame.kind === "attach" && ws.data.network.forceReplay) frame.engine = "other";
       ws.data.host.handle(ws.client, frame);
       if (frame.kind === "attach") ws.data.attaches += 1;
     },
@@ -221,7 +223,7 @@ async function checkPointerAndWheel() {
     // The program sets the modes. No viewer has connected to interpret them.
     await waitFor(ready.length);
     assert.equal(Buffer.concat(received).toString(), ready);
-    at.host.ingest(Buffer.concat(received).toString());
+    at.host.ingest(Buffer.concat(received));
     const point = { x: 162, y: 136 }; // Two legacy coordinate bytes that also spell é in UTF-8.
     for (const input of [
       { type: "key", code: "ArrowUp" },
@@ -349,6 +351,78 @@ async function checkPointerAndWheel() {
 
 const line = "echo one && rm draft-old.txt\r";
 const checks = {
+  async "split process bytes across a snapshot, VT replay and live output"(client) {
+    // Wait for a real key at each cut. The kernel can split any write into several reads.
+    let child;
+    const at = await session({
+      writeBytes: (bytes) => {
+        assert.equal(child.terminal.write(bytes), bytes.length);
+      },
+      resize: ({ cols, rows }) => child.terminal.resize(cols, rows),
+      kill: () => child.kill(),
+    });
+    const trace = (at.network.trace = []);
+    let received = 0;
+    const waitFor = async (count) => {
+      for (const until = Date.now() + 5000; received < count;) {
+        if (Date.now() > until) throw Error(`Received ${received} of ${count} bytes from the PTY`);
+        await Bun.sleep(10);
+      }
+      assert.equal(received, count);
+    };
+    const script = String.raw`
+      stty raw -echo || exit 1
+      printf 'A\360\237'
+      read -r -n 1 -t 30 key && [[ "$key" == a ]] || exit 2
+      printf '\222\241\347'
+      read -r -n 1 -t 30 key && [[ "$key" == b ]] || exit 3
+      printf '\225\214\377'
+    `;
+    child = Bun.spawn(["bash", "--noprofile", "--norc", "-c", script], {
+      terminal: {
+        ...at.host.geometry,
+        data(_, bytes) {
+          at.host.ingest(bytes);
+          received += bytes.length;
+        },
+      },
+    });
+    try {
+      await waitFor(3);
+      const s = await open(client, "byte-output", { beside: { at } });
+      assert.ok(trace[0].snapshot);
+      assert.equal(await s.screen(), "A");
+      await s.page.keyboard.type("a");
+      await waitFor(6);
+      await s.settled();
+      assert.equal(await s.screen(), "A💡");
+      at.network.forceReplay = true;
+      s.drop();
+      await s.attached(2);
+      const replay = trace.filter((frame) => frame.kind === "attached").at(-1);
+      assert.equal(replay.encoding, "base64");
+      assert.equal(Buffer.from(replay.replay, "base64").at(-1), 0xe7);
+      await s.page.keyboard.type("b");
+      await waitFor(9);
+      assert.equal(await child.exited, 0);
+      s.host.ingest("!");
+      await s.settled();
+      const output = trace.filter((frame) => frame.kind === "output");
+      assert.equal(output.pop().data, "!");
+      const packets = output.map((frame) => {
+        assert.equal(frame.encoding, "base64");
+        return Buffer.from(frame.data, "base64");
+      });
+      assert.deepEqual(Buffer.concat(packets), Buffer.from([0x92, 0xa1, 0xe7, 0x95, 0x8c, 0xff]));
+      assert.equal(await s.screen(), s.hostScreen());
+      return [(await s.screen()) + (await s.errors()), "A💡界�!"];
+    } finally {
+      child.kill();
+      await child.exited;
+      child.terminal.close();
+      at.host.dispose();
+    }
+  },
   async "one grant survives a reconnect and a handoff retires the next pending key"(client) {
     const at = await session();
     at.control = at.host.grantControl();

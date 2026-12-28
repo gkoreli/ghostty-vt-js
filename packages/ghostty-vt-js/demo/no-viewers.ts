@@ -4,7 +4,6 @@
 import { TerminalSessionHost } from "../src/server/index.ts";
 
 const grid = { cols: 80, rows: 24 };
-const decoder = new TextDecoder();
 const host: TerminalSessionHost = await TerminalSessionHost.create({
   sessionId: "no-viewers",
   initialGeometry: grid,
@@ -24,7 +23,7 @@ const proc = Bun.spawn(["bash", "-c", String.raw`
 `], {
   terminal: {
     ...grid,
-    data: (_, bytes) => host.ingest(decoder.decode(bytes, { stream: true })),
+    data: (_, bytes) => host.ingest(bytes),
   },
 });
 

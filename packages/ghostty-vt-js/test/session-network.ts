@@ -58,10 +58,11 @@ export class Page {
     this.engine = engine;
   }
 
-  connect(viewport = GRID): void {
+  connect(viewport = GRID, canReceiveBytes = false): void {
     const connection = this.connection = new Connection();
     this.attachment = this.viewer.connect((frame) => { if (!connection.dead) connection.up.push(JSON.stringify(frame)); });
-    this.attachment.attach({ viewport, cellPixels: CELL, canDeferQueries: true, engine: this.engine });
+    this.attachment.attach({ viewport, cellPixels: CELL, canDeferQueries: true, engine: this.engine,
+      ...(canReceiveBytes ? { canReceiveBytes } : {}) });
   }
   cut(): void {
     this.connection = null;
@@ -83,17 +84,21 @@ export class Page {
       this.connection = null;
       return false;
     }
+    const show = (apply: () => void, applied?: () => void) => {
+      this.screens += 1;
+      if (connection.shown) this.skips += 1;
+      connection.shown = true;
+      apply();
+      applied?.();
+    };
     applyServerFrame(frame, {
       applyGeometry: ({ cols, rows }) => this.screen.resize(cols, rows, CELL),
       write: (data, applied) => { this.screen.write(data); applied?.(); },
-      showAttachment: (data, applied) => {
-        this.screens += 1;
-        if (connection.shown) this.skips += 1;
-        connection.shown = true;
+      showAttachment: (data, applied) => show(() => {
         if (typeof data === "string") this.screen.write(data);
         else this.screen.restore(data);
-        applied?.();
-      },
+      }, applied),
+      showReplay: (bytes, applied) => show(() => this.screen.write(bytes), applied),
     }, { onExit: (code) => { this.exits.push(code); } }, () => attachment.applied(frame));
     return true;
   }

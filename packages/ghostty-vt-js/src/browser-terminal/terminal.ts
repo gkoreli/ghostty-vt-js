@@ -914,21 +914,28 @@ export abstract class BrowserTerminal implements ITerminalCore {
    * `attached` frame carries it. `onAttach` runs once it is on the screen. `attachTerminal` from `/client` calls it.
    */
   showAttachment(data: string | Uint8Array, onAttach?: () => void): void {
+    if (typeof data === 'string') return this.showReplay(data, onAttach);
     this.assertOpen();
-    const ready = () => {
-      if (this.isDisposed) return;
-      // The public buffer reads the last rendered frame. Paint this one just as open() paints its initial screen.
-      this.paint(true);
-      onAttach?.();
-    };
-    if (typeof data === 'string') {
-      // A replay replaces the stream without replacing its WASM handle. End observation in queue order.
-      this.writeBuffer.write(() => {
-        this.resetPointer();
-        this.core!.endCommands();
-      });
-      this.write(data, ready);
-    } else this.enqueueSnapshot(data, ready);
+    this.enqueueSnapshot(data, () => this.attachmentReady(onAttach));
+  }
+
+  /** Replace the screen with VT replay text or bytes, including a partial UTF-8 character.
+   * Pass engine snapshots to `restore` or `showAttachment` instead. */
+  showReplay(data: string | Uint8Array, onAttach?: () => void): void {
+    this.assertOpen();
+    // A replay replaces the stream without replacing its WASM handle. End observation in queue order.
+    this.writeBuffer.write(() => {
+      this.resetPointer();
+      this.core!.endCommands();
+    });
+    this.write(data, () => this.attachmentReady(onAttach));
+  }
+
+  private attachmentReady(onAttach?: () => void): void {
+    if (this.isDisposed) return;
+    // The public buffer reads the last rendered frame. Paint this one just as open() paints its initial screen.
+    this.paint(true);
+    onAttach?.();
   }
 
   /** Keep the queue's bytes alive through transfer or reuse of the transport's receive buffer. */

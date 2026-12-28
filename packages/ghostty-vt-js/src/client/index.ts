@@ -16,7 +16,7 @@
  */
 
 import { SessionViewer, type CellPixels, type TerminalGrid, type TerminalServerFrame, type ViewerInputSource } from '../protocol/index.ts';
-import { applyServerFrame, type FrameTarget } from './frames.ts';
+import { applyServerFrame, canReceiveBytes, type FrameTarget } from './frames.ts';
 import { reconnectDelay, reconnectsAfter } from './reconnect.ts';
 import {
   webSocketTransport, type SessionTransport, type SocketAddress, type TerminalSocketClose, type TransportConnection,
@@ -135,6 +135,7 @@ export function attachTerminal(terminal: SessionTerminal, options: AttachOptions
       // The engine version asks for a snapshot, which a host of the same version sends (ADR-032 decision 4).
       open: () => connection.attach({
         viewport: terminal.proposal, engine: terminal.engineVersion, canDeferQueries: true, cellPixels: terminal.cellPixels(),
+        ...(canReceiveBytes(terminal) ? { canReceiveBytes: true } : {}),
       }),
       frame: inOrder((frame) => {
         if (current !== wire) return;

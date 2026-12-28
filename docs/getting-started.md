@@ -204,7 +204,7 @@ bun packages/ghostty-vt-js/demo/no-viewers.ts
 # Row 1, column 4. No browser connected.
 ```
 
-1. Bun starts Bash in a PTY. The PTY's output callback passes the decoded bytes to `host.ingest()`.
+1. Bun starts Bash in a PTY. The output callback passes the bytes directly to `host.ingest()`.
 2. Ghostty updates the host's screen and produces the cursor reply. The host waits until parsing returns before writing the reply to the PTY.
 3. Bash checks the actual bytes it read and exits. A wrong reply or a three-second timeout fails the example.
 
@@ -315,6 +315,41 @@ The host answers program queries once, even with no browser connected. Pass the 
 for consistent color reports, and give the host a new one with `host.setTheme(theme)`. The React component negotiates who answers.
 
 Pass each frame on as it is. A server that merges or leaves out frames must remove `position` and `inputApplied` from all of them, or the viewer takes the missing numbers for lost output.
+
+#### Feed process output
+
+Pass the PTY's `Uint8Array` directly to `host.ingest`. Node `Buffer` views work too. Keep using
+strings if your adapter already supplies text. Both forms feed one terminal in call order.
+
+```ts
+host.ingest("output ");
+host.ingest(Uint8Array.of(0xf0, 0x9f)); // first half of 💡
+host.ingest(Uint8Array.of(0x92, 0xa1)); // now the terminal can display it
+```
+
+You can reuse or transfer the buffer after the call. Ghostty handles split UTF-8 characters and
+escape sequences. A nonempty string contributes its own UTF-8 bytes, so it cannot complete a
+character that started in a byte chunk. Empty writes and `notifyExit` leave pending bytes alone.
+Keep feeding trailing output until the PTY closes. See the [Bun adapter](../packages/ghostty-vt-js/demo/server.ts).
+
+`attachTerminal` with a native `Terminal` and the React component negotiate byte delivery automatically.
+The host can serve both types of viewer at once.
+
+| Viewer | Live byte chunks | Join or skip halfway through a character |
+| --- | --- | --- |
+| Byte-capable | Original bytes in order | Matching-engine snapshot or VT byte replay includes the prefix. Live output supplies the remaining bytes. |
+| Text-only | Streaming UTF-8 text | Text replay leaves out the prefix. The complete character arrives once in live text. |
+
+Text-only clients can lose information on malformed UTF-8. For instance, they cannot distinguish
+`0xff` from a real replacement character. To record every original byte, capture the PTY stream
+before ingestion. A viewer that falls behind can skip to a later screen.
+
+For a custom terminal, implement `showReplay(bytes, applied)` and accept `Uint8Array` as well
+as text in `write`. Existing text-only terminals can leave `showReplay` out. When using
+`SessionViewer` directly, request `canReceiveBytes: true` on attach. The wire stays JSON.
+If `encoding === "base64"`, use `bytesFromWire` from `/protocol` on `output.data` or
+`attached.replay` and apply the result as VT bytes. `attached.snapshot` still holds a
+base64 engine snapshot. See [the protocol decision](adr/041-a-session-keeps-its-viewers-pace-and-size.md#byte-exact-process-output).
 
 #### Send input from the session host
 
@@ -484,12 +519,13 @@ It connects and reconnects, proposes the terminal's size and takes the host's, o
 - **Your own transport.** Pass `transport` in place of `url`: a function that opens a connection, reports `open`, `frame` and `close`, and returns `send` and `close`. Use it to carry many sessions over one socket, to add your own messages, or to run a session in the page, as [the demo site](../packages/ghostty-vt-js/demo/landing.ts) does. `webSocketTransport(url, protocols)` is the one it has by default.
 - **Your own terminal or loop.** `SessionViewer` in `/protocol` keeps the same rules with no terminal, socket or timer in it. Call `connect` for each connection, `receive` for each frame, and `applied` once your terminal has it. Apply a frame only when `receive` returns true.
 
-A client in another language follows [the protocol's rules 6 and 7](../packages/ghostty-vt-js/src/protocol/index.ts).
+A client in another language follows [the protocol's rules 6 through 9](../packages/ghostty-vt-js/src/protocol/index.ts).
 Keep the same random `viewer` name across connections, number keys and pastes with `seq` from 1, and wait for `attached`
-before sending. A numeric `inputApplied` lets you resend the remaining contiguous typing. A `null` on reconnect
+before sending. Within the same input scope, a numeric `inputApplied` lets you resend the remaining contiguous typing. A `null` on reconnect
 means there is no safe position to resume, even if the session ID is unchanged. Discard the unconfirmed run,
 tell the user and number fresh typing from 1. When `attached` has `confirmEvery`, send `applied` with the frame's
-`position` for each `attached` and after each that many UTF-16 code units of output. A client that never sends it
+`position` for each `attached` and after each that many UTF-16 code units of `output.data`. Count base64
+characters before decoding. A client that never sends it
 gets everything. Without `viewer`, the host behaves as it did before 1.12.1.
 
 ### Change how it looks while it runs
@@ -811,6 +847,9 @@ A TypeScript project without the DOM library needs `skipLibCheck`, since `WebAss
 
 Use `replayBytes()` for a PTY that can split a UTF-8 character between reads. Write the result and
 the following bytes directly. Decoding them separately can introduce replacement characters.
+The session host exposes the same choice as `host.serializeBytes()` and `host.serialize()`.
+To show a VT replay in the browser, call `terminal.showReplay(textOrBytes, onReady)`.
+`terminal.showAttachment(bytes)` and `terminal.restore(bytes)` expect an engine snapshot.
 `replay()` omits a partial character. If an unfinished control string exceeds 64 KiB, `snapshot()`
 throws until the parser recovers. Both replays consume the rest of that string without displaying its payload.
 A restored headless terminal can issue another snapshot before more input arrives.

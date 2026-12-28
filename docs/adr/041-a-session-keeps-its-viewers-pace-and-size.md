@@ -120,6 +120,46 @@ of 1 Mi gave about 160 ms, in one run.
 - `scripts/check-sessions.mjs` has a flood on a stopped line, a desk beside a phone, and changed options, in Chromium, for
   React and for the guide's client.
 
+## Byte-exact process output
+
+An output read can end after `f0 9f`, halfway through 💡. An application that decodes each
+read separately introduces replacement characters. Even a streaming decoder maps both `ff`
+and `ef bf bd` to the same text. Inside an OSC title, replacing malformed input can turn a
+title the engine would reject into one it accepts.
+
+`TerminalSessionHost.ingest` accepts text or a byte view. The host takes one private copy
+of the view before parsing. A callback can reuse or transfer the caller's buffer, or feed
+another packet before the previous broadcast reaches every viewer. Each queued packet
+therefore keeps its own boundary. All viewers share an immutable wire representation of
+each kind they request. The mirror always reads the original bytes.
+
+`canReceiveBytes` covers both live output and VT replay. A browser terminal implements
+`showReplay` to distinguish a byte replay from an engine snapshot. With this capability,
+`encoding: "base64"` identifies VT bytes in `output.data` or `attached.replay`. A string
+write remains text. This keeps the existing JSON transport and the same ordering, positions
+and input confirmations. Base64 uses four characters per three bytes, rounded up to a full
+group. Each end counts `output.data.length` before decoding so their pacing decisions agree.
+
+| Screen at a join or skip | How the next character finishes |
+| --- | --- |
+| Matching snapshot and byte delivery | The snapshot has the unfinished prefix. The remaining bytes complete it. |
+| Byte delivery without a usable snapshot | `serializeBytes()` uses the engine's VT replay with the retained raw continuation. |
+| Text delivery during a split character | Send text replay even on a version match. The prefix stays out of the viewer's parser. A later output frame supplies the whole character. |
+| Text delivery at a character boundary | The original snapshot negotiation applies. |
+
+The text projection needs at most three trailing bytes to recover the state of a streaming
+UTF-8 decoder. Keep that much even without viewers. Replaying those bytes into a fresh decoder
+and discarding the text they emit reconstructs any pending prefix. Decode a packet only if a
+text viewer needs it. Keep even an empty text frame so numbered clients see no gap. An empty
+write or process exit leaves the prefix pending because the next read may still finish it.
+
+The host reconstructs a screen on recovery. It retains no transcript of skipped packets.
+Lossless recording belongs at the PTY. The existing 64 KiB continuation limit applies to
+both replay forms. The [session tests](../../packages/ghostty-vt-js/test/session-output.test.ts)
+cover split characters, malformed input, byte ownership, replies and slow viewers. The
+[browser check](../../scripts/check-sessions.mjs) pauses Bash inside two characters, one for
+a snapshot and the other for a VT replay. See [the guide](../getting-started.md#feed-process-output).
+
 ## Not decided
 
 - **Whose theme.** The program is told the host's (`setTheme`). The viewer in use could supply it, as it supplies the size.

@@ -3,18 +3,30 @@
  * Frames are applied in arrival order, which keeps a resize where it belongs among the bytes around it.
  */
 
-import { snapshotFromWire, type TerminalGrid, type TerminalServerFrame } from '../protocol/index.ts';
+import { bytesFromWire, type TerminalGrid, type TerminalServerFrame } from '../protocol/index.ts';
 
 /** The part of a terminal that a frame acts on. */
 export interface FrameTarget {
   readonly options?: { deferQueries: boolean };
   applyGeometry(geometry: TerminalGrid): void;
-  /** `applied` runs once the text has been parsed. */
+  /** `applied` runs once the output has been parsed. */
   write(data: string, applied?: () => void): void;
   /** Finish the process after all earlier writes have been parsed. Optional for existing frame targets. */
   endProgram?(applied: () => void): void;
   /** Show a session's whole screen in place of this one, from a replay (text) or a snapshot (bytes). */
   showAttachment(data: string | Uint8Array, applied?: () => void): void;
+  /** Implement this and accept bytes in `write` to opt into exact PTY output. A byte replay is VT input. */
+  showReplay?(data: Uint8Array, applied?: () => void): void;
+}
+
+interface ByteTarget extends FrameTarget {
+  write(data: string | Uint8Array, applied?: () => void): void;
+  showReplay(data: Uint8Array, applied?: () => void): void;
+}
+
+/** Byte replay and live bytes must work together across a join or a skipped screen. */
+export function canReceiveBytes(terminal: FrameTarget): terminal is ByteTarget {
+  return typeof terminal.showReplay === 'function';
 }
 
 /** What the application is told of a frame. */
@@ -35,13 +47,20 @@ export function applyServerFrame(frame: TerminalServerFrame, terminal: FrameTarg
       // The host's decision wins over our proposal, always.
       terminal.applyGeometry(frame.geometry);
       // The host's terminal, exactly (a snapshot), or its screen rebuilt (a RIS-prefixed replay); never a byte fragment.
-      terminal.showAttachment(frame.snapshot !== undefined ? snapshotFromWire(frame.snapshot) : frame.replay, applied);
+      if (frame.snapshot !== undefined) terminal.showAttachment(bytesFromWire(frame.snapshot), applied);
+      else if (frame.encoding === 'base64') {
+        if (!canReceiveBytes(terminal)) throw new Error('This terminal cannot apply a byte replay.');
+        terminal.showReplay(bytesFromWire(frame.replay), applied);
+      } else terminal.showAttachment(frame.replay, applied);
       return;
     case 'geometry':
       terminal.applyGeometry(frame.geometry);
       return applied();
     case 'output':
-      terminal.write(frame.data, applied);
+      if (frame.encoding === 'base64') {
+        if (!canReceiveBytes(terminal)) throw new Error('This terminal cannot apply byte output.');
+        terminal.write(bytesFromWire(frame.data), applied);
+      } else terminal.write(frame.data, applied);
       return;
     case 'exit': {
       const finish = () => {

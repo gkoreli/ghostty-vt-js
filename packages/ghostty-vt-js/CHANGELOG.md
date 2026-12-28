@@ -13,6 +13,10 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Added
 
+- [Byte-exact process output](../../docs/getting-started.md#feed-process-output) through
+  `host.ingest(string | Uint8Array)`. Native clients negotiate bytes for live output and VT replay.
+  Existing clients keep receiving text, including characters split between reads. `host.serializeBytes()`
+  and `terminal.showReplay()` carry a VT replay across a split UTF-8 character.
 - [Revocable session control](../../docs/getting-started.md#hand-off-control) for remote viewers
   and local tasks. `host.grantControl()` returns a `SessionControl` with `sendInput` and `revoke`.
   Reuse it across reconnects. Ending a grant leaves its viewers watching. Custom clients that

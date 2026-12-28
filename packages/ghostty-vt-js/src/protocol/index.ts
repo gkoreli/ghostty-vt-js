@@ -62,6 +62,10 @@
  * 8. **Typing belongs to one grant of control.** A named viewer resumes
  *    only within the same input scope. Leaving it retires any pending run.
  *    The host binds control to a connection outside the protocol.
+ * 9. **Output is one ordered stream of bytes.** A client that can write raw
+ *    bytes and replay VT bytes asks for both. Base64 keeps the frames JSON.
+ *    Other clients receive a streaming UTF-8 projection. Never give one a
+ *    snapshot containing the first half of a character it will receive whole.
  */
 
 export {
@@ -130,6 +134,8 @@ export type TerminalClientFrame =
       readonly viewer?: string;
       /** Understands input scopes and live revocation (rule 8). Required for a grant of control. */
       readonly canScopeInput?: boolean;
+      /** Accepts base64 VT replays and output as well as text (rule 9). */
+      readonly canReceiveBytes?: boolean;
     })
   /** A new proposal (host box resized, font changed). Still only a proposal. */
   | { readonly kind: 'viewport'; readonly viewport: TerminalGrid; readonly cellPixels?: CellPixels }
@@ -186,6 +192,8 @@ export type TerminalServerFrame =
       readonly geometry: TerminalGrid;
       /** A VT sequence that rebuilds the screen, for a client that did not ask for a snapshot or runs another engine. */
       readonly replay: string;
+      /** Absent for text. A base64 replay contains VT bytes, including any unfinished code point. */
+      readonly encoding?: 'base64';
       readonly snapshot?: undefined;
     })
   | (Attached & {
@@ -197,14 +205,15 @@ export type TerminalServerFrame =
       /** Ghostty's snapshot of the host's terminal, base64 ({@link snapshotFromWire}), for `Terminal.restore`. */
       readonly snapshot: string;
       readonly replay?: undefined;
+      readonly encoding?: undefined;
     })
   /**
    * The decided grid changed (this client's proposal was accepted, another
    * client attached, or policy re-arbitrated). Ordered with `output`.
    */
   | (Numbered & { readonly kind: 'geometry'; readonly geometry: TerminalGrid })
-  /** PTY output, as text: the host decodes the pty's UTF-8 with one streaming decoder, and the client's engine encodes it again. */
-  | (Numbered & { readonly kind: 'output'; readonly data: string })
+  /** PTY output. Absent encoding means text. Count `data.length` on the wire for pacing in either form. */
+  | (Numbered & { readonly kind: 'output'; readonly data: string; readonly encoding?: 'base64' })
   /** The process exited. */
   | (Numbered & { readonly kind: 'exit'; readonly code: number | null })
   /** This connection now watches. Only this viewer receives the last accepted prefix. Its screen stays put. */
@@ -246,8 +255,8 @@ export function arbitrateGeometry(
 type Base64Bytes = { toBase64?: () => string };
 type Base64Decoder = { fromBase64?: (text: string) => Uint8Array };
 
-/** A snapshot as `attached` carries it: base64, so a frame stays JSON. */
-export function snapshotToWire(bytes: Uint8Array): string {
+/** Encode bytes as base64 so the frame stays JSON. */
+export function bytesToWire(bytes: Uint8Array): string {
   const native = (bytes as Base64Bytes).toBase64;
   if (typeof native === 'function') return native.call(bytes);
   let binary = '';
@@ -256,8 +265,8 @@ export function snapshotToWire(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** The snapshot bytes `attached.snapshot` carries. */
-export function snapshotFromWire(text: string): Uint8Array {
+/** Decode the bytes of a snapshot, VT replay or output packet. */
+export function bytesFromWire(text: string): Uint8Array {
   const native = (Uint8Array as Base64Decoder).fromBase64;
   if (typeof native === 'function') return native(text);
   const binary = atob(text);
@@ -265,6 +274,8 @@ export function snapshotFromWire(text: string): Uint8Array {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
+
+export { bytesToWire as snapshotToWire, bytesFromWire as snapshotFromWire };
 
 /** True when two grids are the same size. */
 export function gridEquals(a: TerminalGrid | null, b: TerminalGrid | null): boolean {

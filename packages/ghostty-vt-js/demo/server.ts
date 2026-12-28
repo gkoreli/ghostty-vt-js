@@ -62,7 +62,6 @@ async function createSession(
   sessionId: string,
 ): Promise<Session> {
   const initialGeometry = { cols: 80, rows: 24 };
-  const decoder = new TextDecoder();
   const command = PERF_MODE
     ? ["/bin/sh", "-c", PERF_COMMAND]
     : [SHELL, "-il"];
@@ -70,16 +69,15 @@ async function createSession(
   // PERF output can arrive before mirror-engine construction completes. Keep
   // those bytes rather than dropping the beginning of the deterministic corpus.
   let host: TerminalSessionHost | undefined = undefined;
-  const pendingOutput: string[] = [];
+  const pendingOutput: Uint8Array[] = [];
   const proc = Bun.spawn(command, {
     env: { ...process.env, TERM: "xterm-256color" },
     terminal: {
       cols: initialGeometry.cols,
       rows: initialGeometry.rows,
       data: (_terminal, chunk: Uint8Array) => {
-        const output = decoder.decode(chunk, { stream: true });
-        if (host) host.ingest(output);
-        else pendingOutput.push(output);
+        if (host) host.ingest(chunk);
+        else pendingOutput.push(new Uint8Array(chunk));
       },
     },
   });

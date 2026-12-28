@@ -9,7 +9,7 @@ import { test } from "bun:test";
 import { strict as assert } from "node:assert";
 
 import { applyServerFrame } from "../src/client/frames.ts";
-import { snapshotToWire } from "../src/protocol/index.ts";
+import { bytesToWire, snapshotToWire } from "../src/protocol/index.ts";
 import { createTerminalScreen } from "../src/terminal-screen-emulator/index.ts";
 import { headlessTerminal } from "./headless-terminal.ts";
 
@@ -45,6 +45,39 @@ test("attached with a snapshot: the grid, the snapshot's bytes restored, then ap
   const { done, terminal, events, applied } = record();
   applyServerFrame({ ...attached, snapshot: snapshotToWire(new Uint8Array([71, 0, 255, 1])) }, terminal, events, applied);
   assert.deepEqual(done, ["geometry 80x24", "restore 71,0,255,1", "applied"]);
+});
+
+test("VT replay bytes keep an unfinished code point in queue order and never enter the snapshot decoder", async () => {
+  const terminal = await headlessTerminal();
+  try {
+    const history = terminal.trackCommands({ sessionId: "old", epoch: "before", capacity: 1 });
+    const seen: string[] = [];
+    const replay = Uint8Array.of(27, 99, 65, 240, 159);
+    const rest = Uint8Array.of(146, 161, 66);
+    terminal.write("\x1b]133;C\x07old\x1b]133;D;3\x07", () => {
+      seen.push("old " + history.last()?.exitCode);
+    });
+    applyServerFrame({ ...attached, replay: bytesToWire(replay), encoding: "base64" }, terminal, {}, () => {
+      seen.push(terminal.buffer.active.getLine(0)!.translateToString(true));
+      assert.equal(terminal.commands, undefined);
+    });
+    applyServerFrame({ kind: "output", encoding: "base64", data: bytesToWire(rest) }, terminal, {}, () => seen.push("parsed"));
+    assert.deepEqual(seen, []);
+    await new Promise<void>((resolve) => terminal.write("", resolve));
+    terminal.resize(80, 25);
+    assert.deepEqual(seen, ["old 3", "A", "parsed"]);
+    assert.equal(terminal.buffer.active.getLine(0)!.translateToString(true), "A💡B");
+    assert.equal(history.last(), undefined);
+  } finally {
+    terminal.dispose();
+  }
+});
+
+test("a host cannot send base64 as display text to a terminal that didn't request it", () => {
+  const { terminal, done, applied, events } = record();
+  assert.throws(() => applyServerFrame({ kind: "output", data: "eA==", encoding: "base64" }, terminal, events, applied), /byte output/);
+  assert.throws(() => applyServerFrame({ ...attached, replay: "eA==", encoding: "base64" }, terminal, events, applied), /byte replay/);
+  assert.deepEqual(done, ["geometry 80x24"]);
 });
 
 test("each other frame does its one thing, and is then applied", () => {
