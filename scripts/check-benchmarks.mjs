@@ -11,6 +11,7 @@ import { median, p95, verifyPath } from "./check-path.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
 import { verifyWebglArchive } from "./check-webgl.mjs";
 import { webglTables } from "./webgl-tables.mjs";
+import { paneArchive, verifyPanePublication } from "./peers/pane-tables.mjs";
 import { verifyPublication } from "./peers/tables.mjs";
 
 const previous = new Map([
@@ -27,6 +28,18 @@ else {
   console.log(
     "Verified the four stable packages, both README tables, measured outputs and trial order for",
     current.date,
+  );
+  const highlights = verifyPanePublication();
+  const source = JSON.parse(readFileSync(join(paneArchive, "build.json"), "utf8"));
+  const guide = readFileSync(join(paneArchive, "README.md"), "utf8");
+  assert(guide.includes(source.commit), "Identify the measured revision in the pane reproduction guide");
+  for (const path of ["README.md", "packages/ghostty-vt-js/README.md"]) {
+    const text = readFileSync(path, "utf8");
+    assert(text.includes(highlights), path + " needs the output of bun scripts/report-panes.mjs --readme");
+    assert(text.includes("/commit/" + source.commit), path + " must link to the measured VT.js commit");
+  }
+  console.log(
+    "Verified the seven-pane archive, WebGL2 calls, three browsers, interactive charts and README highlights",
   );
 }
 

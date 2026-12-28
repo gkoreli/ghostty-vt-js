@@ -79,7 +79,8 @@ Each large command printed 16,384 lines or sent 512 synchronized updates.
 VT.js took the least time to capture half the responses for each large
 command. Chrome captured only 102 of 128 final VT.js markers for plain logs
 and 110 of 128 for synchronized updates. With six other panes streaming,
-VT.js took 42.47 ms versus 33.72 ms for xterm.js.
+VT.js took 42.47 ms versus 33.72 ms for xterm.js. We investigated that case in a
+[separate study of the development branch](#seven-panes-on-the-development-branch).
 
 **The program can continue before an image arrives.** VT.js had the lowest
 median time to a confirmed cursor reply in all **12 large-command cases**
@@ -112,6 +113,48 @@ across Node.js and Bun. On Bun, xterm.js and ghostty-web used less additional
 resident memory per populated pane. VT.js had the largest browser download.
 
 [Compare Bun](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals/results.md#bun-150) · [Memory and CPU](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals.md#memory-and-cpu) · [Complete downloads](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals.md#downloads) · [Output checks](https://github.com/gkoreli/ghostty-vt-js/blob/2f6a5f8fbce398a00201593af44489ce8282a0e4/docs/benchmarks/terminals.md#output-checks)
+
+### Seven panes on the development branch
+
+[Explore the measurements](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/) · [Methods and recordings](https://github.com/gkoreli/ghostty-vt-js/blob/7a79055af1982ed39c4c054d98ef3cfa1c601ca7/docs/benchmarks/webgl2-panes/README.md)
+
+Six visible terminals each received 60 updates per second while we typed
+in a seventh. On December 28, 2026, we tested [one unreleased build](https://github.com/gkoreli/ghostty-vt-js/commit/fe40d6e86d35f759746d33fc126827a166984546)
+in Chrome 159 on an Apple M5. Both VT.js columns use the same WebGL2
+renderer on the main thread. The second enables `offscreenCanvas: true`
+on all seven panes. This option is on `main` and was added after 1.18.0.
+
+We used xterm.js 6.0.0 with WebGL addon 0.19.0, wterm 0.6.1 with WebGL2
+and ghostty-web 0.4.0 with Canvas. All received `write(bytes)` without a
+callback. Times, CPU and layouts are medians. Image counts show captured /
+issued. The 33.33 ms deadline starts at the scheduled key time. CPU is a
+share of one core. Vertex bytes are the mean for an update to all six
+neighbors at a pixel ratio of 1.
+
+| Six streaming neighbors | VT.js default | VT.js offscreen | xterm.js WebGL2 | wterm WebGL2 | ghostty-web |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Key to image, ms | 32.85 (320/320) | 19.00 (320/320) | 33.06 (320/320) | 34.92 (320/320) | 35.72 (320/320) |
+| Images by 33.33 ms | 156/320 | 320/320 | 149/320 | 111/320 | 98/320 |
+| Key to confirmed reply, ms | 10.90 | 1.99 | 10.89 | 11.35 | 13.85 |
+| Renderer main-thread CPU | 10.16% | 13.73% | 12.70% | 12.32% | 19.36% |
+| Layouts in two seconds | 0 | 0 | 120 | 120 | 0 |
+| Vertex bytes per update | 23,280 | 23,280 | 77,640 | 144,000 | — |
+
+OffscreenCanvas led both WebGL2 peers in all 20 paired blocks for
+images and replies in Chrome. The default surface used less main-thread
+CPU and reached half the responses sooner than OffscreenCanvas on all
+four large single-pane commands.
+Firefox favored xterm.js WebGL2 for replies. WebKit’s medians were
+close and both WebGL2 peers had lower 95th percentiles.
+
+**For a shell beside six logs**, try the option on the logs first.
+At 120 updates per second per log, this layout reached half the answers
+by **17.09 ms**, versus 29.91 ms for xterm.js WebGL2 and 33.51 ms for
+wterm WebGL2. It used more CPU. If the page continuously requests
+animation frames, also try transferring just the active pane. With an
+otherwise empty animation loop and 60 updates per second per log,
+that layout reached half the answers by **24.88 ms**, versus 34.37 ms
+and 37.34 ms for the two WebGL2 peers.
 
 ## Choose an entry point
 
