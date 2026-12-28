@@ -98,7 +98,7 @@ if (values.surfaces || values.rates || values.coalescing)
 const controls = manifest(candidate, { includeOffscreen });
 const dir = mkdtempSync(join(tmpdir(), "frame-trace-"));
 try {
-  await prepare(dir, pkg);
+  await prepare(dir, pkg, controls.packages);
   const builds = await browserAssets(dir, candidate);
   const order = trial.schedule(smoke, includeOffscreen, engine);
   const armsInStudy = [...new Set(order.flatMap((step) => step.arms))];

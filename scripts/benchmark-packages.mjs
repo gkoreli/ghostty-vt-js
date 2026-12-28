@@ -4,18 +4,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { wtermRelease } from "./peers/wterm.mjs";
 
 const controls = {
-  wterm: [
-    "@wterm/dom",
-    "0.6.1",
-    "sha512-NjBEilwXt+UxdFmSRpbxTvtDZu7nhMiUWS03pOlB0c/TutPVzsos/eDEYpizmsgJ7pqR9DLDkduvLjPZL1lijA==",
-  ],
-  wcore: [
-    "@wterm/core",
-    "0.6.1",
-    "sha512-eMA3w6mmkl1s37CdQ66Hw8Q86wbBtsOsnh+gfSD5nPkUZxegXL/5ewRZIjyyyE3BPnBsxCbPZfTVZSxEd7HxDw==",
-  ],
   headless: [
     "@xterm/headless",
     "6.0.0",
@@ -67,13 +58,15 @@ export function vtControl(pkg) {
   return { id, version: controls[id][1] };
 }
 
-export function packagePin(id) {
+export function packagePin(id, requested) {
+  if (id === "wterm" || id === "wcore") return wtermRelease(requested)[id];
   const [name, version, integrity] = controls[id];
+  if (requested !== undefined) assert.equal(version, requested);
   return { name, version, integrity };
 }
 
-export async function published(root, id) {
-  const { name, version, integrity } = packagePin(id);
+export async function published(root, id, requested) {
+  const { name, version, integrity } = packagePin(id, requested);
   const url = `https://registry.npmjs.org/${name}/-/${name.split("/").at(-1)}-${version}.tgz`;
   const response = await fetch(url);
   assert(response.ok, `${url}: ${response.status}`);

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { wtermRelease } from "./peers/wterm.mjs";
 
+const stable = wtermRelease();
 export const packages = {
   vt118: {
     name: "@gkoreli/ghostty-vt-js",
@@ -15,10 +17,10 @@ export const packages = {
     wasmSha256: "d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a",
   },
   wcore: {
-    name: "@wterm/core",
-    version: "0.6.1",
+    name: stable.wcore.name,
+    version: stable.wcore.version,
     surface: "WasmBridge",
-    wasmSha256: "471458b178f3dae014ce4e87278b4bdc4f33220be2bd6ca36ad7de8b2f6de57f",
+    wasmSha256: stable.wasmSha256,
   },
 };
 export const runtimes = { node: "24.22.2", bun: "1.5.0" };

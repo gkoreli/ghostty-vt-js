@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { hash } from "../benchmark-canvas.mjs";
 import { packagePin } from "../benchmark-packages.mjs";
 import { corpora, marker, packetSize, banner, report, update } from "./fixtures.mjs";
+import { paneStudyWterm, stableStudyWterm, wtermRelease } from "./wterm.mjs";
 import { grid, visible } from "./profiles.mjs";
 
 const programs = { program: "chromium", "program-firefox": "firefox", "program-webkit": "webkit" };
@@ -18,14 +19,21 @@ export function engineFor(suite) {
 export const viewport = { width: 1000, height: 760 };
 export const pins = ["vt118", "xterm", "webgl", "coder", "wterm", "wcore", "headless"];
 
-export function manifest(candidate, { includeOffscreen = false } = {}) {
+export function manifest(
+  candidate,
+  { includeOffscreen = false, wtermVersion = includeOffscreen ? paneStudyWterm : stableStudyWterm } = {},
+) {
   assert(!includeOffscreen || candidate, "--include-offscreen requires --candidate");
+  if (!includeOffscreen)
+    assert.equal(wtermVersion, stableStudyWterm, "Unexpected wterm version in the stable comparison");
   const inputs = {};
   for (const [name, chunks] of Object.entries(corpora())) {
     const data = Buffer.concat(chunks);
     inputs[name] = { bytes: data.length, sha256: hash(data), chunks: chunks.map((c) => c.length) };
   }
   const packages = Object.fromEntries(pins.map((id) => [id, packagePin(id)]));
+  const { wterm, wcore } = wtermRelease(wtermVersion);
+  Object.assign(packages, { wterm, wcore });
   // Candidate runs have one VT.js build and no registry claim for it. Stable reports require
   // the original complete set of package pins and therefore reject these records.
   if (candidate) delete packages.vt118;

@@ -22,6 +22,7 @@ import {
 } from "./peers/summarize.mjs";
 import { panePlot } from "./peers/pane-plot.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
+import { paneStudyWterm, stableStudyWterm, wtermRelease } from "./peers/wterm.mjs";
 import { echoPlan, plan } from "./peers/pty.mjs";
 import {
   frameMetrics,
@@ -87,6 +88,31 @@ test("local measurements can never use the published VT.js identity, even at an 
   expect(local.packages).toEqual(peers);
   expect(() => readStudy(archive, { only: [] })).not.toThrow();
   expect(() => readStudy(archive, { only: [], candidate: artifact })).toThrow();
+});
+
+test("a pane recording must pin the renderer, its matching engine and the exact WASM", () => {
+  const path = join(paneArchive, "data");
+  const original = JSON.parse(readFileSync(join(path, "manifest.json"), "utf8"));
+  const { candidate, packages } = original.controls;
+  const previous = wtermRelease(stableStudyWterm),
+    current = wtermRelease(paneStudyWterm);
+  expect(previous.wterm.version).toBe("0.6.1");
+  expect(current.wterm.version).toBe("0.6.2");
+  expect(previous.wasmSha256).not.toBe(current.wasmSha256);
+  expect(() => wtermRelease("latest")).toThrow("Unpinned");
+  expect(() => manifest(undefined, { wtermVersion: paneStudyWterm })).toThrow();
+  const other = packages.wterm.version === stableStudyWterm ? current : previous;
+  const tmp = mkdtempSync(join(tmpdir(), "release-pair-"));
+  try {
+    const check = () => readStudy(tmp, { only: [], candidate, includeOffscreen: true });
+    for (const change of [{ wcore: other.wcore }, { wterm: other.wterm }, { wterm: other.wterm, wcore: other.wcore }]) {
+      const modified = { ...original, controls: { ...original.controls, packages: { ...packages, ...change } } };
+      writeFileSync(join(tmp, "manifest.json"), JSON.stringify(modified));
+      expect(check).toThrow();
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("a valid JSONL prefix cannot conceal a malformed or unfinished final observation", () => {
@@ -739,7 +765,10 @@ test("the candidate opt-in leaves the baseline manifest and report structure int
   const candidate = { name: "@gkoreli/ghostty-vt-js" };
   const legacy = manifest(candidate);
   const extended = manifest(candidate, { includeOffscreen: true });
-  expect(extended).toEqual({ ...legacy, includeOffscreen: true });
+  const original = manifest(candidate, { includeOffscreen: true, wtermVersion: stableStudyWterm });
+  expect(original).toEqual({ ...legacy, includeOffscreen: true });
+  const { wterm, wcore } = wtermRelease(paneStudyWterm);
+  expect(extended).toEqual({ ...original, packages: { ...original.packages, wterm, wcore } });
   expect(() => manifest(undefined, { includeOffscreen: true })).toThrow("requires --candidate");
 
   const block = 0;

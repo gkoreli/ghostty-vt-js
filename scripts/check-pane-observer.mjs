@@ -1,4 +1,4 @@
-// bun scripts/check-pane-observer.mjs
+// bun scripts/check-pane-observer.mjs [path/to/manifest.json]
 // A causal check for the second wterm grid submission. Never included in the timed runs.
 // Forward every native call. Then trigger the same class operation alone, with no terminal output.
 import assert from "node:assert/strict";
@@ -85,9 +85,9 @@ async function exercise(inputs) {
 
 const dir = mkdtempSync(join(tmpdir(), "pane-observer-"));
 try {
-  await prepare(dir);
+  const manifest = await Bun.file(process.argv[2] ?? "docs/benchmarks/webgl2-panes/data/manifest.json").json();
+  await prepare(dir, undefined, manifest.controls.packages);
   const build = (await browserAssets(dir)).wgpu;
-  const manifest = await Bun.file("docs/benchmarks/webgl2-panes/data/manifest.json").json();
   assert.deepEqual(build.report, manifest.assets.wgpu);
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   const server = serve("wgpu", build);

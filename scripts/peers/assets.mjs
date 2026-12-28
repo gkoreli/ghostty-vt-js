@@ -7,14 +7,20 @@ import { identity, packagePin, published } from "../benchmark-packages.mjs";
 import { profiles, visible } from "./profiles.mjs";
 
 import { pins } from "./manifest.mjs";
+import { wtermRelease } from "./wterm.mjs";
 const read = (dir, name) => readFileSync(join(dir, name));
 const json = (dir, name) => JSON.parse(read(dir, name));
-export async function prepare(dir, candidatePath) {
+export async function prepare(dir, candidatePath, packages = {}) {
+  if (packages.wterm || packages.wcore) {
+    const { wterm, wcore } = wtermRelease(packages.wterm?.version);
+    assert.deepEqual(packages.wterm, wterm);
+    assert.deepEqual(packages.wcore, wcore);
+  }
   for (const id of pins) {
     const local = candidatePath && id === "vt118";
-    const pkg = local ? candidatePath : await published(dir, id);
+    const { name, version } = packagePin(id, packages[id]?.version);
+    const pkg = local ? candidatePath : await published(dir, id, version);
     if (local) symlinkSync(pkg, join(dir, id), "dir");
-    const { name, version } = packagePin(id);
     const manifest = json(pkg, "package.json");
     assert.equal(manifest.name, name);
     if (!local) assert.equal(manifest.version, version);
@@ -28,7 +34,10 @@ export async function prepare(dir, candidatePath) {
 export async function browserAssets(dir, candidate) {
   const vt = identity(join(dir, "vt118"));
   assert.deepEqual(vt, candidate ?? json("docs/benchmarks/1.18.0", "artifact.json").artifact);
-  assert.equal(json(join(dir, "wterm"), "package.json").dependencies["@wterm/core"], packagePin("wcore").version);
+  assert.equal(
+    json(join(dir, "wterm"), "package.json").dependencies["@wterm/core"],
+    json(join(dir, "wcore"), "package.json").version,
+  );
   const builds = {};
   for (const id of visible) {
     if (id === "wgpu") {

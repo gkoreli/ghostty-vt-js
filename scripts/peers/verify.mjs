@@ -8,6 +8,7 @@ import { expectedVisibleHashes } from "../check-canvas-cells.mjs";
 import { expectedRows, checkpoints } from "./proof.mjs";
 import { dispatchPlan, variants } from "./dispatch.mjs";
 import { inspectAfter, modes, screenPlan } from "./surface.mjs";
+import { wtermRelease } from "./wterm.mjs";
 import { packages as headless } from "../peers-node-fixtures.mjs";
 import {
   banner,
@@ -31,14 +32,16 @@ const positive = (n) => assert(Number.isFinite(n) && n > 0);
 const finite = (n) => assert(Number.isFinite(n) && n >= 0);
 const count = (n) => assert(Number.isSafeInteger(n) && n >= 0);
 const digest = (s) => assert.match(s, /^[a-f0-9]{64}$/);
-const checkBuilds = (assets, candidate) => {
+const checkBuilds = (assets, candidate, release) => {
   assert.deepEqual(Object.keys(assets), visible);
   for (const [id, { assets: files, engine }] of Object.entries(assets)) {
     const pkg = profiles[id].pkg;
     const expected =
       pkg === "vt118" && candidate
         ? candidate.wasm.sha256
-        : headless[pkg === "wterm" ? "wcore" : pkg === "xterm" ? "headless" : pkg].wasmSha256;
+        : pkg === "wterm"
+          ? release.wasmSha256
+          : headless[pkg === "xterm" ? "headless" : pkg].wasmSha256;
     assert.equal(engine, expected);
     const required = ["terminal.js"];
     if (pkg === "vt118") {
@@ -698,8 +701,9 @@ export function readStudy(dir, { smoke = false, only, candidate, includeOffscree
   const selected = only ?? (recordedOffscreen ? sessionSuites : suites);
   assert(!recordedOffscreen || selected.every(session), "Offscreen studies only record PTY sessions");
   assert.equal(info.smoke, smoke);
-  assert.deepEqual(info.controls, manifest(candidate, { includeOffscreen: recordedOffscreen }));
-  checkBuilds(info.assets, candidate);
+  const wtermVersion = info.controls.packages.wterm.version;
+  assert.deepEqual(info.controls, manifest(candidate, { includeOffscreen: recordedOffscreen, wtermVersion }));
+  checkBuilds(info.assets, candidate, wtermRelease(wtermVersion));
   assert.equal(info.environment.bun, "1.5.0");
   if (info.latest) assert(Number.isFinite(Date.parse(info.latest)));
   const records = {};

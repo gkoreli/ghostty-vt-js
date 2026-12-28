@@ -108,7 +108,7 @@ async function series(builds, suite, cycle) {
 const root = mkdtempSync(join(tmpdir(), "stable-terminals-"));
 try {
   const latest = values.latest ? await verifyStable() : null;
-  await prepare(root, candidatePath);
+  await prepare(root, candidatePath, controls.packages);
   const builds = await browserAssets(root, candidate);
   const assets = assetsOf(builds);
   const file = join(out, "manifest.json");
