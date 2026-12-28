@@ -128,7 +128,7 @@ export function streamProbe(streams) {
         }
       }
     },
-    results(_page, bridge, _incoming, _fixtures, origin) {
+    results(_page, bridge, _incoming, _fixtures, { origin }) {
       const relative = (t) => Math.round((t - origin) * 1000) / 1000;
       const deadlines = bridge.background.filter(([name]) => name === "neighbors").map((row) => relative(row[5]));
       return { regions, images, invalid, stamps: stamps.map(relative), deadlines };

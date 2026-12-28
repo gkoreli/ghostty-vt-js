@@ -13,7 +13,7 @@ import { code, expectedReply, marker, question } from "./peers/fixtures.mjs";
 import { archive, blockComparison, captureTargets, collect, distribution, paired } from "./peers/summarize.mjs";
 import { engineFor, manifest } from "./peers/manifest.mjs";
 import { echoPlan } from "./peers/pty.mjs";
-import { traceOrder, traced } from "./peers/frame-trace.mjs";
+import { matchedFrames, traceOrder, traced } from "./peers/frame-trace.mjs";
 import { sendPlan } from "./peers/pane-streams.mjs";
 import { drawOrder } from "./peers/draw-order.mjs";
 import { performanceWindow } from "./peers/trial.mjs";
@@ -117,6 +117,20 @@ test("staggering changes arrival times while preserving every pane's bytes and 6
       b.events.every((event, i) => i < 6 || Math.abs(event.offset - b.events[i - 6].offset - 1000 / 60) < 1e-8),
     ).toBe(true);
   }
+});
+
+test("Chrome frame references keep missing markers and missing monotonic clocks distinct", () => {
+  const images = new Map([
+    [10, { reference: 401_123.456789, at: 7000, bytes: 110 }],
+    [13, { at: 7500, bytes: 120 }],
+    [11, { reference: 401_123.467576, at: 7300, bytes: 130 }],
+  ]);
+  expect(matchedFrames(images, 10, 4, 401_123_400_000)).toEqual([
+    { swap: 56789, bytes: 110 },
+    { swap: 67576, bytes: 130 },
+    null,
+    { swap: null, bytes: 120 },
+  ]);
 });
 
 test("the draw experiment keeps one build and balances which schedule goes first", () => {

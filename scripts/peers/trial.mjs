@@ -146,7 +146,9 @@ export async function pathTrial(browser, builds, arm, groups, fixtures, probe) {
     assert.deepEqual(issues, []);
     assert.deepEqual(server.requests.toSorted(), Object.keys(build.files).sort());
     const bridge = pty.finish(incoming);
-    const observation = probe ? await probe.results(page, bridge, incoming, fixtures, times[0].at) : undefined;
+    const observation = probe
+      ? await probe.results(page, bridge, incoming, fixtures, { origin: times[0].at, images: captureResult?.found })
+      : undefined;
     const unmatched = [];
     let firstKey = 0;
     for (const { name, entries } of groups) {

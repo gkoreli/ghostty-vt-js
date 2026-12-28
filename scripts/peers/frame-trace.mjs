@@ -74,6 +74,7 @@ async function finishTrace(session) {
   const compositor = events.find((e) => e.name === "ActivateLayerTree").tid;
   const times = (name) => events.filter((e) => e.tid === compositor && e.name === name).map(time);
   return {
+    origin,
     keys: main.filter((e) => e.name === "pane-key").map(time),
     messages: main.filter((e) => e.name === "WebSocketReceive").map((e) => [time(e), e.args.data.dataLength]),
     policy: main
@@ -83,6 +84,18 @@ async function finishTrace(session) {
     activations: times("ActivateLayerTree"),
     draws: times("DrawFrame"),
   };
+}
+
+// Keep the reference on the very same image that matched the requested marker.
+// Chrome's optional monotonicTimestamp is TimeTicks in seconds. Trace timestamps
+// use microseconds. Never substitute the protocol's wall time or the host clock.
+export function matchedFrames(images, first, count, origin) {
+  return Array.from({ length: count }, (_, i) => {
+    const match = images.get(first + i);
+    if (!match) return null;
+    const swap = Number.isFinite(match.reference) ? Math.round(match.reference * 1e6 - origin) : null;
+    return { swap, bytes: match.bytes };
+  });
 }
 
 export function traceProbe(arm) {
@@ -121,19 +134,20 @@ export function traceProbe(arm) {
         },
       });
     },
-    async results(page, bridge, incoming) {
-      const trace = await finishTrace(session);
+    async results(page, bridge, incoming, fixtures, { images }) {
+      const { origin, ...trace } = await finishTrace(session);
       const start = bridge.background.find((packet) => packet[0] === "neighbors")[4];
       const delivered = incoming.slice(start).map(([length, at, , multi]) => [length, multi, at]);
       const atlas = arm === "vt" ? await page.evaluate(() => window.paneAtlas()) : undefined;
-      return { trace, delivered, atlas };
+      const frames = matchedFrames(images, fixtures.expected.length - trace.keys.length, trace.keys.length, origin);
+      return { trace, delivered, atlas, frames };
     },
   };
 }
 
 export function frameMetrics(row, smoke = false) {
   const inputs = checkCapturedPanes(row, smoke);
-  const { trace, delivered, atlas } = row.observation;
+  const { trace, delivered, atlas, frames } = row.observation;
   const { keys, messages, mainFrames, policy, activations, draws } = trace;
   const traffic = row.transport.background.filter(([group]) => group === "neighbors");
   assert.equal(messages.length, delivered.length);
@@ -193,7 +207,24 @@ export function frameMetrics(row, smoke = false) {
       return (draw - t) / 1000;
     });
   assert(waits.length);
-  const stats = { receives, held, afterMain, drawWait: median(waits) };
+  assert.equal(frames.length, inputs.length);
+  const captured = inputs.map(({ id }) => row.samples[id].captured);
+  let stale = 0;
+  const references = frames.map((frame, i) => {
+    assert.equal(frame === null, captured[i] === null);
+    if (!frame) return null;
+    assert(Number.isSafeInteger(frame.bytes) && frame.bytes > 0);
+    if (frame.swap === null) return null;
+    assert(Number.isSafeInteger(frame.swap));
+    // An old deadline is not evidence that the response could have appeared before receipt.
+    if (frame.swap < foreground[i]) {
+      stale++;
+      return null;
+    }
+    return (frame.swap - keys[i]) / 1000;
+  });
+  const png = frames.map((frame) => (frame ? frame.bytes / 1024 : null));
+  const stats = { receives, held, afterMain, drawWait: median(waits), references, stale, captured, png };
   if (row.arm === "vt") {
     assert.equal(atlas.length, 7);
     assert.equal(atlas.filter((p) => p.main).length, 1);

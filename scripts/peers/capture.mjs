@@ -101,7 +101,7 @@ export async function capture(page, echoCells = 0) {
     errors = [];
   session.on("Page.screencastFrame", (event) => {
     const at = performance.now();
-    frames.push({ at, png: event.data });
+    frames.push({ at, png: event.data, reference: event.metadata.monotonicTimestamp });
     session.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch((e) => errors.push(e));
   });
   await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1, maxWidth: 500, maxHeight: 380 });
@@ -132,7 +132,10 @@ export async function capture(page, echoCells = 0) {
           invalid++;
           continue;
         }
-        if (!found.has(id)) found.set(id, { at: frames[begin + i].at, hex: sample.hex });
+        if (!found.has(id)) {
+          const { at, png, reference } = frames[begin + i];
+          found.set(id, { at, hex: sample.hex, reference, bytes: Buffer.byteLength(png, "base64") });
+        }
       }
     }
     assert(found.has(0), "Missing boot marker in " + frames.length + " captured frames");

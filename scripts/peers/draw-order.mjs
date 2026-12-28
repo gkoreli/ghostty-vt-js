@@ -25,7 +25,7 @@ export function drawProbe(mode) {
           write(data, () => {
             done?.();
             window.queueMicrotask(() => {
-              const start = performance.now();
+              const start = Math.round(performance.now() * 1000) / 1000;
               const request = { start, end: null };
               records.push(request);
               if (!early) return;
@@ -34,7 +34,7 @@ export function drawProbe(mode) {
               if (!term.renderReady || term.animationFrameId === undefined) return;
               window.cancelAnimationFrame(term.animationFrameId);
               term.renderFrame(start);
-              request.end = performance.now();
+              request.end = Math.round(performance.now() * 1000) / 1000;
             });
           });
       }, mode === "after-parse");
@@ -51,7 +51,7 @@ export function drawProbe(mode) {
 export function drawMetrics(row, smoke = false) {
   assert.equal(row.arm, "vt");
   assert(drawModes.includes(row.mode));
-  const { submissions } = frameMetrics(row, smoke);
+  const { submissions, references, captured } = frameMetrics(row, smoke);
   const { delivered, atlas, requests } = row.observation;
   const arrivals = delivered.filter(([, multi]) => !multi).map((message) => message[2]);
   const ticks = atlas.find((p) => p.main).draws;
@@ -72,7 +72,8 @@ export function drawMetrics(row, smoke = false) {
   }
   return {
     draws: submissions.map((m) => m?.fromArrival ?? null),
-    visible: row.samples.slice(-arrivals.length).map((s) => s.captured),
+    references,
+    visible: captured,
   };
 }
 
