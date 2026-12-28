@@ -1,4 +1,4 @@
-// No clock. Give every write its own settled image and count the WebGL calls the browser receives.
+// No clock. Settle each update, check all 60 rows and account for the calls targeting each neighbor.
 import assert from "node:assert/strict";
 import { hash } from "../benchmark-canvas.mjs";
 import { number, update } from "./fixtures.mjs";
@@ -22,7 +22,7 @@ function watch() {
   const proto = window.WebGL2RenderingContext.prototype;
   const devices = new Map();
   const textures = new Map();
-  const reset = () => ({ buffers: [], draws: [] });
+  const reset = () => ({ buffers: [], draws: [], copies: [] });
   let sample = reset();
   const intercept = (method, observe) => {
     const original = proto[method];
@@ -48,6 +48,17 @@ function watch() {
   const draw = (gl, _, args) => sample.draws.push([Array.from(devices.keys()).indexOf(gl), args.at(-1)]);
   intercept("drawElementsInstanced", draw);
   intercept("drawArraysInstanced", draw);
+  const paneOf = (canvas) => Array.from(document.querySelectorAll("#panes .small")).indexOf(canvas.closest?.(".small"));
+  // A shared WebGL canvas has no pane of its own. Attribute its tile copies to the actual
+  // destination canvases. Copy area and cost are separate from the typed vertex payload.
+  const copy = window.CanvasRenderingContext2D.prototype.drawImage;
+  window.CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
+    const result = copy.call(this, source, ...args);
+    for (const gl of devices.keys()) {
+      if (source === gl.canvas) sample.copies.push(paneOf(this.canvas));
+    }
+    return result;
+  };
   intercept("activeTexture", (_, d, [unit]) => {
     d.unit = unit;
   });
@@ -84,7 +95,11 @@ function watch() {
     sample = reset();
     for (const gl of devices.keys())
       if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw Error("Inactive WebGL context");
-    return { ...batch, contexts: devices.size, textures: [...textures.values()] };
+    return {
+      ...batch,
+      targets: Array.from(devices.keys(), (gl) => paneOf(gl.canvas)),
+      textures: [...textures.values()],
+    };
   };
 }
 
@@ -151,16 +166,20 @@ export function uploadMetrics(row, step, smoke) {
   }
   const positive = (v) => assert(Number.isSafeInteger(v) && v > 0);
   let glyphStride;
-  const sizes = samples.map(({ contexts, textures, draws, buffers, screen }, i) => {
+  const sizes = samples.map(({ targets, copies, textures, draws, buffers, screen }, i) => {
     const text = Array.from({ length: 60 }, (_, r) =>
       (number(i) + " task " + number(r % 10) + " " + "=".repeat((i + (r % 10)) % 24)).padEnd(50),
     );
     assert.equal(screen, hash(Buffer.from(JSON.stringify(text))));
-    assert.equal(contexts, arm === "wgpu" ? 1 : 7);
+    const contexts = targets.length;
+    const six = [0, 1, 2, 3, 4, 5];
+    assert.deepEqual(targets.toSorted(), arm === "wgpu" ? [-1] : [-1, ...six]);
     assert(draws.length >= 6 && buffers.length >= 6 && textures.length > 0);
     const active = draws.filter(([, n]) => n > 0);
     assert(active.length >= 6);
-    assert.equal(new Set(active.map(([device]) => device)).size, Math.min(6, contexts));
+    const shown = arm === "wgpu" ? copies : active.map(([device]) => targets[device]);
+    assert.deepEqual([...new Set(shown)].sort(), six, "Each neighbor needs a draw or shared tile copy");
+    if (arm !== "wgpu") assert.deepEqual(copies, []);
     for (const [device, count] of draws) {
       assert(Number.isSafeInteger(device) && device >= 0 && device < contexts);
       // A hidden xterm.js cursor can still submit a buffer and draw zero instances.
@@ -184,7 +203,14 @@ export function uploadMetrics(row, step, smoke) {
       dims.forEach(positive);
       return sum + dims[0] * dims[1] * dims[2];
     }, 0);
-    return { bytes, instances, draws: active.length, empty: draws.length - active.length, storage: 4 * texels };
+    return {
+      bytes,
+      instances,
+      draws: active.length,
+      empty: draws.length - active.length,
+      copies: copies.length,
+      storage: 4 * texels,
+    };
   });
   return { arm, scale: step.scale, sizes, glyphStride };
 }

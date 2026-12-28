@@ -8,6 +8,10 @@ import { viewport } from "./manifest.mjs";
 
 export const sites = ["same-site", "cross-site"];
 
+function environment() {
+  return [window.devicePixelRatio, window.crossOriginIsolated, document.hidden];
+}
+
 async function mark(page, frame) {
   await Promise.all([
     page.evaluate(() => {
@@ -85,6 +89,7 @@ export function hostProbe(streams, mode) {
       const offset = (await frame.evaluate(() => performance.timeOrigin)) - origin;
       assert(await frame.evaluate(() => !document.hidden && !document.hasFocus()));
       assert(await page.evaluate(() => document.hasFocus() && document.activeElement.tagName !== "IFRAME"));
+      const documents = [await page.evaluate(environment), await frame.evaluate(environment)];
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("Tracing.start", {
         transferMode: "ReturnAsStream",
@@ -114,7 +119,8 @@ export function hostProbe(streams, mode) {
           assert.equal(sent.length, streams.events.length);
           // Each socket is FIFO. Preserve their separate receipt clocks while numbering packets
           // for the common image and delivery checks. No ordering across sockets is assumed.
-          fact = where;
+          assert.deepEqual([await page.evaluate(environment), await frame.evaluate(environment)], documents);
+          fact = { ...where, documents };
           panes.push(...side.panes);
           bridge.peak = Math.max(peak, bridge.peak);
           for (const [name, i, at, length, deadline] of sent) {
@@ -142,6 +148,10 @@ export function hostMetrics(row, smoke = false) {
   assert(sites.includes(row.mode));
   assert.equal(sameProcess, row.mode === "same-site");
   assert.equal(sameThread, sameProcess);
+  assert.deepEqual(row.observation.documents, [
+    [1, true, false],
+    [1, true, false],
+  ]);
   return streamMetrics({ ...row, mode: "together" }, smoke);
 }
 
