@@ -26,7 +26,7 @@ import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import type { ITerminalOptions } from './interfaces.ts';
 
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
-export { init, setGhosttyWasmUrl } from './init.ts';
+export { init, isInitialized, setGhosttyWasmUrl } from './init.ts';
 export { getGhostty } from './ghostty.ts';
 export type { PtyData } from './terminal.ts';
 

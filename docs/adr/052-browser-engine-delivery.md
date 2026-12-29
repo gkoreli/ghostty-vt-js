@@ -1,6 +1,6 @@
 # ADR-052 · Load the browser engine independently of the renderer
 
-**Implemented on main · 2026-12-29**
+**Implemented in 1.20.0 · 2026-12-29**
 
 Extends [the signed engine decision](029-track-libghostty-vt-stable-releases.md),
 [terminal working memory](045-terminal-working-memory.md) and
@@ -57,6 +57,19 @@ The first call chooses the source. Calls without an argument or with that same m
 join the original promise. Reject a conflicting explicit module so that an application
 cannot accidentally attach to the wrong engine. A failed fetch, compilation or ABI
 check permits a fresh attempt. The URL setter cannot replace a live engine.
+
+### Let a pane check readiness synchronously
+
+A host may preload the engine while it fetches a renderer and fonts. When the
+last dependency arrives, the host needs to know whether it can open a pane in
+that call. Maintaining a second promise and a cached engine in the host makes
+a failed load or a second entry point hard to handle consistently.
+
+`isInitialized()` reads the shared loader's validated instance. It cannot
+trigger a fetch or allocate a renderer. It stays false for a pending or failed
+load. After success it stays true even if a different explicit module is
+rejected or the last pane is disposed. A headless terminal has its own instance
+and cannot make a browser pane ready.
 
 ### Keep generated bindings useful in small imports
 

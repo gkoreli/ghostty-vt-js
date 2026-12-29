@@ -83,6 +83,9 @@ test.each(["cellsOf", "textOf", "text"])("a program that takes %s does not carry
 });
 
 test.each([
+  ["init", "isInitialized"],
+  ["browser-terminal", "isInitialized"],
+  ["canvas", "isInitialized"],
   ["browser-terminal", "setGhosttyWasmUrl"],
   ["canvas", "setGhosttyWasmUrl"],
   ["browser-terminal", "EventEmitter"],

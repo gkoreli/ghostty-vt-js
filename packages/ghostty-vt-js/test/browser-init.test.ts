@@ -27,7 +27,7 @@ test("a split application initializes once and keeps the renderer in the lazy im
       metafile: true,
       files: {
         [app]: `
-        export { init, setGhosttyWasmUrl } from "./init/index.ts";
+        export { init, isInitialized, setGhosttyWasmUrl } from "./init/index.ts";
         export const browser = () => import("./browser-terminal/index.ts");
         export const canvas = () => import("./canvas/index.ts");
       `,
@@ -48,27 +48,36 @@ test("a split application initializes once and keeps the renderer in the lazy im
       }
     }
     expect(early.size).toBeLessThan(Object.keys(outputs).length);
-    const { init, setGhosttyWasmUrl, browser, canvas }: Loader = await import(
+    const { init, isInitialized, setGhosttyWasmUrl, browser, canvas }: Loader = await import(
       pathToFileURL(join(outdir, "app.js")).href
     );
     // Any fallback fetch would fail. A structurally valid empty module must fail the ABI check.
     setGhosttyWasmUrl("data:application/wasm,");
     const wrong = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+    expect(isInitialized()).toBe(false);
     const failed = init(wrong);
+    expect(isInitialized()).toBe(false);
     expect(init()).toBe(failed);
     await expect(failed).rejects.toThrow(/ghostty_terminal_vt_write is missing/);
+    expect(isInitialized()).toBe(false);
 
     const { module } = await loadEngine();
+    expect(isInitialized()).toBe(false);
     const loading = init(module);
+    expect(isInitialized()).toBe(false);
     expect(init()).toBe(loading);
     expect(init(module)).toBe(loading);
     await expect(init(wrong)).rejects.toThrow(/different engine/);
     await loading;
+    expect(isInitialized()).toBe(true);
     const [full, fixed, other] = await Promise.all([browser(), canvas(), instantiateModule(module)]);
     expect(full.init).toBe(init);
     expect(fixed.init).toBe(init);
+    expect(full.isInitialized).toBe(isInitialized);
+    expect(fixed.isInitialized).toBe(isInitialized);
     expect(fixed.init()).toBe(loading);
     await expect(full.init(wrong)).rejects.toThrow(/different engine/);
+    expect(isInitialized()).toBe(true);
     const engine = full.getGhostty();
     expect(full.getGhostty()).toBe(engine);
     expect(engine.exports.memory).not.toBe(other.exports.memory);
@@ -81,6 +90,7 @@ test("a split application initializes once and keeps the renderer in the lazy im
         term.dispose();
       }
     }
+    expect(isInitialized()).toBe(true);
   } finally {
     rmSync(outdir, { recursive: true, force: true });
   }

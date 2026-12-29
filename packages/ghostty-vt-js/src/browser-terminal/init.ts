@@ -34,6 +34,15 @@ export function init(module?: WebAssembly.Module): Promise<void> {
   return initializing;
 }
 
+/**
+ * Can a browser terminal use the shared engine immediately? This never starts a load.
+ * It stays false while init() is pending or after a failed attempt. An engine supplied
+ * to an individual terminal does not initialize the shared one.
+ */
+export function isInitialized(): boolean {
+  return ready !== undefined;
+}
+
 /** The validated instance shared by the browser entries. */
 export function initializedInstance(): WasmEmulatorInstance {
   if (!ready) throw new Error('Browser terminal not initialized. Await init() before constructing a Terminal.');

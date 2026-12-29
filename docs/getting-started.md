@@ -72,7 +72,7 @@ use [the headless entry](#headless-terminal).
 
 ### Load a terminal on demand
 
-The `/init` entry and compiled-module argument below are available on main after 1.19.1.
+Version 1.20.0 adds `/init`, `isInitialized()` and support for a compiled module.
 If every visit opens a terminal, keep the single root import above. If a terminal
 is optional, dynamically import the whole terminal feature on first use. This
 avoids fetching the engine on visits that never open the feature.
@@ -103,6 +103,25 @@ promise at the call site. Opening the pane joins the same initialization or
 retries a failed one. Dispose the returned terminal on teardown. The [download
 study](benchmarks/browser-downloads.md) separates the initial scripts from the
 bytes needed to open the terminal.
+
+If your code has already imported the renderer, `isInitialized()` lets you
+open a preloaded pane in the same call. A pending or failed load returns
+`false`. The check starts no work. Call `init()` to start, join or retry the load.
+
+```ts
+import { init, isInitialized, Terminal } from "@gkoreli/ghostty-vt-js";
+
+export async function mountPane(host: HTMLElement) {
+  if (!isInitialized()) await init();
+  const terminal = new Terminal();
+  terminal.open(host);
+  return terminal;
+}
+```
+
+The root, `/init` and `/canvas` report the same state within one loaded copy
+of the package. A separate worker, a headless engine or a terminal constructed
+with its own `ghostty` instance has independent state.
 
 #### Reuse a compiled engine
 
