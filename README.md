@@ -30,6 +30,11 @@ bun add @gkoreli/ghostty-vt-js
 The package includes TypeScript declarations and Ghostty's [signed libghostty-vt 1.1.0](https://github.com/ghostty-org/ghostty/tree/vt-1.1.0)
 WebAssembly module. No Zig or desktop app required.
 
+> **Can VT.js replace ttyd?** Yes, if your app runs the shell and serves the web terminal.
+> An agent can follow a command after you close the tab and hand the same session back
+> to you without replaying stale keystrokes. For a ready-made server, ttyd is simpler.
+> [When to keep ttyd, add tmux or switch to VT.js](docs/ttyd.md)
+
 [Entry points](#choose-an-entry-point) · [Try a shared session](https://gkoreli.github.io/ghostty-vt-js/#sessions) · [Run a process without a browser](#run-a-process-without-a-browser) · [Performance](#the-numbers)
 
 ## Put a terminal on a page

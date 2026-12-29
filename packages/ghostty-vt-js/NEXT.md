@@ -50,6 +50,12 @@ failing test in a browser, then recover its output by command ID
 after the screen clears. In the Bun example, check the selected suite, process status
 and parser state independently. A successful write alone cannot establish the result.
 
+**[Using VT.js instead of ttyd](../../docs/ttyd.md).** The comparison covers [ttyd 1.7.7](https://github.com/tsl0922/ttyd/releases/tag/1.7.7),
+tmux 3.6a and VT.js 1.19.1. Keep the process and session host alive between connections
+when checking reconnects. Check the shell's process ID, the bytes it accepts and the
+command markers visible to the observer. Identical screen text can hide a new process
+or a missing command end.
+
 **[1.19.0 session input](../../docs/getting-started.md#send-input-from-the-session-host).**
 The host encodes local actions from the live mirror. A [single byte writer](../../docs/getting-started.md#connect-a-pty)
 can carry every action, viewer packet and reply. [ADR-039](../../docs/adr/039-nothing-goes-missing-unnoticed.md#input-at-the-pty-boundary)
