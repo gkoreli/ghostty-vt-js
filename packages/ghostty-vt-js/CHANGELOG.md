@@ -11,6 +11,13 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Added
+
+- `@gkoreli/ghostty-vt-js/init` lets a page load and validate the engine before importing a
+  renderer. The root and `/canvas` share the same `init()` and `setGhosttyWasmUrl()`.
+- `init(engine.module)` reuses code compiled by `loadEngine()` with independent browser memory
+  and callbacks. The session demo now compiles once in the host page, including across restarts.
+
 ## [1.19.1] - 2026-12-29
 
 This patch updates the npm README. The runtime, TypeScript declarations and

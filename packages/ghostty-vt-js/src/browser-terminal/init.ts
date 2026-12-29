@@ -1,37 +1,41 @@
-// Shared by every browser entry point. Keep renderer imports out of this module.
-import { Ghostty } from '../engine/ghostty.ts';
+// Shared by every browser entry point. An application can initialize before importing a renderer.
+import { instantiateModule, type WasmEmulatorInstance } from '../wasm/compile.ts';
 import { loadGhosttyWasm, setGhosttyWasmUrl } from './wasm-loader.ts';
 
 export { setGhosttyWasmUrl };
 
-// Module-level Ghostty instance, populated by `init()`.
-let ghosttyInstance: Ghostty | null = null;
 let initializing: Promise<void> | undefined;
+let source: WebAssembly.Module | undefined;
+let ready: WasmEmulatorInstance | undefined;
 
 /**
- * Initialize the library — loads `ghostty-vt.wasm` and caches a {@link Ghostty}.
- *
- * Concurrent panes share one load. A failure allows another attempt, including after changing the WASM URL.
+ * Load and validate the engine once. Pass a compiled module, such as `engine.module`
+ * from `/headless`, to reuse its code with independent browser memory and callbacks.
+ * Calls without a module join the first initialization. A different explicit module
+ * is rejected once loading has started. A failed load can be retried.
  */
-export function init(): Promise<void> {
-  return initializing ??= loadGhosttyWasm()
-    .then(({ exports }) => { ghosttyInstance = Ghostty.fromInstance({ exports }); })
-    .catch((error) => {
+export function init(module?: WebAssembly.Module): Promise<void> {
+  if (initializing) {
+    if (module !== undefined && module !== source) {
+      return Promise.reject(new Error('Browser initialization already started with a different engine.'));
+    }
+    return initializing;
+  }
+  source = module;
+  const instance = module === undefined ? loadGhosttyWasm() : instantiateModule(module);
+  initializing = instance.then(
+    value => { ready = value; },
+    error => {
       initializing = undefined;
+      source = undefined;
       throw error;
-    });
+    },
+  );
+  return initializing;
 }
 
-/**
- * Get the initialized Ghostty instance. Throws if `init()` hasn't been called.
- * @internal
- */
-export function getGhostty(): Ghostty {
-  if (!ghosttyInstance) {
-    throw new Error(
-      'browser-terminal not initialized. Call init() before constructing Terminal instances.\n' +
-        'Example:\n  import { init, Terminal } from "@gkoreli/ghostty-vt-js/browser-terminal";\n  await init();\n  const term = new Terminal();',
-    );
-  }
-  return ghosttyInstance;
+/** The validated instance shared by the browser entries. */
+export function initializedInstance(): WasmEmulatorInstance {
+  if (!ready) throw new Error('Browser terminal not initialized. Await init() before constructing a Terminal.');
+  return ready;
 }

@@ -27,7 +27,7 @@ import {
 } from './frame-hold.ts';
 import type { Ghostty, GhosttyCell, GhosttyTerminal } from '../engine/ghostty.ts';
 import { VtModes } from '../engine/types.ts';
-import { getGhostty } from './init.ts';
+import { getGhostty } from './ghostty.ts';
 import { InputHandler, type InputSource, type MouseTrackingConfig, type PointerPosition } from './input-handler.ts';
 import { runsOnMac } from './keyboard.ts';
 import { WheelAccumulator, alternateScrollKeys, wheelPixels, type WheelRoute } from '../domain/wheel.ts';

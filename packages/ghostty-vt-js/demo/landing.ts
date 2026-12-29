@@ -1,10 +1,12 @@
-import { init, setGhosttyWasmUrl, Terminal } from "../src/browser-terminal/index.ts";
+import { init, Terminal } from "../src/browser-terminal/index.ts";
 import { loadEngine } from "../src/headless/index.ts";
 import { TerminalSessionHost } from "../src/server/index.ts";
 import { attachTerminal, type SessionTransport, type TerminalAttachment } from "../src/client/index.ts";
 import { snapshotFromWire } from "../src/protocol/index.ts";
 import trace from "./handoff.json" with { type: "json" };
 
+// Compile once for this page. The viewer and every new host get separate instances.
+const engine = loadEngine(new URL("./ghostty-vt.wasm", document.baseURI));
 const byId = (id: string) => document.getElementById(id)!;
 const action = byId("action") as HTMLButtonElement;
 const mount = byId("viewer");
@@ -77,8 +79,7 @@ async function start() {
   host?.dispose();
   replies.length = 0;
   host = await TerminalSessionHost.create({
-    // Its own engine, as on a server: the page's terminals and the session share nothing but frames.
-    engine: await loadEngine(new URL("./ghostty-vt.wasm", location.href)),
+    engine: await engine,
     sessionId: "tests", initialGeometry: trace.grid, policy: "manual", mirrorScrollback: 0,
     pty: { write: data => replies.push(data), resize() {}, kill() {} },
   });
@@ -158,5 +159,4 @@ new ResizeObserver(() => {
   stage.style.setProperty("--scale", String(scale));
 }).observe(stage);
 action.addEventListener("click", () => { void advance().catch(fail); });
-setGhosttyWasmUrl(new URL("./ghostty-vt.wasm", document.baseURI));
-void init().then(start).catch(fail);
+void engine.then(({ module }) => init(module)).then(start).catch(fail);

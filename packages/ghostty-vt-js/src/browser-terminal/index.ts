@@ -7,9 +7,9 @@
 /**
  * Public API for the local browser-terminal package.
  *
- * Entry point convention follows xterm.js: call `init()` once before constructing
- * any `Terminal`. This loads the local `ghostty-vt.wasm` (browser fetch) and
- * caches a singleton `Ghostty` for the rest of the session.
+ * Await `init()` once before constructing a `Terminal`. It validates a supplied
+ * compiled module or loads `ghostty-vt.wasm`.
+ * The terminals in this browser module share one initialized engine.
  *
  * @example
  * ```ts
@@ -26,7 +26,8 @@ import { createTerminalRenderer } from './gpu/create-renderer.ts';
 import type { ITerminalOptions } from './interfaces.ts';
 
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
-export { init, getGhostty, setGhosttyWasmUrl } from './init.ts';
+export { init, setGhosttyWasmUrl } from './init.ts';
+export { getGhostty } from './ghostty.ts';
 export type { PtyData } from './terminal.ts';
 
 /** GPU-first terminal with synchronous Canvas fallback (ADR-028). */

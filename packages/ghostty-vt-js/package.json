@@ -9,6 +9,10 @@
       "types": "./dist/browser-terminal/index.d.ts",
       "import": "./dist/browser-terminal/index.js"
     },
+    "./init": {
+      "types": "./dist/init/index.d.ts",
+      "import": "./dist/init/index.js"
+    },
     "./canvas": {
       "types": "./dist/canvas/index.d.ts",
       "import": "./dist/canvas/index.js"

@@ -84,6 +84,16 @@ test.each([
   expect(inputs.filter((path) => /^(?:wasm|engine|headless)\b/.test(path))).toEqual([]);
 });
 
+test.each(["init", "browser-terminal", "canvas"])("%s can initialize before any renderer is imported", async entry => {
+  const { inputs, code } = await bundle(`export { init } from "./${entry}/index.ts";`);
+  expect(inputs).toContain("wasm/compile.ts");
+  expect(inputs).toContain("browser-terminal/wasm-loader.ts");
+  expect(inputs.filter(path => /^(?:engine|headless)\//.test(path))).toEqual([]);
+  expect(inputs.some(path => /\/gpu\/|\/renderer\.ts$/.test(path))).toBe(false);
+  // A preloaded terminal must still reject the wrong ABI.
+  expect(code).toContain("ghostty_terminal_vt_write");
+});
+
 test("a bundle of the session viewer has the protocol and nothing else", async () => {
   const { inputs, code } = await bundle(`import { SessionViewer } from "./protocol/index.ts"; console.log(new SessionViewer({ sessionId: "s", onTypingLost() {} }));`);
   expect(inputs).toContain("protocol/viewer.ts");
