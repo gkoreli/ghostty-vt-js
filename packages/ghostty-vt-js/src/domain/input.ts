@@ -77,14 +77,20 @@ export function usText(code: string, shift: boolean): string | undefined {
   return US_KEYS[code]?.[shift ? 1 : 0];
 }
 
-const US_KEY_BY_TEXT = new Map(Object.entries(US_KEYS)
-  .filter(([code]) => !code.startsWith("Numpad"))
-  .flatMap(([code, texts]) => texts.map((text) => [text, code] as const))
-  // Space types the same with Shift and without: keep one.
-  .reverse());
+// Only character-to-key conversion needs this index. Encoding an event already has its physical code.
+let keysByText: ReadonlyMap<string, string> | undefined;
+function usKeysByText(): ReadonlyMap<string, string> {
+  const keys = new Map<string, string>();
+  for (const [code, [plain, shifted]] of Object.entries(US_KEYS)) {
+    if (code.startsWith("Numpad")) continue;
+    keys.set(plain, code);
+    keys.set(shifted, code);
+  }
+  return keys;
+}
 
 /** The key that types `text` on a US keyboard, and whether it needs Shift. Undefined for a character it has no key for. */
 export function usKey(text: string): { readonly code: string; readonly shift: boolean } | undefined {
-  const code = US_KEY_BY_TEXT.get(text);
+  const code = (keysByText ??= usKeysByText()).get(text);
   return code === undefined ? undefined : { code, shift: usText(code, false) !== text };
 }

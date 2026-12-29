@@ -16,7 +16,7 @@ import {
   type KeyContext,
 } from '../src/browser-terminal/keyboard.ts';
 import { ptyString } from '../src/engine/encoding.ts';
-import { keyOf, typedText } from '../src/engine/keys.ts';
+import { keyOf, parseKey, typedText } from '../src/engine/keys.ts';
 import { Key, KeyAction, KeyEncoderOption, Mods, VtModes } from '../src/engine/types.ts';
 import { compileFromBytes, instantiateModule } from '../src/wasm/compile.ts';
 
@@ -50,6 +50,7 @@ describe('the rules', () => {
       if (key === Key.UNIDENTIFIED) continue;
       const code = /^[A-Z]$/.test(name) ? `Key${name}` : name.split('_').map((p) => p[0] + p.slice(1).toLowerCase()).join('');
       expect([code, keyOf(code)]).toEqual([code, key]);
+      expect(parseKey(code).code).toBe(code);
     }
     expect(keyOf('KeyA')).toBe(Key.A);
     expect(keyOf('Digit1')).toBe(Key.DIGIT_1);

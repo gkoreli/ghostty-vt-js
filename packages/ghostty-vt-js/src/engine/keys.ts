@@ -11,16 +11,23 @@ import { Key, KeyAction, Mods, type KeyEvent } from "./types.ts";
  * (`key/event.h`): `KeyA` is `A`, `Digit1` is `DIGIT_1`, `NumpadEnter` is `NUMPAD_ENTER`, `F1` is `F1`. So the map is
  * the generated enum's names turned back into W3C names, and a key the engine adds is mapped with no table to keep.
  */
-const KEY_BY_CODE: ReadonlyMap<string, Key> = new Map(
-  Object.entries(Key).map(([name, key]) => [
-    /^[A-Z]$/.test(name) ? `Key${name}` : name.split("_").map((part) => part[0] + part.slice(1).toLowerCase()).join(""),
-    key,
-  ]),
-);
+let physicalKeys: ReadonlyMap<string, Key> | undefined;
+function keysByCode(): ReadonlyMap<string, Key> {
+  if (physicalKeys) return physicalKeys;
+  const keys = new Map<string, Key>();
+  for (const name of Object.keys(Key) as (keyof typeof Key)[]) {
+    const code = /^[A-Z]$/.test(name)
+      ? `Key${name}`
+      : name.split("_").map(part => part[0] + part.slice(1).toLowerCase()).join("");
+    keys.set(code, Key[name]);
+  }
+  physicalKeys = keys;
+  return keys;
+}
 
 /** The engine's key for a W3C `KeyboardEvent.code`; `UNIDENTIFIED` for one it doesn't know (a virtual keyboard sends `""`). */
 export function keyOf(code: string): Key {
-  return KEY_BY_CODE.get(code) ?? Key.UNIDENTIFIED;
+  return keysByCode().get(code) ?? Key.UNIDENTIFIED;
 }
 
 /**
@@ -64,17 +71,23 @@ export function keyEvent(input: KeyInput): KeyEvent {
 }
 
 /** Ghostty's names for modifiers (`src/input/key_mods.zig`). */
-const MODIFIERS: ReadonlyMap<string, Modifier> = new Map([
+const MODIFIERS: ReadonlyMap<string, Modifier> = /* @__PURE__ */ new Map([
   ["shift", "shift"], ["ctrl", "ctrl"], ["control", "ctrl"], ["alt", "alt"], ["opt", "alt"], ["option", "alt"],
   ["super", "super"], ["cmd", "super"], ["command", "super"],
 ]);
 
 /** W3C codes by Ghostty's key names (`arrow_up`, `key_a`), and the arrows' short names, which `keybind` also takes. */
-const CODE_BY_NAME: ReadonlyMap<string, string> = new Map([
-  ...[...KEY_BY_CODE.keys()].filter((code) => code !== "Unidentified")
-    .map((code) => [code.replace(/(?<=.)(?=[A-Z])|(?<=[a-z])(?=\d)/g, "_").toLowerCase(), code] as const),
-  ["up", "ArrowUp"], ["down", "ArrowDown"], ["left", "ArrowLeft"], ["right", "ArrowRight"],
-]);
+let keyNames: ReadonlyMap<string, string> | undefined;
+function codesByName(): ReadonlyMap<string, string> {
+  // A browser already receives KeyboardEvent.code. Build this reverse index on the first parseKey.
+  if (keyNames) return keyNames;
+  const codes = new Map([["up", "ArrowUp"], ["down", "ArrowDown"], ["left", "ArrowLeft"], ["right", "ArrowRight"]]);
+  for (const code of keysByCode().keys()) {
+    if (code !== "Unidentified") codes.set(code.replace(/(?<=.)(?=[A-Z])|(?<=[a-z])(?=\d)/g, "_").toLowerCase(), code);
+  }
+  keyNames = codes;
+  return codes;
+}
 
 /**
  * A key by its name, as Ghostty's `keybind` writes it: modifiers and a key joined with `+`. The key is one of
@@ -104,7 +117,7 @@ export function parseKey(name: string): KeyInput {
       continue;
     }
     if (key) fail("it names more than one key");
-    const code = CODE_BY_NAME.get(part) ?? (KEY_BY_CODE.has(part) && part !== "Unidentified" ? part : undefined);
+    const code = codesByName().get(part) ?? (keysByCode().has(part) && part !== "Unidentified" ? part : undefined);
     if (code !== undefined) key = { code };
     else if ([...part].length === 1) key = characterKey(part, modifiers);
     else fail(`there is no key "${part}"`);

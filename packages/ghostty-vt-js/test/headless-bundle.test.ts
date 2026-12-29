@@ -101,6 +101,14 @@ test.each(["init", "browser-terminal", "canvas"])("%s can initialize before any 
   expect(code).toContain("ghostty_terminal_vt_write");
 });
 
+test("browser key handlers omit the keybind parser and the US keyboard's reverse index", async () => {
+  const { inputs, code } = await bundle('export { keyOf, typedText } from "./engine/keys.ts";');
+  expect(inputs).not.toContain("domain/input.ts");
+  expect(code).not.toContain("arrow_up");
+  expect(code).not.toContain("ArrowUp");
+  expect(code).toContain("ARROW_UP");
+});
+
 test("a bundle of the session viewer has the protocol and nothing else", async () => {
   const { inputs, code } = await bundle(`import { SessionViewer } from "./protocol/index.ts"; console.log(new SessionViewer({ sessionId: "s", onTypingLost() {} }));`);
   expect(inputs).toContain("protocol/viewer.ts");

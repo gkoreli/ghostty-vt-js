@@ -22,6 +22,8 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 - The engine loader checks every function signature without allocating a pair of values per
   export. Browser and headless applications can drop unused native selectors during bundling.
+- Terminal imports defer keyboard lookup tables until input needs them. Browser key events
+  no longer build the reverse index for `parseKey()`.
 
 ## [1.19.1] - 2026-12-29
 
