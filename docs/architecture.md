@@ -171,6 +171,13 @@ A host maintains a headless mirror terminal. A new client that runs the host's l
 
 Replay is `HeadlessTerminal.replay()`: a reset, then Ghostty's VT formatter with the extras a reconstruction needs (the modes, tab stops, the cells with the history above them, the scrolling region, keyboard modes, the working directory, the cursor's position, style, hyperlink, protection, Kitty keyboard state and character sets), and last the cursor's shape and the title. Lines the terminal broke stay joined, so the viewer wraps them anew when it is resized. History can be limited by rows or by bytes. It leaves out the palette, which the viewer's theme owns, the saved cursor, the shell's marks, and the primary screen while the alternate one is active. It ends with the start of an unfinished sequence, up to 64 KiB. Text replay omits a partial UTF-8 character. For raw output use `replayBytes()` and continue with byte writes. A headless snapshot receiver asks Ghostty to retain the prefix during decode so it can immediately hand the stream to another terminal. A browser only resumes parsing. ADR-027's amendment of 2026-12-03 and ADR-033's of 2026-12-22 have the reasons.
 
+[ADR-053](adr/053-terminal-replay-and-line-text.md) separates the history search from native
+formatting. A reader can stop a selection that cannot fit, then check a complete shorter one.
+The formatter follows its terminal. A borrowed selection lasts one call, and only consecutive
+requests at the same stream position can share a small result. A browser link provider uses
+[`lineText(row)`](getting-started.md#map-a-text-match-to-terminal-cells) to read text and
+its cell positions together.
+
 ## Package boundaries
 
 - The VT package owns C bindings, WASM loading, terminal state, rendering, geometry, protocol, session host, and framework adapters.

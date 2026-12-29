@@ -13,7 +13,7 @@ import {
   GhosttyFormatterOption,
   type GhosttyExports,
 } from "./abi.ts";
-import { createHandle, setScalar, withMemory } from "./conventions.ts";
+import { createHandle, withMemory } from "./conventions.ts";
 import { readU32 } from "./memory.ts";
 import { check } from "./result.ts";
 import type { ScreenRange } from "../domain/screen-range.ts";
@@ -50,14 +50,30 @@ export function formatTerminalBytes(ex: GhosttyExports, terminal: number, reques
 
 /** Decode while Ghostty still owns the bytes. A callback can end inside a UTF-8 character. */
 function formatChunks(ex: GhosttyExports, terminal: number, request: FormatRequest, append: (text: string) => void): boolean {
-  return withFormatter(ex, terminal, request, false, formatter => {
-    const decoder = new TextDecoder();
-    writeTo(ex, "ghostty_formatter_format", writer => ex.ghostty_formatter_format(formatter, writer),
-      bytes => append(decoder.decode(bytes, { stream: true })));
-    const tail = decoder.decode();
-    if (tail) append(tail);
-    return true;
-  });
+  const formatter = new TerminalFormatter(ex, terminal, request);
+  try { return formatter.stream(request.range, Infinity, append) ?? false; }
+  finally { formatter.dispose(); }
+}
+
+const utf8 = new TextDecoder();
+
+function streamText(ex: GhosttyExports, handle: number, append: (text: string, length: number) => void, limit = Infinity): boolean {
+  let decoder: TextDecoder | undefined;
+  let first = true;
+  const complete = writeTo(ex, "ghostty_formatter_format", writer => ex.ghostty_formatter_format(handle, writer), bytes => {
+    // ASCII ends a code point. A complete first chunk needs no streaming decoder.
+    // Only the very beginning of the stream may consume a BOM.
+    if (first && bytes[bytes.length - 1] < 128) append(utf8.decode(bytes), bytes.length);
+    else {
+      decoder ??= new TextDecoder("utf-8", { ignoreBOM: !first });
+      append(decoder.decode(bytes, { stream: true }), bytes.length);
+    }
+    first = false;
+  }, limit);
+  if (!complete) return false;
+  const tail = decoder?.decode();
+  if (tail) append(tail, 0);
+  return true;
 }
 
 /** Ask Ghostty whether a range would render any text, without copying the content into JS.
@@ -72,29 +88,66 @@ export function rangeHasText(exports: GhosttyExports, terminal: number, range: S
   }));
 }
 
-function withFormatter<T>(exports: GhosttyExports, terminal: number, request: FormatRequest, invalid: T, read: (formatter: number) => T): T {
-  const formatter = createHandle(exports, "ghostty_formatter_terminal_new", (slot) => exports.ghostty_formatter_terminal_new(0, slot, terminal));
-  try {
-    const set = (option: number, type: "u32" | "bool", value: number | boolean) =>
-      setScalar(exports, "ghostty_formatter_set", type, value, (pointer) => exports.ghostty_formatter_set(formatter, option, pointer));
-    set(GhosttyFormatterOption.EMIT, "u32", request.format);
-    set(GhosttyFormatterOption.UNWRAP, "bool", request.unwrap);
-    set(GhosttyFormatterOption.TRIM, "bool", request.trim);
-    set(GhosttyFormatterOption.EXTRAS, "u32", request.extras ?? 0);
-    const range = request.range;
-    if (range) {
-      // The formatter copies the selection; the copy holds until the terminal next changes, after this call.
-      const selected = withMemory(exports, GhosttySelectionLayout.size, (pointer) => {
-        if (!writeRange(exports, terminal, range, pointer)) return false;
-        check("ghostty_formatter_set", exports.ghostty_formatter_set(formatter, GhosttyFormatterOption.SELECTION, pointer));
-        return true;
+/** formatter.h permits a configured formatter to follow its terminal across mutations.
+ * A selection borrows cells and belongs to just one synchronous call. */
+export class TerminalFormatter {
+  private readonly ex: GhosttyExports;
+  private readonly terminal: number;
+  private readonly handle: number;
+
+  constructor(ex: GhosttyExports, terminal: number, options: Omit<FormatRequest, "range">) {
+    this.ex = ex;
+    this.terminal = terminal;
+    this.handle = createHandle(ex, "ghostty_formatter_terminal_new", slot => ex.ghostty_formatter_terminal_new(0, slot, terminal));
+    try {
+      // Two uint32_t values and two booleans. Stage them before a call can grow memory.
+      withMemory(ex, 10, ptr => {
+        const view = new DataView(ex.memory.buffer, ptr, 10);
+        view.setUint32(0, options.format, true);
+        view.setUint32(4, options.extras ?? 0, true);
+        view.setUint8(8, +options.unwrap);
+        view.setUint8(9, +options.trim);
+        this.set(GhosttyFormatterOption.EMIT, ptr);
+        this.set(GhosttyFormatterOption.EXTRAS, ptr + 4);
+        this.set(GhosttyFormatterOption.UNWRAP, ptr + 8);
+        this.set(GhosttyFormatterOption.TRIM, ptr + 9);
       });
-      if (!selected) return invalid;
+    } catch (error) {
+      this.dispose();
+      throw error;
     }
-    return read(formatter);
-  } finally {
-    exports.ghostty_formatter_free(formatter);
   }
+
+  private set(key: number, pointer: number): void {
+    check("ghostty_formatter_set", this.ex.ghostty_formatter_set(this.handle, key, pointer));
+  }
+
+  read<T>(range: ScreenRange | undefined, missing: T, format: (handle: number) => T): T {
+    if (!range) return format(this.handle);
+    const selected = withMemory(this.ex, GhosttySelectionLayout.size, pointer => {
+      if (!writeRange(this.ex, this.terminal, range, pointer)) return false;
+      this.set(GhosttyFormatterOption.SELECTION, pointer);
+      return true;
+    });
+    if (!selected) return missing;
+    try { return format(this.handle); }
+    finally { this.set(GhosttyFormatterOption.SELECTION, 0); }
+  }
+
+  /** Only a deliberate byte limit can end a valid selection early. */
+  stream(range: ScreenRange | undefined, limit: number, append: (text: string, length: number) => void): boolean | undefined {
+    return this.read<boolean | undefined>(range, undefined, handle => streamText(this.ex, handle, append, limit));
+  }
+
+  dispose(): void {
+    this.ex.ghostty_formatter_free(this.handle);
+  }
+}
+
+function withFormatter<T>(ex: GhosttyExports, terminal: number, request: FormatRequest, invalid: T, read: (formatter: number) => T): T {
+  const formatter = new TerminalFormatter(ex, terminal, request);
+  try { return formatter.read(request.range, invalid, read); }
+  finally { formatter.dispose(); }
 }
 
 /** Read a range in formatter order. Return false when either endpoint cannot be resolved. */

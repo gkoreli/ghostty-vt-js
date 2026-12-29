@@ -1079,12 +1079,17 @@ To show a VT replay in the browser, call `terminal.showReplay(textOrBytes, onRea
 throws until the parser recovers. Both replays consume the rest of that string without displaying its payload.
 A restored headless terminal can issue another snapshot before more input arrives.
 
-A replay can be limited. History gives way, oldest first, and the screen is never cut:
+Limit a replay by rows and UTF-8 bytes together. History gives way oldest first.
 
 ```ts
-terminal.replay({ maxBytes: 256 * 1024 });
-terminal.replay({ scrollback: 500 });
+const data = terminal.replayBytes({ scrollback: 500, maxBytes: 256 * 1024 });
 ```
+
+The visible screen always stays whole, even if it exceeds the byte allowance by itself.
+For a hard transport limit, check the size of the completed message, including metadata
+and any JSON escaping, before sending it. Each byte array can be transferred independently.
+Repeated reads can reuse a small reconstruction until the next terminal operation.
+[ADR-053](adr/053-terminal-replay-and-line-text.md) describes the lifetime and size checks.
 
 ### Only text or HTML
 

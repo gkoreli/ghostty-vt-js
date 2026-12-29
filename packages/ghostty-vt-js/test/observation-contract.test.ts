@@ -436,3 +436,47 @@ test("inspecting and evicting cached history leaves the next reflow, write, curs
   const control = run("absent");
   for (const reader of ["present", "released", "failed"] as const) expect(run(reader)).toEqual(control);
 });
+
+test("bounded replay, a repeat and a failed read leave subsequent writes, reflow and replies unchanged", async () => {
+  const { exports: ex } = await instantiateEmulator();
+  let fail = false;
+  const ghostty = Ghostty.fromInstance({ exports: {
+    ...ex,
+    ghostty_formatter_format(...args) {
+      if (fail) throw new Error("reader failed");
+      return ex.ghostty_formatter_format(...args);
+    },
+  } });
+  function run(observer: "absent" | "active" | "failed" | "disposed") {
+    const t = new HeadlessTerminal(ghostty, { columns: 24, rows: 7, scrollback: 100 });
+    const replies: string[] = [];
+    try {
+      t.onReply(bytes => replies.push(decoder.decode(bytes)));
+      const seed = "a".repeat(23) + "漢👩‍💻\r\n";
+      t.write(seed.repeat(22) + "\x1b[?2048h\x1b[3");
+      if (observer === "active" || observer === "disposed") {
+        const options = { scrollback: 30, maxBytes: 400 };
+        const bytes = t.replayBytes(options);
+        expect(t.replayBytes(options)).toEqual(bytes);
+        if (observer === "disposed") {
+          const viewer = new HeadlessTerminal(ghostty, { columns: 24, rows: 7 });
+          try { viewer.write(bytes); }
+          finally { viewer.dispose(); }
+        }
+      }
+      if (observer === "failed") {
+        fail = true;
+        try { expect(() => t.replay({ scrollback: 1 })).toThrow("reader failed"); }
+        finally { fail = false; }
+      }
+      t.write("1mX" + query);
+      t.resize(24, 4);
+      t.write("👀" + query);
+      t.resize(17, 6);
+      t.write("after" + query + "\x1b[?u");
+      return { screen: t.screen({ scrollback: 100 }), replies, replay: t.replay() };
+    } finally { t.dispose(); }
+  }
+  const control = run("absent");
+  for (const observer of ["active", "failed", "disposed"] as const) expect(run(observer)).toEqual(control);
+});

@@ -12,7 +12,7 @@ export type {
   FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, TerminalChange,
   TerminalObservation, TerminalReader, WaitOptions,
 } from "../domain/reader.ts";
-export type { ReplayOptions } from "../engine/vt/replay.ts";
+export type { ReplayOptions } from "../domain/replay.ts";
 export type { GraphemeWidthMethod } from "../wasm/terminal.ts";
 
 // ─── What a terminal shows ───────────────────────────────────────────────────

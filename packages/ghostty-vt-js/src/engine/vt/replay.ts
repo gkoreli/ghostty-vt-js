@@ -12,24 +12,14 @@ import {
   GhosttyCellWide,
   GhosttyCursorStyle,
   GhosttyFormatterFormat,
-  type GhosttyExports,
 } from "../../wasm/abi.ts";
+import { fitReplay, type ReplayOptions } from "../../domain/replay.ts";
 import { historyDepth } from "../../domain/scrollback.ts";
 import { joinBytes } from "../../domain/bytes.ts";
-import { formatTerminal } from "../../wasm/formatter.ts";
+import { TerminalFormatter } from "../../wasm/formatter.ts";
 import { continuationOf } from "../../wasm/snapshot.ts";
 import type { NativeTerminal } from "../instance.ts";
 import { withGrid } from "./grid.ts";
-
-export interface ReplayOptions {
-  /** How many rows of history to bring along, at most. Default all of them. */
-  readonly scrollback?: number;
-  /**
-   * How large the replay may be, in UTF-8 bytes. History gives way, oldest first. The screen is never cut: when it
-   * alone is larger, the replay is the screen alone. Default no limit.
-   */
-  readonly maxBytes?: number;
-}
 
 /**
  * Every extra but the palette: the formatter writes all 256 entries, the defaults included, over the theme of whoever
@@ -45,26 +35,82 @@ const DECSCUSR: ReadonlyMap<number, number> = new Map([[GhosttyCursorStyle.BLOCK
 // payload without printing it. An unknown OSC accepts either string terminator.
 const DISCARD_STRING = "\x1b]x";
 
-export function replayOf(exports: GhosttyExports, terminal: NativeTerminal, options?: ReplayOptions): string {
-  const prefix = continuationOf(exports, terminal.handle);
-  // A text transport cannot express half a UTF-8 character. Leave it out.
-  const suffix = prefix === null ? DISCARD_STRING : new TextDecoder().decode(prefix, { stream: true });
-  return replayText(exports, terminal, suffix, options);
+const encoder = new TextEncoder();
+
+/** The formatter belongs to one engine terminal. A selection belongs to one read. */
+export class ReplayReader {
+  private readonly terminal: NativeTerminal;
+  private formatter?: TerminalFormatter;
+
+  constructor(terminal: NativeTerminal) {
+    this.terminal = terminal;
+  }
+
+  read(binary: boolean, { scrollback = Infinity, maxBytes = Infinity }: ReplayOptions = {}, previous?: Replay): Replay {
+    if (previous?.matches(binary, scrollback, maxBytes)) return previous;
+    const t = this.terminal;
+    const prefix = continuationOf(t._ghostty.exports, t.handle);
+    const tail = binary && prefix?.length ? prefix : undefined;
+    const suffix = prefix === null ? DISCARD_STRING : tail ??
+      (prefix.length ? new TextDecoder().decode(prefix, { stream: true }) : "");
+    // Keep blank rows so the replay scrolls as far as the original.
+    this.formatter ??= new TerminalFormatter(t._ghostty.exports, t.handle, {
+      format: GhosttyFormatterFormat.VT, unwrap: false, trim: false, extras: EXTRAS,
+    });
+    try {
+      const text = replayText(this.formatter, t, suffix, scrollback, maxBytes);
+      return new Replay(binary, scrollback, maxBytes, text, tail);
+    } catch (error) {
+      // Even clearing a borrowed selection can fail. Never carry that range
+      // into the next read or across another mutation of its cells.
+      this.dispose();
+      throw error;
+    }
+  }
+
+  dispose(): void {
+    this.formatter?.dispose();
+    this.formatter = undefined;
+  }
 }
 
-export function replayBytesOf(exports: GhosttyExports, terminal: NativeTerminal, options?: ReplayOptions): Uint8Array {
-  const prefix = continuationOf(exports, terminal.handle);
-  // Reserve the space before selecting history. Never decode and re-encode a partial character.
-  const text = replayText(exports, terminal, prefix ?? DISCARD_STRING, options);
-  const bytes = new TextEncoder().encode(text);
-  return prefix?.length ? joinBytes([bytes, prefix]) : bytes;
+/** A reconstruction belongs to one read of the stream. Only its immutable text is shared.
+ * An unfinished UTF-8 code point can be kept verbatim only for a byte recipient. */
+export class Replay {
+  private readonly binary: boolean;
+  private readonly scrollback: number;
+  private readonly maxBytes: number;
+  readonly text: string;
+  private readonly tail?: Uint8Array;
+
+  constructor(binary: boolean, scrollback: number, maxBytes: number, text: string, tail?: Uint8Array) {
+    this.binary = binary;
+    this.scrollback = scrollback;
+    this.maxBytes = maxBytes;
+    this.text = text;
+    this.tail = tail;
+  }
+
+  matches(binary: boolean, scrollback: number, maxBytes: number): boolean {
+    return this.binary === binary && this.scrollback === scrollback && this.maxBytes === maxBytes;
+  }
+
+  /** Keep at most 128 Ki UTF-16 units plus the engine's bounded continuation. */
+  get reusable(): boolean { return this.text.length <= 128 * 1024; }
+
+  /** Each recipient gets an independent, transferable array. */
+  bytes(): Uint8Array {
+    const body = encoder.encode(this.text);
+    return this.tail ? joinBytes([body, this.tail]) : body;
+  }
 }
 
 function replayText(
-  exports: GhosttyExports,
+  formatter: TerminalFormatter,
   terminal: NativeTerminal,
   suffix: string | Uint8Array,
-  { scrollback = Infinity, maxBytes = Infinity }: ReplayOptions = {},
+  scrollback: number,
+  maxBytes: number,
 ): string {
   const history = terminal.scrollbackRows();
   const total = history + terminal.rows;
@@ -73,80 +119,74 @@ function replayText(
   const insert = terminal.getMode(GHOSTTY_MODE_INSERT) ? "\x1b[4h" : "";
   const end = cursorShape(terminal) + title(terminal) + noWrap + insert + (typeof suffix === "string" ? suffix : "");
   const reserved = typeof suffix === "string" ? 0 : suffix.length;
-  let kept = historyDepth(scrollback, history);
-  const joints = jointsOf(exports, terminal, history - kept, total);
+  const kept = historyDepth(scrollback, history);
 
-  const replay = (above: number): string => {
+  const limit = maxBytes - reserved;
+  // The reset alone needs two bytes. Even then, always send the complete screen.
+  return fitReplay(limit >= 2 ? kept : 0, above => {
     const first = history - above;
-    const state = formatTerminal(exports, terminal.handle, {
-      // Not trimmed, so the blank rows at the end are there and a history above them scrolls as far as it did.
-      format: GhosttyFormatterFormat.VT, unwrap: false, trim: false, extras: EXTRAS,
-      range: above < history ? { start: { x: 0, y: first }, end: { x: terminal.cols - 1, y: total - 1 }, rectangle: false } : undefined,
+    // A join removes at most one CRLF. The two postponed modes come back
+    // in the suffix. Only refuse a stream that cannot fit even after joining.
+    const allowance = above ? limit + 2 * (total - first - 1) : Infinity;
+    const range = above < history
+      ? { start: { x: 0, y: first }, end: { x: terminal.cols - 1, y: total - 1 }, rectangle: false }
+      : undefined;
+    let state = "", received = 0;
+    const complete = formatter.stream(range, allowance, (chunk, length) => {
+      state += chunk;
+      received += length;
     });
-    return "\x1bc" + joinRows(state.replace(noWrap, "").replace(insert, ""), terminal.cols, (row) => joints.get(first + row)) + end;
-  };
-  const fits = (text: string) => maxBytes === Infinity || new TextEncoder().encode(text).length + reserved <= maxBytes;
-
-  let text = replay(kept);
-  if (kept > 0 && !fits(text)) {
-    let tooMany = kept;
-    kept = 0;
-    text = replay(0);
-    while (tooMany - kept > 1) {
-      const middle = (kept + tooMany) >>> 1;
-      const attempt = replay(middle);
-      if (fits(attempt)) [kept, text] = [middle, attempt];
-      else tooMany = middle;
+    if (complete === undefined) throw new Error("Replay range is unavailable");
+    if (!complete) {
+      // Only the number of line breaks in the prefix is useful. Never return its text.
+      let breaks = 0;
+      for (let at = state.indexOf("\n"); at >= 0; at = state.indexOf("\n", at + 1)) breaks++;
+      return { estimate: received ? Math.ceil(breaks * limit / received) + 1 - terminal.rows : 0 };
     }
-  }
-  return text;
-}
-
-/** How a row runs into the next: its text fills it, or its last column is empty for a wide character that follows. */
-type Joint = "full" | "wide";
-
-/**
- * Break the line without a line feed after each row that runs into the next, so the receiver can join them again when
- * it is resized. The formatter puts exactly one line feed between two rows, with no style or link open.
- *
- * It can also join them itself (`unwrap`), but then goes wrong where a program changed one half of a broken line, as a
- * shell does while a long command is edited: it steps over blanks at the start of a row without the wrap that would get
- * it there (`PageFormatter`, `src/terminal/formatter.zig`).
- */
-function joinRows(state: string, columns: number, jointAfter: (row: number) => Joint | undefined): string {
-  const rows = state.split("\r\n");
-  let text = rows[0]!;
-  for (let y = 1; y < rows.length; y++) {
-    const row = rows[y]!;
-    const joint = jointAfter(y - 1);
-    if (!joint) text += "\r\n";
-    // The wide character is written at the last column, where it does not fit, whatever blanks come before it.
-    if (joint === "wide") text += `\x1b[${columns}G`;
-    // Plain text wraps by itself, which is nearly every row. A row that starts otherwise needs a character to wrap and
-    // make way. A wide one, so that it does not fit either, and in no style, since a new row at the bottom takes the
-    // background. Erasing it would fill the last column again, so there the wide character takes its place.
-    // eslint-disable-next-line no-control-regex -- A leading ESC starts a control sequence instead of a printable cell.
-    if (joint && !/^[^\x1b]/.test(row)) text += joint === "wide" ? "\u3000\r" : "\u3000\r\x1b[2X";
-    text += row;
-  }
-  return text;
-}
-
-/**
- * How each row from `first` to `last`, counted from the top of the history, runs into the next. A row can be marked as
- * wrapped when it no longer does, after either was erased or scrolled away: then it is left out.
- */
-function jointsOf(exports: GhosttyExports, terminal: NativeTerminal, first: number, last: number): ReadonlyMap<number, Joint> {
-  const joints = new Map<number, Joint>();
-  withGrid(exports, terminal.handle, ({ cell, wraps }) => {
-    for (let y = first; y < last - 1; y++) {
-      if (!wraps(y)) continue;
-      const end = cell(terminal.cols - 1, y);
-      if (end.wide === GhosttyCellWide.SPACER_TAIL || end.hasText) joints.set(y, "full");
-      else if (end.wide === GhosttyCellWide.SPACER_HEAD && cell(0, y + 1).wide === GhosttyCellWide.WIDE) joints.set(y, "wide");
-    }
+    const layout = noWrap ? state.replace(noWrap, "") : state;
+    const cells = insert ? layout.replace(insert, "") : layout;
+    const text = "\x1bc" + joinRows(cells, terminal, first, total) + end;
+    // A UTF-16 code unit needs at most three UTF-8 bytes. Measure ambiguous cases exactly.
+    if (above === 0 || text.length * 3 <= limit) return text;
+    const size = text.length > limit ? text.length : encoder.encode(text).length;
+    if (size <= limit) return text;
+    return { estimate: Math.floor((above + terminal.rows) * limit / size) - terminal.rows };
   });
-  return joints;
+}
+
+/**
+ * Ghostty emits CRLF between physical rows. Its unwrap option can step over
+ * erased blanks at the start of a continuation before the receiver has wrapped
+ * (PageFormatter, formatter.zig). Only inspect a complete attempt. Copy the
+ * unchanged spans between confirmed joins, leaving hard breaks exactly as written.
+ */
+function joinRows(state: string, terminal: NativeTerminal, first: number, total: number): string {
+  const columns = terminal.cols;
+  return withGrid(terminal._ghostty.exports, terminal.handle, ({ cell, wraps }) => {
+    let text = "", from = 0, br = -2, row = first;
+    for (let y = first; y < total - 1; y++) {
+      if (!wraps(y)) continue;
+      // A stale wrap flag can survive erasure. Confirm a full line or a
+      // spacer for a wide character that moves onto the next row.
+      const end = cell(columns - 1, y);
+      const full = end.wide === GhosttyCellWide.SPACER_TAIL || end.hasText;
+      if (!full && !(end.wide === GhosttyCellWide.SPACER_HEAD && cell(0, y + 1).wide === GhosttyCellWide.WIDE)) continue;
+      while (row <= y) {
+        br = state.indexOf("\r\n", br + 2);
+        if (br < 0) return text + state.slice(from);
+        row++;
+      }
+      text += state.slice(from, br);
+      from = br + 2;
+      if (!full) text += `\x1b[${columns}G`;
+      // A control or an empty row needs a printable character to wrap first.
+      // Erase it unless the wide character itself will replace it.
+      if (from === state.length || state.charCodeAt(from) === 0x1b || state.startsWith("\r\n", from)) {
+        text += full ? "\u3000\r\x1b[2X" : "\u3000\r";
+      }
+    }
+    return from ? text + state.slice(from) : state;
+  });
 }
 
 /** Nothing for the steady block a reset leaves, so a receiver with a default of its own keeps it. */

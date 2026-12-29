@@ -9,7 +9,8 @@ import type { KeyEncoder, NativeTerminal as EngineTerminal } from "../engine/ins
 import { keyEvent, modBits } from "../engine/keys.ts";
 import { PointTag, RenderStateDirty, VtModes } from "../engine/types.ts";
 import { MouseAction, MouseButton, type MouseEncoder, wheelRouteFor } from "../engine/vt/mouse.ts";
-import { replayBytesOf, replayOf, type ReplayOptions } from "../engine/vt/replay.ts";
+import { ReplayReader, type Replay } from "../engine/vt/replay.ts";
+import type { ReplayOptions } from "../domain/replay.ts";
 import { ScreenLinesReader } from "../engine/vt/screen-lines.ts";
 import {
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
@@ -67,10 +68,13 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
   private keyEncoder?: KeyEncoder<V>;
   private mouseEncoder?: MouseEncoder;
   private linesReader?: ScreenLinesReader;
+  private replayReader?: ReplayReader;
   /** The lines of the last {@link screen} without history. */
   private lastLines?: readonly ScreenLine[];
   /** A second observer of one write needs no second native frame. Only keep the live view. */
   private lastView?: Screen;
+  /** A consecutive viewer can reuse one bounded result at exactly the same stream boundary. */
+  private lastReplay?: Replay;
   private exposed = false;
 
   protected override get exportsSnapshots(): boolean { return true; }
@@ -79,11 +83,13 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
   override get vt(): V {
     const current = super.vt;
     this.exposed = true;
+    this.lastReplay = undefined;
     this.lastView = undefined;
     return current;
   }
 
   protected override call<T>(operation: (vt: V) => T): T {
+    this.lastReplay = undefined;
     this.lastView = undefined;
     return super.call(operation);
   }
@@ -97,7 +103,10 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
     this.keyEncoder?.dispose();
     this.mouseEncoder?.dispose();
     this.linesReader?.dispose();
+    this.replayReader?.dispose();
+    this.replayReader = undefined;
     this.keyEncoder = this.mouseEncoder = this.linesReader = this.lastLines = this.lastView = undefined;
+    this.lastReplay = undefined;
     this.exposed = false;
   }
 
@@ -299,12 +308,21 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
    * (OSC 133) or, while a full-screen program runs, the screen behind it. A {@link snapshot} does.
    */
   replay(options?: ReplayOptions): string {
-    return this.call((vt) => replayOf(this.ghostty.exports, vt, options));
+    return this.readReplay(false, options).text;
   }
 
   /** The VT {@link replay} as owned bytes, including the exact unfinished UTF-8 prefix. Resume with a byte write. */
   replayBytes(options?: ReplayOptions): Uint8Array {
-    return this.call((vt) => replayBytesOf(this.ghostty.exports, vt, options));
+    return this.readReplay(true, options).bytes();
+  }
+
+  private readReplay(binary: boolean, options?: ReplayOptions): Replay {
+    const previous = this.lastReplay;
+    return this.call((vt) => {
+      const value = (this.replayReader ??= new ReplayReader(vt)).read(binary, options, this.exposed ? undefined : previous);
+      if (!this.exposed && value.reusable) this.lastReplay = value;
+      return value;
+    });
   }
 
   private linkAt(vt: EngineTerminal, x: number, y: number): string | null {
