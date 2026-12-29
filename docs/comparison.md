@@ -1,5 +1,8 @@
 # Comparing web terminal libraries
 
+Choosing how to serve a shell in a browser? [Compare VT.js with ttyd](ttyd.md) to see
+what happens when a tab closes, where tmux fits and what your application needs to run.
+
 The feature review below used [ghostty-web at d38d37652](https://github.com/coder/ghostty-web/tree/d38d37652) and xterm.js 6.0.0 on December 22, 2026. On December 26 we checked the engine and accessibility entries against [f027daf](https://github.com/coder/ghostty-web/tree/f027daf0840c4907efc66495dac9cc87b0ac159e) and measured both published ghostty-web variants. [Compare the four releases](benchmarks/1.19.0.md). The feature review includes upstream development work. The stable benchmarks use published releases. A [separate study](benchmarks/webgl2-panes/README.md) covers WebGL2 in the 1.19.0 release candidate.
 
 ## The architectural difference

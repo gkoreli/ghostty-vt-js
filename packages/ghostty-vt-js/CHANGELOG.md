@@ -11,6 +11,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+### Documentation
+
+- [Using VT.js instead of ttyd](../../docs/ttyd.md) compares direct and tmux-backed
+  sessions and shows how to connect a browser to a retained PTY host.
+
 ## [1.19.1] - 2026-12-29
 
 This patch updates the npm README. The runtime, TypeScript declarations and
