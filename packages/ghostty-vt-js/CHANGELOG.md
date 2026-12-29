@@ -27,6 +27,9 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ### Documentation
 
+- The [browser download study](../../docs/benchmarks/browser-downloads.md) counts the engine, JavaScript,
+  CSS and deferred code separately. [ADR-052](../../docs/adr/052-browser-engine-delivery.md)
+  covers module reuse, caching and the generated bindings.
 - [Using VT.js instead of ttyd](../../docs/ttyd.md) compares direct and tmux-backed
   sessions and shows how to connect a browser to a retained PTY host.
 

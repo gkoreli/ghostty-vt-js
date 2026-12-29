@@ -50,6 +50,14 @@ failing test in a browser, then recover its output by command ID
 after the screen clears. In the Bun example, check the selected suite, process status
 and parser state independently. A successful write alone cannot establish the result.
 
+**[Browser delivery on main](../../docs/benchmarks/browser-downloads.md).** The new `/init` entry,
+compiled-module reuse and smaller generated bindings are unreleased. See [ADR-052](../../docs/adr/052-browser-engine-delivery.md).
+After building, use `bun scripts/browser-downloads.mjs --check` to compare the package with the
+recorded development build. Separate the initial scripts from the cost of opening a terminal,
+and count the signed engine once. The [session timings](../../docs/benchmarks/1.19.0.md)
+remain attached to their original artifacts. At release, check the packed imports and update
+the development labels in the guide.
+
 **[Using VT.js instead of ttyd](../../docs/ttyd.md).** The comparison covers [ttyd 1.7.7](https://github.com/tsl0922/ttyd/releases/tag/1.7.7),
 tmux 3.6a and VT.js 1.19.1. Keep the process and session host alive between connections
 when checking reconnects. Check the shell's process ID, the bytes it accepts and the

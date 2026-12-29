@@ -208,6 +208,17 @@ export function verifyDownloads() {
     assert.equal(report.engine[field], value);
   }
   const guide = read("md");
+  const { brotli } = downloadTables(archive.assets);
+  const js = report.browser.brotli;
+  const engine = report.engine.brotli;
+  const summary = [
+    `With Brotli, VT.js WebGL2 needs **${number(js + engine)} bytes** for the first terminal.`,
+    `JavaScript accounts for ${number(js)} bytes and the signed engine for ${number(engine)}.`,
+    `The complete WebGL2 downloads are ${number(brotli.addon.total)} bytes for xterm.js and ${number(brotli.wgpu.total)} for wterm.`,
+  ].join("\n");
+  for (const path of ["README.md", "packages/ghostty-vt-js/README.md"]) {
+    assert(readFileSync(path, "utf8").includes(summary), "Stale browser sizes in " + path);
+  }
   const wasm = readFileSync("packages/ghostty-vt-js/wasm/ghostty-vt.wasm");
   if (hash(wasm) === report.engine.sha256) {
     assert.deepEqual(sections(wasm), { sections: report.engine.sections, exports: report.engine.exports });

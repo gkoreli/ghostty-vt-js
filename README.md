@@ -335,6 +335,16 @@ capture coverage sooner. Chrome missed some final images.
 
 [Compare the renderers](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/typing/capture/offscreen/median) · [Full results, CPU and downloads](docs/benchmarks/1.19.0.md) · [Defaults and renderer options](docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
 
+### First browser download
+
+The [December 29 size check](docs/benchmarks/browser-downloads.md)
+uses a VT.js development build and the same competitor files as the study above.
+With Brotli, VT.js WebGL2 needs **313,662 bytes** for the first terminal.
+JavaScript accounts for 68,980 bytes and the signed engine for 244,682.
+The complete WebGL2 downloads are 90,875 bytes for xterm.js and 84,593 for wterm.
+[Load the terminal on demand](docs/getting-started.md#load-a-terminal-on-demand)
+to keep those files off pages that never open a pane.
+
 ### Writing and reading from an agent
 
 These are medians across 24 fresh Node.js 24.22.2 processes per package.
@@ -355,7 +365,6 @@ times include its asynchronous completion. Every timed output was checked.
 
 Across Node.js and Bun, VT.js finished first in **191 of 192** sustained-write comparisons and **192 of 192** agent reads.
 On Bun, xterm.js and ghostty-web used less memory per populated pane.
-VT.js had the largest complete browser download.
 
 [Explore agent reads](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#agents/node/median) · [Node.js and Bun results](docs/benchmarks/1.19.0.md#headless-writes) · [Paired comparisons](docs/benchmarks/1.19.0.md#consistency-across-processes) · [Memory and correctness](docs/benchmarks/1.19.0.md#memory-and-output-checks) · [Reproduce](docs/benchmarks/1.19.0.md#verify-the-results)
 
