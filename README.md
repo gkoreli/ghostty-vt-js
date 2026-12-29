@@ -320,8 +320,8 @@ main thread. Each neighbor received 60 updates per second.
 
 We tested the code shipped in VT.js 1.19.0 against xterm.js 6.0.0 with
 addon 0.19.0, wterm 0.6.2 and ghostty-web 0.4.0 on December 28, 2026.
-The browser bundles match the published package. All used `write(bytes)`
-without a completion callback.
+Version 1.19.1 ships the same JavaScript and WebAssembly as 1.19.0.
+All four libraries received `write(bytes)` without a completion callback.
 Both VT.js columns use the same WebGL2 renderer. The second uses
 `new Terminal({ offscreenCanvas: true })` on all seven panes.
 For a shell and several logs, [try the option on the logs first](docs/getting-started.md#stream-several-visible-panes).

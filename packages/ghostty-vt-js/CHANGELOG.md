@@ -11,12 +11,20 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-29
+
+This patch updates the npm README. The runtime, TypeScript declarations and
+signed WebAssembly module are unchanged from 1.19.0.
+
 ### Documentation
 
 - The [README](../../README.md#put-a-terminal-on-a-page) now follows a test failure from a searchable
   browser log to a command result an agent can read after the screen clears. The
   [session examples](../../README.md#share-a-running-session) cover control handoff, passive
   observation and a real Bash process that runs without a browser.
+- The [benchmark summary](README.md#the-numbers) includes the completed Node.js and Bun
+  measurements alongside the Chrome results. The [full report](../../docs/benchmarks/1.19.0.md)
+  keeps the original 1.19.0 measurements and identifies the tested packages.
 
 ## [1.19.0] - 2026-12-28
 

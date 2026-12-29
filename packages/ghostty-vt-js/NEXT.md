@@ -1,6 +1,6 @@
 # Ghostty VT.js work queue
 
-## Resume here · 2026-12-28
+## Resume here · 2026-12-29
 
 **Release boundary.** [1.15.0](CHANGELOG.md#1150---2026-12-26) includes incremental search, wheel
 encoding and the combined scrollback limits. [#93](https://github.com/gkoreli/ghostty-vt-js/pull/93)
@@ -39,9 +39,14 @@ The registry tarball matched the tested archive byte for byte. Its signed proven
 that commit. The JavaScript, declarations, engine and both browser imports matched the build
 used for the [Chrome timings](../../docs/benchmarks/1.19.0.md).
 
-**[README examples](../../README.md#share-a-running-session).** The [package README](README.md)
-ships in the next npm tarball. Keep the examples in sync and check them against the packed
-exports. Search for the failing test in a browser, then recover its output by command ID
+**[1.19.1](CHANGELOG.md#1191---2026-12-29).** The [npm README](README.md) includes the
+[browser and session examples](../../README.md#share-a-running-session) and the completed
+[1.19.0 results](../../docs/benchmarks/1.19.0.md). Only the README and package version
+changed in the tarball. Keep the original measurement labels and verify the saved
+results with `bun run check:benchmarks`.
+
+Keep the examples in sync and check them against the packed exports. Search for the
+failing test in a browser, then recover its output by command ID
 after the screen clears. In the Bun example, check the selected suite, process status
 and parser state independently. A successful write alone cannot establish the result.
 
