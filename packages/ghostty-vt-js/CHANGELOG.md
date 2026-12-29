@@ -11,10 +11,19 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-29
+
+A page can start loading the engine while its terminal UI is still downloading.
+Once the engine is ready, a pane can open synchronously without keeping its own
+copy of the loader state. Existing calls to `await init()` keep working.
+
 ### Added
 
 - `@gkoreli/ghostty-vt-js/init` lets a page load and validate the engine before importing a
   renderer. The root and `/canvas` share the same `init()` and `setGhosttyWasmUrl()`.
+- [`isInitialized()`](../../docs/getting-started.md#load-a-terminal-on-demand) checks the shared
+  browser engine without starting a load. It returns false during initialization and after
+  a failed attempt. The next call to `init()` can retry.
 - `init(engine.module)` reuses code compiled by `loadEngine()` with independent browser memory
   and callbacks. The session demo now compiles once in the host page, including across restarts.
 

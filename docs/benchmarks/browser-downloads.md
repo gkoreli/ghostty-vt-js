@@ -10,8 +10,8 @@ JavaScript tree shaking can help startup, but it cannot close that cold download
 
 ## First terminal on an empty cache
 
-We built the [development package at `08b4aac`](https://github.com/gkoreli/ghostty-vt-js/commit/08b4aac2b6e71fd4e51405b5ae9ddeb5a20838d5)
-on December 29, 2026. The VT.js rows describe the packed, **unreleased** code.
+We measured the [VT.js 1.20.0 package](https://github.com/gkoreli/ghostty-vt-js/tree/ghostty-vt-js-v1.20.0)
+on December 29, 2026. The recorded JavaScript digest covers the distribution in the package.
 The other rows reuse the [recorded assets](1.19.0/manifest.json) for
 xterm.js 6.0.0 with WebGL addon 0.19.0, ghostty-web 0.4.0 and wterm 0.6.2.
 These are file sizes. The [latency measurements](1.19.0.md) still apply to the
@@ -101,7 +101,8 @@ application entry and all its static JavaScript dependencies. They exclude the
 adds 867 raw JS bytes in total to this example. A page that may never open a
 terminal can defer the whole import and `init()` together.
 
-We checked the same two-stage app with Bun 1.5.0, esbuild 0.28.2 and Vite 8.3.4.
+We checked the two-stage app on [the earlier development build](https://github.com/gkoreli/ghostty-vt-js/commit/08b4aac2b6e71fd4e51405b5ae9ddeb5a20838d5)
+with Bun 1.5.0, esbuild 0.28.2 and Vite 8.3.4.
 The initial JS requests accounted for 10,256, 9,601 and 9,363 raw bytes respectively.
 Each build ran in Chrome 159, Firefox 162 and WebKit 27.2. Each made one engine
 request and one streaming compilation. After rendering `ab界`, the screen

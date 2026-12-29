@@ -2,8 +2,8 @@
   "bun": "1.5.0",
   "javascript": {
     "count": 161,
-    "bytes": 1044982,
-    "sha256": "96d65273c9017a3b2f7a656823875971c9a51fe6fc5e59b64816c3d0f147906c"
+    "bytes": 1045343,
+    "sha256": "f5a2a6100ecc700b08999af5a2b884f4dd93a0ad142c3673b34fee15a320fe53"
   },
   "engine": {
     "raw": 875305,
@@ -33,9 +33,9 @@
   },
   "init": {
     "raw": 9270,
-    "gzip": 2433,
-    "brotli": 2191,
-    "sha256": "1650c9f39d241bb82a39adb7ec1240c6f9b870649f680cb1780c8b61098122bb"
+    "gzip": 2434,
+    "brotli": 2188,
+    "sha256": "d9542893c8a3d7c95cdbb8bb15250e21a3bb9b4e7f0f48629b4e976998dcebb2"
   },
   "splitJS": {
     "initial": 10256,
