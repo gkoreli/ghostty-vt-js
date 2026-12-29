@@ -5,13 +5,13 @@
  * restored only by the engine version that made it ({@link engineVersion}).
  */
 
+import * as GhosttyBuildInfo from "./abi/GhosttyBuildInfo.ts";
+import * as GhosttySnapshotDecoderData from "./abi/GhosttySnapshotDecoderData.ts";
+import * as GhosttyTerminalOption from "./abi/GhosttyTerminalOption.ts";
 import {
   GhosttyStringLayout,
-  GhosttyBuildInfo,
   GhosttyResult,
-  GhosttySnapshotDecoderData,
   GhosttySnapshotDecoderOption,
-  GhosttyTerminalOption,
   type GhosttyExports,
 } from "./abi.ts";
 import { STAGING_BYTES, withAllocation } from "./alloc.ts";

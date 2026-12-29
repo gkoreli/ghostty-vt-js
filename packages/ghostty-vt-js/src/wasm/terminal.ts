@@ -4,14 +4,14 @@
  * The headless screen and the browser share terminal construction, scrollback policy, text measurement
  * and the transfer of VT output into WebAssembly.
  */
+import * as GhosttyTerminalData from "./abi/GhosttyTerminalData.ts";
+import * as GhosttyTerminalOption from "./abi/GhosttyTerminalOption.ts";
 import {
   GhosttyTerminalModeConfigLayout,
   GhosttyTerminalWriteStopLayout,
   GHOSTTY_MODE_GRAPHEME_CLUSTER,
   GhosttyResult,
   GhosttyTerminalBoundary,
-  GhosttyTerminalData,
-  GhosttyTerminalOption,
   type GhosttyExports,
 } from "./abi.ts";
 import { createHandle, setScalar, withMemory } from "./conventions.ts";

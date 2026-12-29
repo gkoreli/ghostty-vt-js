@@ -42,8 +42,9 @@ test("a split application initializes once and keeps the renderer in the lazy im
         if (dependency.kind !== "dynamic-import") early.add(dependency.path);
       }
       for (const [file, content] of Object.entries(out.inputs)) {
-        if (content.bytesInOutput)
-          expect(file).not.toMatch(/\/(?:engine|headless)\/|\/browser-terminal\/(?:gpu\/|renderer\.ts|terminal\.ts)/);
+        if (!content.bytesInOutput) continue;
+        expect(file).not.toMatch(/\/(?:engine|headless)\/|\/browser-terminal\/(?:gpu\/|renderer\.ts|terminal\.ts)/);
+        expect(file).not.toMatch(/\/wasm\/(?:abi\.ts|manifest\.ts|abi\/Ghostty)/);
       }
     }
     expect(early.size).toBeLessThan(Object.keys(outputs).length);

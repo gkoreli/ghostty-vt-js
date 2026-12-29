@@ -19,6 +19,8 @@ import { reflow } from "./vt/reflow.ts";
 import { isTerminalSize } from "../domain/size.ts";
 import { writePoint } from "../wasm/point.ts";
 import { allocZeroedBytes, freeBytes } from "../wasm/alloc.ts";
+import * as TerminalData from "../wasm/abi/GhosttyTerminalData.ts";
+import * as TerminalOption from "../wasm/abi/GhosttyTerminalOption.ts";
 import {
   GhosttyGridRefLayout,
   GhosttyPointLayout,
@@ -31,8 +33,7 @@ import {
   GhosttyColorScheme,
   GhosttyFocusEvent,
   GhosttyKeyEncoderOption,
-  GhosttyTerminalData as TerminalData,
-  GhosttyTerminalOption as TerminalOption,
+  type GhosttyTerminalData,
   GhosttyTerminalScrollViewportTag as ScrollViewportTag,
   type GhosttyExports,
 } from "../wasm/abi.ts";
@@ -487,7 +488,7 @@ export class NativeTerminal<S extends ScreenState = ScreenState> {
       | typeof TerminalData.MODIFY_OTHER_KEYS_STATE_2
       | typeof TerminalData.CURSOR_PENDING_WRAP,
   ): boolean;
-  private getBool(kind: TerminalData): boolean | null {
+  private getBool(kind: GhosttyTerminalData): boolean | null {
     this.assertAlive();
     const ex = this.ghostty.exports;
     return this.work.with(1, (ptr) => {

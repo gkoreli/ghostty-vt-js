@@ -9,7 +9,8 @@
  * Read on first use. Keep only the bit fields we actually use.
  */
 import type { GhosttyExports } from "./abi.ts";
-import { readCString } from "./memory.ts";
+import { readCString } from "./c-string.ts";
+import { moduleFor } from "./compile.ts";
 
 /** A field of a packed value: `width` bits from bit `lsb`; a union field also lists its arms, by its tag's values. */
 interface PackedBits {
@@ -36,17 +37,12 @@ export interface BitField {
 
 // A compiled module determines the layouts. Instances never share pointers, memory,
 // or tables. External instances without a known module fall back to their own memory.
-const modules = new WeakMap<WebAssembly.Memory, WebAssembly.Module>();
 const layouts = new WeakMap<WebAssembly.Memory | WebAssembly.Module, CellFields>();
-
-export function recordModule(memory: WebAssembly.Memory, module: WebAssembly.Module): void {
-  modules.set(memory, module);
-}
 
 export type CellFields = ReturnType<typeof readCellFields>;
 
 export function cellFields(ex: GhosttyExports): CellFields {
-  const key = modules.get(ex.memory) ?? ex.memory;
+  const key = moduleFor(ex.memory) ?? ex.memory;
   let fields = layouts.get(key);
   if (!fields) {
     fields = readCellFields(ex);

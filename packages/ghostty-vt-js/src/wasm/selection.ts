@@ -10,6 +10,8 @@
  * (click counts, word and line drags, the in-cell threshold, edge autoscroll), fed with cells and surface positions.
  */
 
+import * as GhosttyTerminalData from "./abi/GhosttyTerminalData.ts";
+import * as GhosttyTerminalOption from "./abi/GhosttyTerminalOption.ts";
 import {
   GhosttyGridRefLayout,
   GhosttyPointCoordinateLayout,
@@ -26,8 +28,6 @@ import {
   GhosttySelectionGestureEventOption as EventOption,
   GhosttySelectionGestureEventType as EventType,
   GhosttySelectionOrder,
-  GhosttyTerminalData,
-  GhosttyTerminalOption,
   type GhosttyExports,
 } from "./abi.ts";
 import { createHandle, type ScratchBuffer, withMemory } from "./conventions.ts";

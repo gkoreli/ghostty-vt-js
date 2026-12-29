@@ -54,6 +54,13 @@ test("one coordinate reader can shed unrelated ABI types and layouts", async () 
   expect(code).not.toContain("viewport_has_value");
 });
 
+test("a single terminal selector does not retain the other selectors or the loader", async () => {
+  const { code } = await bundle('import * as TerminalData from "./wasm/abi/GhosttyTerminalData.ts"; export const cols = TerminalData.COLS;');
+  expect(code.length).toBeLessThan(128);
+  expect(code).not.toContain("SCROLLBACK_ROWS");
+  expect(code).not.toContain("ghostty_terminal_vt_write");
+});
+
 test("a bundle of the headless terminal has nothing of the browser's and builds for one", async () => {
   const { inputs, code } = await bundle(`import { createHeadlessTerminal } from "./headless/index.ts"; console.log(await createHeadlessTerminal());`);
   expect(inputs).toContain("headless/terminal.ts");

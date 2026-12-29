@@ -2,10 +2,16 @@ import { expect, test } from "bun:test";
 import { loadGhosttyWasm, setGhosttyWasmUrl } from "../src/browser-terminal/wasm-loader.ts";
 import { instantiateEmulator, preloadEmulatorWasm } from "../src/terminal-screen-emulator/wasm-loader.ts";
 import { cellFields } from "../src/wasm/manifest.ts";
-import { instantiateModule, instantiateModuleSync, ModuleCache, instantiatePackaged, resetWasmCache } from "../src/wasm/compile.ts";
+import { checkedExports, instantiateModule, instantiateModuleSync, ModuleCache, instantiatePackaged, resetWasmCache } from "../src/wasm/compile.ts";
 
 const wasm = await Bun.file(new URL("../wasm/ghostty-vt.wasm", import.meta.url)).bytes();
 const wrongABI = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+
+test("validation checks even unused exports and their full parameter counts", async () => {
+  const { exports } = new WebAssembly.Instance(await WebAssembly.compile(wasm));
+  const changed = { ...exports, ghostty_kitty_graphics_placement_source_rect: () => 0 };
+  expect(() => checkedExports({ exports: changed })).toThrow(/ghostty_kitty_graphics_placement_source_rect takes 0 parameters, not 6/);
+});
 
 test("a cold burst shares a read and compile but each instance has its own memory and callback table", async () => {
   let reads = 0;

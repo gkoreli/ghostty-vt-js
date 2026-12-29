@@ -1,10 +1,10 @@
 /** One native screen snapshot and its metadata. Headless readers and renderers consume
  * the same handle, but only a display needs object cells and GPU upload buffers. */
 import { allocZeroedBytes, freeBytes } from "../../wasm/alloc.ts";
+import * as RenderStateData from "../../wasm/abi/GhosttyRenderStateData.ts";
 import {
   GhosttyRenderStateColorsLayout,
   GhosttyRenderStateOverscanLayout,
-  GhosttyRenderStateData as RenderStateData,
   GhosttyRenderStateOption,
   type GhosttyExports,
 } from "../../wasm/abi.ts";

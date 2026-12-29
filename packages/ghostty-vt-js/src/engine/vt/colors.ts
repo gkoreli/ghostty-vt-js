@@ -1,4 +1,5 @@
-import { GhosttyTerminalOption, type GhosttyExports } from '../../wasm/abi.ts';
+import * as GhosttyTerminalOption from '../../wasm/abi/GhosttyTerminalOption.ts';
+import type { GhosttyExports } from '../../wasm/abi.ts';
 import { withMemory } from '../../wasm/conventions.ts';
 import { check } from '../../wasm/result.ts';
 import type { RGB } from '../../domain/color.ts';

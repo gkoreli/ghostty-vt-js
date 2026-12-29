@@ -54,7 +54,8 @@
  */
 
 import { fnTableFor, type InstalledFn } from "../../wasm/fn-table.ts";
-import { GhosttyColorScheme, GhosttyTerminalOption, type GhosttyExports } from "../../wasm/abi.ts";
+import * as GhosttyTerminalOption from "../../wasm/abi/GhosttyTerminalOption.ts";
+import { GhosttyColorScheme, type GhosttyExports } from "../../wasm/abi.ts";
 import { writeI32 } from "../../wasm/memory.ts";
 import { resultName } from "../../wasm/result.ts";
 import { readClipboardWrite, replyClipboardWrite } from "./clipboard.ts";

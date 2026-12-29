@@ -13,7 +13,7 @@
  * 3. Verifies both signatures with Ghostty's release key and the module against SHA256SUMS.
  * 4. Writes wasm/ghostty-vt.wasm and wasm/release.json, the record test/release.test.mts checks the module against.
  * 5. Moves vendor/ghostty to the tag, so the headers, docs and examples are the release's own.
- * 6. Regenerates src/wasm/abi.ts (scripts/generate-abi.ts), which refuses a module whose exports the headers do not declare.
+ * 6. Regenerates src/wasm/abi.ts and src/wasm/abi/ (scripts/generate-abi.ts), which refuses a module whose exports the headers do not declare.
  *
  * Then: read the header changes it lists and the release notes, typecheck, and run `mise run check`.
  */
@@ -163,4 +163,4 @@ if (before === after) {
   console.log(`Read: git -C vendor/ghostty diff ${before.slice(0, 12)}..${tag} -- include/`);
   console.log("      vendor/ghostty/dist/doxygen/pages/release-notes.md");
 }
-console.log("Then: git add vendor/ghostty packages/ghostty-vt-js/wasm packages/ghostty-vt-js/src/wasm/abi.ts; mise run check");
+console.log("Then: git add vendor/ghostty packages/ghostty-vt-js/wasm packages/ghostty-vt-js/src/wasm/abi.ts packages/ghostty-vt-js/src/wasm/abi/ && mise run check");

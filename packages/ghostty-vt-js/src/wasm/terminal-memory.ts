@@ -1,5 +1,6 @@
 import { terminalMemory, type ScreenMemory, type TerminalMemory } from "../domain/memory.ts";
-import { GhosttyTerminalMemoryUsageLayout, GhosttyTerminalData, type GhosttyExports } from "./abi.ts";
+import * as GhosttyTerminalData from "./abi/GhosttyTerminalData.ts";
+import { GhosttyTerminalMemoryUsageLayout, type GhosttyExports } from "./abi.ts";
 import { withMemory } from "./conventions.ts";
 import { readU8, readU64, writeU32 } from "./memory.ts";
 import { check } from "./result.ts";

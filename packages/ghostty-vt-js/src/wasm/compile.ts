@@ -11,9 +11,9 @@
  * @internal This module is not part of the public API.
  */
 
-import { FUNCTION_ARITY, LIBRARY_VERSION, type GhosttyExports } from "./abi.ts";
-import { recordModule } from "./manifest.ts";
-import { readCString } from "./memory.ts";
+import type { GhosttyExports } from "./abi.ts";
+import { FUNCTIONS_BY_ARITY, LIBRARY_VERSION } from "./abi/functions.ts";
+import { readCString } from "./c-string.ts";
 
 /** An instantiated module: its exports, checked against the generated ABI. */
 export interface WasmEmulatorInstance {
@@ -74,7 +74,8 @@ export async function compileResponse(response: Response, url: string): Promise<
   return WebAssembly.compile(buffer);
 }
 
-const packaged = new ModuleCache();
+// Keep the packaged loader out of consumers that only need the module identity.
+const packaged = /* @__PURE__ */ new ModuleCache();
 
 /** Compile the packaged bytes directly, e.g. in a benchmark. */
 export function compileFromBytes(bytes: BufferSource): Promise<WebAssembly.Module> {
@@ -91,8 +92,12 @@ export function instantiatePackaged(load: () => Promise<WebAssembly.Module>): Pr
   return packaged.instantiate("package", load);
 }
 
-// Validate every instance, without enumerating the same 200+ signatures into fresh arrays each time.
-let signatures: [string, number][] | undefined;
+// An immutable module determines the cell layout. Keep layout parsing off the loader path.
+const modules = new WeakMap<WebAssembly.Memory, WebAssembly.Module>();
+
+export function moduleFor(memory: WebAssembly.Memory): WebAssembly.Module | undefined {
+  return modules.get(memory);
+}
 
 /**
  * Check a module's exports against the generated ABI, and return them typed. The release module imports nothing.
@@ -103,10 +108,12 @@ let signatures: [string, number][] | undefined;
 export function checkedExports(instance: WebAssembly.Instance): WasmEmulatorInstance {
   const raw = instance.exports as Record<string, unknown>;
   const problems: string[] = [];
-  for (const [name, arity] of signatures ??= Object.entries(FUNCTION_ARITY)) {
-    const fn = raw[name];
-    if (typeof fn !== "function") problems.push(`${name} is missing`);
-    else if (fn.length !== arity) problems.push(`${name} takes ${fn.length} parameters, not ${arity}`);
+  for (let arity = 0; arity < FUNCTIONS_BY_ARITY.length; arity++) {
+    for (const name of FUNCTIONS_BY_ARITY[arity]) {
+      const fn = raw[name];
+      if (typeof fn !== "function") problems.push(`${name} is missing`);
+      else if (fn.length !== arity) problems.push(`${name} takes ${fn.length} parameters, not ${arity}`);
+    }
   }
   if (!(raw.memory instanceof WebAssembly.Memory)) problems.push("memory is not exported");
   if (!(raw.__indirect_function_table instanceof WebAssembly.Table)) problems.push("__indirect_function_table is not exported");
@@ -135,7 +142,7 @@ export function instantiateModuleSync(module: WebAssembly.Module): WasmEmulatorI
 
 function fromModule(module: WebAssembly.Module, instance: WebAssembly.Instance): WasmEmulatorInstance {
   const result = checkedExports(instance);
-  recordModule(result.exports.memory, module);
+  modules.set(result.exports.memory, module);
   return result;
 }
 

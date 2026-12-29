@@ -76,13 +76,13 @@ The engine is the signed module of a libghostty-vt release ([ADR-029](adr/029-tr
 Within 1.x, a minor release only adds functions, types, enum values and sized-struct fields. A new major version is a migration with its own ADR.
 
 1. Run `mise run wasm:update` for the latest stable release, or `mise run wasm:update -- X.Y.Z`. It verifies both minisign signatures and the checksum, writes the module and its record, moves `vendor/ghostty` to the tag and regenerates `src/wasm/abi.ts`.
-2. Read the header commits it lists, the `abi.ts` diff and `vendor/ghostty/dist/doxygen/pages/release-notes.md`.
+2. Read the header commits it lists, the generated `src/wasm/abi.ts` and `src/wasm/abi/` diffs and `vendor/ghostty/dist/doxygen/pages/release-notes.md`.
 3. Update wrappers and tests for anything that changed. Use what the release adds where it makes a wrapper simpler or faster. Update the [capability map](capabilities.md).
 4. Run the affected cases of the [libghostty-vt 1.1.0 search and resize reports](upstream/libghostty-vt-1.1.0/README.md) against the new module.
 5. Run `mise run check`, which includes `test/release.test.mts`, and look at the browser demo with `mise run demo`.
 6. Add a CHANGELOG entry that names the release. Commit the module, `wasm/release.json`, the submodule pin and the generated ABI together.
 
-Never edit `src/wasm/abi.ts` by hand, and never commit a module that is not a release's.
+Regenerate `src/wasm/abi.ts` and `src/wasm/abi/` together with `bun scripts/generate-abi.ts` in the VT package. Keep the generated files unchanged and commit only signed release modules.
 
 ## CI runners
 
@@ -98,7 +98,7 @@ A throwaway workflow ran CI's steps, plus the publish job's Node and npm setup, 
 
 Arm64 finishes CI first. Publishing stays on x64 because `actions/setup-node`, which only the publish job runs, took 4 to 7 seconds on arm64 against 1 second or less in five of six x64 runs, and x64 got a runner sooner. A release therefore runs the checks on x64 after its pull request ran them on arm64.
 
-CI also checks `src/wasm/abi.ts` against Ghostty's headers at the submodule's pin, checking out only those 35 files (about 3 s). Dependabot (`.github/dependabot.yml`) opens one pull request a week per ecosystem for the pinned actions and the workspace's dependencies, each release at least 7 days old.
+CI also checks all generated bindings against Ghostty's headers at the submodule's pin, checking out only those 35 files (about 3 s). Dependabot (`.github/dependabot.yml`) opens one pull request a week per ecosystem for the pinned actions and the workspace's dependencies, each release at least 7 days old.
 
 ## Public playground
 

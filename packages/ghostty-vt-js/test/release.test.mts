@@ -6,7 +6,7 @@
  *   index, so it holds without the submodule checked out (CI checks out only its headers); a checkout is checked too.
  * - src/wasm/abi.ts says the same as the module's own manifest, ghostty_type_json(): the version, every enum, every
  *   struct and union layout, every size, and the parameter count of every function.
- * - With the headers checked out, scripts/generate-abi.ts --check: the whole file is what the generator makes of them.
+ * - With the headers checked out, scripts/generate-abi.ts --check: every binding is what the generator makes of them.
  *
  * Run: bun test test/release.test.mts
  */
@@ -88,17 +88,19 @@ test("src/wasm/abi.ts agrees with the module's manifest: every type, layout, siz
       }
     }
   }
+  const arities = abi.FUNCTIONS_BY_ARITY.flatMap((names, arity) => names.map(name => [name, arity] as const));
   const exported = Object.entries(exports).filter(([, value]) => typeof value === "function");
-  assert.equal(exported.length, Object.keys(abi.FUNCTION_ARITY).length, "one declaration per exported function");
-  for (const [name, fn] of exported) {
-    assert.equal((abi.FUNCTION_ARITY as Record<string, number>)[name], (fn as (...args: unknown[]) => unknown).length, `${name}'s arity`);
+  assert.equal(arities.length, exported.length, "one declaration per exported function");
+  assert.equal(new Set(arities.map(([name]) => name)).size, exported.length, "no duplicate declarations");
+  for (const [name, arity] of arities) {
+    assert.equal(exports[name].length, arity, `${name}'s arity`);
   }
 });
 
 // Needs the headers at the tag: the whole submodule, or only include/ghostty/vt as CI checks out.
 const HEADERS_CHECKED_OUT = existsSync(join(ROOT, "vendor/ghostty/include/ghostty/vt.h"));
 
-test.skipIf(!HEADERS_CHECKED_OUT)("src/wasm/abi.ts is what scripts/generate-abi.ts makes of the module and the headers at the tag", () => {
+test.skipIf(!HEADERS_CHECKED_OUT)("The ABI files match what scripts/generate-abi.ts makes of the module and the headers at the tag", () => {
   const result = Bun.spawnSync(["bun", "scripts/generate-abi.ts", "--check"], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
   assert.equal(result.exitCode, 0, result.stderr.toString());
 });

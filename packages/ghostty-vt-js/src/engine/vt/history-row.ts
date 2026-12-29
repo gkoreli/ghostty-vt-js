@@ -1,4 +1,5 @@
 /** Random access outside the render snapshot. Never scroll the viewport to answer a buffer read. */
+import * as TerminalData from "../../wasm/abi/GhosttyTerminalData.ts";
 import {
   GhosttyCellLayout,
   GhosttyColorRgbLayout,
@@ -9,7 +10,6 @@ import {
   GhosttyStyleLayout,
   GhosttyCellContentTag as Tag,
   GhosttyResult,
-  GhosttyTerminalData as TerminalData,
   type GhosttyExports,
 } from "../../wasm/abi.ts";
 import type { ScratchBuffer } from "../../wasm/conventions.ts";

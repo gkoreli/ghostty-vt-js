@@ -1,7 +1,7 @@
+import * as Key from "../../wasm/abi/GhosttyRenderStateData.ts";
 import {
   GhosttyColorRgbLayout,
   GhosttyRenderStateCursorLayout,
-  GhosttyRenderStateData as Key,
   GhosttyResult,
   type GhosttyExports,
 } from "../../wasm/abi.ts";

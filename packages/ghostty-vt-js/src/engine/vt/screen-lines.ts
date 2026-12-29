@@ -10,12 +10,12 @@
  * reader resolves colors to RGB for painting; this one keeps a palette color an
  * index, so a reader with its own theme can apply it.
  */
+import * as GhosttyRenderStateData from "../../wasm/abi/GhosttyRenderStateData.ts";
 import {
   GhosttyCellsViewLayout,
   GhosttyStyleLayout,
   GhosttyCellContentTag as ContentTag,
   GhosttyCellSemanticContent as SemanticContent,
-  GhosttyRenderStateData,
   GhosttyRenderStateRowCellsData as CellsData,
   GhosttyRenderStateRowData as RowData,
   GhosttyRowData,

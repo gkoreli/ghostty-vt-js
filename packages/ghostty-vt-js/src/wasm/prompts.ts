@@ -3,10 +3,10 @@
  * where a jump by prompts lands, by the engine's own navigation (`GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT`).
  */
 
+import * as GhosttyTerminalData from "./abi/GhosttyTerminalData.ts";
 import {
   GhosttyTerminalScrollViewportLayout,
   GhosttyTerminalScrollbarLayout,
-  GhosttyTerminalData,
   GhosttyTerminalScrollViewportTag,
   type GhosttyExports,
 } from "./abi.ts";

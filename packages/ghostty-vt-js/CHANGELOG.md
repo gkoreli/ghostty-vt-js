@@ -18,6 +18,11 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 - `init(engine.module)` reuses code compiled by `loadEngine()` with independent browser memory
   and callbacks. The session demo now compiles once in the host page, including across restarts.
 
+### Changed
+
+- The engine loader checks every function signature without allocating a pair of values per
+  export. Browser and headless applications can drop unused native selectors during bundling.
+
 ## [1.19.1] - 2026-12-29
 
 This patch updates the npm README. The runtime, TypeScript declarations and

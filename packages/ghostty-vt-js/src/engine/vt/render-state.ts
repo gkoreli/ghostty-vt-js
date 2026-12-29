@@ -17,7 +17,8 @@
  * cursor blinks). Keep those mutable JS copies for this frame alone.
  */
 
-import { GhosttyRenderStateData as RenderStateData, GhosttyRenderStateRowData } from "../../wasm/abi.ts";
+import * as RenderStateData from "../../wasm/abi/GhosttyRenderStateData.ts";
+import { GhosttyRenderStateRowData } from "../../wasm/abi.ts";
 import { ScreenState } from "./screen-state.ts";
 export type { RenderStateDeps } from "./screen-state.ts";
 import { rowWrap, type RowWrap } from "./row-wrap.ts";
