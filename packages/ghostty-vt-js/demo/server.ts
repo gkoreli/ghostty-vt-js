@@ -14,7 +14,7 @@ import type { ServerWebSocket } from "bun";
 import type { TerminalClientFrame, TerminalServerFrame } from "../src/protocol/index.ts";
 import { TerminalSessionHost, type BytePtyHandle, type TerminalClient } from "../src/server/index.ts";
 import { mapGhosttyShowConfig, type ResolvedGhosttyConfig } from "./ghostty-config.ts";
-import { wasmRoute } from "./wasm-response.ts";
+import { wasmAsset } from "./wasm-response.ts";
 import index from "./index.html";
 import showcase from "./showcase.html";
 import playground from "./playground.html";
@@ -110,6 +110,7 @@ async function createSession(
   return { host: resolvedHost, proc, client: { send } };
 }
 
+const wasm = wasmAsset(await Bun.file(WASM_PATH).bytes());
 const server = Bun.serve({
   port: PORT,
   development: true,
@@ -129,7 +130,8 @@ const server = Bun.serve({
       new Response(Bun.file(FONT_BOLD_PATH), {
         headers: { "content-type": "font/ttf" },
       }),
-    "/ghostty-vt.wasm": wasmRoute(await Bun.file(WASM_PATH).bytes()),
+    "/ghostty-vt.wasm": wasm.respond,
+    [wasm.path]: wasm.respond,
   },
 
   websocket: {

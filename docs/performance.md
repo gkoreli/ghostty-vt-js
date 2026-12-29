@@ -222,10 +222,18 @@ level 9 on macOS arm64. Bun 1.5.0 produced 271,398 and 306,046 bytes respectivel
 and 244,682 bytes with Brotli quality 11. Quality 11 takes substantially longer
 to encode. Use it at build time for a static deployment. The signed module is identical after decoding.
 
-`bun scripts/check-scrollback.mjs` exercises the demo route on loopback HTTP. Chromium must report one
-request, one streaming compile and matching encoded and decoded body sizes. This checks HTTP negotiation
-and browser behavior. It cannot tell you which encoding a particular CDN, GitHub Pages or desktop host
-delivers. Check that deployment's response headers and transfer sizes separately.
+The [Bun demo server](../packages/ghostty-vt-js/demo/server.ts) serves two URLs for the same bytes.
+The default `/ghostty-vt.wasm` revalidates with an ETag specific to the negotiated encoding.
+The second URL includes the SHA-256 of the uncompressed engine. An application can call
+`setGhosttyWasmUrl()` with that path before `init()` and let the browser reuse a fresh cached
+response across JavaScript updates. Keep old hashed assets available to clients running old scripts.
+
+`bun scripts/check-scrollback.mjs` opens four documents on loopback HTTP in Chromium. For the
+default URL it expects a full response followed by a bodyless 304. For the hashed URL it expects
+one full response and no second request. In each document two concurrent calls to `init()` must
+share one streaming compilation. A cache can evict entries or decline to store them. Check the
+headers and transferred bytes on the actual host, especially on static platforms that select
+their own compression and cache policy.
 
 ## Avoid repeated work in the rendering path
 

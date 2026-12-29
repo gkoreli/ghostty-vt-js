@@ -3,7 +3,7 @@ import { checkSearch } from "./check-search.mjs";
 import { checkPointer } from "./check-pointer.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { wasmRoute } from "../packages/ghostty-vt-js/demo/wasm-response.ts";
+import { wasmAsset } from "../packages/ghostty-vt-js/demo/wasm-response.ts";
 
 const pkg = "packages/ghostty-vt-js";
 async function bundle(entry) {
@@ -30,57 +30,75 @@ const canvasOnly = await bundle("canvas");
 // Exercise the demo response over a real connection. Playwright request interception would bypass HTTP decoding.
 async function checkDelivery(browser) {
   const wasm = await Bun.file(pkg + "/wasm/ghostty-vt.wasm").bytes();
-  const respond = wasmRoute(wasm);
-  let requests = 0,
-    encoding,
-    sent;
+  const { path, respond } = wasmAsset(wasm);
+  const responses = [];
+  const send = (request) => {
+    const response = respond(request);
+    responses.push({
+      status: response.status,
+      encoding: response.headers.get("content-encoding"),
+      sent: Number(response.headers.get("content-length")),
+    });
+    return response;
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     routes: {
       "/": () => new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } }),
       "/term.js": () => new Response(js, { headers: { "Content-Type": "text/javascript" } }),
-      "/ghostty-vt.wasm": (request) => {
-        const response = respond(request);
-        requests++;
-        encoding = response.headers.get("content-encoding");
-        sent = Number(response.headers.get("content-length"));
-        return response;
-      },
+      "/ghostty-vt.wasm": send,
+      [path]: send,
     },
   });
   const page = await browser.newPage();
-  try {
-    await page.goto(server.url.href);
-    const result = await page.evaluate(async () => {
-      const { init, getGhostty } = await import("/term.js");
-      let compiles = 0;
-      const compile = WebAssembly.compileStreaming;
-      WebAssembly.compileStreaming = (...args) => {
-        compiles++;
-        return compile(...args);
-      };
-      try {
-        await Promise.all([init(), init()]);
-        const url = new URL("/ghostty-vt.wasm", location.href).href;
-        const [timing] = performance.getEntriesByName(url, "resource");
-        return {
-          compiles,
-          version: getGhostty().version,
-          encoded: timing.encodedBodySize,
-          decoded: timing.decodedBodySize,
+  // Navigate to a different page for each app revision. Only the HTTP cache survives.
+  async function visit(asset, revision) {
+    await page.goto(server.url.href + "?app=" + revision);
+    const result = await page.evaluate(
+      async ({ asset, revision }) => {
+        const { init, getGhostty, setGhosttyWasmUrl } = await import("/term.js?app=" + revision);
+        if (asset) setGhosttyWasmUrl(asset);
+        let compiles = 0;
+        const compile = WebAssembly.compileStreaming;
+        WebAssembly.compileStreaming = (...args) => {
+          compiles++;
+          return compile(...args);
         };
-      } finally {
-        WebAssembly.compileStreaming = compile;
-      }
-    });
-    console.log("Chromium WASM delivery", { requests, encoding, sent, ...result });
-    assert.equal(requests, 1);
+        try {
+          await Promise.all([init(), init()]);
+          const url = new URL(asset || "/ghostty-vt.wasm", location.href).href;
+          const [timing] = performance.getEntriesByName(url, "resource");
+          return {
+            compiles,
+            version: getGhostty().version,
+            encoded: timing.encodedBodySize,
+            decoded: timing.decodedBodySize,
+          };
+        } finally {
+          WebAssembly.compileStreaming = compile;
+        }
+      },
+      { asset, revision },
+    );
     assert.equal(result.compiles, 1);
-    assert.equal(encoding, "br");
-    assert.equal(result.encoded, sent);
     assert.equal(result.decoded, wasm.length);
     assert.ok(result.encoded < result.decoded);
+    return result;
+  }
+  try {
+    const first = await visit(null, 1);
+    assert.deepEqual(responses, [{ status: 200, encoding: "br", sent: first.encoded }]);
+    assert.deepEqual(await visit(null, 2), first);
+    assert.equal(responses[1]?.status, 304);
+    assert.equal(responses[1]?.sent, 0);
+    assert.deepEqual(await visit(path, 3), first);
+    assert.deepEqual(await visit(path, 4), first);
+    assert.deepEqual(
+      responses.map((r) => r.status),
+      [200, 304, 200],
+    );
+    console.log("Chromium WASM delivery", { ...first, responses });
   } finally {
     await page.close();
     server.stop(true);
