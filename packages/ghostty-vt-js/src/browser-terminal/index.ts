@@ -28,6 +28,7 @@ import type { ITerminalOptions } from './interfaces.ts';
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
 export { init, isInitialized, setGhosttyWasmUrl } from './init.ts';
 export { getGhostty } from './ghostty.ts';
+export type { LineText } from './line-text.ts';
 export type { PtyData } from './terminal.ts';
 
 /** GPU-first terminal with synchronous Canvas fallback (ADR-028). */

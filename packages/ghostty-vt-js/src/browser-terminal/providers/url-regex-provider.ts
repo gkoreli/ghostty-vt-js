@@ -13,6 +13,7 @@
  * take precedence over regex-detected URLs.
  */
 
+import { readLineText, type TextRow } from '../line-text.ts';
 import type { ILink, ILinkProvider } from '../links.ts';
 
 /**
@@ -61,34 +62,20 @@ export class UrlRegexProvider implements ILinkProvider {
       return;
     }
 
-    // Convert line cells to text
-    const lineText = this.lineToText(line);
+    const row = readLineText(line, y);
 
     // Reset regex state (global flag maintains state)
     UrlRegexProvider.URL_REGEX.lastIndex = 0;
 
     // Find all URL matches in the line
-    let match: RegExpExecArray | null = UrlRegexProvider.URL_REGEX.exec(lineText);
+    let match: RegExpExecArray | null = UrlRegexProvider.URL_REGEX.exec(row.text);
     while (match !== null) {
-      let url = match[0];
-      const startX = match.index;
-      let endX = match.index + url.length - 1; // Inclusive end
-
-      // Strip trailing punctuation
-      const stripped = url.replace(UrlRegexProvider.TRAILING_PUNCTUATION, '');
-      if (stripped.length < url.length) {
-        url = stripped;
-        endX = startX + url.length - 1;
-      }
-
-      // Skip if URL is too short (e.g., just "http://")
-      if (url.length > 8) {
+      const url = match[0].replace(UrlRegexProvider.TRAILING_PUNCTUATION, '');
+      const range = row.range(match.index, match.index + url.length);
+      if (url.length > 8 && range) {
         links.push({
           text: url,
-          range: {
-            start: { x: startX, y },
-            end: { x: endX, y },
-          },
+          range: { start: range.start, end: range.end },
           activate: (event: MouseEvent) => {
             // Open link if Ctrl/Cmd is pressed
             if (event.ctrlKey || event.metaKey) {
@@ -99,35 +86,10 @@ export class UrlRegexProvider implements ILinkProvider {
       }
 
       // Get next match
-      match = UrlRegexProvider.URL_REGEX.exec(lineText);
+      match = UrlRegexProvider.URL_REGEX.exec(row.text);
     }
 
     callback(links.length > 0 ? links : undefined);
-  }
-
-  /**
-   * Convert a buffer line to plain text string
-   */
-  private lineToText(line: IBufferLineForUrlProvider): string {
-    const chars: string[] = [];
-
-    for (let x = 0; x < line.length; x++) {
-      const cell = line.getCell(x);
-      if (!cell) {
-        chars.push(' ');
-        continue;
-      }
-
-      const codepoint = cell.getCodepoint();
-      // Skip null characters and control characters
-      if (codepoint === 0 || codepoint < 32) {
-        chars.push(' ');
-      } else {
-        chars.push(String.fromCodePoint(codepoint));
-      }
-    }
-
-    return chars.join('');
   }
 
   dispose(): void {
@@ -141,19 +103,7 @@ export class UrlRegexProvider implements ILinkProvider {
 export interface ITerminalForUrlProvider {
   buffer: {
     active: {
-      getLine(y: number): IBufferLineForUrlProvider | undefined;
+      getLine(y: number): TextRow | undefined;
     };
   };
-}
-
-/**
- * Minimal buffer line interface for URL detection
- */
-interface IBufferLineForUrlProvider {
-  length: number;
-  getCell(x: number):
-    | {
-        getCodepoint(): number;
-      }
-    | undefined;
 }

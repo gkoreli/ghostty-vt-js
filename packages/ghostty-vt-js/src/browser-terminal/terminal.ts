@@ -64,6 +64,7 @@ import type {
   RendererFailure,
   TerminalRendererPreference,
 } from './interfaces.ts';
+import { readLineText, type LineText } from './line-text.ts';
 import { LinkDetector } from './link-detector.ts';
 import { watchFonts } from './late-fonts.ts';
 import { linkOpens } from './link-policy.ts';
@@ -1668,6 +1669,12 @@ export abstract class BrowserTerminal implements ITerminalCore {
   // ==========================================================================
   // Link Detection Methods
   // ==========================================================================
+
+  /** Read a physical row and map JavaScript matches to inclusive cell ranges. Row zero is the oldest retained row. */
+  lineText(y: number): LineText | undefined {
+    const line = this.buffer.active.getLine(y);
+    return line && readLineText(line, y);
+  }
 
   /**
    * Register a custom link provider

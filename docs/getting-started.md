@@ -318,6 +318,26 @@ continues the previous one. A middle row can have both flags. To reconstruct tex
 a newline before each subsequent row only when `isWrapContinuation` is false. A line can fill the
 last column and still end with an explicit newline.
 
+### Map a text match to terminal cells
+
+A browser can recognize file names or issue numbers with a regular expression. The match
+offset counts UTF-16 code units. A terminal counts columns, so the two can diverge after a
+wide character, a combining mark or an emoji. Read the text and its mapping together.
+
+```ts
+const line = terminal.lineText(row);
+const match = line?.text.match(/issue-\d+/);
+if (line && match?.index !== undefined) {
+  const range = line.range(match.index, match.index + match[0].length);
+  if (range) highlight(range);
+}
+```
+
+`row` counts from the oldest retained row. A missing row returns `undefined`. The text includes
+trailing spaces. Pass a nonempty half-open interval as for `slice(start, end)`. Invalid bounds
+return `null`. The result is a zero-based `ScreenRange` with both ends included, ready for a
+link provider. A match inside a grapheme covers its entire cell. Read again if the row changes.
+
 ### Connect raw terminal bytes
 
 For an existing backend that sends terminal bytes over WebSocket, wire the already-created `terminal` when the socket opens:
