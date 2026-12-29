@@ -88,6 +88,9 @@ inactive primary screen. Use a compatible snapshot when those must survive.
 A text stream cannot carry half a UTF-8 character. Use byte replay and byte writes
 when transport chunks can divide a character.
 
+- [Paired replay measurements](../benchmarks/1.21.0.md) distinguish the first read,
+  a write between requests and two consecutive viewers. They record matching output
+  with and without reuse and the cost of a first read on a short prompt.
 - [Budget tests](../../packages/ghostty-vt-js/test/replay-budgets.test.ts) enumerate
   history choices, interrupt the writer, grow memory and fail selection cleanup.
 - [Lifetime tests](../../packages/ghostty-vt-js/test/replay-lifetime.test.ts) exercise

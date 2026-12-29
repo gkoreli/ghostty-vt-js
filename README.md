@@ -289,6 +289,7 @@ A successful run prints exit code `0`, continuation `none` and a screen containi
 | Goal | Import | Start here |
 | --- | --- | --- |
 | Put a terminal on a page | Package root or `/canvas` | [WebGL2 with Canvas fallback](docs/getting-started.md#browser-quickstart) or [Canvas alone](docs/getting-started.md#omit-webgl-when-canvas-2d-is-the-only-backend) |
+| Map a text match to whole cells | Package root or `/canvas` | [`lineText(row)` and `range(start, end)`](docs/getting-started.md#map-a-text-match-to-terminal-cells) |
 | Preload the browser engine | `/init` | [Start loading and check readiness](docs/getting-started.md#load-a-terminal-on-demand) |
 | Drive a program from an agent or test | `/headless` | [Read cells, encode keys, search, snapshot and replay](docs/getting-started.md#headless-terminal) |
 | Render output as text, HTML or ANSI | `/terminal-screen-emulator` | [Format a screen](docs/getting-started.md#only-text-or-html) |
@@ -339,12 +340,21 @@ capture coverage sooner. Chrome missed some final images.
 ### First browser download
 
 The [December 29 size check](docs/benchmarks/browser-downloads.md)
-uses VT.js 1.20.0 and the same competitor files as the study above.
-With Brotli, VT.js WebGL2 needs **313,662 bytes** for the first terminal.
-JavaScript accounts for 68,980 bytes and the signed engine for 244,682.
+uses VT.js 1.21.0 and the same competitor files as the study above.
+With Brotli, VT.js WebGL2 needs **314,110 bytes** for the first terminal.
+JavaScript accounts for 69,428 bytes and the signed engine for 244,682.
 The complete WebGL2 downloads are 90,875 bytes for xterm.js and 84,593 for wterm.
 [Load the terminal on demand](docs/getting-started.md#load-a-terminal-on-demand)
 to keep those files off pages that never open a pane.
+
+### Sending a replay to a new viewer
+
+With a 512 KiB budget, replaying a history with a color change at every cell
+after a write took **30.77 ms in 1.20.0 and 5.36 ms in 1.21.0** on Node.js
+22.23.2. Both returned the same 521,637 bytes. An ordinary log took 0.66 ms
+and 0.38 ms. [First reads, repeats and Bun results](docs/benchmarks/1.21.0.md)
+include the slower first read of a short prompt on Bun. These measurements
+cover replay construction before transport and display.
 
 ### Writing and reading from an agent
 

@@ -11,6 +11,33 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-29
+
+A browser can map a text match back to the cells that display it. A headless terminal
+can prepare a bounded replay for a reconnecting viewer with less work.
+
+### Added
+
+- [`Terminal.lineText(row)`](../../docs/getting-started.md#map-a-text-match-to-terminal-cells)
+  returns the physical row's text together with `range(start, end)`. Pass the UTF-16
+  offsets from a JavaScript match to get an inclusive range of whole terminal cells.
+  The WebGL2 and Canvas entries both export the `LineText` type.
+
+### Fixed
+
+- Detected URLs stay aligned with their cells when emoji, wide characters or combining
+  marks appear before or inside the link.
+
+### Changed
+
+- `replay()` and `replayBytes()` can stop an oversized history selection early while
+  preserving the visible screen, soft wraps and unfinished input. Consecutive viewers
+  can share a small reconstruction. Each byte array is independently transferable.
+  [Replay measurements](../../docs/benchmarks/1.21.0.md) separate the first read, a
+  read after a write and an immediate repeat.
+- [ADR-053](../../docs/adr/053-terminal-replay-and-line-text.md) records the ownership,
+  byte limits and coordinate rules.
+
 ## [1.20.0] - 2026-12-29
 
 A page can start loading the engine while its terminal UI is still downloading.

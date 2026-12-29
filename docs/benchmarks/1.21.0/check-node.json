@@ -1,0 +1,48 @@
+{
+  "runtime": "Node 22.23.2",
+  "packages": [
+    {
+      "name": "@gkoreli/ghostty-vt-js",
+      "version": "1.20.0",
+      "javascript": {
+        "count": 161,
+        "bytes": 1045343,
+        "sha256": "f5a2a6100ecc700b08999af5a2b884f4dd93a0ad142c3673b34fee15a320fe53"
+      },
+      "declarations": {
+        "count": 161,
+        "bytes": 695094,
+        "sha256": "3b24ca66f969ff0dc2b71d0c82ca3bd698d2d3d7c90e1c6f7b97f2ae85a97e40"
+      },
+      "wasm": {
+        "version": "1.1.0",
+        "bytes": 875305,
+        "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+      }
+    },
+    {
+      "name": "@gkoreli/ghostty-vt-js",
+      "version": "1.21.0",
+      "javascript": {
+        "count": 163,
+        "bytes": 1052873,
+        "sha256": "d40f2d4f917ade733f5196ba6dea4ea3b2f7235435bf8bbe39f0a20413453dad"
+      },
+      "declarations": {
+        "count": 163,
+        "bytes": 698396,
+        "sha256": "9c8ffa89caf15587bfee257c9abbc84a59ade6a8a3f26653f2b6c2033356abde"
+      },
+      "wasm": {
+        "version": "1.1.0",
+        "bytes": 875305,
+        "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+      }
+    }
+  ],
+  "start": 1474503,
+  "seed": 2119366247,
+  "cases": 2000,
+  "states": 10000,
+  "comparisons": 360000
+}

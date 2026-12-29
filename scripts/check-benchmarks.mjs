@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { identity } from "./benchmark-packages.mjs";
+import { verifyReplay } from "./bench-replay.mjs";
 import { verifyDownloads } from "./browser-downloads.mjs";
 import { compareBurstRounds, summarizeCadence } from "./summarize-cadence.mjs";
 import { verifyCanvas } from "./check-canvas-paired.mjs";
@@ -33,6 +34,32 @@ else {
     "Verified the four stable packages, the archived summaries, measured outputs and trial order for",
     current.date,
   );
+  const readReplay = (name) => JSON.parse(readFileSync("docs/benchmarks/1.21.0/" + name + ".json", "utf8"));
+  const node = readReplay("node")[0];
+  const bun = readReplay("bun")[0];
+  assert.deepEqual(node.packages, bun.packages);
+  assert.deepEqual(
+    node.cases.map((c) => c.output),
+    bun.cases.map((c) => c.output),
+  );
+  assert.equal(node.cpu, bun.cpu);
+  const replayGuide = readFileSync("docs/benchmarks/1.21.0.md", "utf8");
+  for (const [id, report] of [
+    ["node", node],
+    ["bun", bun],
+  ]) {
+    const control = readReplay("check-" + id);
+    assert.deepEqual(control.packages, report.packages);
+    assert.equal(control.runtime, report.runtime);
+    assert.deepEqual(
+      [control.start, control.seed, control.cases, control.states, control.comparisons],
+      [1474503, 2119366247, 2000, 10000, 360000],
+    );
+    const runs = readReplay(id);
+    assert.equal(runs.length, 3);
+    assert(replayGuide.includes(verifyReplay(runs)), "Refresh the replay samples and medians");
+  }
+  console.log("Verified 1.21.0 replay measurements, output digests and differential checks");
   verifyDownloads();
   console.log("Verified browser download and WASM section tables");
   const highlights = verifyPanePublication();

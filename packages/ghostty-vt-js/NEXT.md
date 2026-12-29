@@ -57,6 +57,14 @@ Use `bun scripts/browser-downloads.mjs --check` with the unpacked release. Separ
 initial scripts from the cost of opening a terminal and count the signed engine once.
 The [session timings](../../docs/benchmarks/1.19.0.md) remain attached to their original artifacts.
 
+**[1.21.0](CHANGELOG.md#1210---2026-12-29).** A browser reads [line text and cell
+positions](../../docs/getting-started.md#map-a-text-match-to-terminal-cells) together.
+Keep link recognition and destination policy in the application. The headless
+[replay reader](../../docs/adr/053-terminal-replay-and-line-text.md) retains one bounded
+result and always restores a complete screen. When changing it, run the [paired checks
+against 1.20.0](../../docs/benchmarks/1.21.0.md). Compare the next write and replies
+to an unread control as well as the bytes. Check transport limits after framing.
+
 **[Using VT.js instead of ttyd](../../docs/ttyd.md).** The comparison covers [ttyd 1.7.7](https://github.com/tsl0922/ttyd/releases/tag/1.7.7),
 tmux 3.6a and VT.js 1.19.1. Keep the process and session host alive between connections
 when checking reconnects. Check the shell's process ID, the bytes it accepts and the

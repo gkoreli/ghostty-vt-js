@@ -7,7 +7,7 @@
 <p align="center">A programmable terminal runtime for humans and agents.</p>
 
 <p align="center">
-  <a href="https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md"><strong>Get started</strong></a> ·
+  <a href="https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md"><strong>Get started</strong></a> ·
   <a href="https://gkoreli.github.io/ghostty-vt-js/">Live demo</a> ·
   <a href="https://gkoreli.github.io/ghostty-vt-js/playground.html">Playground</a> ·
   <a href="https://gkoreli.github.io/ghostty-vt-js/benchmarks.html">Benchmarks</a> ·
@@ -33,13 +33,13 @@ WebAssembly module. No Zig or desktop app required.
 > **Can VT.js replace ttyd?** Yes, if your app runs the shell and serves the web terminal.
 > An agent can follow a command after you close the tab and hand the same session back
 > to you without replaying stale keystrokes. For a ready-made server, ttyd is simpler.
-> [When to keep ttyd, add tmux or switch to VT.js](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/ttyd.md)
+> [When to keep ttyd, add tmux or switch to VT.js](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/ttyd.md)
 
 [Entry points](#choose-an-entry-point) · [Try a shared session](https://gkoreli.github.io/ghostty-vt-js/#sessions) · [Run a process without a browser](#run-a-process-without-a-browser) · [Performance](#the-numbers)
 
 ## Put a terminal on a page
 
-Give a build log a search box. The browser loads [the package's WebAssembly file](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#browser-quickstart)
+Give a build log a search box. The browser loads [the package's WebAssembly file](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#browser-quickstart)
 from `/ghostty-vt.wasm`. If your app serves `public/` at the site root, copy the file there.
 
 ```sh
@@ -71,7 +71,7 @@ terminal.write("Running tests…\r\x1b[2K\x1b[31mFAIL\x1b[0m login.test.ts\r\n")
 Search for `login`. The terminal has replaced the progress line with a red `FAIL` and the file name.
 Keep feeding `write()` strings or byte chunks. On teardown, set `find.oninput = null` and call
 `terminal.dispose()`. For a shell, [attach a session](#share-a-running-session)
-or [connect a raw byte stream](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#connect-raw-terminal-bytes).
+or [connect a raw byte stream](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#connect-raw-terminal-bytes).
 
 ## Read a screen from code
 
@@ -102,13 +102,13 @@ try {
 }
 ```
 
-For a real shell, [enable OSC 133 shell integration](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#wait-for-a-program)
+For a real shell, [enable OSC 133 shell integration](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#wait-for-a-program)
 and start tracking before the command. Use a fresh `epoch` each time tracking starts.
-[`commandEnded(id)`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#follow-a-known-command) waits for that command or returns
+[`commandEnded(id)`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#follow-a-known-command) waits for that command or returns
 its retained record, including an interruption. An evicted ID returns `command-unavailable`.
 Check `output.kind` and, for text, `output.complete`.
 
-Without markers, [read rows, styles, cursor and modes](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#read-the-screen)
+Without markers, [read rows, styles, cursor and modes](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#read-the-screen)
 with `screen()`, or import `text` from `/headless` and wait for `terminal.until(text("Ready"))`.
 A headless terminal takes output through `write()`. Send its `onReply` bytes back to the process.
 
@@ -116,10 +116,10 @@ A headless terminal takes output through `write()`. Send its `onReply` bytes bac
 
 Keep one `TerminalSessionHost` from `/server` with each running pseudoterminal (PTY).
 Your application starts the process, authenticates connections and decides how long to keep it.
-The host answers terminal queries and [decides the grid size](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#viewers-of-different-sizes).
+The host answers terminal queries and [decides the grid size](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#viewers-of-different-sizes).
 A phone watching a desktop session can follow the cursor without resizing the shell.
 
-[Since 1.19.0](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/packages/ghostty-vt-js/CHANGELOG.md#1190---2026-12-28), the host can
+[Since 1.19.0](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/packages/ghostty-vt-js/CHANGELOG.md#1190---2026-12-28), the host can
 [send input and hand off control](#send-input-and-hand-off-control),
 [observe changes](#follow-a-session-without-joining-it) and
 [wait for the last bytes](#run-a-process-without-a-browser) with no browser attached.
@@ -148,10 +148,10 @@ export function BuildTerminal({ watch = false }) {
 }
 ```
 
-The `/ws` endpoint must speak the [VT.js session protocol](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#react-and-pty-sessions).
-[`attachTerminal`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#without-react) does the same work without React.
-The [Bun demo server](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/packages/ghostty-vt-js/demo/server.ts) starts a fresh process per connection.
-For a [resumable session](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#let-a-browser-join-later), look up the same host
+The `/ws` endpoint must speak the [VT.js session protocol](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#react-and-pty-sessions).
+[`attachTerminal`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#without-react) does the same work without React.
+The [Bun demo server](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/packages/ghostty-vt-js/demo/server.ts) starts a fresh process per connection.
+For a [resumable session](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#let-a-browser-join-later), look up the same host
 on reconnect, forward frames to `host.handle(client, frame)` and call `host.detach(client)` on close.
 
 ### Send input and hand off control
@@ -174,11 +174,11 @@ const client = { control: human, send: sendToBrowser };
 console.log(agent.sendInput(parseKey("enter")).kind); // "revoked"
 ```
 
-The host encodes [keys, paste, mouse, wheel and focus](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#send-input-from-the-session-host)
+The host encodes [keys, paste, mouse, wheel and focus](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#send-input-from-the-session-host)
 using the program's current modes. `accepted` means the PTY adapter took the bytes.
 Check the screen or command result for the effect. An `uncertain` write may already have arrived.
 
-[Reuse the same grant](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#hand-off-control) across a writer's reconnects.
+[Reuse the same grant](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#hand-off-control) across a writer's reconnects.
 The host acknowledges numbered typing only after the PTY adapter accepts it.
 On reconnect the client can resume after that sequence.
 For exclusive control, revoke the old grant before issuing the next. A handoff discards
@@ -188,8 +188,8 @@ Omitting `control` allows shared input.
 
 ### Follow a session without joining it
 
-A headless terminal and a session host both implement [`TerminalReader`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#read-an-existing-session)
-and [`ObservableTerminal`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#follow-a-terminal-without-joining-it).
+A headless terminal and a session host both implement [`TerminalReader`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#read-an-existing-session)
+and [`ObservableTerminal`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#follow-a-terminal-without-joining-it).
 A dashboard can read the current view and follow changes without joining the session,
 proposing a size or holding up delivery to other viewers.
 
@@ -215,13 +215,13 @@ Treat program reports as untrusted input.
 
 ### Run a process without a browser
 
-Pass [process output](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#feed-process-output) to `host.ingest(chunk)`.
+Pass [process output](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#feed-process-output) to `host.ingest(chunk)`.
 It accepts strings and `Uint8Array`. Pass bytes for byte-exact delivery to compatible
 viewers, even across split characters or malformed UTF-8. Text clients receive streaming UTF-8.
 
 Process exit and end of file can arrive in either order. Call `host.notifyExit(code)` on exit
 to stop input. Feed any trailing bytes, then call `host.endOutput()` on clean end of file.
-[`await host.until(outputDrained())`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#wait-for-output-to-drain)
+[`await host.until(outputDrained())`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#wait-for-output-to-drain)
 reports the local parser's state, including an unfinished UTF-8 character or control sequence.
 
 <details>
@@ -280,7 +280,7 @@ try {
 ```
 
 A successful run prints exit code `0`, continuation `none` and a screen containing `Selected u`.
-[Connect your own PTY](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#connect-a-pty) or [test a cursor reply](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/packages/ghostty-vt-js/demo/no-viewers.ts).
+[Connect your own PTY](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#connect-a-pty) or [test a cursor reply](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/packages/ghostty-vt-js/demo/no-viewers.ts).
 
 </details>
 
@@ -288,17 +288,18 @@ A successful run prints exit code `0`, continuation `none` and a screen containi
 
 | Goal | Import | Start here |
 | --- | --- | --- |
-| Put a terminal on a page | Package root or `/canvas` | [WebGL2 with Canvas fallback](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#browser-quickstart) or [Canvas alone](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#omit-webgl-when-canvas-2d-is-the-only-backend) |
-| Preload the browser engine | `/init` | [Start loading and check readiness](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#load-a-terminal-on-demand) |
-| Drive a program from an agent or test | `/headless` | [Read cells, encode keys, search, snapshot and replay](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#headless-terminal) |
-| Render output as text, HTML or ANSI | `/terminal-screen-emulator` | [Format a screen](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#only-text-or-html) |
-| Keep a PTY live between connections | `/server` | [Host a session](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#react-and-pty-sessions) |
-| Connect a browser | `/client` or `/react` | [Any framework](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#without-react) or [React 18+](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#react-and-pty-sessions) |
-| Build a custom viewer | `/protocol` | [`SessionViewer` and ordered frames](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/packages/ghostty-vt-js/src/protocol/index.ts) |
-| Migrate a standalone xterm.js embed | `/xterm` | [Supported calls and migration limits](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#supported-xtermjs-subset) |
+| Put a terminal on a page | Package root or `/canvas` | [WebGL2 with Canvas fallback](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#browser-quickstart) or [Canvas alone](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#omit-webgl-when-canvas-2d-is-the-only-backend) |
+| Map a text match to whole cells | Package root or `/canvas` | [`lineText(row)` and `range(start, end)`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#map-a-text-match-to-terminal-cells) |
+| Preload the browser engine | `/init` | [Start loading and check readiness](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#load-a-terminal-on-demand) |
+| Drive a program from an agent or test | `/headless` | [Read cells, encode keys, search, snapshot and replay](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#headless-terminal) |
+| Render output as text, HTML or ANSI | `/terminal-screen-emulator` | [Format a screen](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#only-text-or-html) |
+| Keep a PTY live between connections | `/server` | [Host a session](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#react-and-pty-sessions) |
+| Connect a browser | `/client` or `/react` | [Any framework](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#without-react) or [React 18+](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#react-and-pty-sessions) |
+| Build a custom viewer | `/protocol` | [`SessionViewer` and ordered frames](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/packages/ghostty-vt-js/src/protocol/index.ts) |
+| Migrate a standalone xterm.js embed | `/xterm` | [Supported calls and migration limits](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#supported-xtermjs-subset) |
 
-See [all exports](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#entry-points) for themes, cell geometry and the WebAssembly asset.
-[Limit scrollback by rows or bytes](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#limit-scrollback-memory) and use `memoryUsage()`
+See [all exports](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#entry-points) for themes, cell geometry and the WebAssembly asset.
+[Limit scrollback by rows or bytes](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#limit-scrollback-memory) and use `memoryUsage()`
 to measure native storage.
 
 ## The numbers
@@ -330,21 +331,30 @@ Version 1.19.1 ships the same JavaScript and WebAssembly as 1.19.0.
 All four libraries received `write(bytes)` without a completion callback.
 Both VT.js columns use the same WebGL2 renderer. The second uses
 `new Terminal({ offscreenCanvas: true })` on all seven panes.
-For a shell and several logs, [try the option on the logs first](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#stream-several-visible-panes).
+For a shell and several logs, [try the option on the logs first](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#stream-several-visible-panes).
 On all four large single-pane commands, the default surface reached 50%
 capture coverage sooner. Chrome missed some final images.
 
-[Compare the renderers](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/typing/capture/offscreen/median) · [Full results, CPU and downloads](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/benchmarks/1.19.0.md) · [Defaults and renderer options](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
+[Compare the renderers](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#session/typing/capture/offscreen/median) · [Full results, CPU and downloads](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/1.19.0.md) · [Defaults and renderer options](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/1.19.0.md#when-did-a-browser-image-show-the-answer) · [Earlier three-browser study](https://gkoreli.github.io/ghostty-vt-js/webgl2-panes/)
 
 ### First browser download
 
-The [December 29 size check](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/benchmarks/browser-downloads.md)
-uses VT.js 1.20.0 and the same competitor files as the study above.
-With Brotli, VT.js WebGL2 needs **313,662 bytes** for the first terminal.
-JavaScript accounts for 68,980 bytes and the signed engine for 244,682.
+The [December 29 size check](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/browser-downloads.md)
+uses VT.js 1.21.0 and the same competitor files as the study above.
+With Brotli, VT.js WebGL2 needs **314,110 bytes** for the first terminal.
+JavaScript accounts for 69,428 bytes and the signed engine for 244,682.
 The complete WebGL2 downloads are 90,875 bytes for xterm.js and 84,593 for wterm.
-[Load the terminal on demand](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#load-a-terminal-on-demand)
+[Load the terminal on demand](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#load-a-terminal-on-demand)
 to keep those files off pages that never open a pane.
+
+### Sending a replay to a new viewer
+
+With a 512 KiB budget, replaying a history with a color change at every cell
+after a write took **30.77 ms in 1.20.0 and 5.36 ms in 1.21.0** on Node.js
+22.23.2. Both returned the same 521,637 bytes. An ordinary log took 0.66 ms
+and 0.38 ms. [First reads, repeats and Bun results](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/1.21.0.md)
+include the slower first read of a short prompt on Bun. These measurements
+cover replay construction before transport and display.
 
 ### Writing and reading from an agent
 
@@ -367,29 +377,29 @@ times include its asynchronous completion. Every timed output was checked.
 Across Node.js and Bun, VT.js finished first in **191 of 192** sustained-write comparisons and **192 of 192** agent reads.
 On Bun, xterm.js and ghostty-web used less memory per populated pane.
 
-[Explore agent reads](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#agents/node/median) · [Node.js and Bun results](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/benchmarks/1.19.0.md#headless-writes) · [Paired comparisons](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/benchmarks/1.19.0.md#consistency-across-processes) · [Memory and correctness](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/benchmarks/1.19.0.md#memory-and-output-checks) · [Reproduce](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/benchmarks/1.19.0.md#verify-the-results)
+[Explore agent reads](https://gkoreli.github.io/ghostty-vt-js/benchmarks.html#agents/node/median) · [Node.js and Bun results](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/1.19.0.md#headless-writes) · [Paired comparisons](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/1.19.0.md#consistency-across-processes) · [Memory and correctness](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/1.19.0.md#memory-and-output-checks) · [Reproduce](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/benchmarks/1.19.0.md#verify-the-results)
 
 ## How it compares
 
 The browser, headless reader and session host share Ghostty's terminal engine. The browser
 supports keyboard and mouse protocols, selection, input methods, ligatures, incremental search
-and synchronized redraws. [`onPtyData`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#forward-terminal-replies-separately-from-user-input)
+and synchronized redraws. [`onPtyData`](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#forward-terminal-replies-separately-from-user-input)
 distinguishes a terminal reply from a keystroke even when their bytes match.
 
-Reconnecting viewers get a [snapshot or VT replay](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#show-it-somewhere-else)
+Reconnecting viewers get a [snapshot or VT replay](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#show-it-somewhere-else)
 followed by live output. A matching engine can restore both screens and parser state.
 For a different engine, `replayBytes()` carries the active screen, retained history and
 the first bytes of a split character.
 
-[Compare features and trade-offs](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/comparison.md) · [Capability map](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/capabilities.md) · [See how projects use it](https://gkoreli.com/ghostty-vt-js)
+[Compare features and trade-offs](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/comparison.md) · [Capability map](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/capabilities.md) · [See how projects use it](https://gkoreli.com/ghostty-vt-js)
 
 ## Know the limits
 
 - No screen-reader mode, inline images or clipboard reads. Touch gestures have only been checked in desktop Chromium.
-- A [slow viewer](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/getting-started.md#viewers-that-are-too-slow) can skip to the latest screen. For a complete transcript, record PTY bytes before ingestion.
-- [Search can miss text across storage pages](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/upstream/libghostty-vt-1.1.0/README.md#search).
+- A [slow viewer](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/getting-started.md#viewers-that-are-too-slow) can skip to the latest screen. For a complete transcript, record PTY bytes before ingestion.
+- [Search can miss text across storage pages](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/upstream/libghostty-vt-1.1.0/README.md#search).
 - The optional xterm.js adapter covers common calls. It cannot run xterm.js addons.
 
-[Architecture](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/architecture.md) · [Development](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/development.md) · [Decisions](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/docs/adr/README.md) · [Changelog](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/packages/ghostty-vt-js/CHANGELOG.md) · [Security](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/SECURITY.md)
+[Architecture](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/architecture.md) · [Development](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/development.md) · [Decisions](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/docs/adr/README.md) · [Changelog](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/packages/ghostty-vt-js/CHANGELOG.md) · [Security](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/SECURITY.md)
 
-[MIT license](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/LICENSE) · [Third-party notices](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.20.0/THIRD_PARTY_NOTICES.md). Parts of the browser code derive from [Coder's ghostty-web](https://github.com/coder/ghostty-web) and the write queue from xterm.js. This is an independent community project, unaffiliated with Ghostty.
+[MIT license](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/LICENSE) · [Third-party notices](https://github.com/gkoreli/ghostty-vt-js/blob/ghostty-vt-js-v1.21.0/THIRD_PARTY_NOTICES.md). Parts of the browser code derive from [Coder's ghostty-web](https://github.com/coder/ghostty-web) and the write queue from xterm.js. This is an independent community project, unaffiliated with Ghostty.
