@@ -1,0 +1,89 @@
+{
+  "bun": "1.5.0",
+  "javascript": {
+    "count": 161,
+    "bytes": 1044982,
+    "sha256": "96d65273c9017a3b2f7a656823875971c9a51fe6fc5e59b64816c3d0f147906c"
+  },
+  "engine": {
+    "raw": 875305,
+    "gzip": 306046,
+    "brotli": 244682,
+    "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+    "sections": {
+      "code": 561660,
+      "data": 304935,
+      "exports": 6890,
+      "custom": 0,
+      "other": 1820
+    },
+    "exports": 219
+  },
+  "browser": {
+    "raw": 266934,
+    "gzip": 79695,
+    "brotli": 68980,
+    "sha256": "bc03ce5f1cae3cfd6ff713048870a2602e74b47b87677012004291d3b6c4ddbd"
+  },
+  "canvas": {
+    "raw": 219122,
+    "gzip": 65183,
+    "brotli": 56979,
+    "sha256": "545fdbd08ee3ef01b51d1fa33ee458052773cc6a27258b3498571aa9f9eb3564"
+  },
+  "init": {
+    "raw": 9270,
+    "gzip": 2433,
+    "brotli": 2191,
+    "sha256": "1650c9f39d241bb82a39adb7ec1240c6f9b870649f680cb1780c8b61098122bb"
+  },
+  "splitJS": {
+    "initial": 10256,
+    "deferred": 257545
+  },
+  "wterm": {
+    "pin": {
+      "name": "@wterm/ghostty",
+      "version": "0.6.2",
+      "integrity": "sha512-LBXU0UApYhO1s/MdYlSlfdVGpCPigIeDoG20SOsMrW+3RiGNTMPeOByhyaX4e6tuQVJympSYAc8r7j852B9oFA=="
+    },
+    "builtin": {
+      "raw": 93639,
+      "gzip": 33338,
+      "brotli": 27991,
+      "sha256": "a91394878256c3a2f7d96530ab3c9886cf82a4077b56c5bb7bae956ce6adba0c",
+      "sections": {
+        "code": 80262,
+        "data": 12061,
+        "exports": 1041,
+        "custom": 0,
+        "other": 275
+      },
+      "exports": 59
+    },
+    "ghostty": {
+      "raw": 599995,
+      "gzip": 193565,
+      "brotli": 161900,
+      "sha256": "daa368f79430dabde1cf5ad0ce7107b4cb8f91e887f021a0d49f54f0c2a40314",
+      "sections": {
+        "code": 403890,
+        "data": 193259,
+        "exports": 1387,
+        "custom": 0,
+        "other": 1459
+      },
+      "exports": 69
+    },
+    "inline": {
+      "raw": 316607,
+      "gzip": 101776,
+      "brotli": 87151,
+      "sha256": "abf1ce499a57948b22d77f6fb745237cf46bf9e5fb66f90ba9d203f14d74af95"
+    },
+    "splitJS": {
+      "initial": 192403,
+      "deferred": 124887
+    }
+  }
+}

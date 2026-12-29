@@ -68,11 +68,16 @@ records the regressions, the scope of the tests and remaining upstream limitatio
 The mapping follows these rules:
 
 - `wasm/release.json` names the release: its version, tag and commit, the file's URL, size and SHA-256, and the signing key. `mise run wasm:update` moves the module, the record and the `vendor/ghostty` pin together, after checking the signatures.
-- `src/wasm/abi.ts` is generated (`scripts/generate-abi.ts`) from the release's own manifest, `ghostty_type_json()`, and the headers at its tag: every exported function typed for WebAssembly, every enum, the integer `#define`s, every struct and union layout and size, every callback signature. Runtime code imports named layouts such as `GhosttyPointLayout` so bundlers can discard unrelated types. The release check compares each size and offset to the binary. Regenerate this file from the pin for every change.
+- `scripts/generate-abi.ts` writes `src/wasm/abi.ts` and `src/wasm/abi/` from the release's own manifest, `ghostty_type_json()`, and the headers at its tag: every exported function typed for WebAssembly, every enum, the integer `#define`s, every struct and union layout and size, every callback signature. Runtime code imports named layouts such as `GhosttyPointLayout` so bundlers can discard unrelated types. The release check compares each size and offset to the binary. Regenerate this file from the pin for every change.
 - `src/wasm/` is the one kernel that knows WebAssembly: loading (each export checked against its generated parameter count, the major version against the bindings'), allocation, handles, results as errors named by `GhosttyResult`, sized structs and the output-buffer convention. Everything else reaches the module through it.
 - `src/engine/vt` groups wrappers by the corresponding Ghostty headers; wrapper comments identify the C symbols they implement.
 
 The ABI is stable within libghostty-vt 1.x, so a layout cannot move under a release. `test/release.test.mts` checks the committed module against its record and the generated ABI against the module's manifest.
+
+[ADR-052](adr/052-browser-engine-delivery.md) separates validation from renderer creation.
+The `/init` entry depends on the native signatures and the browser loader. It accepts a compiled
+module from `loadEngine()` so a viewer and a session host can share compiled code while keeping
+their native memory and effects independent.
 
 ## One terminal under every surface
 

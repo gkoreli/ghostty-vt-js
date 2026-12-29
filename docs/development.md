@@ -43,6 +43,7 @@ Mise pins Bun 1.5.0 and minisign 0.12. Bun owns workspaces and `bun.lock`, runs 
 | `bun scripts/check-peer-panes.mjs <new.jsonl>` | Change the foreground and neighbor renderers independently, with capture off and on, and check the render event against the displayed row. |
 | `bun scripts/check-peer-panes.mjs <new.jsonl> --contexts` | Vary the number of WebGL2 neighbors, verify context attributes and compare settled pixels. |
 | `bun scripts/bench-peers.mjs <directory> --plan --only capture,program` | Preview which cycles need new observations. Use [the current protocol](benchmarks/1.19.0.md#verify-the-results) for the published release. |
+| `bun scripts/browser-downloads.mjs` | Inspect the built VT.js package, including all initial chunks, and reuse the [archived comparison](benchmarks/browser-downloads.md). |
 | `bun run check:benchmarks` | Verify the [current comparison](benchmarks/1.19.0.md), [December 27 archive](benchmarks/terminals.md), [seven-pane study](benchmarks/webgl2-panes/README.md), [1.18.0 measurements](benchmarks/1.18.0.md#reproduce), [1.17.0 archive](benchmarks/1.17.0.md) and [development comparison](benchmarks/canvas.md). |
 | `bun scripts/check-webgl.mjs [directory] --json` | Verify one WebGL2 run. Omit the directory for the first run or supply `docs/benchmarks/1.18.0/webgl/repeat` for the repeat. JSON times use milliseconds. |
 | `bun scripts/webgl-tables.mjs` | Print the archived 1.18.0 WebGL2 tables for both runs. |

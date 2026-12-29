@@ -72,7 +72,7 @@ export async function verifyCandidate(pkg, recorded) {
   }
 }
 
-async function buildProfiles(dir, ids, measure) {
+export async function buildProfiles(dir, ids, measure) {
   const builds = {};
   for (const id of ids) {
     if (id === "wgpu") {

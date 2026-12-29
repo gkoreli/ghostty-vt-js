@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { identity } from "./benchmark-packages.mjs";
+import { verifyDownloads } from "./browser-downloads.mjs";
 import { compareBurstRounds, summarizeCadence } from "./summarize-cadence.mjs";
 import { verifyCanvas } from "./check-canvas-paired.mjs";
 import { verifyReplies } from "./bench-replies.mjs";
@@ -32,6 +33,8 @@ else {
     "Verified the four stable packages, the archived summaries, measured outputs and trial order for",
     current.date,
   );
+  verifyDownloads();
+  console.log("Verified browser download and WASM section tables");
   const highlights = verifyPanePublication();
   const source = JSON.parse(readFileSync(join(paneArchive, "build.json"), "utf8"));
   const guide = readFileSync(join(paneArchive, "README.md"), "utf8");

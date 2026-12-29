@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { sections } from "./browser-downloads.mjs";
 import { verifyReplies } from "./bench-replies.mjs";
 import { verifyScreens } from "./bench-screens.mjs";
 import { replyStages } from "./check-canvas-paired.mjs";
@@ -80,6 +81,17 @@ const records = (name) =>
     .map(JSON.parse);
 const { artifact } = json("artifact");
 const prior = "1.17.0";
+
+test("browser download accounting includes section headers and multi-byte payload lengths", () => {
+  const header = [0, 97, 115, 109, 1, 0, 0, 0];
+  // A custom section containing a 127-byte name takes 128 bytes plus its id and two length bytes.
+  const input = new Uint8Array([...header, 0, 128, 1, 127, ...new Array(127).fill(65), 0, 1, 0]);
+  expect(sections(input)).toEqual({
+    sections: { code: 0, data: 0, exports: 0, custom: 134, other: 8 },
+    exports: 0,
+  });
+  expect(() => sections(input.subarray(0, -1))).toThrow();
+});
 
 test("local measurements can never use the published VT.js identity, even at an identical version", () => {
   const stable = manifest();

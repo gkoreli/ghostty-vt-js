@@ -70,6 +70,102 @@ in the event's range. Output that does not change a visible row may need no
 draw. For an agent that must read the parsed state without waiting for a frame,
 use [the headless entry](#headless-terminal).
 
+### Load a terminal on demand
+
+The `/init` entry and compiled-module argument below are available on main after 1.19.1.
+If every visit opens a terminal, keep the single root import above. If a terminal
+is optional, dynamically import the whole terminal feature on first use. This
+avoids fetching the engine on visits that never open the feature.
+
+When a pane is likely to open, you can start fetching the engine earlier while
+leaving the renderer in a later chunk. Enable code splitting in your bundler.
+
+```ts
+import { init } from "@gkoreli/ghostty-vt-js/init";
+
+export function warmTerminal() {
+  return init();
+}
+
+export async function openTerminal(host: HTMLElement) {
+  const [{ Terminal }] = await Promise.all([
+    import("@gkoreli/ghostty-vt-js"),
+    init(),
+  ]);
+  const terminal = new Terminal();
+  terminal.open(host);
+  return terminal;
+}
+```
+
+Call `warmTerminal()` when you anticipate the interaction. Handle a rejected
+promise at the call site. Opening the pane joins the same initialization or
+retries a failed one. Dispose the returned terminal on teardown. The [download
+study](benchmarks/browser-downloads.md) separates the initial scripts from the
+bytes needed to open the terminal.
+
+#### Reuse a compiled engine
+
+If a browser page also runs a [headless terminal](#headless-terminal), pass its
+compiled module to the browser before any component starts initialization.
+
+```ts
+import { init, Terminal } from "@gkoreli/ghostty-vt-js";
+import { loadEngine } from "@gkoreli/ghostty-vt-js/headless";
+
+const engine = await loadEngine("/ghostty-vt.wasm");
+await init(engine.module);
+const mirror = engine.createTerminal({ columns: 80, rows: 24 });
+const viewer = new Terminal({ cols: 80, rows: 24 });
+```
+
+The two terminals share compiled code. They keep separate state, memory and
+callbacks. Dispose both when finished. Passing a different module after loading
+starts rejects that call. Calling `init()` with no argument joins the existing
+initialization, including from `/canvas`, React and the migration adapter.
+
+#### Cache the engine across JavaScript updates
+
+Use the package's `/wasm` asset export with a bundler that emits a file URL.
+Configure the URL before calling `init()`. Choose the import for your bundler.
+
+```ts
+// Vite application
+import url from "@gkoreli/ghostty-vt-js/wasm?url";
+```
+
+```ts
+// Bun.build
+import url from "@gkoreli/ghostty-vt-js/wasm" with { type: "file" };
+```
+
+```ts
+import { init, setGhosttyWasmUrl } from "@gkoreli/ghostty-vt-js/init";
+
+setGhosttyWasmUrl(url);
+await init();
+```
+
+TypeScript projects using Vite can include `vite/client`. For Bun’s file
+loader, declare the URL type in an application `assets.d.ts` file if your
+tooling does not already supply it. Other loaders can return a compiled module
+instead, so the SDK leaves this asset type to the application.
+
+```ts
+declare module "@gkoreli/ghostty-vt-js/wasm" {
+  const url: string;
+  export default url;
+}
+```
+
+Check the [Vite asset output](https://vite.dev/guide/assets.html#explicit-url-imports)
+or [Bun file loader](https://bun.com/docs/bundler/loaders#file) for your deployment
+base path. Serve one separate file with a content hash in its URL. Keep that URL
+stable while the engine bytes stay the same. A versioned URL can use
+[`Cache-Control: public, max-age=31536000, immutable`](https://www.rfc-editor.org/rfc/rfc8246).
+Keep the ordinary `/ghostty-vt.wasm` URL revalidatable. If a preload link is used,
+its URL and credential mode must match the fetch.
+
 ### Stream several visible panes
 
 **Since 1.19.0**, a dashboard can ask WebGL2 to draw through
@@ -980,6 +1076,7 @@ Both represent the screen rather than the original stream of process logs. This 
 |---|---|---|
 | Package root | Native terminal, input, selection, links, scrolling and WebGL2/Canvas rendering | Browser |
 | `/browser-terminal` | Existing spelling for the same native module | Browser |
+| `/init` | [Initialize the engine before importing a renderer](#load-a-terminal-on-demand) | Browser |
 | `/canvas` | Native terminal with a fixed Canvas 2D backend | Browser |
 | `/xterm` | Optional standalone compatibility subset for migration | Browser |
 | `/headless` | Headless terminal: the screen as data, events, replies, input encoding, snapshots and replays | Any with WebAssembly |

@@ -40,5 +40,6 @@
 | [049](049-end-to-end-terminal-comparisons.md) | Accepted | Compare current terminals through program replies, captured output and agent reads |
 | [050](050-webgl2-streaming-panes.md) | Implemented | Reconcile pane geometry once, preserve cursor-only changes and allocate WebGL2 glyph storage on demand |
 | [051](051-offscreen-webgl2.md) | Implemented | Let a host opt into OffscreenCanvas for WebGL2 while preserving the output queue, frame holds and recovery |
+| [052](052-browser-engine-delivery.md) | Implemented | Load the signed browser engine separately, reuse compiled modules and count the full download |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.

@@ -24,6 +24,13 @@ can combine background fills. WebGL2 maintains row geometry and a glyph atlas.
 Visible buffer rows come from a frame snapshot. The write callback signals
 parsing. Wait for `onRender` to place an overlay on the newly drawn rows.
 
+### Browser download
+
+[Where the bytes go](benchmarks/browser-downloads.md) compares the full download with the
+smaller script needed for initialization. It breaks down the signed engine, checks wterm with
+both its built-in and optional Ghostty cores and shows how to [defer a terminal](getting-started.md#load-a-terminal-on-demand).
+The static inspection reuses the existing peer measurements. It makes no new latency claim.
+
 ### Six terminals streaming beside a seventh
 
 With six neighboring streams, Chrome 159 on an Apple M5 captured

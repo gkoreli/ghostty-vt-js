@@ -32,6 +32,11 @@ const controls = {
     "1.19.0",
     "sha512-vKscz7cVBHaIogxInJyGpN9/rfYxYAYpbP9oScS5HCnKuxFtGYvBbG+dh/A08uHDnUg5rqwMv2Fk+cRhV+bYKQ==",
   ],
+  wtermGhostty: [
+    "@wterm/ghostty",
+    "0.6.2",
+    "sha512-LBXU0UApYhO1s/MdYlSlfdVGpCPigIeDoG20SOsMrW+3RiGNTMPeOByhyaX4e6tuQVJympSYAc8r7j852B9oFA==",
+  ],
   webgl: [
     "@xterm/addon-webgl",
     "0.19.0",
