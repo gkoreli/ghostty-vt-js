@@ -64,6 +64,8 @@ Keep link recognition and destination policy in the application. The headless
 result and always restores a complete screen. When changing it, run the [paired checks
 against 1.20.0](../../docs/benchmarks/1.21.0.md). Compare the next write and replies
 to an unread control as well as the bytes. Check transport limits after framing.
+The [published archive](../../docs/benchmarks/1.21.0.md#published-package) matched the
+final candidate byte for byte and reproduced both browser builds.
 
 **[Using VT.js instead of ttyd](../../docs/ttyd.md).** The comparison covers [ttyd 1.7.7](https://github.com/tsl0922/ttyd/releases/tag/1.7.7),
 tmux 3.6a and VT.js 1.19.1. Keep the process and session host alive between connections
