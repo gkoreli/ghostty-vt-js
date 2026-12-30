@@ -75,6 +75,11 @@ against a live source, including blank attributes and replies. Recheck single-co
 grids and detached continuations when the signed engine changes. [Browser sizes](../../docs/benchmarks/browser-downloads.md)
 cover this release. The 1.21.0 timings above belong to that release.
 
+**[1.22.1](CHANGELOG.md#1221---2026-12-30).** Reaching the right margin and
+restoring the erased history boundary are separate steps. [ADR-053](../../docs/adr/053-terminal-replay-and-line-text.md)
+records the failure. Compare cursor replies after a width change separately
+from screen differences. A stream can already differ on one measure.
+
 **[Using VT.js instead of ttyd](../../docs/ttyd.md).** The comparison covers [ttyd 1.7.7](https://github.com/tsl0922/ttyd/releases/tag/1.7.7),
 tmux 3.6a and VT.js 1.19.1. Keep the process and session host alive between connections
 when checking reconnects. Check the shell's process ID, the bytes it accepts and the

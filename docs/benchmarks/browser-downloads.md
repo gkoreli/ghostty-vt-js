@@ -10,7 +10,7 @@ JavaScript tree shaking can help startup, but it cannot close that cold download
 
 ## First terminal on an empty cache
 
-We measured the [VT.js 1.22.0 package](https://github.com/gkoreli/ghostty-vt-js/tree/ghostty-vt-js-v1.22.0)
+We measured the [VT.js 1.22.1 package](https://github.com/gkoreli/ghostty-vt-js/tree/ghostty-vt-js-v1.22.1)
 on December 30, 2026. The recorded JavaScript digest covers the distribution in the package.
 The other rows reuse the [recorded assets](1.19.0/manifest.json) for
 xterm.js 6.0.0 with WebGL addon 0.19.0, ghostty-web 0.4.0 and wterm 0.6.2.

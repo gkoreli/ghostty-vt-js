@@ -11,6 +11,16 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.22.1] - 2026-12-30
+
+### Fixed
+
+- After a program scrolls a wide character into history and clears the screen,
+  the next resize can leave a reconnecting viewer one row off. Both replay
+  methods now preserve the erased boundary after reconstructing the margin,
+  including its style or link. [ADR-053](../../docs/adr/053-terminal-replay-and-line-text.md)
+  explains why the cursor reply can be wrong even when the first frame looks right.
+
 ## [1.22.0] - 2026-12-30
 
 Asynchronous link providers can share a lookup across hover and click. Reconnecting

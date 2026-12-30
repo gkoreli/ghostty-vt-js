@@ -341,7 +341,7 @@ capture coverage sooner. Chrome missed some final images.
 ### First browser download
 
 The [December 30 size check](docs/benchmarks/browser-downloads.md)
-uses VT.js 1.22.0 and the same competitor files as the study above.
+uses VT.js 1.22.1 and the same competitor files as the study above.
 With Brotli, VT.js WebGL2 needs **314,698 bytes** for the first terminal.
 JavaScript accounts for 70,016 bytes and the signed engine for 244,682.
 The complete WebGL2 downloads are 90,875 bytes for xterm.js and 84,593 for wterm.
