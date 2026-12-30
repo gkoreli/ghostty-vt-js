@@ -56,6 +56,12 @@ see [verification and reproduction](benchmarks/1.19.0.md#verify-the-results).
 [ADR-049](adr/049-end-to-end-terminal-comparisons.md#reuse-completed-measurements--2026-12-28)
 covers the case where a peer changes between studies.
 
+When a replay fix changes bytes, verify the receiver against a terminal
+that never requested replay. Include the next write, a resize and the
+program's replies. A total across all failed streams can miss a newly
+incorrect reply. The [1.22.1 comparison](benchmarks/1.22.1.md#reproduce)
+records the earlier failure alongside the corrected result.
+
 ## Recovery
 
 Prefer rerunning the failed workflow run, which preserves its original release commit. If that run is unavailable, dispatch **Auto tag and publish npm packages** from `main` with the full 40-character release commit SHA:

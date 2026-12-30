@@ -1,0 +1,89 @@
+{
+  "runtime": "Node 22.23.2",
+  "packages": [
+    {
+      "name": "@gkoreli/ghostty-vt-js",
+      "version": "1.21.0",
+      "javascript": {
+        "count": 163,
+        "bytes": 1052873,
+        "sha256": "d40f2d4f917ade733f5196ba6dea4ea3b2f7235435bf8bbe39f0a20413453dad"
+      },
+      "declarations": {
+        "count": 163,
+        "bytes": 698396,
+        "sha256": "9c8ffa89caf15587bfee257c9abbc84a59ade6a8a3f26653f2b6c2033356abde"
+      },
+      "wasm": {
+        "version": "1.1.0",
+        "bytes": 875305,
+        "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+      }
+    },
+    {
+      "name": "@gkoreli/ghostty-vt-js",
+      "version": "1.22.1",
+      "javascript": {
+        "count": 164,
+        "bytes": 1065009,
+        "sha256": "84fd4dabbef22518b37a547e8642fddc43a292080f2d4f1c52491539082e9e30"
+      },
+      "declarations": {
+        "count": 164,
+        "bytes": 700016,
+        "sha256": "789465bc9bf284da860084d707b146cb13c27598da0d2ddc675817b7219390e0"
+      },
+      "wasm": {
+        "version": "1.1.0",
+        "bytes": 875305,
+        "sha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b"
+      }
+    }
+  ],
+  "target": "baseline",
+  "cases": 85000,
+  "seed": 54321679,
+  "streams": {
+    "before": 9556,
+    "after": 513,
+    "added": 0
+  },
+  "includingWrap": {
+    "before": 13985,
+    "after": 515,
+    "added": 0
+  },
+  "replies": {
+    "before": 2788,
+    "after": 123,
+    "added": 0
+  },
+  "stages": {
+    "attached": {
+      "wrap to equal": 8453,
+      "equal to equal": 72768,
+      "cells to equal": 3554,
+      "cells to cells": 208,
+      "state to equal": 12,
+      "wrap to wrap": 5
+    },
+    "continued": {
+      "wrap to equal": 8341,
+      "equal to equal": 72940,
+      "cells to equal": 3479,
+      "cells to cells": 181,
+      "state to equal": 57,
+      "wrap to wrap": 2
+    },
+    "resized": {
+      "state to equal": 4735,
+      "equal to equal": 73011,
+      "cells to equal": 3411,
+      "cells to cells": 190,
+      "wrap to equal": 3453,
+      "state to state": 197,
+      "state to cells": 2,
+      "wrap to wrap": 1
+    }
+  }
+}

@@ -1,4 +1,4 @@
-// node scripts/bench-replay.mjs <unpacked 1.20.0> <unpacked 1.21.0> > node.json
+// node scripts/bench-replay.mjs <unpacked baseline> <unpacked candidate> > node.json
 // Repeat under Bun. Time only the public replay call. Verify output outside each interval.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -8,7 +8,6 @@ import { pathToFileURL } from "node:url";
 import { identity, orders } from "./benchmark-packages.mjs";
 import { median } from "./check-path.mjs";
 
-const versions = ["1.20.0", "1.21.0"];
 const options = { scrollback: 1000, maxBytes: 512 * 1024 };
 const warmup = 4,
   rounds = 20;
@@ -74,6 +73,8 @@ function trial(engine, fixture, expected) {
 async function measure(dirs) {
   assert.equal(dirs.length, 2);
   const packages = dirs.map(identity);
+  const versions = packages.map((p) => p.version);
+  assert.notEqual(versions[0], versions[1]);
   const engines = {};
   for (const [i, dir] of dirs.entries()) {
     const entry = await import(pathToFileURL(resolve(dir, "dist/headless/index.js")).href);
@@ -98,12 +99,12 @@ async function measure(dirs) {
     }));
     report.cases.push({ ...workload(fixture), output, samples });
   }
-  verifyReplay([report]);
+  verifyReplay([report], versions);
   return report;
 }
 
 /** Recompute all table rows from the samples. Timing is an observation, never a pass threshold. */
-export function verifyReplay(reports) {
+export function verifyReplay(reports, versions) {
   const [report] = reports;
   const metadata = ({ cases, ...run }) => ({ ...run, cases: cases.map(({ samples, ...work }) => work) });
   const order = orders(versions, warmup + rounds).slice(warmup);

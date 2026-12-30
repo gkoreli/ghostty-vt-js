@@ -357,6 +357,10 @@ and 0.38 ms. [First reads, repeats and Bun results](docs/benchmarks/1.21.0.md)
 include the slower first read of a short prompt on Bun. These measurements
 cover replay construction before transport and display.
 
+[Replay through a resize in 1.22.1](docs/benchmarks/1.22.1.md) compares
+the viewer with a live terminal, including replies after reflow. It also
+reports the cost of the corrections on those same four timing fixtures.
+
 ### Writing and reading from an agent
 
 These are medians across 24 fresh Node.js 24.22.2 processes per package.

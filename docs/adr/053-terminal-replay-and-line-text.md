@@ -190,4 +190,7 @@ Compare the program's replies independently of differences in the visible
 rows. In a seeded comparison, two streams with existing reflow differences
 also acquired a wrong cursor reply in 1.22.0. Counting only newly failing
 streams missed both. A receiver check should show how every outcome changed
-and include an unobserved source for the next write and resize.
+and include a source that made no replay request for the next write and resize.
+The [receiver comparison](../../scripts/check-receivers.mjs) does both.
+[Recorded results](../benchmarks/1.22.1.md) separate the remaining differences,
+new failure counts and the cost of reconstruction.

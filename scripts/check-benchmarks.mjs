@@ -34,32 +34,8 @@ else {
     "Verified the four stable packages, the archived summaries, measured outputs and trial order for",
     current.date,
   );
-  const readReplay = (name) => JSON.parse(readFileSync("docs/benchmarks/1.21.0/" + name + ".json", "utf8"));
-  const node = readReplay("node")[0];
-  const bun = readReplay("bun")[0];
-  assert.deepEqual(node.packages, bun.packages);
-  assert.deepEqual(
-    node.cases.map((c) => c.output),
-    bun.cases.map((c) => c.output),
-  );
-  assert.equal(node.cpu, bun.cpu);
-  const replayGuide = readFileSync("docs/benchmarks/1.21.0.md", "utf8");
-  for (const [id, report] of [
-    ["node", node],
-    ["bun", bun],
-  ]) {
-    const control = readReplay("check-" + id);
-    assert.deepEqual(control.packages, report.packages);
-    assert.equal(control.runtime, report.runtime);
-    assert.deepEqual(
-      [control.start, control.seed, control.cases, control.states, control.comparisons],
-      [1474503, 2119366247, 2000, 10000, 360000],
-    );
-    const runs = readReplay(id);
-    assert.equal(runs.length, 3);
-    assert(replayGuide.includes(verifyReplay(runs)), "Refresh the replay samples and medians");
-  }
-  console.log("Verified 1.21.0 replay measurements, output digests and differential checks");
+  verifyReplayArchive("1.20.0", "1.21.0");
+  verifyReplayArchive("1.21.0", "1.22.1");
   verifyDownloads();
   console.log("Verified browser download and WASM section tables");
   const highlights = verifyPanePublication();
@@ -71,6 +47,69 @@ else {
   const chrome = verifySessions();
   verifyReleaseCharts(chrome, verifyHost(chrome));
   console.log("Verified 1.19.0 session charts, Node.js, Bun, the wterm follow-up and both READMEs");
+}
+
+function verifyReplayArchive(baseline, version) {
+  const readReplay = (name) => JSON.parse(readFileSync("docs/benchmarks/" + version + "/" + name + ".json", "utf8"));
+  const node = readReplay("node")[0];
+  const bun = readReplay("bun")[0];
+  assert.deepEqual(node.packages, bun.packages);
+  assert.deepEqual(
+    node.cases.map((c) => c.output),
+    bun.cases.map((c) => c.output),
+  );
+  assert.equal(node.cpu, bun.cpu);
+  const replayGuide = readFileSync("docs/benchmarks/" + version + ".md", "utf8");
+  for (const [id, report] of [
+    ["node", node],
+    ["bun", bun],
+  ]) {
+    const control = readReplay("check-" + id);
+    assert.deepEqual(control.packages, report.packages);
+    assert.equal(control.runtime, report.runtime);
+    assert.deepEqual(
+      [control.start, control.seed, control.cases, control.states, control.comparisons],
+      [1474503, 2119366247, 2000, 10000, 360000],
+    );
+    if (version === "1.22.1") {
+      assert.equal(control.changed, 5846);
+      const comparison = readReplay("receivers-" + id);
+      assert.deepEqual(comparison.packages, report.packages);
+      assert.equal(comparison.runtime, report.runtime);
+      assert.deepEqual(
+        [comparison.cases, comparison.seed, comparison.target],
+        id === "node" ? [85000, 54321679, "baseline"] : [30000, 20261230, "current"],
+      );
+      for (const stage of ["attached", "continued", "resized"]) {
+        const pairs = comparison.stages[stage];
+        assert.equal(
+          Object.values(pairs).reduce((sum, n) => sum + n, 0),
+          comparison.cases,
+        );
+        assert(Object.keys(pairs).every((key) => !key.startsWith("equal to ") || key === "equal to equal"));
+      }
+      const initial = readReplay("initial-" + id);
+      assert.deepEqual(initial.packages[0], comparison.packages[0]);
+      assert.equal(initial.packages[1].version, "1.22.0");
+      assert.deepEqual(initial.packages[1].wasm, comparison.packages[1].wasm);
+      for (const key of ["runtime", "cases", "seed", "target"]) assert.equal(initial[key], comparison[key]);
+      assert.equal(initial.replies.added, id === "node" ? 2 : 0);
+      const receiver = comparison.packages[id === "node" ? 0 : 1].version;
+      const row = [report.runtime, receiver, comparison.cases];
+      for (const key of ["streams", "includingWrap", "replies"]) {
+        const result = comparison[key];
+        assert.equal(result.before, initial[key].before);
+        assert(result.before <= comparison.cases && result.after <= initial[key].after);
+        assert.equal(result.added, 0);
+        row.push(result.before, initial[key].after, result.after);
+      }
+      assert(replayGuide.includes("| " + row.join(" | ") + " |"), "Refresh the receiver table");
+    }
+    const runs = readReplay(id);
+    assert.equal(runs.length, 3);
+    assert(replayGuide.includes(verifyReplay(runs, [baseline, version])), "Refresh the replay samples and medians");
+  }
+  console.log("Verified", version, "replay measurements, output digests and differential checks");
 }
 
 async function verifyRelease(dir, unpacked, archived) {

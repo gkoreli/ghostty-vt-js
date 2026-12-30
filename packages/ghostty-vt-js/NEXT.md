@@ -79,6 +79,10 @@ cover this release. The 1.21.0 timings above belong to that release.
 restoring the erased history boundary are separate steps. [ADR-053](../../docs/adr/053-terminal-replay-and-line-text.md)
 records the failure. Compare cursor replies after a width change separately
 from screen differences. A stream can already differ on one measure.
+[Published results](../../docs/benchmarks/1.22.1.md) include the two earlier
+reply regressions, the patch and the remaining differences. Regenerate those
+counts with the recorded pair of packages and seed before changing the reader.
+The timed prompts and logs exercise a different workload.
 
 **[Using VT.js instead of ttyd](../../docs/ttyd.md).** The comparison covers [ttyd 1.7.7](https://github.com/tsl0922/ttyd/releases/tag/1.7.7),
 tmux 3.6a and VT.js 1.19.1. Keep the process and session host alive between connections

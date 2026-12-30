@@ -9,9 +9,11 @@ const [baseline, candidate, count = "2000"] = process.argv.slice(2);
 const cases = Number(count);
 assert(Number.isSafeInteger(cases) && cases > 0);
 const packages = [baseline, candidate].map(identity);
+// The 1.21.0 study requires identical output. 1.22.0 repairs a receiver’s wraps.
+const sameOutput = packages[1].version === "1.21.0";
 assert.deepEqual(
   packages.map((p) => p.version),
-  ["1.20.0", "1.21.0"],
+  sameOutput ? ["1.20.0", "1.21.0"] : ["1.21.0", "1.22.1"],
 );
 assert.deepEqual(packages[0].wasm, packages[1].wasm);
 async function load(dir) {
@@ -22,7 +24,8 @@ const [a, b] = await Promise.all([load(baseline), load(candidate)]);
 const start = 0x167fc7;
 let seed = start,
   states = 0,
-  comparisons = 0;
+  comparisons = 0,
+  changed = 0;
 const choose = (n) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 7) % n;
 const pick = (values) => values[choose(values.length)];
 const piece = () =>
@@ -115,8 +118,13 @@ for (let run = 0; run < cases; run++) {
           for (const method of ["replay", "replayBytes"]) {
             const expected = before[method](options);
             const detail = [label, method, scrollback, maxBytes].join(" ");
-            assert.deepEqual(after[method](options), expected, detail);
-            assert.deepEqual(after[method](options), expected, detail + " repeat");
+            const actual = after[method](options);
+            if (sameOutput) assert.deepEqual(actual, expected, detail);
+            else {
+              if (typeof actual === "string" ? actual !== expected : !Buffer.from(actual).equals(expected)) changed++;
+              assert.deepEqual(before[method](options), expected, detail + " previous repeat");
+            }
+            assert.deepEqual(after[method](options), actual, detail + " repeat");
             comparisons += 2;
           }
         }
@@ -147,5 +155,6 @@ console.log(
     cases,
     states,
     comparisons,
+    ...(sameOutput ? {} : { changed }),
   }),
 );
