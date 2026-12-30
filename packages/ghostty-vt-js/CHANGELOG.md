@@ -11,6 +11,22 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-30
+
+### Added
+
+- [Guard a delayed decision](../../docs/getting-started.md#guard-a-delayed-decision) with
+  `host.guardInput(grant)`. A redraw or another PTY write can change what a key means
+  while the writer still holds control. The sender returns `stale` without writing if
+  the session advanced. Existing typing and reconnect behavior stay the same.
+- Capture a [headless terminal revision](../../docs/adr/055-terminal-revisions-and-guarded-input.md)
+  before reading a prompt. Check `revision.current` on the original object, including
+  across an identical redraw, reset or restore. Hosts that write directly to a PTY
+  still own the ordering of input.
+- [Read recent command statuses](../../docs/getting-started.md#list-recent-command-statuses)
+  with `history.recentStatuses(limit)`. Get the original IDs, times, outcomes and exit
+  codes, including a running command, without copying command lines, errors or output.
+
 ## [1.22.1] - 2026-12-30
 
 ### Fixed
