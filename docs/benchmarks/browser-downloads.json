@@ -1,9 +1,9 @@
 {
   "bun": "1.5.0",
   "javascript": {
-    "count": 163,
-    "bytes": 1052873,
-    "sha256": "d40f2d4f917ade733f5196ba6dea4ea3b2f7235435bf8bbe39f0a20413453dad"
+    "count": 164,
+    "bytes": 1064542,
+    "sha256": "42a3449d8a5013c2321d31d475364c0a53ebe92d6b1ccbc1acad1524befc829c"
   },
   "engine": {
     "raw": 875305,
@@ -20,16 +20,16 @@
     "exports": 219
   },
   "browser": {
-    "raw": 268314,
-    "gzip": 80257,
-    "brotli": 69428,
-    "sha256": "06e9caf8e410649cc3fa9905b6845a1e2b671b97de4a5226951a0bda2eacc949"
+    "raw": 270176,
+    "gzip": 80969,
+    "brotli": 70016,
+    "sha256": "0c202eca2bf1f32a6f51498a8578af553717d86aedf94b3cd993ee009cd77014"
   },
   "canvas": {
-    "raw": 220497,
-    "gzip": 65688,
-    "brotli": 57354,
-    "sha256": "ae32fd656ba94a67dd0a83c82a69daf5cd51b9703eff6687b16d78000a3d7e8c"
+    "raw": 222359,
+    "gzip": 66404,
+    "brotli": 57945,
+    "sha256": "f8f39161c3941833b7fc9035992deefbb0be4f665da75d33dfd950e1c6bbad4c"
   },
   "init": {
     "raw": 9270,
@@ -39,7 +39,7 @@
   },
   "splitJS": {
     "initial": 10256,
-    "deferred": 258925
+    "deferred": 260787
   },
   "wterm": {
     "pin": {

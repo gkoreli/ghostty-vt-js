@@ -11,6 +11,40 @@ version, a feature a minor one and a fix a patch (before 1.0: minor = features a
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-30
+
+Asynchronous link providers can share a lookup across hover and click. Reconnecting
+viewers preserve more of the original terminal when a program edits a wrapped line
+or a write stops inside an emoji.
+
+### Added
+
+- Browser and headless terminals expose [`workingDirectory`](../../docs/getting-started.md#resolve-relative-paths).
+  Read the program's raw report, including file URIs and bare paths. An empty
+  string means no current report.
+
+### Fixed
+
+- An explicit hyperlink or a recognized URL can open without waiting for a later
+  provider. A pending click can survive output on another row. Changing the
+  row, directory, viewport or stream retires stale results. Adjacent OSC 8
+  destinations underline separately on Canvas and WebGL2.
+- A full terminal reset clears the reported title and working directory. A soft
+  reset retains them. Reporting the same value after a full reset works again.
+- `replay()` and `replayBytes()` preserve edited right margins, including wide
+  spacers, styled blanks and hyperlinks, through more writes and reflow. An
+  emoji interrupted after its zero-width joiner stays separate from an older
+  glyph at the cursor. History selection accounts for link transitions.
+  Some edits to blank cells and disconnected wraps still cannot be reproduced
+  exactly in VT text. See [the replay limits](../../docs/adr/053-terminal-replay-and-line-text.md).
+
+### Changed
+
+- Replay asks Ghostty for stream metadata together and skips copying a
+  continuation when the parser is at ground. [ADR-053](../../docs/adr/053-terminal-replay-and-line-text.md)
+  covers reconstruction and [ADR-054](../../docs/adr/054-link-activation.md)
+  covers link lifetimes and application responsibilities.
+
 ## [1.21.0] - 2026-12-29
 
 A browser can map a text match back to the cells that display it. A headless terminal

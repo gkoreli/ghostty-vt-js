@@ -2,16 +2,16 @@
 
 [Recorded byte counts](browser-downloads.json) · [Static inspection script](../../scripts/browser-downloads.mjs) · [Released benchmark results](1.19.0.md#browser-download) · [Loading guide](../getting-started.md#load-a-terminal-on-demand)
 
-A complete VT.js WebGL2 terminal takes **314,110 Brotli bytes** in this build.
-The JavaScript accounts for 69,428 bytes. The other **244,682 bytes (78%)**
+A complete VT.js WebGL2 terminal takes **314,698 Brotli bytes** in this build.
+The JavaScript accounts for 70,016 bytes. The other **244,682 bytes (78%)**
 are Ghostty’s signed engine. The engine alone is 2.69 times the whole xterm.js
 WebGL2 download and 2.89 times the whole wterm WebGL2 download at these settings.
 JavaScript tree shaking can help startup, but it cannot close that cold download gap.
 
 ## First terminal on an empty cache
 
-We measured the [VT.js 1.21.0 package](https://github.com/gkoreli/ghostty-vt-js/tree/ghostty-vt-js-v1.21.0)
-on December 29, 2026. The recorded JavaScript digest covers the distribution in the package.
+We measured the [VT.js 1.22.0 package](https://github.com/gkoreli/ghostty-vt-js/tree/ghostty-vt-js-v1.22.0)
+on December 30, 2026. The recorded JavaScript digest covers the distribution in the package.
 The other rows reuse the [recorded assets](1.19.0/manifest.json) for
 xterm.js 6.0.0 with WebGL addon 0.19.0, ghostty-web 0.4.0 and wterm 0.6.2.
 These are file sizes. The [latency measurements](1.19.0.md) still apply to the
@@ -24,11 +24,11 @@ once inside JS. No HTTP headers, application code, fonts or source maps are incl
 
 | Renderer | JS | CSS | Separate WASM | Brotli total | gzip total | Raw total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| VT.js default WebGL2 | 69,428 | 0 | 244,682 | 314,110 | 386,303 | 1,143,619 |
+| VT.js default WebGL2 | 70,016 | 0 | 244,682 | 314,698 | 387,015 | 1,145,481 |
 | xterm.js DOM | 74,267 | 764 | 0 | 75,031 | 87,582 | 347,267 |
 | ghostty-web Canvas | 148,964 | 0 | 0 | 148,964 | 180,281 | 635,927 |
 | wterm DOM | 82,680 | 1,913 | 0 | 84,593 | 98,383 | 301,488 |
-| VT.js Canvas | 57,354 | 0 | 244,682 | 302,036 | 371,734 | 1,095,802 |
+| VT.js Canvas | 57,945 | 0 | 244,682 | 302,627 | 372,450 | 1,097,664 |
 | xterm.js WebGL2 | 90,111 | 764 | 0 | 90,875 | 122,414 | 472,577 |
 | wterm WebGL2 | 82,680 | 1,913 | 0 | 84,593 | 98,383 | 301,488 |
 
@@ -36,7 +36,7 @@ xterm.js needs no WASM. Its [WebGL addon](https://github.com/xtermjs/xterm.js/bl
 adds rendering to the existing terminal. wterm embeds its built-in engine.
 ghostty-web 0.4.0 also embeds an engine, with a different hash from VT.js.
 The VT.js root includes WebGL2 and synchronous Canvas fallback. OffscreenCanvas
-uses the same files. Choosing `/canvas` saves 12,074 Brotli bytes if the app
+uses the same files. Choosing `/canvas` saves 12,071 Brotli bytes if the app
 only needs Canvas 2D.
 
 ## Where the engine bytes go
@@ -92,7 +92,7 @@ Both configurations also load their separate WASM file.
 | JavaScript | Initial | Deferred | All emitted |
 | --- | ---: | ---: | ---: |
 | VT.js init alone | 9,270 | 0 | 9,270 |
-| VT.js init then Terminal | 10,256 | 258,925 | 269,181 |
+| VT.js init then Terminal | 10,256 | 260,787 | 271,043 |
 | wterm with Ghostty | 192,403 | 124,887 | 317,290 |
 
 Calling `init()` starts the engine download. The **10,256** bytes include the

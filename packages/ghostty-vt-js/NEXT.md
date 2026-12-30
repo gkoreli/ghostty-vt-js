@@ -1,6 +1,6 @@
 # Ghostty VT.js work queue
 
-## Resume here · 2026-12-29
+## Resume here · 2026-12-30
 
 **Release boundary.** [1.15.0](CHANGELOG.md#1150---2026-12-26) includes incremental search, wheel
 encoding and the combined scrollback limits. [#93](https://github.com/gkoreli/ghostty-vt-js/pull/93)
@@ -66,6 +66,14 @@ against 1.20.0](../../docs/benchmarks/1.21.0.md). Compare the next write and rep
 to an unread control as well as the bytes. Check transport limits after framing.
 The [published archive](../../docs/benchmarks/1.21.0.md#published-package) matched the
 final candidate byte for byte and reproduced both browser builds.
+
+**[1.22.0](CHANGELOG.md#1220---2026-12-30).** [ADR-054](../../docs/adr/054-link-activation.md)
+covers asynchronous link lookup, directory reports and activation after a paint.
+Keep filesystem decisions in the host. For replay, run the [receiver cases](test/replay-rows.test.ts)
+and [history limits](test/replay-budgets.test.ts). Check the next write and resize
+against a live source, including blank attributes and replies. Recheck single-column
+grids and detached continuations when the signed engine changes. [Browser sizes](../../docs/benchmarks/browser-downloads.md)
+cover this release. The 1.21.0 timings above belong to that release.
 
 **[Using VT.js instead of ttyd](../../docs/ttyd.md).** The comparison covers [ttyd 1.7.7](https://github.com/tsl0922/ttyd/releases/tag/1.7.7),
 tmux 3.6a and VT.js 1.19.1. Keep the process and session host alive between connections
