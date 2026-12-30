@@ -133,6 +133,7 @@ test.each(["browser-terminal", "canvas"])("%s draws the shared core without the 
   expect(inputs).not.toContain("headless/until.ts");
   expect(inputs).not.toContain("engine/vt/screen-lines.ts");
   expect(inputs).not.toContain("engine/vt/replay.ts");
+  expect(inputs).not.toContain("engine/vt/replay-rows.ts");
   expect(inputs.some(path => path.startsWith("xterm/"))).toBe(false);
   expect(code).not.toContain(".ghostty_snapshot_encode(");
 });

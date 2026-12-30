@@ -99,3 +99,70 @@ when transport chunks can divide a character.
   compare the next write, reflow, cursor and PTY replies with an unread control.
 - [Line tests](../../packages/ghostty-vt-js/test/line-text.test.ts) cover both link
   detection and custom matches, including combining marks, wide cells and right margins.
+
+## Amendment · Edited margins and incomplete graphemes · 1.22.0
+
+A replay can look right at attach and put the cursor in a different row on
+the next resize. A wide glyph that did not fit left a spacer at the right
+margin. Overwriting the glyph, erasing it and inserting a line can all leave
+different cells there. A blank can retain a background, an underline or a
+link. A hard break in the formatted text alone cannot distinguish them.
+
+The [row reconstruction](../../packages/ghostty-vt-js/src/engine/vt/replay-rows.ts)
+belongs to the engine reader. Ghostty's formatter still supplies the text,
+modes and ordinary styling. The application continues to ask for a complete
+replay with a row and byte budget.
+
+- One `ghostty_terminal_get_multi` read supplies the title, history depth,
+  wrap and insert modes, and parser ground state for all budget attempts.
+  [VT_GROUND](https://github.com/ghostty-org/ghostty/blob/58deb5fb92503433c9da25047f9e7932b0ef1a2c/include/ghostty/vt/terminal.h#L3033-L3046)
+  covers incomplete UTF-8 and control sequences. Copy the continuation only
+  when Ghostty says parsing is unfinished.
+- [Grid reads](../../packages/ghostty-vt-js/src/engine/vt/grid.ts) ask for
+  wrap, style and hyperlink flags together. Ordinary hard lines need no
+  further read. Positive style and link flags are hints, so check the actual
+  cell using the same reference. Reacquire the scratch view after native
+  calls that can grow memory.
+- The receiver must reach the margin before it can wrap. A temporary wide
+  space can create the spacer. Erasing the new row keeps it, while writing
+  over the wide cell first leaves a regular empty column. When the formatter
+  omitted its style or link, restore that cell's pen for this operation and
+  put back the formatter's link. A wrap that scrolls must leave no accidental
+  background on the next row.
+- With autowrap disabled, the engine can attach a combining character to the
+  last cell or its neighbour depending on whether that last cell holds text.
+  At the bottom right, use an erase for a background-only blank under the
+  cursor. Preserve the active pen. An erase cannot reproduce a link or an
+  underline, so leave those attributes in place.
+- Erasing a display can separate the wrap on the last history row from the
+  continuation on the live screen. Rebuild the selected history first.
+  Only then can an erase reproduce that boundary without dropping history.
+  This happens on the receiving terminal. Reading the source never paints,
+  erases or scrolls it.
+- A write can stop between a zero-width joiner and the rest of an emoji.
+  An older emoji at the cursor must keep its own cell. Use Ghostty's plain
+  text through the preceding cell to locate the unfinished joiner among the
+  formatted row's text, skipping embedded OSC strings. Emit the joiner after
+  the formatter restores the cursor, ahead of the unfinished input bytes.
+- The budget search relies on longer histories costing at least as much as
+  shorter ones. An earlier row can open the same OSC 8 link as an omitted
+  margin. Keep the link transition even in that case. Check each candidate
+  against the byte limit after all repairs.
+
+The [receiver tests](../../packages/ghostty-vt-js/test/replay-rows.test.ts)
+compare cells, attributes, wraps, cursor, history and replies before and
+after more output, reflow and height changes. [Budget tests](../../packages/ghostty-vt-js/test/replay-budgets.test.ts)
+enumerate all depths around a shared hyperlink and force a failed native
+read before reusing the terminal.
+
+VT text still cannot describe every internal distinction. A one-column
+grid cannot use the wide-space repair. Editing a styled blank into the
+middle of a line or the final row can leave attributes the formatter omits.
+Some erases and line moves can leave inconsistent continuation flags that
+affect later reflow. When both ends support the same engine snapshot, use
+it to carry the underlying engine state. For a transport that carries VT text, check a real
+receiver after the next write and resize.
+
+[ADR-054](054-link-activation.md) extends the browser decision above. The
+runtime retires obsolete provider answers. Applications still own the
+meaning and authorization of a file path.

@@ -80,6 +80,73 @@ test("byte limits agree with enumerating every history depth across unequal rows
   }
 });
 
+test("an OSC 8 from an older row cannot make a longer history cheaper", () => {
+  const link = "\x1b]8;;https://example.org/some-long-link\x1b\\";
+  for (const glyph of ["👩‍💻", "漢\x1b[2K", "文\rnext"]) {
+    const t = engine.createTerminal({ columns: 6, rows: 3, scrollback: 32 });
+    try {
+      t.write("old\r\n" + link + "y\r\n\x1b[6G" + glyph + "\r\n\r\n");
+      t.write(Uint8Array.of(0xf0, 0x9f));
+      const choices = Array.from({ length: t.screen().history + 1 }, (_, scrollback) => t.replayBytes({ scrollback }));
+      for (const [i, choice] of choices.entries()) {
+        if (i) expect(choice.length).toBeGreaterThanOrEqual(choices[i - 1]!.length);
+        for (const maxBytes of [choice.length - 1, choice.length]) {
+          const expected = choices.findLast(bytes => bytes.length <= maxBytes) ?? choices[0]!;
+          expect(t.replayBytes({ maxBytes })).toEqual(expected);
+        }
+      }
+    } finally { t.dispose(); }
+  }
+});
+
+test("the engine decides when a replay needs to copy an unfinished sequence", () => {
+  let requests = 0;
+  const t = observed((ex) => ({
+    ghostty_terminal_continuation_buf(...args) {
+      requests++;
+      return ex.ghostty_terminal_continuation_buf(...args);
+    },
+  }));
+  try {
+    t.write("\x1b]2;active\x07ready");
+    requests = 0;
+    expect(t.replay()).toContain("active");
+    expect(requests).toBe(0);
+    t.write("\x1b[3");
+    expect(t.replay().endsWith("\x1b[3")).toBe(true);
+    expect(requests).toBe(1);
+    t.write("1m");
+    t.write(Uint8Array.of(0xf0, 0x9f));
+    expect(t.replayBytes().slice(-2)).toEqual(Uint8Array.of(0xf0, 0x9f));
+    expect(requests).toBe(2);
+    t.write(Uint8Array.of(0x8d, 0x80));
+    expect(t.replay()).toContain("🍀");
+    expect(requests).toBe(2);
+  } finally { t.dispose(); }
+});
+
+test("a failed margin read cannot leave a selected range in the next replay", () => {
+  let fail = true;
+  const t = observed((ex) => ({
+    ghostty_row_get_multi(...args) {
+      if (!fail) return ex.ghostty_row_get_multi(...args);
+      fail = false;
+      return GhosttyResult.INVALID_VALUE;
+    },
+  }));
+  const live = engine.createTerminal({ columns: 60, rows: 4, scrollback: 2000 });
+  try {
+    for (const terminal of [live, t]) terminal.write("row\r\n".repeat(12) + "\x1b[60G漢\rnext");
+    expect(() => t.replay({ scrollback: 2 })).toThrow(/ghostty_row_get_multi/);
+    for (const terminal of [live, t]) {
+      terminal.write("!");
+      terminal.resize(80, 6);
+    }
+    expect(t.replay()).toBe(live.replay());
+    expect(t.screen({scrollback: Infinity})).toEqual(live.screen({scrollback: Infinity}));
+  } finally { live.dispose(); t.dispose(); }
+});
+
 test("an oversized forecast stops the native writer and the final result comes from a complete selection", () => {
   let refused = 0,
     completed = 0;
@@ -207,6 +274,9 @@ test("a fresh memory view covers the next row even when any native step grows me
       return result;
     };
     return {
+      ghostty_terminal_get_multi(...args) {
+        return grow("metadata", ex.ghostty_terminal_get_multi(...args));
+      },
       ghostty_terminal_grid_ref(...args) {
         return grow("seek", ex.ghostty_terminal_grid_ref(...args));
       },
@@ -215,6 +285,9 @@ test("a fresh memory view covers the next row even when any native step grows me
       },
       ghostty_row_get(...args) {
         return grow("wrap", ex.ghostty_row_get(...args));
+      },
+      ghostty_row_get_multi(...args) {
+        return grow("margin", ex.ghostty_row_get_multi(...args));
       },
       ghostty_grid_ref_cell(...args) {
         return grow("cell", ex.ghostty_grid_ref_cell(...args));
@@ -228,7 +301,7 @@ test("a fresh memory view covers the next row even when any native step grows me
   try {
     for (const term of [t, control]) term.write("x".repeat(59) + "界" + "a".repeat(512));
     expect(t.replay()).toBe(control.replay());
-    expect(steps.size).toBe(5);
+    expect(steps.size).toBe(7);
     expect(t.replay({ scrollback: 1 })).toBe(control.replay({ scrollback: 1 }));
   } finally {
     t.dispose();

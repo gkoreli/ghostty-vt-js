@@ -1,25 +1,30 @@
 /**
  * A terminal written out as a sequence that rebuilds it (`HeadlessTerminal.replay`): on any terminal of the same size,
  * of any engine or version, where a snapshot restores only on its own. Ghostty's formatter writes the cells and the
- * state around them (`formatter.h`); this module adds what it does not know: the cursor's shape, the title, and the
- * sequence that the last write left unfinished.
+ * state around them (`formatter.h`). replay-rows.ts preserves cell boundaries. This reader adds the cursor's shape,
+ * the title and the sequence that the last write left unfinished.
  */
 import {
   GHOSTTY_FORMATTER_EXTRAS_ALL,
   GHOSTTY_FORMATTER_EXTRA_PALETTE,
   GHOSTTY_MODE_INSERT,
   GHOSTTY_MODE_WRAPAROUND,
-  GhosttyCellWide,
   GhosttyCursorStyle,
+  GhosttyTerminalModeConfigLayout as Mode,
+  GhosttyStringLayout,
   GhosttyFormatterFormat,
 } from "../../wasm/abi.ts";
+import * as Field from "../../wasm/abi/GhosttyTerminalData.ts";
+import { readString } from "../../wasm/memory.ts";
+import { withMemory } from "../../wasm/conventions.ts";
+import { check } from "../../wasm/result.ts";
 import { fitReplay, type ReplayOptions } from "../../domain/replay.ts";
 import { historyDepth } from "../../domain/scrollback.ts";
 import { joinBytes } from "../../domain/bytes.ts";
 import { TerminalFormatter } from "../../wasm/formatter.ts";
 import { continuationOf } from "../../wasm/snapshot.ts";
 import type { NativeTerminal } from "../instance.ts";
-import { withGrid } from "./grid.ts";
+import { replayRows } from "./replay-rows.ts";
 
 /**
  * Every extra but the palette: the formatter writes all 256 entries, the defaults included, over the theme of whoever
@@ -37,6 +42,45 @@ const DISCARD_STRING = "\x1b]x";
 
 const encoder = new TextEncoder();
 
+const TITLE = 0;
+const HISTORY = TITLE + GhosttyStringLayout.size;
+const WRAP = HISTORY + 4;
+const INSERT = WRAP + Mode.size;
+const GROUND = INSERT + Mode.size;
+const KEYS = GROUND + 4;
+const FIELDS = [
+  [Field.TITLE, TITLE], [Field.SCROLLBACK_ROWS, HISTORY], [Field.MODE, WRAP],
+  [Field.MODE, INSERT], [Field.VT_GROUND, GROUND],
+] as const;
+const VALUES = KEYS + 4 * FIELDS.length;
+const SIZE = VALUES + 4 * FIELDS.length;
+
+/** Ask once for the state that governs all history attempts. The native
+ * VT_GROUND flag covers incomplete UTF-8 as well as control strings. */
+function metadata(terminal: NativeTerminal) {
+  const ex = terminal._ghostty.exports;
+  return withMemory(ex, SIZE, base => {
+    const slots = new DataView(ex.memory.buffer, base, SIZE);
+    slots.setUint16(WRAP + Mode.offset.mode, GHOSTTY_MODE_WRAPAROUND, true);
+    slots.setUint16(INSERT + Mode.offset.mode, GHOSTTY_MODE_INSERT, true);
+    FIELDS.forEach(([key, offset], i) => {
+      slots.setUint32(KEYS + i * 4, key, true);
+      slots.setUint32(VALUES + i * 4, base + offset, true);
+    });
+    check("ghostty_terminal_get_multi", ex.ghostty_terminal_get_multi(
+      terminal.handle, FIELDS.length, base + KEYS, base + VALUES, 0,
+    ));
+    const view = new DataView(ex.memory.buffer, base, SIZE);
+    return {
+      history: view.getUint32(HISTORY, true),
+      ground: !!view.getUint8(GROUND),
+      wrap: !!view.getUint8(WRAP + Mode.offset.value),
+      insert: !!view.getUint8(INSERT + Mode.offset.value),
+      title: readString(ex.memory, base + TITLE),
+    };
+  });
+}
+
 /** The formatter belongs to one engine terminal. A selection belongs to one read. */
 export class ReplayReader {
   private readonly terminal: NativeTerminal;
@@ -49,16 +93,17 @@ export class ReplayReader {
   read(binary: boolean, { scrollback = Infinity, maxBytes = Infinity }: ReplayOptions = {}, previous?: Replay): Replay {
     if (previous?.matches(binary, scrollback, maxBytes)) return previous;
     const t = this.terminal;
-    const prefix = continuationOf(t._ghostty.exports, t.handle);
+    const info = metadata(t);
+    const prefix = info.ground ? undefined : continuationOf(t._ghostty.exports, t.handle);
     const tail = binary && prefix?.length ? prefix : undefined;
     const suffix = prefix === null ? DISCARD_STRING : tail ??
-      (prefix.length ? new TextDecoder().decode(prefix, { stream: true }) : "");
+      (prefix?.length ? new TextDecoder().decode(prefix, { stream: true }) : "");
     // Keep blank rows so the replay scrolls as far as the original.
     this.formatter ??= new TerminalFormatter(t._ghostty.exports, t.handle, {
       format: GhosttyFormatterFormat.VT, unwrap: false, trim: false, extras: EXTRAS,
     });
     try {
-      const text = replayText(this.formatter, t, suffix, scrollback, maxBytes);
+      const text = replayText(this.formatter, t, info, suffix, scrollback, maxBytes);
       return new Replay(binary, scrollback, maxBytes, text, tail);
     } catch (error) {
       // Even clearing a borrowed selection can fail. Never carry that range
@@ -108,16 +153,17 @@ export class Replay {
 function replayText(
   formatter: TerminalFormatter,
   terminal: NativeTerminal,
+  info: ReturnType<typeof metadata>,
   suffix: string | Uint8Array,
   scrollback: number,
   maxBytes: number,
 ): string {
-  const history = terminal.scrollbackRows();
+  const { history } = info;
   const total = history + terminal.rows;
   // The formatter sets every mode before the cells. These two decide how text is written, so they wait until it is.
-  const noWrap = terminal.getMode(GHOSTTY_MODE_WRAPAROUND) ? "" : "\x1b[?7l";
-  const insert = terminal.getMode(GHOSTTY_MODE_INSERT) ? "\x1b[4h" : "";
-  const end = cursorShape(terminal) + title(terminal) + noWrap + insert + (typeof suffix === "string" ? suffix : "");
+  const noWrap = info.wrap ? "" : "\x1b[?7l";
+  const insert = info.insert ? "\x1b[4h" : "";
+  const end = cursorShape(terminal) + title(info.title) + noWrap + insert + (typeof suffix === "string" ? suffix : "");
   const reserved = typeof suffix === "string" ? 0 : suffix.length;
   const kept = historyDepth(scrollback, history);
 
@@ -145,47 +191,12 @@ function replayText(
     }
     const layout = noWrap ? state.replace(noWrap, "") : state;
     const cells = insert ? layout.replace(insert, "") : layout;
-    const text = "\x1bc" + joinRows(cells, terminal, first, total) + end;
+    const text = "\x1bc" + replayRows(cells, terminal, first, total, info.wrap) + end;
     // A UTF-16 code unit needs at most three UTF-8 bytes. Measure ambiguous cases exactly.
     if (above === 0 || text.length * 3 <= limit) return text;
     const size = text.length > limit ? text.length : encoder.encode(text).length;
     if (size <= limit) return text;
     return { estimate: Math.floor((above + terminal.rows) * limit / size) - terminal.rows };
-  });
-}
-
-/**
- * Ghostty emits CRLF between physical rows. Its unwrap option can step over
- * erased blanks at the start of a continuation before the receiver has wrapped
- * (PageFormatter, formatter.zig). Only inspect a complete attempt. Copy the
- * unchanged spans between confirmed joins, leaving hard breaks exactly as written.
- */
-function joinRows(state: string, terminal: NativeTerminal, first: number, total: number): string {
-  const columns = terminal.cols;
-  return withGrid(terminal._ghostty.exports, terminal.handle, ({ cell, wraps }) => {
-    let text = "", from = 0, br = -2, row = first;
-    for (let y = first; y < total - 1; y++) {
-      if (!wraps(y)) continue;
-      // A stale wrap flag can survive erasure. Confirm a full line or a
-      // spacer for a wide character that moves onto the next row.
-      const end = cell(columns - 1, y);
-      const full = end.wide === GhosttyCellWide.SPACER_TAIL || end.hasText;
-      if (!full && !(end.wide === GhosttyCellWide.SPACER_HEAD && cell(0, y + 1).wide === GhosttyCellWide.WIDE)) continue;
-      while (row <= y) {
-        br = state.indexOf("\r\n", br + 2);
-        if (br < 0) return text + state.slice(from);
-        row++;
-      }
-      text += state.slice(from, br);
-      from = br + 2;
-      if (!full) text += `\x1b[${columns}G`;
-      // A control or an empty row needs a printable character to wrap first.
-      // Erase it unless the wide character itself will replace it.
-      if (from === state.length || state.charCodeAt(from) === 0x1b || state.startsWith("\r\n", from)) {
-        text += full ? "\u3000\r\x1b[2X" : "\u3000\r";
-      }
-    }
-    return from ? text + state.slice(from) : state;
   });
 }
 
@@ -199,8 +210,8 @@ function cursorShape(terminal: NativeTerminal): string {
 }
 
 /** The title as OSC 2, which a control character would end early. */
-function title(terminal: NativeTerminal): string {
+function title(reported: string): string {
   // eslint-disable-next-line no-control-regex -- Strip C0, DEL and C1 controls before replaying a title.
-  const text = terminal.getTitle().replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+  const text = reported.replace(/[\x00-\x1f\x7f-\x9f]/g, "");
   return text && `\x1b]2;${text}\x1b\\`;
 }

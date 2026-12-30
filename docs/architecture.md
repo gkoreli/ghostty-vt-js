@@ -173,7 +173,10 @@ Replay is `HeadlessTerminal.replay()`: a reset, then Ghostty's VT formatter with
 
 [ADR-053](adr/053-terminal-replay-and-line-text.md) separates the history search from native
 formatting. A reader can stop a selection that cannot fit, then check a complete shorter one.
-The formatter follows its terminal. A borrowed selection lasts one call, and only consecutive
+The [row reader](../packages/ghostty-vt-js/src/engine/vt/replay-rows.ts) preserves the
+difference between a spacer and an erased column. It also keeps a split emoji separate
+from an older glyph at the cursor. The formatter follows its terminal. A borrowed
+selection lasts one call, and only consecutive
 requests at the same stream position can share a small result. A browser link provider uses
 [`lineText(row)`](getting-started.md#map-a-text-match-to-terminal-cells) to read text and
 its cell positions together. The [link detector](adr/054-link-activation.md) owns pending
