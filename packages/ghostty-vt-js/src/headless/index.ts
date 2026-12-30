@@ -10,7 +10,7 @@ export { createHeadlessTerminal, Engine, loadEngine, type EngineSource } from ".
 export type { CellPixels, HeadlessTerminal, HeadlessTerminalOptions } from "./terminal.ts";
 export type {
   FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, TerminalChange,
-  TerminalObservation, TerminalReader, WaitOptions,
+  TerminalObservation, TerminalReader, TerminalRevision, WaitOptions,
 } from "../domain/reader.ts";
 export type { ReplayOptions } from "../domain/replay.ts";
 export type { GraphemeWidthMethod } from "../wasm/terminal.ts";
@@ -39,7 +39,7 @@ export type { TerminalEvent } from "../domain/events.ts";
 export type { IDisposable, IEvent } from "../domain/event-emitter.ts";
 export type { Command, PromptKind, ShellStep } from "../domain/shell.ts";
 export type { NotificationRequest, ProgramStatus } from "../domain/program.ts";
-export type { CommandHistory, CommandId, CommandIndexOptions, CommandOutput, CommandUnavailableReason, IndexedCommand, RunningCommand } from "../domain/command-index.ts";
+export type { CommandHistory, CommandId, CommandIndexOptions, CommandOutput, CommandStatus, CommandUnavailableReason, IndexedCommand, RunningCommand } from "../domain/command-index.ts";
 export { ProgressIndicator, type ProgressState, type TerminalProgress } from "../domain/progress.ts";
 export type { ClipboardContent, ClipboardLocation, ClipboardWrite, ClipboardWriteResult } from "../domain/clipboard.ts";
 

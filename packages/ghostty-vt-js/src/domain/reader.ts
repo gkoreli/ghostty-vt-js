@@ -29,6 +29,16 @@ export interface ObservableTerminal extends TerminalReader {
   until<C extends WaitCondition>(condition: C, options?: WaitOptions): Promise<WaitResult<C>>;
 }
 
+/**
+ * A local observation of one terminal at one point in its stream. Read
+ * `current` on the original object after an asynchronous decision. An
+ * identical redraw or restoration still retires the earlier revision.
+ */
+export interface TerminalRevision {
+  /** Once false, never true again. This says nothing about unobserved PTY or external state. */
+  readonly current: boolean;
+}
+
 export interface ObserveOptions {
   /** Aborting finishes the iteration, including a pending next(). */
   readonly signal?: AbortSignal;

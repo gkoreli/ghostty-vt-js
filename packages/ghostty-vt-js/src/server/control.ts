@@ -5,6 +5,15 @@ import type { HostedInputResult, SessionInput } from "./input.ts";
 /** A revoked grant cannot write, even when the session is still running. */
 export type ControlledInputResult = HostedInputResult | { readonly kind: "revoked" };
 
+/** A stale decision sends nothing. Inspect the new situation before deciding again. */
+export type GuardedInputResult = ControlledInputResult | { readonly kind: "stale" };
+
+/** A local sender for one observed moment. A PTY write attempt retires all senders for that moment. */
+export interface GuardedInput {
+  (input: PasteInput, options: { readonly allowUnsafe: boolean }): GuardedInputResult;
+  (input: SessionInput): GuardedInputResult;
+}
+
 /**
  * One grant of control on one host. Keep it across a writer's reconnects.
  * Give a local caller just its sendInput function, or bind it to a TerminalClient.
@@ -31,6 +40,10 @@ export class Controls {
   private readonly grants = new WeakMap<SessionControl, Control>();
   private readonly connections = new WeakMap<TerminalClient, Control>();
 
+  lookup(grant: SessionControl): Control | undefined {
+    return this.grants.get(grant);
+  }
+
   create(
     input: (grant: Control, action: SessionInput, allowUnsafe: boolean) => ControlledInputResult,
     revoke: (grant: Control) => void,
@@ -56,7 +69,7 @@ export class Controls {
 
     // An empty lookup in a control table must never fall back to shared input.
     const { control } = client;
-    const authority = control == null ? ("control" in client ? watcher : shared) : this.grants.get(control);
+    const authority = control == null ? ("control" in client ? watcher : shared) : this.lookup(control);
     if (!authority || authority.revoked) return;
     const effective = watch ? watcher : authority;
     this.connections.set(client, effective);

@@ -4,7 +4,7 @@ import type { WaitCondition } from "../domain/conditions.ts";
 import type { MouseButtonName, MouseInput, TerminalInput, WheelInput } from "../domain/input.ts";
 import { alternateScrollKeys, checkWheelTravel } from "../domain/wheel.ts";
 import { copyScreen, sameLine, type CursorShape, type Screen, type ScreenLine } from "../domain/screen.ts";
-import type { FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, WaitOptions } from "../domain/reader.ts";
+import type { FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, TerminalRevision, WaitOptions } from "../domain/reader.ts";
 import type { KeyEncoder, NativeTerminal as EngineTerminal } from "../engine/instance.ts";
 import { keyEvent, modBits } from "../engine/keys.ts";
 import { PointTag, RenderStateDirty, VtModes } from "../engine/types.ts";
@@ -82,6 +82,7 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
   /** @internal The raw terminal can be changed outside this observer's lifetime. */
   override get vt(): V {
     const current = super.vt;
+    this.revisions.retireCapture();
     this.exposed = true;
     this.lastReplay = undefined;
     this.lastView = undefined;
@@ -111,6 +112,17 @@ export class HeadlessTerminal<V extends EngineTerminal = EngineTerminal> extends
   }
 
   // ─── What it shows ─────────────────────────────────────────────────────
+
+  /**
+   * Capture before reading a prompt. The revision stays current through reads
+   * and expires on the next write, view change, lifecycle boundary or disposal.
+   * A headless terminal cannot see input sent separately to a PTY.
+   */
+  captureRevision(): TerminalRevision {
+    this.assertReadable();
+    if (this.exposed) throw new Error("Cannot track a revision after exposing the raw terminal");
+    return this.revisions.capture();
+  }
 
   /** Follow the current view without queuing intermediate screens. Read through
    * this terminal when the iterator yields. Exit still allows trailing output. */

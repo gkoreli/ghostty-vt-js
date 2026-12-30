@@ -51,6 +51,7 @@ export class CommandTracker implements CommandHistory {
   get anchored() { return !!this.start; }
   get active() { return this.index.active; }
   get running() { return this.index.running; }
+  recentStatuses(limit: number) { return this.index.recentStatuses(limit); }
   last(filter?: Parameters<CommandHistory["last"]>[0]) { return this.index.last(filter); }
   get(id: CommandId) { return this.index.get(id); }
   lookup(id: CommandId) { return this.index.lookup(id); }

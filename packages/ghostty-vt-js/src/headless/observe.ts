@@ -1,4 +1,4 @@
-import type { ObserveOptions, TerminalChange, TerminalObservation } from "../domain/reader.ts";
+import type { ObserveOptions, TerminalChange, TerminalObservation, TerminalRevision } from "../domain/reader.ts";
 import type { OutputCompletion } from "../domain/conditions.ts";
 import { EventEmitter } from "../domain/event-emitter.ts";
 
@@ -16,6 +16,25 @@ export class TerminalRevisions {
   private completion?: OutputCompletion;
   private endings?: EventEmitter<OutputCompletion | undefined>;
   private waiting?: Set<() => void>;
+  private captured?: { value: TerminalRevision; retire(): void };
+
+  /** One small flag per observed boundary. Retaining it keeps no engine or listener alive. */
+  capture(): TerminalRevision {
+    if (!this.captured) {
+      let current = true;
+      this.captured = {
+        value: Object.freeze({ get current() { return current; } }),
+        retire() { current = false; },
+      };
+    }
+    return this.captured.value;
+  }
+
+  retireCapture(): void {
+    if (!this.captured) return;
+    this.captured.retire();
+    this.captured = undefined;
+  }
 
   get outputCompletion(): OutputCompletion | undefined { return this.completion; }
 
@@ -42,6 +61,7 @@ export class TerminalRevisions {
   }
 
   advance(programEnded: boolean): void {
+    this.retireCapture();
     this.revision++;
     this.programEnded = programEnded;
     this.wake();
@@ -49,6 +69,7 @@ export class TerminalRevisions {
 
   /** The previous stream's cursors must never cross a reset, restore or disposal. */
   replace(): void {
+    this.retireCapture();
     this.stream++;
     this.revision = 0;
     this.programEnded = false;

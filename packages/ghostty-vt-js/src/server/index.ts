@@ -47,10 +47,10 @@ import type { ITheme } from "../domain/theme.ts";
 import { ptyString } from "../engine/encoding.ts";
 import { loadEngine, type Engine } from "../headless/engine.ts";
 import type { HeadlessTerminal } from "../headless/terminal.ts";
-import type { FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, WaitOptions } from "../domain/reader.ts";
+import type { FormatOptions, ObservableTerminal, ObserveOptions, ScreenOptions, TerminalRevision, WaitOptions } from "../domain/reader.ts";
 import type { CommandIndexOptions } from "../domain/command-index.ts";
 import type { WaitCondition } from "../domain/conditions.ts";
-import { Controls, type Control, type ControlledInputResult, type SessionControl } from "./control.ts";
+import { Controls, type Control, type ControlledInputResult, type GuardedInput, type GuardedInputResult, type SessionControl } from "./control.ts";
 import { CONFIRM_EVERY, Delivery } from "./delivery.ts";
 import { inputText, type HostedInputResult, type SessionInput } from "./input.ts";
 import { SessionLifecycle } from "./lifecycle.ts";
@@ -66,7 +66,7 @@ export type {
   TerminalObservation, TerminalReader, WaitOptions,
 } from "../domain/reader.ts";
 export type { HostedInputResult, SessionInput } from "./input.ts";
-export type { ControlledInputResult, SessionControl } from "./control.ts";
+export type { ControlledInputResult, GuardedInput, GuardedInputResult, SessionControl } from "./control.ts";
 export type { OutputCompletion } from "../domain/conditions.ts";
 export type { SizePolicy, SizeProposal } from "./size.ts";
 
@@ -180,6 +180,9 @@ interface Attachment {
 type Broadcast = Exclude<TerminalServerFrame, { kind: "attached" | "error" | "control-revoked" }>;
 type Update = Broadcast | ProcessOutput;
 
+/** A write can change what the PTY expects without producing any terminal output. */
+type InputBoundary = { readonly revision: TerminalRevision };
+
 export class TerminalSessionHost implements ObservableTerminal {
   readonly sessionId: string;
   private readonly pty: SessionPty;
@@ -191,6 +194,7 @@ export class TerminalSessionHost implements ObservableTerminal {
   private readonly clients = new Map<TerminalClient, Attachment>();
   private readonly viewers = new Viewers();
   private readonly controls = new Controls();
+  private inputBoundary?: InputBoundary;
   private readonly output = new OutputStream();
   private policy: SizePolicy;
   private sizeDecision = 0;
@@ -279,6 +283,31 @@ export class TerminalSessionHost implements ObservableTerminal {
     }
   }
 
+  /**
+   * Capture before reading the prompt for a delayed decision. The sender returns
+   * `stale` after the mirror advances or the host attempts a PTY write, even
+   * without echo. It never queues or retries. Unobserved changes in the program
+   * or outside the session are beyond this check.
+   */
+  guardInput(): GuardedInput;
+  /** Bind the sender to one grant. Foreign, missing and revoked grants cannot write. */
+  guardInput(control: SessionControl): GuardedInput;
+  guardInput(...scope: [] | [SessionControl]): GuardedInput {
+    const grant = scope.length ? this.controls.lookup(scope[0]) : undefined;
+    if (scope.length && (!grant || grant.revoked)) return () => ({ kind: "revoked" });
+    if (!this.lifecycle.running) return () => ({ kind: "closed" });
+    if (!this.inputBoundary?.revision.current) {
+      this.inputBoundary = { revision: this.mirror.captureRevision() };
+    }
+    const boundary = this.inputBoundary;
+    return (input, options?: { readonly allowUnsafe: boolean }) =>
+      this.sendLocal(input, options?.allowUnsafe === true, grant, boundary);
+  }
+
+  private stale(boundary: InputBoundary): boolean {
+    return boundary !== this.inputBoundary || !boundary.revision.current;
+  }
+
   /** After confirming a refused paste, the owner may explicitly allow it. */
   sendInput(input: PasteInput, options: { readonly allowUnsafe: boolean }): HostedInputResult;
   /**
@@ -293,9 +322,12 @@ export class TerminalSessionHost implements ObservableTerminal {
     return this.sendLocal(input, options?.allowUnsafe === true);
   }
 
-  private sendLocal(input: SessionInput, allowUnsafe: boolean, grant?: Control): ControlledInputResult {
+  private sendLocal(input: SessionInput, allowUnsafe: boolean, grant?: Control): ControlledInputResult;
+  private sendLocal(input: SessionInput, allowUnsafe: boolean, grant: Control | undefined, boundary: InputBoundary): GuardedInputResult;
+  private sendLocal(input: SessionInput, allowUnsafe: boolean, grant?: Control, boundary?: InputBoundary): GuardedInputResult {
     if (grant?.revoked) return { kind: "revoked" };
     if (!this.lifecycle.running) return { kind: "closed" };
+    if (boundary && this.stale(boundary)) return { kind: "stale" };
     if (this.callbackDepth) return { kind: "busy" };
     return this.callback(() => {
       const bytes = input.type === "paste"
@@ -304,24 +336,27 @@ export class TerminalSessionHost implements ObservableTerminal {
       if (bytes === null) return { kind: "refused" };
       if (!bytes.length) return { kind: "ignored" };
       try {
-        return { kind: this.writeBytes(bytes, grant) };
+        return { kind: this.writeBytes(bytes, grant, boundary) };
       } catch (cause) {
+        // Even resolving the adapter can throw. An uncertain attempt must
+        // never leave a delayed approval available for an accidental retry.
+        this.inputBoundary = undefined;
         return { kind: "uncertain", cause };
       }
     });
   }
 
   /** Local actions and raw mouse packets already have their exact encoding. */
-  private writeBytes(bytes: Uint8Array, from?: Attachment | Control): "accepted" | "closed" | "unsupported" | "revoked" {
+  private writeBytes(bytes: Uint8Array, from?: Attachment | Control, boundary?: InputBoundary): "accepted" | "closed" | "unsupported" | "revoked" | "stale" {
     const write = this.pty.writeBytes;
-    if (write) return this.writeToPty(write, bytes, from);
+    if (write) return this.writeToPty(write, bytes, from, boundary);
     const text = inputText(bytes);
-    return text === undefined ? "unsupported" : this.writeToPty(this.pty.write!, text, from);
+    return text === undefined ? "unsupported" : this.writeToPty(this.pty.write!, text, from, boundary);
   }
 
   /** Viewer text and mirror replies keep using the text writer on dual adapters.
    * A byte writer gets the original reply or one UTF-8 encoding of viewer text. */
-  private readonly writeText = (data: string | Uint8Array, from?: Attachment): "accepted" | "closed" | "revoked" => {
+  private readonly writeText = (data: string | Uint8Array, from?: Attachment) => {
     const write = this.pty.write;
     if (write) return this.writeToPty(write, typeof data === "string" ? data : ptyString(data), from);
     return this.writeToPty(this.pty.writeBytes!, typeof data === "string" ? utf8.encode(data) : data, from);
@@ -333,11 +368,25 @@ export class TerminalSessionHost implements ObservableTerminal {
 
   /** Resolve the writer before the last exit and control checks. A throw can follow a real
    * write, so never fall back to another writer after making the call. */
-  private writeToPty<T>(write: (data: T) => void, data: T, from?: Attachment | Control): "accepted" | "closed" | "revoked" {
+  private writeToPty<T>(write: (data: T) => void, data: T, from?: Attachment | Control, boundary?: InputBoundary): "accepted" | "closed" | "revoked" | "stale" {
     if (!this.lifecycle.running) return "closed";
     if (from && ("client" in from ? !this.writable(from) : from.revoked)) return "revoked";
-    write.call(this.pty, data);
+    // Resolving a writer can reenter the host. Retire the decision before
+    // invoking the adapter, including a write that may throw after delivery.
+    if (boundary && this.stale(boundary)) return "stale";
+    this.callPty(write, data);
     return "accepted";
+  }
+
+  /** No stable decision spans a write, resize or kill. An adapter may
+   * reenter the host before it accepts the bytes or reports failure. */
+  private callPty<Args extends unknown[]>(operation: (...args: Args) => void, ...args: Args): void {
+    this.inputBoundary = undefined;
+    try {
+      Reflect.apply(operation, this.pty, args);
+    } finally {
+      this.inputBoundary = undefined;
+    }
   }
 
   /** The decided grid — authoritative for the pty, the mirror, and all clients. */
@@ -566,7 +615,7 @@ export class TerminalSessionHost implements ObservableTerminal {
         if (!attached || attached.watch) return;
         this.callback(() => {
           const kill = this.pty.kill;
-          if (this.lifecycle.running && this.writable(attached)) kill.call(this.pty);
+          if (this.lifecycle.running && this.writable(attached)) this.callPty(kill);
         });
         return;
       }
@@ -658,7 +707,7 @@ export class TerminalSessionHost implements ObservableTerminal {
     if (!changed && cell.width === before.width && cell.height === before.height) return;
     // The mirror first: a pty that answers a resize at once writes for the new size.
     this.mirror.resize(decided.cols, decided.rows, cell);
-    if (changed) this.callback(() => this.pty.resize(decided));
+    if (changed) this.callback(() => this.callPty(this.pty.resize, decided));
     // Exit inside resize closes the PTY, but the mirror already has the new
     // grid. Viewers still need it for the last screen and any trailing output.
     if (changed && !this.lifecycle.disposed) this.broadcast({ kind: "geometry", geometry: this.geometry }, exclude);

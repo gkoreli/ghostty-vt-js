@@ -5,7 +5,7 @@ import type { ITerminalOptions as NativeOptions } from '../browser-terminal/inte
 
 export type { ScreenMemory, TerminalMemory } from "../domain/memory.ts";
 export { init, isInitialized, setGhosttyWasmUrl } from '../browser-terminal/init.ts';
-export type { CommandHistory, CommandId, CommandIndexOptions, CommandOutput, IndexedCommand, RunningCommand } from '../domain/command-index.ts';
+export type { CommandHistory, CommandId, CommandIndexOptions, CommandOutput, CommandStatus, IndexedCommand, RunningCommand } from '../domain/command-index.ts';
 export type { NotificationRequest, ProgramStatus } from '../domain/program.ts';
 export type { LineText } from '../browser-terminal/line-text.ts';
 export type { PtyData } from '../browser-terminal/terminal.ts';

@@ -53,8 +53,19 @@ export interface IndexedCommand extends RunningCommand {
   readonly output: CommandOutput;
 }
 
+/** A command's local identity and timing without shell text, error strings or output. */
+export interface CommandStatus {
+  readonly id: CommandId;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly exitCode: number | null;
+  readonly outcome: IndexedCommand['outcome'] | 'running';
+}
+
 export interface CommandHistory {
   readonly running: RunningCommand | undefined;
+  /** The latest retained statuses in observation order. The running command counts toward the limit. */
+  recentStatuses(limit: number): readonly CommandStatus[];
   /** The last past command, or the last with a particular outcome, in observation order. */
   last(filter?: { outcome: IndexedCommand['outcome'] }): IndexedCommand | undefined;
   /** A retained past command. An expired or foreign ID never resolves to the occupant of a recycled slot. */
@@ -94,6 +105,23 @@ export class CommandIndex implements CommandHistory {
 
   get active(): boolean { return this.state !== 'disposed'; }
   get running(): RunningCommand | undefined { return this.current; }
+
+  recentStatuses(limit: number): readonly CommandStatus[] {
+    if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid command status limit');
+    const statuses: CommandStatus[] = [];
+    if (!limit) return statuses;
+    const completed = this.current ? this.ordinal - 1 : this.ordinal;
+    const count = Math.min(this.records.length, this.current ? limit - 1 : limit);
+    for (let i = count; i > 0; i--) {
+      const { id, startedAt, endedAt, exitCode, outcome } = this.records[(completed - i) % this.capacity]!;
+      statuses.push({ id, startedAt, endedAt, exitCode, outcome });
+    }
+    if (this.current) {
+      const { id, startedAt } = this.current;
+      statuses.push({ id, startedAt, endedAt: null, exitCode: null, outcome: 'running' });
+    }
+    return statuses;
+  }
 
   last(filter?: { outcome: IndexedCommand['outcome'] }): IndexedCommand | undefined {
     const latest = this.current ? this.ordinal - 1 : this.ordinal;
