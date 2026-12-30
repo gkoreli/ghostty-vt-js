@@ -122,6 +122,10 @@ exit code cannot establish which external writes actually committed.
   what input would mean. Require a resource-specific precondition for a
   consequential external write.
 
+[ADR-056](056-publishing-executable-terminal-experiences.md) applies this limit to
+published walkthroughs. Its [editor controls](../experiments/executable-terminal-publications/README.md#pending-editor-command)
+reproduce both the hidden command and the external edit.
+
 ## Verification
 
 [Input tests](../../packages/ghostty-vt-js/test/input-revision.test.ts)

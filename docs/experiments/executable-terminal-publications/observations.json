@@ -1,0 +1,180 @@
+{
+  "date": "2026-12-30",
+  "platform": "darwin",
+  "architecture": "arm64",
+  "runs": 3,
+  "guest": {
+    "node": "v26.15.1",
+    "unkernel": "0.3.0-261211-8c60aa6",
+    "vt": "1.23.0",
+    "zig": "0.17.1",
+    "grid": [52, 15],
+    "realResize": [56, 15],
+    "observationMs": 550
+  },
+  "resourcesRuntime": "Bun 1.5.0 with VT.js 1.23.0 sources",
+  "resources": {
+    "replay": {
+      "hiddenHistoryRecovered": true,
+      "repliesDiscarded": 1,
+      "clipboardCalls": 1,
+      "restored": [27, 79, 65],
+      "textOnly": [27, 91, 65]
+    },
+    "branchesAndSource": [80, 70, 90],
+    "changes": [
+      {
+        "policy": "unconditional",
+        "adapter": "accepted",
+        "rowsChanged": 1,
+        "final": {
+          "value": 80,
+          "revision": 2
+        }
+      },
+      {
+        "policy": "conditional",
+        "adapter": "accepted",
+        "rowsChanged": 0,
+        "final": {
+          "value": 70,
+          "revision": 1
+        }
+      },
+      {
+        "policy": "changed-back",
+        "adapter": "accepted",
+        "rowsChanged": 0,
+        "final": {
+          "value": 90,
+          "revision": 2
+        }
+      }
+    ],
+    "lostReply": {
+      "unprotected": 2,
+      "protected": 1,
+      "independent": 1
+    }
+  },
+  "timer": {
+    "source": "",
+    "isolated": ["delivered\n", "delivered\n"],
+    "shared": "delivered\ndelivered\n"
+  },
+  "editor": [
+    {
+      "helper": "package",
+      "mode": "direct",
+      "redrawBytes": 1695,
+      "pendingVisible": false,
+      "currentBefore": false,
+      "writes": [[13]],
+      "result": "accepted",
+      "fileBefore": "limit=90",
+      "fileAfter": "limit=80",
+      "editorExited": true
+    },
+    {
+      "helper": "package",
+      "mode": "guard",
+      "redrawBytes": 1695,
+      "pendingVisible": false,
+      "currentBefore": false,
+      "writes": [],
+      "result": "stale",
+      "fileBefore": "limit=90",
+      "fileAfter": "limit=90",
+      "editorExited": false
+    },
+    {
+      "helper": "package",
+      "mode": "late",
+      "redrawBytes": 1695,
+      "pendingVisible": false,
+      "currentBefore": false,
+      "writes": [[13]],
+      "result": "accepted",
+      "fileBefore": "limit=90",
+      "fileAfter": "limit=80",
+      "editorExited": true
+    },
+    {
+      "helper": "kwtty",
+      "mode": "direct",
+      "redrawBytes": 1695,
+      "pendingVisible": false,
+      "currentBefore": false,
+      "writes": [[13]],
+      "result": "accepted",
+      "fileBefore": "limit=90",
+      "fileAfter": "limit=80",
+      "editorExited": true
+    },
+    {
+      "helper": "kwtty",
+      "mode": "guard",
+      "redrawBytes": 1695,
+      "pendingVisible": false,
+      "currentBefore": false,
+      "writes": [],
+      "result": "stale",
+      "fileBefore": "limit=90",
+      "fileAfter": "limit=90",
+      "editorExited": false
+    },
+    {
+      "helper": "kwtty-preserve",
+      "mode": "guard",
+      "redrawBytes": 0,
+      "pendingVisible": true,
+      "currentBefore": true,
+      "writes": [[13]],
+      "result": "accepted",
+      "fileBefore": "limit=90",
+      "fileAfter": "limit=80",
+      "editorExited": true
+    },
+    {
+      "helper": "kwtty-preserve",
+      "mode": "resize",
+      "redrawBytes": 933,
+      "pendingVisible": false,
+      "currentBefore": false,
+      "writes": [],
+      "result": "stale",
+      "fileBefore": "limit=90",
+      "fileAfter": "limit=90",
+      "editorExited": false
+    },
+    {
+      "helper": "kwtty-preserve",
+      "mode": "external",
+      "redrawBytes": 0,
+      "pendingVisible": true,
+      "currentBefore": true,
+      "writes": [[13]],
+      "result": "accepted",
+      "fileBefore": "limit=70",
+      "fileAfter": "limit=80",
+      "editorExited": true
+    },
+    {
+      "helper": "kwtty-preserve",
+      "mode": "precondition",
+      "redrawBytes": 0,
+      "pendingVisible": true,
+      "currentBefore": true,
+      "writes": [],
+      "result": "resource-changed",
+      "fileBefore": "limit=70",
+      "fileAfter": "limit=70",
+      "editorExited": false
+    }
+  ],
+  "twoReaders": {
+    "undo": "limit=90",
+    "save": "limit=80",
+    "source": "limit=90"
+  }
+}

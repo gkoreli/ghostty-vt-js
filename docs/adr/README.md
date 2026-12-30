@@ -44,5 +44,6 @@
 | [053](053-terminal-replay-and-line-text.md) | Implemented | Keep replay complete within history budgets and map text matches to whole terminal cells |
 | [054](054-link-activation.md) | Implemented | Keep directory reports in the terminal core and resolve clicks against the displayed row |
 | [055](055-terminal-revisions-and-guarded-input.md) | Implemented | Bind delayed input to the observed terminal and its writer, and read recent command statuses by identity |
+| [056](056-publishing-executable-terminal-experiences.md) | Proposed | Publish executable terminal experiences with independent reader copies and explicit limits on external effects |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.
