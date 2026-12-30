@@ -7,9 +7,9 @@ import type { TerminalProgress } from "./progress.ts";
 import type { Command, ShellStep } from "./shell.ts";
 
 export type TerminalEvent =
-  /** The program set another title (OSC 0 and 2). */
+  /** The title changed (OSC 0 and 2). A full reset clears it. */
   | { readonly type: "title"; readonly title: string }
-  /** The shell went to another directory (OSC 7), as the `file://` URI it sent, "" when it no longer says. */
+  /** The raw directory report changed (OSC 7, 9;9 or 1337). Empty when cleared, including by RIS. */
   | { readonly type: "working-directory"; readonly workingDirectory: string }
   | { readonly type: "bell" }
   /** OSC 7501 as sent, before any parent application name is inherited. */

@@ -118,7 +118,7 @@ export interface Screen {
   readonly cursor: ScreenCursor | null;
   /** The title the program set (OSC 0 and 2), "" for none. */
   readonly title: string;
-  /** The working directory the shell reported (OSC 7), as the `file://` URI it sent, "" for none. */
+  /** The raw directory report (OSC 7, 9;9 or 1337), commonly a file URI or path. Empty if unknown. */
   readonly workingDirectory: string;
   readonly modes: ScreenModes;
 }

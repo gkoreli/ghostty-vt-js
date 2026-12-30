@@ -1,5 +1,6 @@
 // Exercise both renderers with Chromium. Run from the root with bun scripts/check-scrollback.mjs.
 import { checkSearch } from "./check-search.mjs";
+import { checkLinks } from "./check-links.mjs";
 import { checkPointer } from "./check-pointer.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -270,6 +271,7 @@ try {
       return { initial, idleLive, scroll, idleHistory, selection, text, output, live, offset, back, completed };
     }, renderer);
   for (const renderer of ["canvas", "gpu"]) {
+    await checkLinks(page, renderer);
     await checkSearch(page, renderer);
     const result = await exercise(renderer);
     console.log("Chromium", browser.version(), renderer, result);

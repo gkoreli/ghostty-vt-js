@@ -112,7 +112,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   private convertsEol: boolean;
   private scrollbackBytes: number;
   private title = "";
-  private workingDirectory = "";
+  private reportedDirectory = "";
   private readonly anchors = new TerminalAnchors();
   private selection?: SelectionOwner;
   private programEnded = false;
@@ -161,6 +161,13 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   }
 
   // ─── What it is ────────────────────────────────────────────────────────
+
+  /** The raw directory reported by the running program, or "" if unknown.
+   * OSC 7 typically supplies a file URI, OSC 9;9 and OSC 1337 a bare path. */
+  get workingDirectory(): string {
+    this.assertReadable();
+    return this.reportedDirectory;
+  }
 
   get columns(): number {
     return this.current.cols;
@@ -454,7 +461,7 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
     this.adopt(this.ghostty.createTerminal({
       cols: columns, rows, ...this.scrollbackConfig(), graphemeWidthMethod: this.options.graphemeWidthMethod,
     }), false);
-    this.title = this.workingDirectory = "";
+    this.title = this.reportedDirectory = "";
   }
 
   /** Finish configuring the replacement before retiring the old stream and its observers. */
@@ -527,6 +534,10 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
       onProgramStatus: (status) => this.report({ type: "program-status", status }),
       onNotification: (notification) => this.report({ type: "notification", notification }),
       onReset: () => {
+        // RIS clears both values without the ordinary change callbacks
+        // (terminal.h, GhosttyTerminalResetFn). DECSTR retains them.
+        this.reportTitle("");
+        this.reportWorkingDirectory("");
         this.command = NO_COMMAND;
         // The engine has reset. A borrowed selection cannot be restored after this write.
         if (this.selection) {
@@ -617,8 +628,8 @@ export class HeadlessTerminalCore<V extends EngineTerminal = EngineTerminal> {
   }
 
   private reportWorkingDirectory(workingDirectory: string): void {
-    if (workingDirectory === this.workingDirectory) return;
-    this.workingDirectory = workingDirectory;
+    if (workingDirectory === this.reportedDirectory) return;
+    this.reportedDirectory = workingDirectory;
     this.report({ type: "working-directory", workingDirectory });
   }
 

@@ -97,8 +97,8 @@ export interface EffectHandlers {
    * Pwd changed via OSC 7 / OSC 9;9 / OSC 1337. Same read-on-signal shape as
    * {@link onTitleChanged}: the engine passes nothing — read the new value
    * with `ghostty_terminal_get(PWD)`. Also fires when the shell *clears* the
-   * pwd (empty OSC 7), in which case the getter returns "". The value is a
-   * raw `file://` URI per `terminal.h` — decode scheme/host if you care.
+   * pwd (empty OSC 7), in which case the getter returns "". A program can
+   * report a file URI or a bare path. Keep the value as reported.
    * Available since vendor/ghostty@002fd4142 (our 2026-07 submodule bump).
    */
   onPwdChanged?(): void;

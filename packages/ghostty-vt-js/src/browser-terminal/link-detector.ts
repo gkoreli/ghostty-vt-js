@@ -2,202 +2,204 @@
 //   https://github.com/coder/ghostty-web/blob/6a1a50df5b4f6b34d1b1de10fad3a0fc811bfbc0/lib/link-detector.ts
 // Substantially rewritten since; this file is ours and does not track that project.
 
-/**
- * Link detection and caching system
- *
- * The LinkDetector coordinates between multiple link providers and caches
- * results for performance. Links are cached by position range, and earlier
- * providers (e.g. OSC8) take precedence over later ones (e.g. regex).
- */
-
+import type { IBufferNamespace } from './interfaces.ts';
 import type { ILink, ILinkProvider } from './links.ts';
 
-/**
- * Manages link detection across multiple providers with intelligent caching
- */
+/** Each completed entry belongs to the provider at the same index. A scan
+ * also identifies the version of the row for which those answers are valid. */
+interface RowScan {
+  results: ILink[][];
+  pending?: Promise<ILink[]>;
+  cancel?: () => void;
+}
+
+export function covers(link: ILink, col: number, row: number): boolean {
+  const { start, end } = link.range;
+  return (row > start.y || (row === start.y && col >= start.x)) &&
+    (row < end.y || (row === end.y && col <= end.x));
+}
+
+/** A click and a hover at different columns can share a provider request.
+ * Explicit links take priority without waiting for a filesystem lookup. */
 export class LinkDetector {
-  private providers: ILinkProvider[] = [];
-
-  // Cache links by position range: `r${row}:${startX}-${endX}`
-  private linkCache = new Map<string, ILink>();
-
-  // Track which rows have been scanned to avoid redundant provider calls
-  private scannedRows = new Set<number>();
-
-  // Terminal instance for buffer access
-  private terminal: ITerminalForLinkDetector;
+  private readonly providers: ILinkProvider[] = [];
+  private readonly scans = new Map<number, RowScan>();
+  // Only a provider that returned a range across rows can answer for another row.
+  private readonly spanning = new Set<RowScan>();
+  private readonly pressed = new Set<RowScan>();
+  private readonly terminal: ITerminalForLinkDetector;
 
   constructor(terminal: ITerminalForLinkDetector) {
     this.terminal = terminal;
   }
 
-  /**
-   * Register a link provider
-   */
   registerProvider(provider: ILinkProvider): void {
     this.providers.push(provider);
-    this.invalidateCache(); // New provider may detect different links
+    this.invalidateCache();
   }
 
-  /**
-   * Get link at the specified buffer position
-   * @param col Column (0-based)
-   * @param row Absolute row in buffer (0-based)
-   * @returns Link at position, or undefined if none
-   */
-  async getLinkAt(col: number, row: number): Promise<ILink | undefined> {
+  /** Zero-based column and absolute buffer row. */
+  getLinkAt(col: number, row: number): Promise<ILink | undefined> {
+    return this.lookup(col, row, false);
+  }
+
+  protected async lookup(col: number, row: number, click: boolean): Promise<ILink | undefined> {
     const line = this.terminal.buffer.active.getLine(row);
-    if (!line || col < 0 || col >= line.length) {
-      return undefined;
-    }
+    if (!line || col < 0 || col >= line.length || !line.getCell(col)) return;
 
-    const cell = line.getCell(col);
-    if (!cell) {
-      return undefined;
+    let scan = this.scans.get(row);
+    if (!scan) {
+      scan = { results: [] };
+      this.scans.set(row, scan);
     }
-
-    // Check if any cached link contains this position (fast path)
-    for (const link of this.linkCache.values()) {
-      if (this.isPositionInLink(col, row, link)) {
-        return link;
+    const hit = (link: ILink) => covers(link, col, row);
+    for (const [index, provider] of this.providers.entries()) {
+      for (const other of this.spanning) {
+        const found = other.results[index]?.find(hit);
+        if (found) return found;
       }
-    }
-
-    // Slow path: scan this row if not already scanned
-    if (!this.scannedRows.has(row)) {
-      await this.scanRow(row);
-    }
-
-    // Check cache again after scanning
-    for (const link of this.linkCache.values()) {
-      if (this.isPositionInLink(col, row, link)) {
-        return link;
+      if (!scan.results[index]) {
+        if (click) this.pressed.add(scan);
+        const links = await (scan.pending ?? this.query(row, scan, provider));
+        // Only the original click can still use this answer, after confirming
+        // the row again. Never ask another provider about the replacement.
+        if (this.scans.get(row) !== scan) return click ? links.find(hit) : undefined;
       }
+      const found = scan.results[index]?.find(hit);
+      if (found) return found;
     }
-
-    return undefined;
+    return;
   }
 
-  /**
-   * Scan a row for links using all registered providers
-   */
-  private async scanRow(row: number): Promise<void> {
-    this.scannedRows.add(row);
-
-    const allLinks: ILink[] = [];
-
-    // Query all providers
-    for (const provider of this.providers) {
-      const links = await new Promise<ILink[] | undefined>((resolve) => {
-        provider.provideLinks(row, resolve);
-      });
-
-      if (links) {
-        allLinks.push(...links);
+  private query(row: number, scan: RowScan, provider: ILinkProvider): Promise<ILink[]> {
+    const request = Promise.withResolvers<ILink[] | undefined>();
+    // Install before invoking the provider. It can answer synchronously,
+    // request the same row, throw, or cause the terminal to be reset.
+    scan.cancel = () => request.resolve(undefined);
+    scan.pending = request.promise.then((links = []) => {
+      if (this.scans.get(row) === scan) {
+        if (links.some(({ range }) => range.start.y !== row || range.end.y !== row)) this.spanning.add(scan);
+        scan.results.push(links);
       }
-    }
-
-    // Cache all discovered links
-    for (const link of allLinks) {
-      this.cacheLink(link);
-    }
+      return links;
+    }).finally(() => {
+      this.pressed.delete(scan);
+      scan.cancel = undefined;
+      scan.pending = undefined;
+    });
+    try { provider.provideLinks(row, request.resolve); }
+    catch (error) { request.reject(error); }
+    return scan.pending;
   }
 
-  /**
-   * Cache a link for fast lookup
-   *
-   * Note: We cache by position range, not hyperlink_id, because the WASM
-   * returns hyperlink_id as a boolean (0 or 1), not a unique identifier.
-   * The actual unique identifier is the URI which is retrieved separately.
-   */
-  private cacheLink(link: ILink): void {
-    // Cache by position range - this uniquely identifies links even when
-    // multiple OSC 8 links exist on the same line
-    const { start: s, end: e } = link.range;
-    const cacheKey = `r${s.y}:${s.x}-${e.x}`;
-    // Don't overwrite existing entries - earlier providers (OSC8) take
-    // precedence over later ones (regex) for the same range
-    if (!this.linkCache.has(cacheKey)) {
-      this.linkCache.set(cacheKey, link);
-    }
-  }
-
-  /**
-   * Check if a position is within a link's range
-   */
-  private isPositionInLink(col: number, row: number, link: ILink): boolean {
-    const { start, end } = link.range;
-
-    // Check if row is in range
-    if (row < start.y || row > end.y) {
-      return false;
-    }
-
-    // Single-line link
-    if (start.y === end.y) {
-      return col >= start.x && col <= end.x;
-    }
-
-    // Multi-line link
-    if (row === start.y) {
-      return col >= start.x; // First line: from start.x to end of line
-    } else if (row === end.y) {
-      return col <= end.x; // Last line: from start of line to end.x
-    } else {
-      return true; // Middle line: entire line is part of link
-    }
-  }
-
-  /**
-   * Invalidate cache when terminal content changes
-   * Should be called on terminal write, resize, or clear
-   */
+  /** Late answers can never populate a new scan at the same coordinates. */
   invalidateCache(): void {
-    this.linkCache.clear();
-    this.scannedRows.clear();
+    for (const scan of this.pressed) scan.cancel?.();
+    this.pressed.clear();
+    this.expireRows();
   }
 
-  /**
-   * Invalidate cache for specific rows
-   * Used when only part of the terminal changed
-   */
+  protected expireRows(): void {
+    for (const scan of this.scans.values()) if (!this.pressed.has(scan)) scan.cancel?.();
+    this.scans.clear();
+    this.spanning.clear();
+  }
+
+  /** A change inside a multiline link invalidates its originating scan.
+   * Until a pending answer arrives we do not know which rows it spans. */
   invalidateRows(startRow: number, endRow: number): void {
-    // Remove scanned markers
-    for (let row = startRow; row <= endRow; row++) {
-      this.scannedRows.delete(row);
-    }
-
-    // Remove cached links in this range
-    // This is conservative - we remove any link that touches these rows
-    const toDelete: string[] = [];
-    for (const [key, link] of this.linkCache.entries()) {
-      const { start, end } = link.range;
-      if (
-        (start.y >= startRow && start.y <= endRow) ||
-        (end.y >= startRow && end.y <= endRow) ||
-        (start.y < startRow && end.y > endRow)
-      ) {
-        toDelete.push(key);
-      }
-    }
-
-    for (const key of toDelete) {
-      this.linkCache.delete(key);
+    for (const [row, scan] of this.scans) {
+      if (!scan.pending && (row < startRow || row > endRow) &&
+          !(this.spanning.has(scan) && scan.results.some(links =>
+            links.some(({ range }) => range.start.y <= endRow && range.end.y >= startRow)))) continue;
+      scan.cancel?.();
+      this.scans.delete(row);
+      this.spanning.delete(scan);
     }
   }
 
-  /**
-   * Dispose and cleanup
-   */
   dispose(): void {
-    this.linkCache.clear();
-    this.scannedRows.clear();
-
-    // Dispose all providers
-    for (const provider of this.providers) {
-      provider.dispose?.();
+    this.invalidateCache();
+    let first: { error: unknown } | undefined;
+    for (const provider of this.providers.splice(0)) {
+      try { provider.dispose?.(); }
+      catch (error) { first ??= { error }; }
     }
-    this.providers = [];
+    if (first) throw first.error;
+  }
+}
+
+interface LinkSurface {
+  readonly buffer: IBufferNamespace;
+  readonly workingDirectory: string;
+}
+
+/** A browser shows the last painted cells. A directory report and the
+ * history depth follow parsing, so a new lookup waits for a coherent view. */
+export class TerminalLinks extends LinkDetector {
+  private readonly surface: LinkSurface;
+  private view = 0;
+  private revision = 0;
+  private awaitingPaint = false;
+  private frame?: PromiseWithResolvers<void>;
+
+  constructor(surface: LinkSurface) {
+    super(surface);
+    this.surface = surface;
+  }
+
+  /** Content can change without moving the pointer. */
+  output(): void {
+    this.revision++;
+    this.awaitingPaint = true;
+    this.expireRows();
+  }
+
+  /** Resets, reflow and viewport changes invalidate even an identical row. */
+  override invalidateCache(): void {
+    this.view++;
+    this.frame?.resolve();
+    this.frame = undefined;
+    super.invalidateCache();
+  }
+
+  replaceView(): void {
+    this.awaitingPaint = true;
+    this.invalidateCache();
+  }
+
+  painted(held: boolean): void {
+    this.awaitingPaint = held;
+    if (held) return;
+    this.frame?.resolve();
+    this.frame = undefined;
+  }
+
+  get ready(): boolean { return !this.awaitingPaint; }
+
+  /** A click owns one answer. Output elsewhere can invalidate a hover
+   * without cancelling a slow lookup or running it against a new directory. */
+  async click(col: number, y: number, activate: (link: ILink) => void): Promise<void> {
+    if (!this.ready) return;
+    const { view, revision, surface } = this;
+    const { workingDirectory, buffer: { active } } = surface;
+    const row = active.viewportY + y;
+    const line = active.getLine(row);
+    if (!line) return;
+    const link = await this.lookup(col, row, true);
+    if (!link || view !== this.view) return;
+    if (revision !== this.revision) {
+      // Wait for an actual paint, including a synchronized-output hold.
+      if (!this.ready) await (this.frame ??= Promise.withResolvers<void>()).promise;
+      if (!this.ready || view !== this.view || active !== surface.buffer.active ||
+          row !== active.viewportY + y || workingDirectory !== surface.workingDirectory ||
+          link.range.start.y !== row || link.range.end.y !== row) return;
+      // An identical label can have a different OSC 8 destination.
+      const current = active.getLine(row);
+      if (!current || line.getCell(col)?.getHyperlinkId() || current.getCell(col)?.getHyperlinkId() ||
+          line.translateToString() !== current.translateToString()) return;
+    }
+    activate(link);
   }
 }
 

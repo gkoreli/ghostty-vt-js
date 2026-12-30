@@ -65,7 +65,7 @@ import type {
   TerminalRendererPreference,
 } from './interfaces.ts';
 import { readLineText, type LineText } from './line-text.ts';
-import { LinkDetector } from './link-detector.ts';
+import { covers, TerminalLinks } from './link-detector.ts';
 import { watchFonts } from './late-fonts.ts';
 import { linkOpens } from './link-policy.ts';
 import type { ITheme } from '../domain/theme.ts';
@@ -224,8 +224,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
   private root?: HTMLDivElement;
 
   // Link detection system
-  private linkDetector?: LinkDetector;
+  private linkDetector?: TerminalLinks;
   private currentHoveredLink?: ILink;
+  private hoverEvent?: MouseEvent;
   private mouseMoveThrottleTimeout?: number;
   private pendingMouseMove?: MouseEvent;
 
@@ -285,6 +286,10 @@ export abstract class BrowserTerminal implements ITerminalCore {
   public readonly onSearchResults: IEvent<SearchResults> = this.searchResultsEmitter.event;
   public readonly onKey: IEvent<IKeyEvent> = this.keyEmitter.event;
   public readonly onTitleChange: IEvent<string> = this.titleChangeEmitter.event;
+  /** The program's current directory report, unchanged. An empty string
+   * means there is no current report. The application interprets URIs. */
+  get workingDirectory(): string { return this.core?.workingDirectory ?? ''; }
+
   public readonly onPwdChange: IEvent<string> = this.pwdChangeEmitter.event;
   public readonly onScroll: IEvent<number> = this.scrollEmitter.event;
   /** New output has parsed, coalesced per renderer frame or per hidden drain. The buffer still follows paint. */
@@ -376,7 +381,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     getScrollbackLength: () => this.getScrollbackLength(),
     getRows: () => this.rows,
     getSmoothScrollDuration: () => this.options.smoothScrollDuration ?? 100,
-    onScroll: (y) => { this.requestRender(); this.scrollEmitter.fire(y); },
+    onScroll: (y) => { this.invalidateLinks(); this.requestRender(); this.scrollEmitter.fire(y); },
     showScrollbar: () => { if (this.renderer) this.scrollbar.show(); },
   });
   private readonly scrollbar = new ScrollbarOverlay({
@@ -834,7 +839,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       }, this.options.pinch ?? 'font-size');
 
       // Initialize link detection system
-      this.linkDetector = new LinkDetector(this);
+      this.linkDetector = new TerminalLinks(this);
 
       // Register link providers
       // OSC8 first (explicit hyperlinks take precedence)
@@ -998,7 +1003,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     clearTimeout(this.mouseMoveThrottleTimeout);
     this.mouseMoveThrottleTimeout = undefined;
     this.pendingMouseMove = undefined;
-    this.currentHoveredLink = undefined;
+    this.invalidateLinks();
     this.retireRenderer();
     this.wasmTerm?.releaseCachedRows();
     const next = createPaintCanvas();
@@ -1183,7 +1188,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
   /** Both output and a budget change can evict rows without moving the cursor. */
   private historyChanged(): void {
-    this.linkDetector?.invalidateCache();
+    this.linkDetector?.output();
+    this.clearLinkHover();
     this.findBar?.invalidate();
     this.requestRender();
   }
@@ -1345,6 +1351,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
       // Adopt the new grid in the geometry owner FIRST — the renderer reads the
       // canvas box from it. (Previously this method re-derived canvas.width
       // itself, without devicePixelRatio, fighting the renderer for ownership.)
+      this.invalidateLinks();
       this.findBar?.invalidate();
       this.geometry!.applyDecision({ cols, rows });
       this.renderer?.resize(cols, rows);
@@ -1389,7 +1396,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     if (!this.isOpen) return;
     this.scroller.cancelAnimation();
     this.scroller.scrollToBottom();
-    this.linkDetector?.invalidateCache();
+    this.invalidateLinks();
     // Clear renderer
     this.renderer?.clear();
     this.requestRender();
@@ -1777,11 +1784,13 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.scrollbar.dispose();
 
     // Clear mouse move throttle timeout
-    if (this.mouseMoveThrottleTimeout) {
+    if (this.mouseMoveThrottleTimeout !== undefined) {
       clearTimeout(this.mouseMoveThrottleTimeout);
       this.mouseMoveThrottleTimeout = undefined;
     }
     this.pendingMouseMove = undefined;
+    this.hoverEvent = undefined;
+    this.currentHoveredLink = undefined;
 
     // An application add-on cannot keep its peers, DOM or native engine alive.
     let first: { error: unknown } | undefined;
@@ -1791,8 +1800,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
     }
     this.addons = [];
 
-    // Clean up components
-    this.cleanupComponents();
+    // A custom link provider can also throw during retirement.
+    try { this.cleanupComponents(); }
+    catch (error) { first ??= { error }; }
 
     // Dispose event emitters
     this.ptyDataEmitter.dispose();
@@ -1935,6 +1945,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     const drawn = renderer.render(this.wasmTerm!, force, this.viewportY, this, this.scrollbar.opacity, live?.rows);
     timing?.onFrame({ backend: renderer.backend, cpuMs: performance.now() - start });
     if (!this.isOpen || this.renderer !== renderer) return;
+    this.linkDetector?.painted(this.wasmTerm!.renderState.hasHeldFrame);
     const cursor = this.wasmTerm!.getCursor();
     this.followCursor(cursor.visible && this.viewportY === 0 ? cursor : null);
     // An unfocused program with a hidden cursor can move it on every update. Moving the clipped
@@ -2042,12 +2053,8 @@ export abstract class BrowserTerminal implements ITerminalCore {
       this.restoreHost = undefined;
     }
 
-    // Dispose link detector
-    if (this.linkDetector) {
-      this.linkDetector.dispose();
-      this.linkDetector = undefined;
-    }
-
+    const detector = this.linkDetector;
+    this.linkDetector = undefined;
     this.core?.dispose();
     this.core = undefined;
 
@@ -2055,6 +2062,7 @@ export abstract class BrowserTerminal implements ITerminalCore {
     this.ghostty = undefined;
     this.element = undefined;
     this.textarea = undefined;
+    detector?.dispose();
   }
 
   /**
@@ -2084,8 +2092,9 @@ export abstract class BrowserTerminal implements ITerminalCore {
 
     if (!this.linkDetector) return;
 
+    this.hoverEvent = e;
     // Throttle to ~60fps (16ms) to avoid blocking scroll/other events
-    if (this.mouseMoveThrottleTimeout) {
+    if (this.mouseMoveThrottleTimeout !== undefined) {
       this.pendingMouseMove = e;
       return;
     }
@@ -2102,148 +2111,77 @@ export abstract class BrowserTerminal implements ITerminalCore {
     }, 16);
   };
 
-  /**
-   * Process mouse move for link detection (internal, called by throttled handler)
-   */
   private processMouseMove(e: MouseEvent): void {
-    if (!this.canvas || !this.renderer || !this.linkDetector || !this.wasmTerm) return;
-
-    // Convert mouse coordinates to terminal cell position
-    // Pixel→cell goes through the geometry authority: the mouse has event
-    // coordinates and needs a cell — where the grid sits on the surface
-    // (padding, coalesced slack) is the grid model's business, nobody else's.
+    if (!this.renderer || !this.linkDetector?.ready) return;
     const point = this.surfacePoint(e.clientX, e.clientY);
-    const { col: x, row: y } = this.geometry!.cellAt(point.x, point.y);
-
-    // Renderer, link detector and selection all count from the same physical row.
-    const history = this.getScrollbackLength();
-    const bufferRow = viewportTop(history, this.viewportY) + y;
-    const line = bufferRow < history
-      ? this.wasmTerm.getScrollbackLine(bufferRow)
-      : this.wasmTerm.getLine(bufferRow - history);
-    const hyperlinkId = line?.[x]?.hyperlink_id ?? 0;
-
-    // Update renderer for underline rendering
-    const previousHyperlinkId = 'hoveredHyperlinkId' in this.renderer ? this.renderer.hoveredHyperlinkId : 0;
-    if (hyperlinkId !== previousHyperlinkId) {
-      this.renderer.setHoveredHyperlinkId(hyperlinkId);
-      this.requestRender();
-    }
-
-    // A provider may answer asynchronously. Project its result onto the view at delivery time.
-    this.linkDetector
-      .getLinkAt(x, bufferRow)
-      .then((link: ILink | undefined) => {
-        // Update hover state for cursor changes and click handling
-        if (link !== this.currentHoveredLink) {
-          // Notify old link we're leaving
-          this.currentHoveredLink?.hover?.(false);
-
-          // Update current link
-          this.currentHoveredLink = link;
-
-          // Notify new link we're entering
-          link?.hover?.(true);
-
-          // Update cursor style on both container and canvas
-          const cursorStyle = link ? 'pointer' : 'text';
-          if (this.element) {
-            this.element.style.cursor = cursorStyle;
-          }
-          if (this.canvas) {
-            this.canvas.style.cursor = cursorStyle;
-          }
-
-          // Update renderer for underline (for regex URLs without hyperlink_id)
-          if (this.renderer) {
-            this.requestRender();
-            if (link) {
-              const top = this.topRow();
-              const startViewportY = link.range.start.y - top;
-              const endViewportY = link.range.end.y - top;
-
-              // Only show underline if link is visible in viewport
-              if (startViewportY < this.rows && endViewportY >= 0) {
-                this.renderer.setHoveredLinkRange({
-                  startX: link.range.start.x,
-                  startY: Math.max(0, startViewportY),
-                  endX: link.range.end.x,
-                  endY: Math.min(this.rows - 1, endViewportY),
-                });
-              } else {
-                this.renderer.setHoveredLinkRange(null);
-              }
-            } else {
-              this.renderer.setHoveredLinkRange(null);
-            }
-          }
-        }
-      })
-      .catch((err: unknown) => {
-        console.warn('Link detection error:', err);
-      });
+    const { col, row } = this.geometry!.cellAt(point.x, point.y);
+    const y = this.topRow() + row;
+    if (this.currentHoveredLink && !covers(this.currentHoveredLink, col, y)) this.setLinkHover(undefined);
+    this.linkDetector?.getLinkAt(col, y).then(
+      link => { if (this.hoverEvent === e) this.setLinkHover(link); },
+      error => console.warn('Link detection error:', error),
+    );
   }
 
-  /**
-   * Handle mouse leave to clear link hover
-   */
-  private handleMouseLeave = (): void => {
-    // Clear hyperlink underline
-    if (this.renderer && this.wasmTerm) {
-      const previousHyperlinkId = 'hoveredHyperlinkId' in this.renderer ? this.renderer.hoveredHyperlinkId : 0;
-      if (typeof previousHyperlinkId === 'number' && previousHyperlinkId > 0) {
-        this.renderer.setHoveredHyperlinkId(0);
-      }
-      // Clear regex link underline
-      this.renderer.setHoveredLinkRange(null);
-      this.requestRender();
-    }
+  private handleMouseLeave = (): void => this.clearLinkHover();
 
-    if (this.currentHoveredLink) {
-      // Notify link we're leaving
-      this.currentHoveredLink.hover?.(false);
+  private invalidateLinks(): void {
+    this.linkDetector?.replaceView();
+    this.clearLinkHover();
+  }
 
-      // Clear hovered link
-      this.currentHoveredLink = undefined;
+  private clearLinkHover(): void {
+    this.hoverEvent = this.pendingMouseMove = undefined;
+    this.setLinkHover(undefined);
+  }
 
-      // Reset cursor
-      if (this.element) {
-        this.element.style.cursor = 'text';
-        if (this.canvas) {
-          this.canvas.style.cursor = 'text';
-        }
-      }
-    }
-  };
+  /** The engine's hyperlink bit says a cell is linked. Only the provider
+   * knows which adjacent cells share its destination. */
+  private setLinkHover(link: ILink | undefined): void {
+    const previous = this.currentHoveredLink;
+    if (previous === link) return;
+    this.currentHoveredLink = link;
+    const cursor = link ? 'pointer' : 'text';
+    if (this.element) this.element.style.cursor = cursor;
+    if (this.canvas) this.canvas.style.cursor = cursor;
+    if (link) {
+      const { start, end } = link.range;
+      const top = this.topRow(), bottom = top + this.rows - 1;
+      this.renderer?.setHoveredLinkRange({
+        startX: start.y < top ? 0 : start.x, startY: Math.max(0, start.y - top),
+        endX: end.y > bottom ? this.cols - 1 : end.x, endY: Math.min(this.rows - 1, end.y - top),
+      });
+    } else this.renderer?.setHoveredLinkRange(null);
+    this.requestRender();
 
-  /**
-   * Handle mouse click for link activation
-   */
+    // Do not let a provider interrupt a resize or disposal halfway through it.
+    if (previous?.hover || link?.hover) queueMicrotask(() => {
+      if (!this.isOpen) return;
+      try { previous?.hover?.(false); }
+      catch (error) { console.warn('Link hover error:', error); }
+      try { if (this.currentHoveredLink === link) link?.hover?.(true); }
+      catch (error) { console.warn('Link hover error:', error); }
+    });
+  }
+
+  /** A click belongs to the cell that was under the pointer when it arrived. */
   private handleClick = async (e: MouseEvent): Promise<void> => {
     // A finger's click opens a link only after a tap, not after a long press or a pan (touch.ts).
     if (this.touch && !this.touch.clickFromTap(e)) return;
     // Someone uses this terminal, which shows a size that is not its own. Its session may give it its own now.
     const { proposal, decided } = this.geometry!;
     if (proposal.cols !== decided?.cols || proposal.rows !== decided.rows) this.proposalEmitter.fire(proposal);
-    // For more reliable clicking, detect the link at click time
-    // rather than relying on cached hover state (avoids async races)
-    if (!this.canvas || !this.renderer || !this.linkDetector || !this.wasmTerm) return;
-
-    // Get click position
+    if (!this.renderer || !this.linkDetector?.ready) return;
     const point = this.surfacePoint(e.clientX, e.clientY);
-    const { col: x, row: y } = this.geometry!.cellAt(point.x, point.y);
-
-    const link = await this.linkDetector.getLinkAt(x, this.topRow() + y);
-
-    // Only a link whose scheme the options allow opens (ITerminalOptions.linkSchemes).
-    if (link && linkOpens(link.text, this.options.linkSchemes)) {
-      // Activate link
-      link.activate(e);
-
-      // Prevent default action if modifier key held
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-      }
+    const { col, row } = this.geometry!.cellAt(point.x, point.y);
+    try {
+      await this.linkDetector.click(col, row, link => {
+        if (!linkOpens(link.text, this.options.linkSchemes)) return;
+        link.activate(e);
+        if (e.ctrlKey || e.metaKey) e.preventDefault();
+      });
+    } catch (error) {
+      console.warn('Link activation error:', error);
     }
   };
 

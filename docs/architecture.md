@@ -176,7 +176,10 @@ formatting. A reader can stop a selection that cannot fit, then check a complete
 The formatter follows its terminal. A borrowed selection lasts one call, and only consecutive
 requests at the same stream position can share a small result. A browser link provider uses
 [`lineText(row)`](getting-started.md#map-a-text-match-to-terminal-cells) to read text and
-its cell positions together.
+its cell positions together. The [link detector](adr/054-link-activation.md) owns pending
+lookups and provider priority. A click can survive output elsewhere only while the same
+row and directory still apply. The shared core exposes the raw directory report as
+`workingDirectory`. The application interprets it and authorizes destinations.
 
 ## Package boundaries
 

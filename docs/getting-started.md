@@ -338,6 +338,24 @@ trailing spaces. Pass a nonempty half-open interval as for `slice(start, end)`. 
 return `null`. The result is a zero-based `ScreenRange` with both ends included, ready for a
 link provider. A match inside a grapheme covers its entire cell. Read again if the row changes.
 
+### Resolve relative paths
+
+Read `terminal.workingDirectory` when a link provider needs the current directory.
+Browser and headless terminals return the raw string reported by the program, or
+`""` if the program has reported none or cleared it. An OSC 7 report may look like
+`file://build-host/work/a%20b`. OSC 9;9 and OSC 1337 can supply a bare path.
+Keep the host when deciding where a file lives. A program can print an arbitrary
+path, so check access in the application before opening it.
+
+For browser notifications, use `onPwdChange`. A full terminal reset (RIS) clears
+the title and directory, while a soft reset (DECSTR) retains them. Calling
+`reset()` starts a fresh stream. Read the property again after a reset or restore.
+
+Capture the directory and `lineText(row)` before the first `await` in a provider.
+Hover and click share a pending lookup. Explicit hyperlinks and recognized URLs
+take precedence. A late answer cannot populate a replaced row. The application
+still owns any filesystem request and its cancellation. See [link activation](adr/054-link-activation.md).
+
 ### Connect raw terminal bytes
 
 For an existing backend that sends terminal bytes over WebSocket, wire the already-created `terminal` when the socket opens:

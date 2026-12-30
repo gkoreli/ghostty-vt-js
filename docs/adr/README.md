@@ -42,5 +42,6 @@
 | [051](051-offscreen-webgl2.md) | Implemented | Let a host opt into OffscreenCanvas for WebGL2 while preserving the output queue, frame holds and recovery |
 | [052](052-browser-engine-delivery.md) | Implemented | Load the signed browser engine separately, reuse compiled modules and count the full download |
 | [053](053-terminal-replay-and-line-text.md) | Implemented | Keep replay complete within history budgets and map text matches to whole terminal cells |
+| [054](054-link-activation.md) | Implemented | Keep directory reports in the terminal core and resolve clicks against the displayed row |
 
 The records retain historical alternatives and measurements. Current package behavior and commands are documented in the root README, package READMEs, and `docs/architecture.md`.
