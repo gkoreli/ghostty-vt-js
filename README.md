@@ -102,6 +102,9 @@ try {
 }
 ```
 
+`history.recentStatuses(16)` lists the most recent [command IDs, times and outcomes](docs/getting-started.md#list-recent-command-statuses),
+including a running command. It omits shell text, errors and output.
+
 For a real shell, [enable OSC 133 shell integration](docs/getting-started.md#wait-for-a-program)
 and start tracking before the command. Use a fresh `epoch` each time tracking starts.
 [`commandEnded(id)`](docs/getting-started.md#follow-a-known-command) waits for that command or returns
@@ -185,6 +188,24 @@ For exclusive control, revoke the old grant before issuing the next. A handoff d
 pending typing and reports the loss through `onError` in React. Accepted bytes cannot
 be recalled. Enforce read-only access with `control: null` on the server.
 Omitting `control` allows shared input.
+
+### Check a prompt before sending a delayed answer
+
+The writer can still have control when a second question replaces the first.
+Capture the sender before reading the prompt. Keep both on the server.
+
+```js
+const send = host.guardInput(human);
+const prompt = host.format();
+if (await approveSelection(prompt)) {
+  const result = send(parseKey("enter"));
+  console.log(result.kind); // "stale" sends nothing, even after an identical redraw
+}
+```
+
+A [guarded sender](docs/getting-started.md#guard-a-delayed-decision) also expires on PTY input
+without echo. Discard a stale answer. Read the new prompt and decide again.
+A change outside the session can still go unseen.
 
 ### Follow a session without joining it
 

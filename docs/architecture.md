@@ -159,6 +159,12 @@ viewer keeps watching. The host binds control to each connection and checks it a
 The viewer compares the input sequence on each new screen before retrying any keys. A local task
 can use the same grant's `sendInput`. The application chooses when grants begin and end.
 
+For a [delayed decision](getting-started.md#guard-a-delayed-decision), `host.guardInput(grant)`
+checks the grant **and** whether the session has advanced. The mirror tracks terminal
+mutations. The host also sees PTY writes that produce no echo. A command's identity
+can outlive either observation. [ADR-055](adr/055-terminal-revisions-and-guarded-input.md)
+describes the three lifetimes and the limits of each.
+
 A viewer says how far its terminal is, once per 64 Ki units of output. One that is 2 seconds or 1 Mi units behind gets no more output until that has arrived, and then the current screen on the same connection. If the application's pty can pause, the program waits before that happens, as long as every viewer has enough to do ([ADR-041](adr/041-a-session-keeps-its-viewers-pace-and-size.md)).
 
 A [passive monitor](getting-started.md#follow-a-terminal-without-joining-it) uses the same

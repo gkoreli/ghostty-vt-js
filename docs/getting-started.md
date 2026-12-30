@@ -632,6 +632,48 @@ Never take `client.control` from a message. Upgrade both endpoints for handoff.
 `SessionViewer`, `attachTerminal` and the React component negotiate it automatically.
 For custom clients, see [the protocol rules](adr/039-nothing-goes-missing-unnoticed.md#control-handoff).
 
+#### Guard a delayed decision
+
+The same writer can still own the terminal when the next question appears.
+Capture a sender **before** reading the prompt. Keep the sender, the evidence
+and the proposed action together on the server while you wait.
+
+```ts
+import { parseKey } from "@gkoreli/ghostty-vt-js/headless";
+import type { SessionControl, TerminalSessionHost } from "@gkoreli/ghostty-vt-js/server";
+
+async function confirmSelection(
+  host: TerminalSessionHost,
+  turn: SessionControl,
+  approve: (prompt: string) => Promise<boolean>,
+) {
+  const send = host.guardInput(turn);
+  const prompt = host.format();
+  const action = parseKey("enter");
+  if (!(await approve(prompt))) return "cancelled";
+  return send(action).kind;
+}
+```
+
+On `stale`, discard the answer. Read the current situation and ask again.
+Another writer, a reply to a terminal query, a resize or even an identical
+redraw can change what Enter would do. On `revoked`, the writer has lost
+control. Both outcomes write nothing. The usual [input outcomes](#send-input-from-the-session-host)
+still apply. Never retry an `uncertain` write automatically. The program may
+already have received it. Use a fresh decision for each subsequent action.
+
+`host.guardInput()` without an argument uses the host's own authority. Keep it
+private. An explicit missing or foreign grant cannot fall back to the owner.
+Keep ordinary immediate typing on `sendInput` or the viewer protocol.
+
+If you drive the PTY yourself, use `const revision = terminal.captureRevision()`
+before taking a headless screen. Read `revision.current` on the original
+object at delivery. Destructuring or sending that boolean across a worker
+boundary freezes an old answer. Keep the revision with the owner, track input
+attempts and permissions there, then check all three immediately before writing.
+Neither API can detect a change that the host never saw. See
+[ADR-055](adr/055-terminal-revisions-and-guarded-input.md) for the limits.
+
 #### Viewers that are too slow
 
 You don't need to count bytes, watch `bufferedAmount` or drop output yourself. A viewer says how far its terminal is. One that is more than 2 seconds or about 1 MB behind gets no more output, and once it has caught up with what was already on its way, it gets the screen as it is then. So a flood of output can't fill the server's memory, Ctrl+C shows its effect at once, and no viewer waits for a slower one.
@@ -837,6 +879,20 @@ If that area contains old text, the command result reports `unavailable` with re
 At D a cursor above the last printed line does not by itself exclude that line. Check `output.kind`
 first. For text, `complete: false` means only part of the rendered result is available. Even a
 complete result describes the rendered cells. Record PTY bytes separately if you need a transcript.
+
+### List recent command statuses
+
+After `trackCommands`, use `history.recentStatuses(16)` for the last sixteen
+retained commands in observation order, oldest first. A running command takes
+the final slot. Each status contains `id`, `startedAt`, `endedAt`, `exitCode`
+and `outcome`. A running command has `null` for both the end and exit code.
+Keep the full ID for [later lookup](#follow-a-known-command). A saved status
+stays as you read it, even when its command finishes or leaves the index.
+
+The list omits shell text, error messages and output even if you enabled
+their capture. Session and epoch labels still come from you. Use opaque IDs
+when exposing them to other readers. Zero returns an empty list. A negative,
+fractional or unsafe integer limit throws `RangeError`.
 
 ### Follow a known command
 
