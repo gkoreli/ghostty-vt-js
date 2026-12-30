@@ -31,9 +31,9 @@ The last control works because the destination owns both database writes in a
 single transaction. A local log beside an unrelated remote service cannot
 supply that guarantee. There is no real HTTP service in this probe.
 
-## Two guest experiments
+## Guest experiments
 
-The optional programs use [Unkernel](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81)
+The editor and scheduled write programs use [Unkernel](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81)
 with one CPU, 192 MiB of guest memory, a detachable PTY, no network device
 and no attached disk. Only the named synthetic memory filesystem is mounted.
 Run them separately from the Bun workspace. Reproduction used Node.js 26.15.1,
@@ -128,6 +128,102 @@ for name in kwtty kwtty-preserve; do
 done
 node editor.mjs --controls
 ```
+
+## A live migration on a private disk
+
+The [migration probe](migration.mjs) starts the SQLite shell inside a
+Linux guest. The shell begins a [write transaction](https://www.sqlite.org/lang_transaction.html),
+adds two columns, creates a [savepoint](https://www.sqlite.org/lang_savepoint.html)
+and splits `blue north star` at the first space. We capture while the
+shell shows `blue | north star` and a second connection still sees the old
+two-column schema. The transaction is **open**. The migration has run once.
+
+Each branch decodes a separate copy of that same machine snapshot and
+restores the same VT.js terminal. The host also reconstructs a separate
+mirror from the 406 known output bytes. It checks the display, PID and
+PTY, then takes fresh control. A second SQLite process in each branch
+tries to update the row before the shell commits. It encounters a locked
+database. The reader can act on the existing transaction.
+
+| Reader action | Verified through a different process |
+| --- | --- |
+| Commit the staged migration | The split columns hold `blue` and `north star`. |
+| Roll back to the savepoint, choose the second space and commit | They hold `blue north` and `star`. The savepoint predates capture. |
+| Reset from the template, then roll back the whole transaction | The original two-column schema and unsplit label remain. |
+
+The author saw the original committed schema between every branch and
+could still roll back at the end. A fresh boot from the underlying image
+found no database. Each branch passed `PRAGMA integrity_check`. These
+checks concern independent disk overlays. They establish no transactional
+relationship with a service outside the guest.
+
+### A writer outside the terminal
+
+Four more copies commit the first split and prepare an update at the
+interactive prompt. A second process in the **same branch** can now change
+the row before Enter. All writers advance its revision. Every terminal
+flag stayed current and every guarded Enter was accepted. We read
+[`changes()`](https://www.sqlite.org/lang_corefunc.html#changes) on the
+interactive connection and checked the final row with a separate process.
+
+| Other process | Interactive update | Rows changed | First part and final revision |
+| --- | --- | ---: | --- |
+| Idle | Require revision 1 | 1 | `mine` at 2 |
+| Write `other` | Unconditional | 1 | `mine` at 3 |
+| Write `other` | Require revision 1 | 0 | `other` at 2 |
+| Write `other` and then restore `blue` | Require revision 1 | 0 | `blue` at 3 |
+
+The conditional predicate runs in the same statement as the update. In
+this fixture every change participates in the revision scheme. A host
+that cannot enforce that agreement should keep the resource private or
+decline the write. Checking just the original value would have missed the
+last intervention.
+
+### Reproduce the migration
+
+Use the disposable lab above with Node.js 24.22.2, Bun 1.5.0 and Zig 0.17.1.
+The program pairs the **unmodified** [SDK source with file overlays](https://github.com/pithings/unkernel/blob/3aa13b15fb25da369d3ce861cd1b6f6ae491624d/docs/1.sdk/14.snapshots.md#start-several-vms-from-one-snapshot)
+with the 7.3 guest kernel and terminal service from the earlier npm package.
+This pairing is specific to the probe. The newer SDK targets a 7.4 guest.
+No modified service or SDK is required for this line-oriented prompt. It
+has no background output. Using `replay: false` after a quiet interval is
+insufficient for general continuation.
+
+The downloads below are the pinned SDK and the official SQLite 3.55.0
+amalgamation. The program copies the Linux executable into the guest and
+unmounts the setup filesystem before capture. All writable data stays in
+overlays over a temporary sparse image. Use a filesystem that supports a
+4 GiB logical file and allow space for the source and reader guests
+(256 MiB each), encoded state, compilation and runtime overhead.
+
+```sh
+set -eu
+cd "$lab"
+git clone --no-checkout https://github.com/pithings/unkernel.git sdk
+git -C sdk checkout --detach 3aa13b15fb25da369d3ce861cd1b6f6ae491624d
+curl -fsS https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip -o sqlite.zip
+echo 'c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782  sqlite.zip' | shasum -a 256 -c -
+unzip -jq sqlite.zip '*/sqlite3.c' '*/sqlite3.h' '*/shell.c'
+export ZIG_GLOBAL_CACHE_DIR="$lab/zig-global"
+export ZIG_LOCAL_CACHE_DIR="$lab/zig-local"
+zig cc -target aarch64-linux-musl -Oz -s -static -DNDEBUG \
+  -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION=1 -DSQLITE_DQS=0 \
+  -DSQLITE_TEMP_STORE=3 -DSQLITE_OMIT_READLINE=1 shell.c sqlite3.c -lm -o sqlite3
+node migration.mjs ./sdk ./sqlite3
+```
+
+[Recorded results](migration.json) summarize three runs in each of the
+inline and worker modes, seven sequential branches per run. Preview time
+ends when the restored parser matches the captured screen. Attachment
+ends when the PTY is connected. The separate echo clock measures the first
+paste through its echo after the observation interval and database checks.
+None measures browser paint or end-to-end readiness. Treat the ranges as
+diagnostics on a shared host. A second set of reference measurements,
+collected earlier during concurrent work, gave the same data outcomes
+and much slower restores. The longest observed time to attachment was
+6,284 ms in that set versus 280 ms in the final one. The experiments did
+not isolate the cause. Plan for a slow restore even when a fast run looks
+interactive.
 
 ## Independent downstream check
 

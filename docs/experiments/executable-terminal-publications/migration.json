@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-30",
+  "host": "macOS arm64",
+  "node": "24.22.2",
+  "zig": "0.17.1",
+  "vt": "1.23.0",
+  "sdkSource": "3aa13b15fb25da369d3ce861cd1b6f6ae491624d",
+  "kernelPackage": "unkernel@0.3.0-261211-8c60aa6",
+  "kernelVersion": "7.3",
+  "engineSha256": "88a0576be140e0e2202b8308973f72dc4a218a0802f3223593fadcb816a2101b",
+  "sqliteSourceSha256": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782",
+  "sqliteExecutableSha256": "4a6cc2777c1f6b9bf786bafbc46f57260d9866ac1e74c0e9393f732eef6b5137",
+  "runsPerMode": 3,
+  "modes": ["inline", "worker"],
+  "branchesPerRun": 7,
+  "concurrency": "The reader branches run in sequence. The source guest stays active.",
+  "timing": "Ranges in milliseconds on a shared host. The preview and attachment clocks start before decoding the saved machine. First echo starts at the first paste after the quiet period and database checks.",
+  "result": {
+    "sqlite": "3.55.0",
+    "ptyBytes": 406,
+    "uncommitted": "blue|north star|1",
+    "original": "blue north star|1|2",
+    "branches": [
+      {
+        "action": "commit",
+        "extraOutput": 0,
+        "otherWriter": "locked",
+        "persisted": "blue|north star|1"
+      },
+      {
+        "action": "choose-last",
+        "extraOutput": 0,
+        "otherWriter": "locked",
+        "persisted": "blue north|star|1"
+      },
+      {
+        "action": "reset",
+        "extraOutput": 0,
+        "otherWriter": "locked",
+        "persisted": "blue north star|1|2"
+      },
+      {
+        "action": "uncontended-write",
+        "extraOutput": 0,
+        "otherWriter": "locked",
+        "persisted": "blue|north star|1",
+        "race": {
+          "conditional": true,
+          "outside": [],
+          "terminalStillCurrent": true,
+          "enter": "accepted",
+          "rowsChanged": 1,
+          "after": "mine|north star|2"
+        }
+      },
+      {
+        "action": "blind-write",
+        "extraOutput": 0,
+        "otherWriter": "locked",
+        "persisted": "blue|north star|1",
+        "race": {
+          "conditional": false,
+          "outside": ["other|north star|2"],
+          "terminalStillCurrent": true,
+          "enter": "accepted",
+          "rowsChanged": 1,
+          "after": "mine|north star|3"
+        }
+      },
+      {
+        "action": "conditional-write",
+        "extraOutput": 0,
+        "otherWriter": "locked",
+        "persisted": "blue|north star|1",
+        "race": {
+          "conditional": true,
+          "outside": ["other|north star|2"],
+          "terminalStillCurrent": true,
+          "enter": "accepted",
+          "rowsChanged": 0,
+          "after": "other|north star|2"
+        }
+      },
+      {
+        "action": "changed-back-write",
+        "extraOutput": 0,
+        "otherWriter": "locked",
+        "persisted": "blue|north star|1",
+        "race": {
+          "conditional": true,
+          "outside": ["other|north star|2", "blue|north star|3"],
+          "terminalStillCurrent": true,
+          "enter": "accepted",
+          "rowsChanged": 0,
+          "after": "blue|north star|3"
+        }
+      }
+    ],
+    "sourceAfter": "blue north star|1|2",
+    "freshBaseHasDatabase": false
+  },
+  "ranges": {
+    "terminalBytes": [1561, 1561],
+    "encodedMachineBytes": [21694973, 21903904],
+    "previewMs": [11, 277],
+    "attachedMs": [13, 280],
+    "firstEchoMs": [11, 14]
+  },
+  "earlierConcurrentRanges": {
+    "terminalBytes": [1561, 1561],
+    "encodedMachineBytes": [21694974, 22084133],
+    "previewMs": [25, 6209],
+    "attachedMs": [28, 6284],
+    "firstEchoMs": [10, 188]
+  }
+}

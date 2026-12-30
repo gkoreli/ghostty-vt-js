@@ -75,6 +75,15 @@ never a fallback.
 | Lost a result after a SQLite commit                                                                                                                         | A blind retry delivered twice. A destination that committed the receipt with the effect delivered once.                                             | Keep unresolved outcomes visible. Recover by operation identity where the destination supports it.          |
 | [Repeated an independent checkpoint experiment](../experiments/executable-terminal-publications/README.md#independent-downstream-check)                     | A changed mount and unread output each invalidated a capture. Valid branches produced different results.                                            | Account for in-flight data and files independently. Budget running memory separately from saved bytes.      |
 
+The [live migration experiment](../experiments/executable-terminal-publications/README.md#a-live-migration-on-a-private-disk)
+combines these checks. A reader committed the author's staged split. A
+second rolled back to a savepoint created **before capture** and chose a
+different split. A reset restored the uncommitted transaction and allowed
+a full rollback. Each copy kept the database lock until its transaction
+ended. After commit, [a second process](../experiments/executable-terminal-publications/README.md#a-writer-outside-the-terminal)
+could update the row without changing the terminal. A revision predicate
+inside the SQL update detected even a change back to the original value.
+
 ## Proposed ownership and format
 
 Keep the native VT.js API about terminals. A separate publishing tool owns
@@ -223,7 +232,9 @@ No hosted fork, network boundary or provider security guarantee was verified.
 
 Ship the first authoring experiment separately from the runtime. Start with
 a fixture-backed migration and an editor containing an unsaved change. The
-migration must survive two independent choices and a reset. For the editor,
+[offline migration](../experiments/executable-terminal-publications/migration.mjs)
+exercises two choices and a reset. Require the same outcomes from a
+reader using the published edition. For the editor,
 prove that an undo made in the reader's copy reaches an edit made before
 publication. Until the pending command can be accounted for, the ambiguous
 `:wq` example is a refusal case.
