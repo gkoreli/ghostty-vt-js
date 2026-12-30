@@ -27,6 +27,10 @@ const cases = [
   ["the row before a cleared viewport", 8, 2, "12345678".repeat(3) + "X\x1b[2J", 13],
   ["erase above a cursor in a continuation", 6, 6, "0123456789".repeat(7) + "\x1b[2;2H\x1b[1J\x1b[J🌲", 13],
   ["a detached continuation under history", 8, 4, "abc\r\n12345678".repeat(4) + "12\x1b[3;5H\x1b[1J", 13],
+  ["a linked spacer above an erased screen", 8, 5, "12345678901234" + link + "\x1b[8G漢\x1b[2S\x1b[1J", 10],
+  ["a styled spacer above an erased screen", 8, 4, "123456789012\x1b[44m\x1b[8G漢\x1b[0m\x1b[2S\x1b[2J", 10],
+  ["a plain spacer above an erased screen", 8, 4, "123456789012\x1b[8G漢\x1b[2S\x1b[2J", 10],
+  ["an overwritten spacer above an erased screen", 8, 4, "123456789012\x1b[8G漢\rZ\x1b[2S\x1b[2J", 10],
   ["one column", 1, 3, "ab", 3],
 ] as const;
 // An unread source and a real receiver. Include attributes on empty

@@ -166,3 +166,28 @@ receiver after the next write and resize.
 [ADR-054](054-link-activation.md) extends the browser decision above. The
 runtime retires obsolete provider answers. Applications still own the
 meaning and authorization of a file path.
+
+## Amendment · Erased continuations at the history boundary · 1.22.1
+
+A viewer can receive the right text, colors and cursor, then report a
+different cursor row after a resize. In the engine a row can end in a wrap
+while the following row has lost its continuation flag. Scrolling a wide
+character into history and clearing the screen leaves exactly that state.
+
+In 1.22.0 the replay reader restored the end of a full line and the
+continuation boundary together. Restoring a spacer took another path.
+It reconstructed the right margin but left the live screen attached to it.
+The receiver could then retain one extra row of history after reflow.
+
+Treat these as two decisions. First reach the next row, using the original
+margin attributes. A wide character on the newly cleared screen cannot
+create the history row's spacer. Then advance the selected history out of
+reach and reproduce the erase. This last step works the same way whether
+the margin held text, an erased cell or a spacer. The [receiver tests](../../packages/ghostty-vt-js/test/replay-rows.test.ts)
+exercise plain, styled, linked and overwritten spacers.
+
+Compare the program's replies independently of differences in the visible
+rows. In a seeded comparison, two streams with existing reflow differences
+also acquired a wrong cursor reply in 1.22.0. Counting only newly failing
+streams missed both. A receiver check should show how every outcome changed
+and include an unobserved source for the next write and resize.

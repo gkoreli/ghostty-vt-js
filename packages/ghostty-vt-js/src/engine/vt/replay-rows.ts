@@ -64,37 +64,42 @@ export function replayRows(
         if (reset < from || !state.startsWith(RESET, reset)) continue;
         text += state.slice(from, reset) + WRAP + ERASE + RESET + "\x1b[K";
         from = br + CRLF.length;
-        continue;
+      } else {
+        text += state.slice(from, br);
+        from = br + CRLF.length;
+        if (boundaryHere && (full || (!wrap && !decorated))) {
+          text += wrap ? " " : CRLF;
+        } else if (full) {
+          // Movement or a second break would cancel a pending wrap.
+          if (
+            from === state.length ||
+            state.charCodeAt(from) === 0x1b ||
+            state.startsWith(CRLF, from) ||
+            (end?.wide === GhosttyCellWide.SPACER_TAIL && state.slice(start, br).includes("\u200d"))
+          )
+            text += WRAP + ERASE;
+        } else {
+          text += "\x1b[" + cols + "G";
+          const wide = spacer && !boundaryHere && grid.cell(0, y + 1).wide === GhosttyCellWide.WIDE;
+          // A glyph on a cleared screen cannot supply the history row's
+          // spacer. Otherwise it can supply its own pen unless it scrolls
+          // in that pen or combines with the last grapheme on the row.
+          if (wide && decorated && y - screenStart < rows - 1 && !state.slice(start, br).includes("\u200d")) continue;
+          const prior = linkAt(br);
+          if (decorated || prior) {
+            text += styledMargin(terminal, y, spacer, prior);
+            // IL severs both halves of the wrap on the still-empty next row.
+            if (detached) text += "\x1b[L";
+          } else if (!spacer) text += WRAP + ERASE;
+          else if (!wide) text += WRAP + "\x1b[K";
+          else if (state.charCodeAt(from) === 0x1b || state.slice(start, br).includes("\u200d")) text += WRAP;
+        }
       }
-
-      text += state.slice(from, br);
-      from = br + CRLF.length;
-      if (boundaryHere && (full || (!wrap && !decorated))) {
+      // Both a full row and a repaired spacer have now crossed the margin.
+      // Move history out of reach before clearing the live continuation.
+      if (boundaryHere) {
         text += boundary;
         screenStart = live;
-      } else if (full) {
-        // Movement or a second break would cancel a pending wrap.
-        if (
-          from === state.length ||
-          state.charCodeAt(from) === 0x1b ||
-          state.startsWith(CRLF, from) ||
-          (end?.wide === GhosttyCellWide.SPACER_TAIL && state.slice(start, br).includes("\u200d"))
-        )
-          text += WRAP + ERASE;
-      } else {
-        text += "\x1b[" + cols + "G";
-        const wide = spacer && grid.cell(0, y + 1).wide === GhosttyCellWide.WIDE;
-        // The real glyph can supply its own pen unless it would scroll in
-        // that pen or combine with the previous row's last grapheme.
-        if (wide && decorated && y - screenStart < rows - 1 && !state.slice(start, br).includes("\u200d")) continue;
-        const prior = linkAt(br);
-        if (decorated || prior) {
-          text += styledMargin(terminal, y, spacer, prior);
-          // IL severs both halves of the wrap on the still-empty next row.
-          if (detached) text += "\x1b[L";
-        } else if (!spacer) text += WRAP + ERASE;
-        else if (!wide) text += WRAP + "\x1b[K";
-        else if (state.charCodeAt(from) === 0x1b || state.slice(start, br).includes("\u200d")) text += WRAP;
       }
     }
     const result = from ? text + state.slice(from) : state;
@@ -184,7 +189,7 @@ function erasedBoundary(grid: GridReader, live: number, rows: number, columns: n
     }
   }
   if (!wrapped && !continuation) return "";
-  const advance = (wrapped ? " " : CRLF) + CRLF.repeat(rows - 1) + "\x1b[2J\x1b[H";
+  const advance = CRLF.repeat(rows - 1) + "\x1b[2J\x1b[H";
   return continuation ? advance + "\x1b[" + continuation + ";" + columns + "H  \r\x1b[1J\x1b[H" : advance;
 }
 
