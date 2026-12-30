@@ -43,7 +43,8 @@ values and a restore adopts the snapshot's values.
 
 The [link detector](../../packages/ghostty-vt-js/src/browser-terminal/link-detector.ts)
 keeps one scan per absolute row. Readers share each provider request and check
-their own column. A match from an earlier provider can answer immediately.
+their own column. Cache each answer and retire its pending request in one
+step so a new reader cannot take it for the next provider's answer. A match from an earlier provider can answer immediately.
 A terminal hyperlink therefore opens without waiting for a filesystem.
 Only providers that return ranges spanning rows need a lookup outside the row.
 

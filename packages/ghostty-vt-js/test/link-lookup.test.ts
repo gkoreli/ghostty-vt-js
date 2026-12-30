@@ -188,6 +188,26 @@ test("a synchronous provider can reenter its row and both callers see the same r
   d.dispose();
 });
 
+test("a reader between provider answers can reach the next provider", async () => {
+  const d = detector(),
+    first = link("explicit"),
+    second = link("path", 0, 8);
+  for (const target of [first, second]) {
+    d.registerProvider({
+      provideLinks(_row, done) {
+        done([target]);
+      },
+    });
+  }
+  const left = d.getLinkAt(1, 0);
+  // The first answer is cached before the original reader resumes.
+  await Promise.resolve();
+  const right = d.getLinkAt(9, 0);
+  expect(await left).toBe(first);
+  expect(await right).toBe(second);
+  d.dispose();
+});
+
 test("an explicit range is available while a lower-priority provider waits on the same row", async () => {
   const d = detector(),
     hit = link("known");

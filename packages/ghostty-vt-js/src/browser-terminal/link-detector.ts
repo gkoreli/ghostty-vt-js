@@ -76,20 +76,27 @@ export class LinkDetector {
     // Install before invoking the provider. It can answer synchronously,
     // request the same row, throw, or cause the terminal to be reset.
     scan.cancel = () => request.resolve(undefined);
-    scan.pending = request.promise.then((links = []) => {
+    scan.pending = this.receive(row, scan, request.promise);
+    try { provider.provideLinks(row, request.resolve); }
+    catch (error) { request.reject(error); }
+    return scan.pending;
+  }
+
+  private async receive(row: number, scan: RowScan, answer: Promise<ILink[] | undefined>): Promise<ILink[]> {
+    try {
+      const links = await answer ?? [];
       if (this.scans.get(row) === scan) {
         if (links.some(({ range }) => range.start.y !== row || range.end.y !== row)) this.spanning.add(scan);
         scan.results.push(links);
       }
       return links;
-    }).finally(() => {
+    } finally {
+      // Publish the answer and retire its request in the same turn. A new
+      // reader must never mistake this request for the next provider's.
       this.pressed.delete(scan);
       scan.cancel = undefined;
       scan.pending = undefined;
-    });
-    try { provider.provideLinks(row, request.resolve); }
-    catch (error) { request.reject(error); }
-    return scan.pending;
+    }
   }
 
   /** Late answers can never populate a new scan at the same coordinates. */
