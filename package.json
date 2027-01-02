@@ -29,6 +29,6 @@
     "pack:dry-run": "bun check --no-script -p packages/ghostty-vt-js/tsconfig.consumer.json && bun --filter './packages/*' pack:dry-run"
   },
   "devDependencies": {
-    "playwright": "1.66.0"
+    "playwright": "1.66.1"
   }
 }
